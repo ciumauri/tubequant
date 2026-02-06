@@ -1,0 +1,97 @@
+'use client'
+
+import { useState } from 'react'
+import { ChevronDown, Bell, User, Check } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { useNavigation, PAGE_TITLES } from './navigation-context'
+
+const niches = [
+  'Tecnologia',
+  'Finanças',
+  'Educação',
+  'Gaming',
+  'Entretenimento',
+  'Saúde & Fitness',
+]
+
+export function DashboardHeader() {
+  const [nicheOpen, setNicheOpen] = useState(false)
+  const [selectedNiche, setSelectedNiche] = useState('Tecnologia')
+  const { currentPage } = useNavigation()
+  const pageInfo = PAGE_TITLES[currentPage]
+
+  return (
+    <header
+      data-slot="header"
+      className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-surface px-4 md:px-6"
+    >
+      <div data-slot="header-left" className="flex items-center gap-4">
+        <div>
+          <h1 className="text-lg font-semibold text-foreground">{pageInfo.title}</h1>
+          <p className="text-xs text-foreground-subtle">{pageInfo.subtitle}</p>
+        </div>
+      </div>
+
+      <div data-slot="header-right" className="flex items-center gap-3">
+        <div data-slot="niche-selector" className="relative">
+          <button
+            type="button"
+            onClick={() => setNicheOpen(!nicheOpen)}
+            aria-label="Selecionar nicho"
+            aria-expanded={nicheOpen}
+            className="flex items-center gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="h-2 w-2 rounded-full bg-brand" />
+            <span className="hidden sm:inline">{selectedNiche}</span>
+            <ChevronDown className={cn('size-4 text-foreground-subtle transition-transform', nicheOpen && 'rotate-180')} />
+          </button>
+
+          {nicheOpen && (
+            <div
+              data-slot="niche-dropdown"
+              className="absolute right-0 top-full z-10 mt-2 w-52 rounded-xl border border-border bg-surface-raised p-1.5 shadow-2xl"
+            >
+              {niches.map((niche) => (
+                <button
+                  key={niche}
+                  type="button"
+                  onClick={() => {
+                    setSelectedNiche(niche)
+                    setNicheOpen(false)
+                  }}
+                  className={cn(
+                    'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    niche === selectedNiche
+                      ? 'bg-primary-glow text-brand'
+                      : 'text-foreground hover:bg-accent'
+                  )}
+                >
+                  {niche}
+                  {niche === selectedNiche && <Check className="size-4" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          aria-label="Notificações"
+          className="relative rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Bell className="size-5" />
+          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand" />
+        </button>
+
+        <button
+          type="button"
+          aria-label="Menu do perfil"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <User className="size-4" />
+        </button>
+      </div>
+    </header>
+  )
+}
