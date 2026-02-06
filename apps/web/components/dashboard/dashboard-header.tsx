@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
-import { ChevronDown, Bell, User, Check } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
+import { ChevronDown, Bell, User, Check, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useNavigation, PAGE_TITLES } from './navigation-context'
+import { useAuth } from '@/lib/contexts/auth-context'
 
 const niches = [
   'Tecnologia',
@@ -16,9 +17,22 @@ const niches = [
 
 export function DashboardHeader() {
   const [nicheOpen, setNicheOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [selectedNiche, setSelectedNiche] = useState('Tecnologia')
+  const profileRef = useRef<HTMLDivElement>(null)
   const { currentPage } = useNavigation()
+  const { user, logout } = useAuth()
   const pageInfo = PAGE_TITLES[currentPage]
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false)
+      }
+    }
+    if (profileOpen) document.addEventListener('click', handleClickOutside)
+    return () => document.removeEventListener('click', handleClickOutside)
+  }, [profileOpen])
 
   return (
     <header
@@ -84,13 +98,41 @@ export function DashboardHeader() {
           <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand" />
         </button>
 
-        <button
-          type="button"
-          aria-label="Menu do perfil"
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <User className="size-4" />
-        </button>
+        <div data-slot="profile-dropdown" className="relative" ref={profileRef}>
+          <button
+            type="button"
+            onClick={() => setProfileOpen(!profileOpen)}
+            aria-label="Menu do perfil"
+            aria-expanded={profileOpen}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <User className="size-4" />
+          </button>
+          {profileOpen && (
+            <div
+              className="absolute right-0 top-full z-10 mt-2 w-56 rounded-xl border border-border bg-surface-raised py-1.5 shadow-2xl"
+              role="menu"
+            >
+              {user?.email && (
+                <div className="border-b border-border px-4 py-2.5">
+                  <p className="truncate text-sm font-medium text-foreground">{user.email}</p>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(false)
+                  logout()
+                }}
+                className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                role="menuitem"
+              >
+                <LogOut className="size-4 shrink-0" />
+                Sair
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   )

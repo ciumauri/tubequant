@@ -20,17 +20,21 @@ import {
   addChannel,
   removeChannel,
   refreshChannel,
-  getMyYouTubeChannel,
-  getMyChannelAnalytics,
   parseChannelId,
   type Channel,
-  type ChannelAnalyticsMe,
 } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
 function formatSubCount(n: number | null): string {
+  if (n == null) return '—'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return n.toLocaleString('pt-BR')
+}
+
+function formatViewCount(n: number | null): string {
   if (n == null) return '—'
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
@@ -48,9 +52,6 @@ export function RastreadorCanais() {
   const [addError, setAddError] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
-  const [myAnalytics, setMyAnalytics] = useState<ChannelAnalyticsMe | null>(null)
-  const [analyticsLoading, setAnalyticsLoading] = useState(true)
-  const [analyticsError, setAnalyticsError] = useState<string | null>(null)
 
   const fetchChannels = useCallback(async () => {
     setLoading(true)
@@ -70,35 +71,6 @@ export function RastreadorCanais() {
   useEffect(() => {
     fetchChannels()
   }, [fetchChannels])
-
-  useEffect(() => {
-    let cancelled = false
-    setAnalyticsLoading(true)
-    setAnalyticsError(null)
-    getMyYouTubeChannel()
-      .then((my) => {
-        if (cancelled || !my.connected || !my.channelId) {
-          setMyAnalytics(null)
-          return
-        }
-        return getMyChannelAnalytics(30)
-      })
-      .then((data) => {
-        if (!cancelled && data) setMyAnalytics(data)
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setAnalyticsError(e instanceof Error ? e.message : 'Erro ao carregar analytics')
-          setMyAnalytics(null)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setAnalyticsLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   const filteredChannels = channels.filter(
     (ch) =>
@@ -238,57 +210,6 @@ export function RastreadorCanais() {
         </div>
       )}
 
-      {/* Analytics do seu canal (YouTube Analytics API — requer login com Google com escopos YouTube) */}
-      <div data-slot="my-channel-analytics" className="rounded-xl border border-border bg-surface-raised p-5">
-        <h3 className="text-sm font-semibold text-foreground">Analytics do seu canal</h3>
-        {analyticsLoading && (
-          <div className="mt-3 flex items-center gap-2 text-sm text-foreground-subtle">
-            <Loader2 className="size-4 animate-spin" />
-            Carregando...
-          </div>
-        )}
-        {!analyticsLoading && analyticsError && (
-          <p className="mt-3 text-sm text-foreground-subtle">
-            Faça login com Google e autorize o YouTube para ver views e inscritos do seu canal.
-            <a href="/login" className="ml-2 text-primary hover:underline">Ir para o login</a>
-          </p>
-        )}
-        {!analyticsLoading && !myAnalytics && !analyticsError && (
-          <p className="mt-3 text-sm text-foreground-subtle">
-            Conecte sua conta Google (login com Google) para ver views e inscritos do seu canal.
-            <a href="/login" className="ml-2 text-primary hover:underline">Ir para o login</a>
-          </p>
-        )}
-        {!analyticsLoading && myAnalytics && (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Total de views</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                  {myAnalytics.totalViews.toLocaleString('pt-BR')}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Views ganhas (7 dias)</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-success">
-                  +{myAnalytics.viewsLast7Days.toLocaleString('pt-BR')}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Inscritos ganhos (total)</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                  {myAnalytics.subscribersGainedTotal >= 0 ? '+' : ''}{myAnalytics.subscribersGainedTotal.toLocaleString('pt-BR')}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Inscritos ganhos (7 dias)</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-success">
-                  +{myAnalytics.subscribersGainedLast7Days.toLocaleString('pt-BR')}
-                </p>
-              </div>
-            </div>
-          )}
-      </div>
-
       <div data-slot="tracker-stats" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
           data-slot="tracker-stat"
@@ -376,11 +297,15 @@ export function RastreadorCanais() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px]">
+            <table className="w-full min-w-[900px]">
               <thead>
                 <tr className="border-b border-border">
                   <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Canal</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Inscritos</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Views</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Vídeos</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Cresc. 7d</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ganhos est.</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">VPH base</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ações</th>
                 </tr>
@@ -421,6 +346,30 @@ export function RastreadorCanais() {
                     <td className="px-5 py-4 text-right">
                       <span className="text-sm font-medium tabular-nums text-foreground">
                         {formatSubCount(channel.sub_count)}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <span className="text-sm font-medium tabular-nums text-foreground">
+                        {formatViewCount(channel.view_count)}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <span className="text-sm font-medium tabular-nums text-foreground">
+                        {channel.video_count != null ? channel.video_count.toLocaleString('pt-BR') : '—'}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <span className="text-xs text-foreground-subtle">
+                        {channel.views_gained_7d != null && channel.subscribers_gained_7d != null
+                          ? `+${formatViewCount(channel.views_gained_7d)} views / ${channel.subscribers_gained_7d >= 0 ? '+' : ''}${channel.subscribers_gained_7d} insc.`
+                          : '—'}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <span className="text-sm font-medium tabular-nums text-foreground">
+                        {channel.estimated_earnings_min_usd != null && channel.estimated_earnings_max_usd != null
+                          ? `$${channel.estimated_earnings_min_usd} – $${channel.estimated_earnings_max_usd}`
+                          : '—'}
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">

@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 class ChannelCreate(BaseModel):
     """Payload para adicionar um canal (ID do YouTube ou handle @nome)."""
+
     channel_id: str = Field(
         ...,
         min_length=1,
@@ -22,8 +23,16 @@ class ChannelResponse(BaseModel):
     thumbnail_url: str | None
     custom_url: str | None
     sub_count: int | None
+    view_count: int | None
+    video_count: int | None
     avg_views_baseline: float | None
     last_updated: datetime | None
+    # Crescimento 7 dias (snapshots); None se ainda não houver histórico
+    views_gained_7d: int | None = None
+    subscribers_gained_7d: int | None = None
+    # Estimativa de ganhos mensais USD (min, max)
+    estimated_earnings_min_usd: float | None = None
+    estimated_earnings_max_usd: float | None = None
 
     class Config:
         from_attributes = True

@@ -1,6 +1,14 @@
 version: '3.8'
 
 services:
+  # Redis (opcional: cache 24h de detalhes de canal para reduzir cota da YouTube API)
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: tubequant-redis
+  #   ports: ["6379:6379"]
+  #   networks: [tubequant-network]
+  # Na API, defina REDIS_URL=redis://redis:6379/0 para ativar o cache.
+
   postgres:
     image: postgres:15-alpine
     container_name: tubequant-db

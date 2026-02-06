@@ -1,13 +1,34 @@
 """
 Resolve YouTube handle (@nome) para Channel ID (UC...) via Data API v3.
+Cache opcional em Redis (24h) para reduzir chamadas à API.
 """
+import json
+import logging
+
 import httpx
 from fastapi import HTTPException, status
 
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
+
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 CHANNEL_ID_PATTERN = "UC"  # IDs oficiais começam com UC e têm 24 caracteres no total
+CACHE_TTL_SECONDS = 86400  # 24h
+CACHE_KEY_PREFIX = "tubequant:channel_details:"
+
+
+def _get_redis_client():
+    """Retorna cliente Redis se redis_url estiver configurado, senão None."""
+    url = (settings.redis_url or "").strip()
+    if not url:
+        return None
+    try:
+        import redis
+        return redis.from_url(url, decode_responses=True)
+    except Exception as e:
+        logger.debug("Redis não disponível para cache: %s", e)
+        return None
 
 
 def is_channel_id(value: str) -> bool:
@@ -89,11 +110,21 @@ def resolve_handle_to_channel_id(handle: str) -> str:
 
 def fetch_channel_details(channel_id: str) -> dict:
     """
-    Busca título, thumbnail, custom_url e subscriberCount na YouTube Data API v3.
-    Retorna dict com: title, thumbnail_url, custom_url, sub_count (int).
+    Busca título, thumbnail, custom_url, sub_count, view_count, video_count na YouTube Data API v3.
+    Usa cache Redis (24h) se REDIS_URL estiver configurado.
     """
     if not is_channel_id(channel_id):
         raise ValueError("channel_id inválido")
+
+    client = _get_redis_client()
+    if client:
+        try:
+            cached = client.get(f"{CACHE_KEY_PREFIX}{channel_id}")
+            if cached:
+                return json.loads(cached)
+        except Exception as e:
+            logger.debug("Cache Redis get falhou: %s", e)
+
     api_key = (settings.youtube_api_key or "").strip()
     if not api_key:
         raise HTTPException(
@@ -138,13 +169,35 @@ def fetch_channel_details(channel_id: str) -> dict:
     thumbnails = snippet.get("thumbnails") or {}
     thumb_default = thumbnails.get("default") or thumbnails.get("medium") or thumbnails.get("high") or {}
     sub_count_str = statistics.get("subscriberCount") or "0"
+    view_count_str = statistics.get("viewCount") or "0"
+    video_count_str = statistics.get("videoCount") or "0"
     try:
         sub_count = int(sub_count_str)
     except (TypeError, ValueError):
         sub_count = 0
-    return {
+    try:
+        view_count = int(view_count_str)
+    except (TypeError, ValueError):
+        view_count = 0
+    try:
+        video_count = int(video_count_str)
+    except (TypeError, ValueError):
+        video_count = 0
+    result = {
         "title": (snippet.get("title") or "").strip() or None,
         "thumbnail_url": (thumb_default.get("url") or "").strip() or None,
         "custom_url": (snippet.get("customUrl") or "").strip() or None,
         "sub_count": sub_count,
+        "view_count": view_count,
+        "video_count": video_count,
     }
+    if client:
+        try:
+            client.setex(
+                f"{CACHE_KEY_PREFIX}{channel_id}",
+                CACHE_TTL_SECONDS,
+                json.dumps(result, ensure_ascii=False),
+            )
+        except Exception as e:
+            logger.debug("Cache Redis set falhou: %s", e)
+    return result

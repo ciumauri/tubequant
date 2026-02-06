@@ -11,8 +11,17 @@ export interface Channel {
   thumbnail_url: string | null;
   custom_url: string | null;
   sub_count: number | null;
+  view_count: number | null;
+  video_count: number | null;
   avg_views_baseline: number | null;
   last_updated: string | null;
+  /** Views ganhas nos últimos 7 dias (snapshots); null se sem histórico */
+  views_gained_7d: number | null;
+  /** Inscritos ganhos nos últimos 7 dias; null se sem histórico */
+  subscribers_gained_7d: number | null;
+  /** Estimativa de ganhos mensais USD (min–max) */
+  estimated_earnings_min_usd: number | null;
+  estimated_earnings_max_usd: number | null;
 }
 
 function getAuthHeaders(): HeadersInit {
