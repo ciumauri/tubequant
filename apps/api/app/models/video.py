@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, DateTime, Float, BigInteger, Boolean, ForeignKey
+from sqlalchemy import Column, String, DateTime, Float, BigInteger, Boolean, ForeignKey, Integer
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -27,7 +27,7 @@ class MetricsHistory(Base):
     """Histórico de view_count por vídeo para cálculo de VPH."""
     __tablename__ = "metrics_history"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     video_id = Column(String, ForeignKey("videos.id", ondelete="CASCADE"), nullable=False, index=True)
     view_count = Column(BigInteger, nullable=False)
     collected_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
