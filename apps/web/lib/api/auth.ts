@@ -115,6 +115,39 @@ export function logout(): void {
   localStorage.removeItem('refresh_token');
 }
 
+export interface ChangePasswordData {
+  current_password: string;
+  new_password: string;
+}
+
+export async function changePassword(data: ChangePasswordData): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Faça login para alterar a senha');
+
+  const response = await fetch(`${getApiBaseUrl()}/api/auth/me/password`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      current_password: data.current_password,
+      new_password: data.new_password,
+    }),
+  });
+
+  if (!response.ok) {
+    let errorMessage = 'Não foi possível alterar a senha';
+    try {
+      const error = await response.json();
+      errorMessage = typeof error.detail === 'string' ? error.detail : errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    throw new Error(errorMessage);
+  }
+}
+
 export async function getGoogleAuthorizationUrl(): Promise<string> {
   const response = await fetch(`${getApiBaseUrl()}/api/auth/google/authorization-url`);
   if (!response.ok) throw new Error('Não foi possível obter a URL de autorização do Google');

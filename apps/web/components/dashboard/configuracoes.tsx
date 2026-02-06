@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import {
   User,
@@ -15,6 +15,71 @@ import {
   Clock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { toast } from '@/lib/utils/toast'
+import { changePassword as apiChangePassword } from '@/lib/api/auth'
+
+const SETTINGS_STORAGE_KEY = 'tubequant_settings'
+
+interface StoredNotifications {
+  emailOutliers: boolean
+  emailWeekly: boolean
+  pushNewOutlier: boolean
+  pushChannelAlert: boolean
+  pushNicheUpdate: boolean
+}
+
+interface StoredPreferencias {
+  language: string
+  timezone: string
+  vphThreshold: string
+}
+
+const defaultNotifications: StoredNotifications = {
+  emailOutliers: true,
+  emailWeekly: true,
+  pushNewOutlier: false,
+  pushChannelAlert: true,
+  pushNicheUpdate: false,
+}
+
+const defaultPreferencias: StoredPreferencias = {
+  language: 'pt-BR',
+  timezone: 'America/Sao_Paulo',
+  vphThreshold: '3000',
+}
+
+function loadStoredNotifications(): StoredNotifications {
+  if (typeof window === 'undefined') return defaultNotifications
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!raw) return defaultNotifications
+    const data = JSON.parse(raw)
+    return { ...defaultNotifications, ...data?.notificacoes }
+  } catch {
+    return defaultNotifications
+  }
+}
+
+function loadStoredPreferencias(): StoredPreferencias {
+  if (typeof window === 'undefined') return defaultPreferencias
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!raw) return defaultPreferencias
+    const data = JSON.parse(raw)
+    return { ...defaultPreferencias, ...data?.preferencias }
+  } catch {
+    return defaultPreferencias
+  }
+}
+
+function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPreferencias) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ notificacoes, preferencias }))
+  } catch {
+    // ignore
+  }
+}
 
 type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca'
 
@@ -134,11 +199,17 @@ function PerfilTab() {
 }
 
 function NotificacoesTab() {
-  const [emailOutliers, setEmailOutliers] = useState(true)
-  const [emailWeekly, setEmailWeekly] = useState(true)
-  const [pushNewOutlier, setPushNewOutlier] = useState(false)
-  const [pushChannelAlert, setPushChannelAlert] = useState(true)
-  const [pushNicheUpdate, setPushNicheUpdate] = useState(false)
+  const [settings, setSettings] = useState<StoredNotifications>(defaultNotifications)
+
+  useEffect(() => {
+    setSettings(loadStoredNotifications())
+  }, [])
+
+  const persist = (next: Partial<StoredNotifications>) => {
+    const nextFull = { ...settings, ...next }
+    setSettings(nextFull)
+    saveSettings(nextFull, loadStoredPreferencias())
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -152,7 +223,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">Receba emails quando novos outliers forem detectados</p>
               </div>
             </div>
-            <ToggleSwitch enabled={emailOutliers} onToggle={() => setEmailOutliers(!emailOutliers)} label="Alertas de outliers por email" />
+            <ToggleSwitch enabled={settings.emailOutliers} onToggle={() => persist({ emailOutliers: !settings.emailOutliers })} label="Alertas de outliers por email" />
           </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -162,7 +233,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">Resumo semanal dos nichos monitorados</p>
               </div>
             </div>
-            <ToggleSwitch enabled={emailWeekly} onToggle={() => setEmailWeekly(!emailWeekly)} label="Relatório semanal por email" />
+            <ToggleSwitch enabled={settings.emailWeekly} onToggle={() => persist({ emailWeekly: !settings.emailWeekly })} label="Relatório semanal por email" />
           </div>
         </div>
       </SettingsSection>
@@ -177,7 +248,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">Notificação imediata ao detectar um outlier</p>
               </div>
             </div>
-            <ToggleSwitch enabled={pushNewOutlier} onToggle={() => setPushNewOutlier(!pushNewOutlier)} label="Push de novo outlier" />
+            <ToggleSwitch enabled={settings.pushNewOutlier} onToggle={() => persist({ pushNewOutlier: !settings.pushNewOutlier })} label="Push de novo outlier" />
           </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -187,7 +258,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">Quando um canal rastreado publicar novo vídeo</p>
               </div>
             </div>
-            <ToggleSwitch enabled={pushChannelAlert} onToggle={() => setPushChannelAlert(!pushChannelAlert)} label="Push de alerta de canal" />
+            <ToggleSwitch enabled={settings.pushChannelAlert} onToggle={() => persist({ pushChannelAlert: !settings.pushChannelAlert })} label="Push de alerta de canal" />
           </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -197,7 +268,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">Mudanças significativas nos nichos monitorados</p>
               </div>
             </div>
-            <ToggleSwitch enabled={pushNicheUpdate} onToggle={() => setPushNicheUpdate(!pushNicheUpdate)} label="Push de atualização de nicho" />
+            <ToggleSwitch enabled={settings.pushNicheUpdate} onToggle={() => persist({ pushNicheUpdate: !settings.pushNicheUpdate })} label="Push de atualização de nicho" />
           </div>
         </div>
       </SettingsSection>
@@ -206,9 +277,17 @@ function NotificacoesTab() {
 }
 
 function PreferenciasTab() {
-  const [language, setLanguage] = useState('pt-BR')
-  const [timezone, setTimezone] = useState('America/Sao_Paulo')
-  const [vphThreshold, setVphThreshold] = useState('3000')
+  const [prefs, setPrefs] = useState<StoredPreferencias>(defaultPreferencias)
+
+  useEffect(() => {
+    setPrefs(loadStoredPreferencias())
+  }, [])
+
+  const persist = (next: Partial<StoredPreferencias>) => {
+    const nextFull = { ...prefs, ...next }
+    setPrefs(nextFull)
+    saveSettings(loadStoredNotifications(), nextFull)
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -221,8 +300,8 @@ function PreferenciasTab() {
             </label>
             <select
               id="language"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              value={prefs.language}
+              onChange={(e) => persist({ language: e.target.value })}
               className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="pt-BR">Português (BR)</option>
@@ -237,8 +316,8 @@ function PreferenciasTab() {
             </label>
             <select
               id="timezone"
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
+              value={prefs.timezone}
+              onChange={(e) => persist({ timezone: e.target.value })}
               className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="America/Sao_Paulo">Brasília (GMT-3)</option>
@@ -249,7 +328,7 @@ function PreferenciasTab() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Detecção de Outliers" description="Configure os parâmetros de detecção">
+      <SettingsSection title="Detecção de Outliers" description="Configure os parâmetros de detecção (salvo localmente)">
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="vph-threshold" className="text-xs font-medium text-foreground-subtle">
@@ -258,8 +337,8 @@ function PreferenciasTab() {
             <input
               id="vph-threshold"
               type="number"
-              value={vphThreshold}
-              onChange={(e) => setVphThreshold(e.target.value)}
+              value={prefs.vphThreshold}
+              onChange={(e) => persist({ vphThreshold: e.target.value })}
               className="max-w-[200px] rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <p className="text-[11px] text-foreground-subtle">
@@ -290,12 +369,36 @@ function PreferenciasTab() {
 }
 
 function SegurancaTab() {
-  const [twoFactor, setTwoFactor] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmitPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!currentPassword.trim() || !newPassword.trim()) {
+      toast.error('Preencha a senha atual e a nova senha.')
+      return
+    }
+    setLoading(true)
+    try {
+      await apiChangePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      })
+      toast.success('Senha alterada com sucesso.')
+      setCurrentPassword('')
+      setNewPassword('')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível alterar a senha.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
       <SettingsSection title="Alterar Senha" description="Mantenha sua conta segura com uma senha forte">
-        <div className="flex flex-col gap-4">
+        <form onSubmit={handleSubmitPassword} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="current-password" className="text-xs font-medium text-foreground-subtle">
               Senha Atual
@@ -303,6 +406,8 @@ function SegurancaTab() {
             <input
               id="current-password"
               type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Digite sua senha atual"
               className="max-w-sm rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
@@ -314,62 +419,37 @@ function SegurancaTab() {
             <input
               id="new-password"
               type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Digite a nova senha"
               className="max-w-sm rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
           <button
-            type="button"
-            className="w-fit rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            type="submit"
+            disabled={loading}
+            className="w-fit rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            Atualizar Senha
+            {loading ? 'Salvando…' : 'Atualizar Senha'}
           </button>
-        </div>
+        </form>
       </SettingsSection>
 
       <SettingsSection title="Autenticação de Dois Fatores" description="Adicione uma camada extra de segurança">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between rounded-lg border border-border bg-surface/50 p-4">
           <div className="flex items-center gap-3">
             <Shield className="size-5 text-foreground-subtle" />
             <div>
               <p className="text-sm font-medium text-foreground">2FA via Aplicativo</p>
-              <p className="text-xs text-foreground-subtle">
-                {twoFactor ? 'Ativado - Proteção extra habilitada' : 'Desativado - Recomendamos ativar'}
-              </p>
+              <p className="text-xs text-foreground-subtle">Em breve.</p>
             </div>
           </div>
-          <ToggleSwitch enabled={twoFactor} onToggle={() => setTwoFactor(!twoFactor)} label="Autenticação de dois fatores" />
         </div>
       </SettingsSection>
 
       <SettingsSection title="Sessões Ativas" description="Gerencie os dispositivos conectados">
-        <div className="flex flex-col gap-3">
-          {[
-            { device: 'Chrome - macOS', location: 'São Paulo, BR', current: true },
-            { device: 'Safari - iPhone', location: 'São Paulo, BR', current: false },
-          ].map((session) => (
-            <div key={session.device} className="flex items-center justify-between rounded-lg border border-border p-3">
-              <div className="flex flex-col gap-0.5">
-                <p className="text-sm font-medium text-foreground">
-                  {session.device}
-                  {session.current && (
-                    <span className="ml-2 inline-flex items-center rounded-full bg-primary-glow px-2 py-0.5 text-[10px] font-bold text-success">
-                      Atual
-                    </span>
-                  )}
-                </p>
-                <p className="text-xs text-foreground-subtle">{session.location}</p>
-              </div>
-              {!session.current && (
-                <button
-                  type="button"
-                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Encerrar
-                </button>
-              )}
-            </div>
-          ))}
+        <div className="rounded-lg border border-border bg-surface/50 p-4">
+          <p className="text-sm text-foreground-subtle">Visualização e encerramento de sessões em breve.</p>
         </div>
       </SettingsSection>
     </div>
@@ -408,15 +488,21 @@ export function Configuracoes() {
         {activeTab === 'seguranca' && <SegurancaTab />}
       </div>
 
-      <div data-slot="settings-save" className="flex justify-end">
-        <button
-          type="button"
-          className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Save className="size-4" />
-          Salvar Alterações
-        </button>
-      </div>
+      {(activeTab === 'notificacoes' || activeTab === 'preferencias') && (
+        <div data-slot="settings-save" className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              saveSettings(loadStoredNotifications(), loadStoredPreferencias())
+              toast.success('Configurações salvas.')
+            }}
+            className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Save className="size-4" />
+            Salvar Alterações
+          </button>
+        </div>
+      )}
     </div>
   )
 }

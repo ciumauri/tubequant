@@ -20,6 +20,18 @@ class UserLogin(BaseModel):
     password: str
 
 
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def password_min_length(cls, v: str) -> str:
+        if len(v) < 6:
+            raise ValueError("A nova senha deve ter pelo menos 6 caracteres")
+        return v
+
+
 class UserResponse(BaseModel):
     id: str
     email: str

@@ -11,7 +11,7 @@ from app.core.auth import (
 )
 from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
-from app.schemas.user import UserCreate, UserLogin
+from app.schemas.user import UserCreate, UserLogin, PasswordChange
 
 
 class AuthService:
@@ -58,3 +58,20 @@ class AuthService:
 
     def get_user_by_id(self, user_id: UUID) -> User | None:
         return self.repository.get_by_id(user_id)
+
+    def change_password(self, user_id: UUID, data: PasswordChange) -> None:
+        user = self.repository.get_by_id(user_id)
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
+        if not user.password_hash:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Conta vinculada ao Google não possui senha. Use o login com Google.",
+            )
+        if not verify_password(data.current_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Senha atual incorreta",
+            )
+        user.password_hash = get_password_hash(data.new_password)
+        self.repository.update(user)

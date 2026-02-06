@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.user import UserCreate, UserLogin, UserResponse
+from app.schemas.user import UserCreate, UserLogin, UserResponse, PasswordChange
 from app.api.dependencies import get_current_user
 from app.services.auth_service import AuthService
 
@@ -26,3 +26,14 @@ def login(login_data: UserLogin, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)):
     return UserResponse(id=str(current_user.id), email=current_user.email, role=current_user.role.value)
+
+
+@router.patch("/me/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(
+    data: PasswordChange,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Altera a senha do usuário. Requer senha atual. Contas só Google não têm senha."""
+    service = AuthService(db)
+    service.change_password(current_user.id, data)
