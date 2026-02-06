@@ -1,0 +1,11 @@
+FROM node:20-alpine
+# Instala pnpm via npm para evitar Corepack baixar do registry no build (evita ECONNRESET)
+RUN corepack disable && npm install -g pnpm@10
+WORKDIR /app
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
+COPY apps/web/package.json ./apps/web/
+COPY tsconfig.json ./
+RUN pnpm install --frozen-lockfile
+COPY apps/web ./apps/web
+EXPOSE 3000
+CMD ["sh", "-c", "pnpm --filter web dev"]

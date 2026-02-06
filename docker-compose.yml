@@ -20,23 +20,23 @@ services:
     networks:
       - tubequant-network
 
-  backend:
+  api:
     build:
-      context: ./apps/backend
+      context: ./apps/api
       dockerfile: Dockerfile
-    container_name: tubequant-backend
+    container_name: tubequant-api
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://frontend:3000}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
     ports:
-      - "${BACKEND_PORT:-8001}:8000"
+      - "${API_PORT:-8001}:8000"
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
-      - ./apps/backend:/app
+      - ./apps/api:/app
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
@@ -48,18 +48,18 @@ services:
       retries: 3
       start_period: 10s
 
-  frontend:
+  web:
     build:
       context: .
-      dockerfile: ./apps/frontend/Dockerfile
-    container_name: tubequant-frontend
+      dockerfile: ./apps/web/Dockerfile
+    container_name: tubequant-web
     environment:
       - NODE_ENV=production
       - NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL:-http://localhost:8001}
     ports:
-      - "${FRONTEND_PORT:-3001}:3000"
+      - "${WEB_PORT:-3001}:3000"
     depends_on:
-      - backend
+      - api
     networks:
       - tubequant-network
     healthcheck:

@@ -3,14 +3,30 @@
 ## 1. OBJETIVO
 SaaS para monitoramento estratégico de YouTube. O sistema deve rastrear canais, calcular o VPH (Views Per Hour) em tempo real e identificar vídeos "outliers" (que performam acima da média do canal).
 
-## 2. STACK TECNOLÓGICA
-- **Backend:** FastAPI (Python 3.11+)
-- **Frontend:** Next.js 14 (App Router) + Shadcn/UI + Tailwind
-- **Task Queue:** Celery + Redis
-- **Database:** PostgreSQL (Digital Ocean Managed ou Docker)
-- **Infra:** Vercel (Frontend) + Digital Ocean Droplet 4GB (Backend/Workers/DB)
+## 2. ESTRUTURA DO MONOREPO (tubehunt-clone)
 
-## 3. DATA SCHEMA (SQLAlchemy/PostgreSQL)
+```
+tubequant/
+├── apps/
+│   ├── web/          # Next.js + Tailwind — Dashboard do usuário
+│   └── api/          # FastAPI — Endpoints de consulta e auth
+├── packages/
+│   ├── shared-types  # TypeScript interfaces (User, Channel, Video, etc.)
+│   └── database      # Documentação; modelos SQLAlchemy ficam em apps/api
+├── workers/
+│   ├── scrapers      # Coleta via YouTube Data API (futuro)
+│   └── analyzer      # Lógica VPH e detecção de outliers (futuro)
+└── docker-compose.yml
+```
+
+## 3. STACK TECNOLÓGICA
+- **API:** FastAPI (Python 3.11+)
+- **Web:** Next.js (App Router) + Tailwind
+- **Task Queue:** Celery + Redis (futuro)
+- **Database:** PostgreSQL (Docker / Digital Ocean)
+- **Infra:** Vercel (Web) + Digital Ocean (API / Workers / DB)
+
+## 4. DATA SCHEMA (SQLAlchemy/PostgreSQL)
 
 ### Table: channels
 - id: String (PK - YouTube Channel ID)
@@ -37,7 +53,7 @@ SaaS para monitoramento estratégico de YouTube. O sistema deve rastrear canais,
 - view_count: BigInt
 - collected_at: DateTime (Default: NOW)
 
-## 4. LÓGICA CORE (ENGINE)
+## 5. LÓGICA CORE (ENGINE)
 
 ### Cálculo de VPH:
 O worker deve buscar o `view_count` atual e comparar com o último registro em `metrics_history`.
@@ -46,18 +62,18 @@ Fórmula: `(Views_Atual - Views_Anterior) / Tempo_Decorrido_em_Horas`.
 ### Detecção de Outliers:
 Um vídeo é marcado como outlier se o seu `last_vph` for significativamente maior que a `avg_views_baseline` do canal dividida por 24h.
 
-## 5. REQUISITOS DE INFRA (Digital Ocean 4GB)
+## 6. REQUISITOS DE INFRA (Digital Ocean 4GB)
 - Configurar Docker Compose com: `api`, `worker`, `redis`, `db`.
 - Limitar memória do Worker (max 1.5GB) para não crashar o Droplet.
 - Implementar Batch Requests (50 IDs por vez) na API do YouTube para economizar cota.
 
-## 6. DIRETRIZES PARA O CURSOR AI
+## 7. DIRETRIZES PARA O CURSOR AI
 - Use Clean Architecture.
 - No Frontend, use Server Components por padrão.
 - No Backend, use Pydantic para validação de esquemas.
 - Implemente autenticação JWT para o SaaS.
 
-## 7. PADRÕES DE FRONTEND (DESIGN SYSTEM)
+## 8. PADRÕES DE FRONTEND (DESIGN SYSTEM)
 
 ### Stack & Regras de Implementação
 - **React 19:** Não usar `forwardRef`. Sempre usar `Named Exports`.

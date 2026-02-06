@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.database import Base
 
 # Importar modelos para o autogenerate detectar
-from app.models import User  # noqa: F401
+from app.models import User, Channel, Video, MetricsHistory  # noqa: F401
 
 config = context.config
 

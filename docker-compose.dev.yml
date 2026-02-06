@@ -2,32 +2,32 @@
 version: '3.8'
 
 services:
-  backend:
+  api:
     build:
-      context: ./apps/backend
+      context: ./apps/api
       dockerfile: Dockerfile
     volumes:
-      - ./apps/backend:/app
+      - ./apps/api:/app
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
     environment:
       - DEBUG=true
 
-  frontend:
+  web:
     build:
       context: .
-      dockerfile: ./apps/frontend/Dockerfile.dev
+      dockerfile: ./apps/web/Dockerfile.dev
     environment:
       - NODE_ENV=development
       - NEXT_PUBLIC_SERVER_URL=http://localhost:8001
     volumes:
-      - ./apps/frontend:/app/apps/frontend
+      - ./apps/web:/app/apps/web
       - ./package.json:/app/package.json
       - ./pnpm-workspace.yaml:/app/pnpm-workspace.yaml
       - ./tsconfig.json:/app/tsconfig.json
       - /app/node_modules
-      - /app/apps/frontend/node_modules
-      - /app/apps/frontend/.next
-    command: sh -c "cd /app && pnpm --filter frontend dev"
+      - /app/apps/web/node_modules
+      - /app/apps/web/.next
+    command: sh -c "cd /app && pnpm --filter web dev"
     ports:
       - "3001:3000"

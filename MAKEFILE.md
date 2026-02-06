@@ -49,8 +49,8 @@ make help              # Lista todos os comandos
 make build             # Builda todas as imagens do zero
 make clean             # Remove containers, volumes e imagens
 make logs              # Mostra logs de todos os serviços
-make shell-frontend    # Abre shell no container do frontend
-make shell-backend     # Abre shell no container do backend
+make shell-web         # Abre shell no container do web
+make shell-api         # Abre shell no container do api
 make migrate           # Executa migrações do banco de dados
 make makemigrations    # Cria nova migração (exige NAME='descrição')
 ```
@@ -81,7 +81,7 @@ docker-compose ps
 make prod-down
 ```
 
-### Migrações (quando o backend tiver Alembic configurado)
+### Migrações (API com Alembic)
 ```bash
 # Executar migrações pendentes
 make migrate
@@ -95,7 +95,7 @@ make makemigrations NAME="adiciona tabela channels"
 **Desenvolvimento:**
 - Hot-reload ativado (mudanças refletem automaticamente)
 - Volumes montados para código local
-- Debug ativado no backend
+- Debug ativado na API
 - Build mais rápido
 
 **Produção:**
