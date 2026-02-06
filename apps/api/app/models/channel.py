@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Date, DateTime, Float, BigInteger, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Column, Date, DateTime, Float, BigInteger, ForeignKey, String, UniqueConstraint, Integer
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -37,7 +37,7 @@ class ChannelMetricsSnapshot(Base):
     """Snapshot diário de métricas do canal para crescimento semanal e histórico."""
     __tablename__ = "channel_metrics_snapshots"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     channel_id = Column(String, ForeignKey("channels.id", ondelete="CASCADE"), nullable=False, index=True)
     snapshot_date = Column(Date, nullable=False)  # Um registro por canal por dia
     view_count = Column(BigInteger, nullable=False, default=0)

@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # CORS (frontend pode rodar em 3000 ou 3001)
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
+    # Token para endpoints de jobs agendados (cron, etc)
+    jobs_token: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

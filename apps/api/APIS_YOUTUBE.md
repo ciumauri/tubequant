@@ -21,8 +21,8 @@ Referência das três APIs do Google usadas para dados do YouTube:
 - **Autenticação:** OAuth 2.0 (usuário dono do canal). O login com Google já solicita os escopos necessários.
 - **Escopos usados no TubeQuant:** `youtube.readonly` (canal do usuário) + `yt-analytics.readonly` (relatórios).
 - **Base URL:** `https://youtubeanalytics.googleapis.com/v2`
-- **Endpoints:** `GET /api/channels/analytics/me`, `GET /api/channels/me/youtube-channel`.
 - **Doc:** [Referência – YouTube Analytics API](https://developers.google.com/youtube/analytics/reference?hl=pt-br)
+- **Nota:** Endpoints de analytics do canal do usuário foram removidos (funcionalidade focada em múltiplos canais rastreados).
 
 ---
 

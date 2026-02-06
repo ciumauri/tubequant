@@ -45,7 +45,9 @@ def estimate_earnings(
     """
     if view_count is None or view_count <= 0:
         return None
-    if monthly_views is not None and monthly_views > 0:
+    if monthly_views is not None:
+        if monthly_views <= 0:
+            return None
         views_30d = monthly_views
     else:
         views_30d = view_count // 12  # aproximação: total/12 meses

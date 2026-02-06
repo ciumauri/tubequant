@@ -84,3 +84,31 @@ class ChannelService:
     def get_growth_7d(self, channel_id: str) -> tuple[int, int] | None:
         """Retorna (views_gained_7d, subscribers_gained_7d) ou None."""
         return self.snapshot_repo.get_growth_7d(channel_id)
+
+    def update_all_snapshots(self) -> dict[str, int]:
+        """
+        Atualiza snapshots do dia para todos os canais rastreados.
+        Retorna dict com {'updated': count, 'failed': count, 'errors': [list]}.
+        """
+        channels = self.repo.list_all()
+        updated = 0
+        failed = 0
+        errors = []
+        for channel in channels:
+            try:
+                details = fetch_channel_details(channel.id)
+                vc = details.get("view_count") or 0
+                sc = details.get("sub_count") or 0
+                vc_count = details.get("video_count")
+                # Atualiza também os dados do canal
+                channel.view_count = details.get("view_count")
+                channel.sub_count = details.get("sub_count", 0)
+                channel.video_count = vc_count
+                self.repo.update(channel)
+                # Salva snapshot
+                self._save_snapshot(channel.id, vc, sc, vc_count)
+                updated += 1
+            except Exception as e:
+                failed += 1
+                errors.append(f"{channel.id}: {str(e)}")
+        return {"updated": updated, "failed": failed, "errors": errors}

@@ -21,6 +21,11 @@ class ChannelRepository:
         stmt = select(Channel).where(Channel.user_id == user_id).order_by(Channel.last_updated.desc().nullslast())
         return list(self.db.scalars(stmt).all())
 
+    def list_all(self):
+        """Lista todos os canais rastreados (para jobs agendados)."""
+        stmt = select(Channel)
+        return list(self.db.scalars(stmt).all())
+
     def create(self, channel: Channel) -> Channel:
         self.db.add(channel)
         self.db.commit()

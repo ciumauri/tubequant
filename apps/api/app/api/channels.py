@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
 
 from app.api.dependencies import get_current_user
 from app.models.channel import Channel
@@ -6,8 +6,8 @@ from app.models.user import User
 from app.schemas.channel import ChannelCreate, ChannelResponse
 from app.services.channel_service import ChannelService
 from app.services.earnings_estimator import estimate_earnings
-from app.services.youtube_analytics_service import get_channel_analytics_summary, get_my_youtube_channel_id, get_valid_google_token
 from app.core.database import get_db
+from app.core.config import settings
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
@@ -76,32 +76,24 @@ def refresh_channel(
     return _channel_to_response(service, channel)
 
 
-@router.get("/analytics/me")
-def get_my_channel_analytics(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-    last_days: int = Query(30, ge=1, le=365),
-):
-    """
-    Analytics do canal do usuário (YouTube Analytics API).
-    Requer login com Google com escopos YouTube. Retorna views totais, views (7 dias),
-    inscritos ganhos e série por dia para gráficos.
-    """
-    return get_channel_analytics_summary(current_user, db, last_days=last_days)
-
-
-@router.get("/me/youtube-channel")
-def get_my_youtube_channel(
-    current_user: User = Depends(get_current_user),
+@router.post("/jobs/update-snapshots", status_code=status.HTTP_200_OK)
+def update_all_snapshots_job(
+    x_jobs_token: str = Header(..., alias="X-Jobs-Token"),
     db: Session = Depends(get_db),
 ):
-    """Retorna o channel ID do YouTube vinculado à conta Google do usuário (se houver)."""
-    try:
-        token = get_valid_google_token(current_user, db)
-    except HTTPException:
-        return {"channelId": None, "connected": False}
-    channel_id = get_my_youtube_channel_id(token)
-    return {"channelId": channel_id, "connected": channel_id is not None}
+    """
+    Endpoint para job agendado atualizar snapshots de todos os canais.
+    Protegido por token (configure JOBS_TOKEN no .env).
+    Pode ser chamado via cron: curl -H "X-Jobs-Token: <token>" http://api:8000/api/channels/jobs/update-snapshots
+    """
+    if not settings.jobs_token or settings.jobs_token != x_jobs_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido",
+        )
+    service = ChannelService(db)
+    result = service.update_all_snapshots()
+    return result
 
 
 @router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
