@@ -25,6 +25,8 @@ services:
       context: ./apps/api
       dockerfile: Dockerfile
     container_name: tubequant-api
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}

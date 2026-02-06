@@ -6,9 +6,10 @@ Referência das três APIs do Google usadas para dados do YouTube:
 
 ## 1. YouTube Data API v3
 
-- **Uso:** canais, vídeos, playlists, busca, metadados.
+- **Uso:** canais, vídeos, playlists, busca, metadados (ex.: resolução de handle @nome → channel ID).
 - **Autenticação:** API Key.
-- **Config:** `YOUTUBE_API_KEY` no `.env`.
+- **Config:** `YOUTUBE_API_KEY` no `.env` (mesmo projeto onde a API foi habilitada).
+- **Habilitar a API:** no [Google Cloud Console](https://console.cloud.google.com/) → **APIs e Serviços** → **Biblioteca** → pesquise **"YouTube Data API v3"** → **Ativar**. Link direto: [youtube.googleapis.com](https://console.cloud.google.com/apis/library/youtube.googleapis.com). Se a API não estiver ativa, chamadas como `channels.list` retornam erro "blocked".
 - **Quota:** 10.000 unidades/dia (cota padrão).
 - **Doc:** [YouTube Data API v3](https://developers.google.com/youtube/v3)
 

@@ -1,6 +1,7 @@
 """
 TubeQuant API - Monitoramento estratégico de YouTube (VPH e outliers).
 """
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -34,4 +35,8 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    """Status da API e se variáveis sensíveis estão configuradas (sem expor valores)."""
+    return {
+        "status": "ok",
+        "youtube_api_key_configured": bool((settings.youtube_api_key or "").strip()),
+    }

@@ -1,65 +1,185 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   Search,
   Plus,
   ArrowUpRight,
-  ArrowDownRight,
   ExternalLink,
-  MoreHorizontal,
   Users,
   Eye,
   Star,
+  X,
+  Loader2,
+  Trash2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Sparkline } from './sparkline'
+import { listChannels, addChannel, removeChannel, parseChannelId, type Channel } from '@/lib/api/channels'
+import { toast } from '@/lib/utils/toast'
 
-interface TrackedChannel {
-  id: string
-  name: string
-  handle: string
-  avatar: string
-  subscribers: string
-  totalVideos: number
-  avgVph: number
-  vphChange: number
-  weeklyViews: string
-  weeklyViewsChange: number
-  lastUpload: string
-  trend: number[]
-  status: 'active' | 'inactive' | 'growing'
-}
+const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
-const mockChannels: TrackedChannel[] = [
-  { id: '1', name: 'Tech Insider BR', handle: '@techinsiderbr', avatar: 'TI', subscribers: '1.2M', totalVideos: 847, avgVph: 9200, vphChange: 15.3, weeklyViews: '2.4M', weeklyViewsChange: 22.1, lastUpload: '2h atrás', trend: [6200, 7100, 7800, 8200, 8600, 8900, 9100, 9200], status: 'growing' },
-  { id: '2', name: 'Finanças Pro', handle: '@financaspro', avatar: 'FP', subscribers: '890K', totalVideos: 523, avgVph: 6800, vphChange: 8.7, weeklyViews: '1.8M', weeklyViewsChange: 12.4, lastUpload: '6h atrás', trend: [5400, 5800, 6000, 6200, 6400, 6600, 6700, 6800], status: 'active' },
-  { id: '3', name: 'Dev Samurai', handle: '@devsamurai', avatar: 'DS', subscribers: '450K', totalVideos: 312, avgVph: 5100, vphChange: -2.4, weeklyViews: '780K', weeklyViewsChange: -5.1, lastUpload: '1d atrás', trend: [5600, 5500, 5400, 5300, 5200, 5150, 5120, 5100], status: 'inactive' },
-  { id: '4', name: 'Corpo em Forma', handle: '@corpoemforma', avatar: 'CF', subscribers: '2.1M', totalVideos: 1240, avgVph: 7400, vphChange: 28.6, weeklyViews: '3.2M', weeklyViewsChange: 31.2, lastUpload: '4h atrás', trend: [4200, 4800, 5400, 5900, 6400, 6800, 7100, 7400], status: 'growing' },
-  { id: '5', name: 'GameZone BR', handle: '@gamezonebr', avatar: 'GZ', subscribers: '670K', totalVideos: 891, avgVph: 4200, vphChange: 3.1, weeklyViews: '950K', weeklyViewsChange: 1.8, lastUpload: '12h atrás', trend: [3900, 4000, 4050, 4100, 4100, 4150, 4180, 4200], status: 'active' },
-  { id: '6', name: 'Grow Tube', handle: '@growtube', avatar: 'GT', subscribers: '340K', totalVideos: 198, avgVph: 3600, vphChange: 42.5, weeklyViews: '520K', weeklyViewsChange: 38.9, lastUpload: '8h atrás', trend: [1200, 1600, 2100, 2500, 2900, 3200, 3400, 3600], status: 'growing' },
-]
-
-const statusConfig: Record<
-  'active' | 'inactive' | 'growing',
-  { label: string; className: string }
-> = {
-  active: { label: 'Ativo', className: 'text-info bg-info/10' },
-  inactive: { label: 'Inativo', className: 'text-foreground-subtle bg-surface-overlay' },
-  growing: { label: 'Crescendo', className: 'text-success bg-primary-glow' },
+function formatSubCount(n: number | null): string {
+  if (n == null) return '—'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return n.toLocaleString('pt-BR')
 }
 
 export function RastreadorCanais() {
+  const [channels, setChannels] = useState<Channel[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [addInput, setAddInput] = useState('')
+  const [addLoading, setAddLoading] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
 
-  const filteredChannels = mockChannels.filter(
+  const fetchChannels = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await listChannels()
+      setChannels(data)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao carregar canais'
+      setError(msg)
+      toast.error('Erro ao carregar canais', { description: msg })
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchChannels()
+  }, [fetchChannels])
+
+  const filteredChannels = channels.filter(
     (ch) =>
-      ch.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ch.handle.toLowerCase().includes(searchQuery.toLowerCase())
+      (ch.title ?? ch.id).toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (ch.custom_url ?? ch.id).toLowerCase().includes(searchQuery.toLowerCase())
   )
+
+  const avgBaseline =
+    channels.length > 0
+      ? channels.reduce((acc, ch) => acc + (ch.avg_views_baseline ?? 0), 0) / channels.length
+      : 0
+
+  const handleAddChannel = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const channelId = parseChannelId(addInput)
+    if (!channelId) {
+      setAddError('Informe o ID do canal (ex: UC...) ou a URL do canal no YouTube.')
+      return
+    }
+    setAddError(null)
+    setAddLoading(true)
+    try {
+      await addChannel(channelId)
+      toast.success('Canal adicionado', { description: 'O canal foi adicionado ao rastreamento.' })
+      setModalOpen(false)
+      setAddInput('')
+      fetchChannels()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao adicionar canal'
+      setAddError(msg)
+      toast.error('Erro ao adicionar canal', { description: msg })
+    } finally {
+      setAddLoading(false)
+    }
+  }
+
+  const handleRemove = async (channelId: string) => {
+    if (!confirm('Remover este canal do rastreamento?')) return
+    setRemovingId(channelId)
+    try {
+      await removeChannel(channelId)
+      toast.success('Canal removido')
+      fetchChannels()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao remover'
+      toast.error('Erro ao remover canal', { description: msg })
+    } finally {
+      setRemovingId(null)
+    }
+  }
 
   return (
     <div data-slot="rastreador-canais-page" className="flex flex-col gap-6">
+      {/* Modal Adicionar Canal */}
+      {modalOpen && (
+        <div
+          data-slot="modal-overlay"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => !addLoading && setModalOpen(false)}
+          onKeyDown={(e) => e.key === 'Escape' && !addLoading && setModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-title"
+        >
+          <div
+            data-slot="modal-content"
+            className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="modal-title" className="text-lg font-semibold text-foreground">
+                Adicionar canal
+              </h2>
+              <button
+                type="button"
+                onClick={() => !addLoading && setModalOpen(false)}
+                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
+                aria-label="Fechar"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-foreground-subtle">
+              Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube.
+            </p>
+            <form onSubmit={handleAddChannel} className="mt-4 flex flex-col gap-3">
+              <input
+                type="text"
+                value={addInput}
+                onChange={(e) => {
+                  setAddInput(e.target.value)
+                  setAddError(null)
+                }}
+                placeholder="UC... ou https://www.youtube.com/channel/UC..."
+                className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                disabled={addLoading}
+                autoFocus
+              />
+              {addError && (
+                <p className="text-sm text-destructive" role="alert">
+                  {addError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => !addLoading && setModalOpen(false)}
+                  className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={addLoading}
+                  className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {addLoading ? <Loader2 className="size-4 animate-spin" /> : null}
+                  Adicionar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <div data-slot="tracker-stats" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
           data-slot="tracker-stat"
@@ -70,7 +190,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Canais Rastreados</p>
-            <p className="text-2xl font-bold text-foreground">6</p>
+            <p className="text-2xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
           </div>
         </div>
         <div
@@ -82,7 +202,9 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">VPH Médio Geral</p>
-            <p className="text-2xl font-bold text-foreground">6.050</p>
+            <p className="text-2xl font-bold text-foreground">
+              {loading ? '—' : avgBaseline > 0 ? Math.round(avgBaseline).toLocaleString('pt-BR') : '—'}
+            </p>
           </div>
         </div>
         <div
@@ -94,7 +216,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Views Semanais</p>
-            <p className="text-2xl font-bold text-foreground">9.7M</p>
+            <p className="text-2xl font-bold text-foreground">—</p>
           </div>
         </div>
         <div
@@ -106,7 +228,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Em Crescimento</p>
-            <p className="text-2xl font-bold text-foreground">3</p>
+            <p className="text-2xl font-bold text-foreground">—</p>
           </div>
         </div>
       </div>
@@ -124,6 +246,7 @@ export function RastreadorCanais() {
         </div>
         <button
           type="button"
+          onClick={() => setModalOpen(true)}
           className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="size-4" />
@@ -132,130 +255,123 @@ export function RastreadorCanais() {
       </div>
 
       <div data-slot="channel-table" className="overflow-hidden rounded-xl border border-border bg-surface-raised">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px]">
-            <thead>
-              <tr className="border-b border-border">
-                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Canal</th>
-                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Status</th>
-                <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Inscritos</th>
-                <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">VPH Médio</th>
-                <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Views / Semana</th>
-                <th className="px-5 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Tendência</th>
-                <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredChannels.map((channel, idx) => (
-                <tr
-                  key={channel.id}
-                  data-slot="channel-row"
-                  className={cn(
-                    'group transition-colors hover:bg-accent/50',
-                    idx !== filteredChannels.length - 1 && 'border-b border-border'
-                  )}
-                >
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-overlay text-xs font-bold text-foreground">
-                        {channel.avatar}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">{channel.name}</p>
-                        <p className="text-[11px] text-foreground-subtle">{channel.handle}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider',
-                        statusConfig[channel.status].className
-                      )}
-                    >
-                      {statusConfig[channel.status].label}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <span className="text-sm font-medium tabular-nums text-foreground">{channel.subscribers}</span>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <div className="flex flex-col items-end gap-0.5">
-                      <span className="text-sm font-bold tabular-nums text-foreground">
-                        {channel.avgVph.toLocaleString('pt-BR')}
-                      </span>
-                      <span
-                        className={cn(
-                          'flex items-center gap-0.5 text-[11px] font-semibold',
-                          channel.vphChange >= 0 ? 'text-success' : 'text-destructive'
-                        )}
-                      >
-                        {channel.vphChange >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-                        {channel.vphChange >= 0 ? '+' : ''}
-                        {channel.vphChange}%
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <div className="flex flex-col items-end gap-0.5">
-                      <span className="text-sm font-medium tabular-nums text-foreground">{channel.weeklyViews}</span>
-                      <span
-                        className={cn(
-                          'flex items-center gap-0.5 text-[11px] font-semibold',
-                          channel.weeklyViewsChange >= 0 ? 'text-success' : 'text-destructive'
-                        )}
-                      >
-                        {channel.weeklyViewsChange >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-                        {channel.weeklyViewsChange >= 0 ? '+' : ''}
-                        {channel.weeklyViewsChange}%
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex justify-center">
-                      <Sparkline
-                        data={channel.trend}
-                        width={80}
-                        height={28}
-                        color={channel.vphChange >= 0 ? 'var(--success)' : 'var(--destructive)'}
-                      />
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        aria-label={`Ver canal ${channel.name}`}
-                        className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Eye className="size-4" />
-                      </button>
-                      <a
-                        href="#"
-                        aria-label={`Abrir ${channel.name} no YouTube`}
-                        className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <ExternalLink className="size-4" />
-                      </a>
-                      <button
-                        type="button"
-                        aria-label={`Mais opções para ${channel.name}`}
-                        className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </button>
-                    </div>
-                  </td>
+        {error && (
+          <div className="border-b border-border bg-destructive/10 px-5 py-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        {loading ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-16">
+            <Loader2 className="size-8 animate-spin text-brand" />
+            <p className="text-sm text-foreground-subtle">Carregando canais...</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[700px]">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Canal</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Inscritos</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">VPH base</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ações</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {filteredChannels.map((channel, idx) => (
+                  <tr
+                    key={channel.id}
+                    data-slot="channel-row"
+                    className={cn(
+                      'group transition-colors hover:bg-accent/50',
+                      idx !== filteredChannels.length - 1 && 'border-b border-border'
+                    )}
+                  >
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3">
+                        {channel.thumbnail_url ? (
+                          <img
+                            src={channel.thumbnail_url}
+                            alt=""
+                            className="size-10 shrink-0 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-overlay text-xs font-bold text-foreground">
+                            {(channel.title ?? channel.id).slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground truncate max-w-[200px]">
+                            {channel.title || channel.id}
+                          </p>
+                          <p className="text-[11px] text-foreground-subtle">
+                            {channel.custom_url || channel.id}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <span className="text-sm font-medium tabular-nums text-foreground">
+                        {formatSubCount(channel.sub_count)}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <span className="text-sm font-medium tabular-nums text-foreground">
+                        {channel.avg_views_baseline != null
+                          ? Math.round(channel.avg_views_baseline).toLocaleString('pt-BR')
+                          : '—'}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center justify-end gap-1">
+                        <a
+                          href={`${YOUTUBE_CHANNEL_URL}${channel.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label={`Abrir canal no YouTube`}
+                        >
+                          <ExternalLink className="size-4" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(channel.id)}
+                          disabled={removingId === channel.id}
+                          className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                          aria-label="Remover canal"
+                        >
+                          {removingId === channel.id ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-4" />
+                          )}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-        {filteredChannels.length === 0 && (
+        {!loading && !error && filteredChannels.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-12">
             <Users className="size-8 text-foreground-subtle" />
-            <p className="text-sm text-foreground-subtle">Nenhum canal encontrado</p>
+            <p className="text-sm text-foreground-subtle">
+              {channels.length === 0
+                ? 'Nenhum canal rastreado. Adicione um canal para começar.'
+                : 'Nenhum canal encontrado na busca.'}
+            </p>
+            {channels.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="mt-2 flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+              >
+                <Plus className="size-4" />
+                Adicionar Canal
+              </button>
+            )}
           </div>
         )}
       </div>

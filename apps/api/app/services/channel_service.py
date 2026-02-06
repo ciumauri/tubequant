@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.channel import Channel
 from app.repositories.channel_repository import ChannelRepository
 from app.schemas.channel import ChannelCreate
+from app.services.youtube_resolve import is_channel_id, resolve_handle_to_channel_id
 
 
 class ChannelService:
@@ -13,13 +14,16 @@ class ChannelService:
         self.repo = ChannelRepository(db)
 
     def add_channel(self, user_id: UUID, data: ChannelCreate) -> Channel:
-        existing = self.repo.get_by_id_and_user(data.channel_id, user_id)
+        channel_id = data.channel_id.strip()
+        if not is_channel_id(channel_id):
+            channel_id = resolve_handle_to_channel_id(channel_id)
+        existing = self.repo.get_by_id_and_user(channel_id, user_id)
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Você já está rastreando este canal",
             )
-        channel = Channel(id=data.channel_id, user_id=user_id)
+        channel = Channel(id=channel_id, user_id=user_id)
         return self.repo.create(channel)
 
     def list_my_channels(self, user_id: UUID):
