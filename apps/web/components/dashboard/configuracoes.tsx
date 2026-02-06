@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { useState } from 'react'
+import { useAuth } from '@/lib/contexts/auth-context'
 import {
   User,
   Bell,
@@ -74,38 +75,37 @@ function SettingsSection({ title, description, children }: SettingsSectionProps)
   )
 }
 
+function getInitials(email: string | null): string {
+  if (!email) return '?'
+  const parts = email.split('@')[0] || ''
+  const words = parts.replace(/[^a-z0-9]/gi, ' ').split(/\s+/).filter(Boolean)
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase()
+  if (parts.length >= 2) return parts.slice(0, 2).toUpperCase()
+  return parts[0]?.toUpperCase() ?? '?'
+}
+
 function PerfilTab() {
+  const { user } = useAuth()
+  const displayEmail = user?.email ?? ''
+  const displayRole = user?.role ?? 'USER'
+
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSection title="Informações Pessoais" description="Atualize seus dados do perfil">
+      <SettingsSection title="Informações Pessoais" description="Seus dados do perfil">
         <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground">
-            JD
+          <div
+            data-slot="avatar"
+            className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground"
+          >
+            {getInitials(user?.email ?? null)}
           </div>
           <div className="flex flex-col gap-1">
-            <p className="text-sm font-semibold text-foreground">João da Silva</p>
-            <p className="text-xs text-foreground-subtle">Plano Pro - Ativo</p>
-            <button
-              type="button"
-              className="mt-1 text-xs font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Alterar foto
-            </button>
+            <p className="text-sm font-semibold text-foreground">{displayEmail || '—'}</p>
+            <p className="text-xs text-foreground-subtle capitalize">{displayRole}</p>
           </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="name" className="text-xs font-medium text-foreground-subtle">
-              Nome
-            </label>
-            <input
-              id="name"
-              type="text"
-              defaultValue="João da Silva"
-              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            />
-          </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="email" className="text-xs font-medium text-foreground-subtle">
               Email
@@ -113,25 +113,20 @@ function PerfilTab() {
             <input
               id="email"
               type="email"
-              defaultValue="joao@email.com"
-              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              value={displayEmail}
+              readOnly
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring read-only:cursor-default read-only:opacity-80"
             />
           </div>
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Plano Atual" description="Gerencie sua assinatura">
+      <SettingsSection title="Plano Atual" description="Assinaturas em breve">
         <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
           <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-bold text-foreground">TubeQuant Pro</span>
-            <span className="text-xs text-foreground-subtle">R$ 97/mês - Renova em 15 Mar 2026</span>
+            <span className="text-sm font-bold text-foreground">Plano gratuito</span>
+            <span className="text-xs text-foreground-subtle">Assinaturas e planos pagos serão lançados em breve.</span>
           </div>
-          <button
-            type="button"
-            className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Gerenciar
-          </button>
         </div>
       </SettingsSection>
     </div>
