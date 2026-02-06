@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # Redis (opcional: cache 24h de detalhes de canal para reduzir cota da YouTube API)
   # redis:
@@ -78,6 +76,70 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  # Workers: scraper (coleta vídeos + métricas) e analyzer (VPH + outliers).
+  # Usa a mesma imagem da API; monta o repo para acessar workers/ e apps/api.
+  # Requer DATABASE_URL e YOUTUBE_API_KEY no .env. Roda a cada 2h (scraper → analyzer).
+  workers:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-workers
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: >
+      sh -c "
+        echo 'Workers: aguardando 90s para API e DB estabilizarem...'
+        sleep 90
+        while true; do
+          echo '--- Scraper ---'
+          PYTHONPATH=/workspace/apps/api python workers/scrapers/run.py || true
+          echo '--- Analyzer ---'
+          PYTHONPATH=/workspace/apps/api python workers/analyzer/run.py || true
+          echo 'Próxima execução em 2h.'
+          sleep 7200
+        done
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+
+  # Job opcional: atualiza snapshots de canais uma vez por dia (2h da manhã, aproximadamente).
+  # Requer JOBS_TOKEN no .env. Para desativar: docker-compose up -d postgres api web (sem snapshots-job).
+  snapshots-job:
+    image: curlimages/curl:latest
+    container_name: tubequant-snapshots-job
+    env_file:
+      - .env
+    environment:
+      - API_URL=http://api:8000
+      - JOBS_TOKEN=${JOBS_TOKEN}
+    depends_on:
+      api:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Snapshots job: aguardando 60s para API estabilizar..."
+        sleep 60
+        while true; do
+          echo "Executando update-snapshots..."
+          curl -sf -X POST -H "X-Jobs-Token: $${JOBS_TOKEN}" "$${API_URL}/api/channels/jobs/update-snapshots" || true
+          echo "Próxima execução em 24h."
+          sleep 86400
+        done
+    networks:
+      - tubequant-network
+    restart: unless-stopped
 
 volumes:
   postgres_data:

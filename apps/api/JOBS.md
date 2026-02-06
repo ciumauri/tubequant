@@ -34,23 +34,17 @@ Adicione ao crontab do host ou use um container separado:
 0 2 * * * curl -X POST -H "X-Jobs-Token: seu-token-secreto-aqui" http://tubequant-api:8000/api/channels/jobs/update-snapshots
 ```
 
-#### Via docker-compose (healthcheck ou script)
-Você pode criar um serviço separado no `docker-compose.yml`:
+#### Via docker-compose (serviço incluído)
+O `docker-compose.yml` inclui o serviço opcional `snapshots-job`, que executa a atualização a cada 24h. Com `JOBS_TOKEN` no `.env`:
 
-```yaml
-snapshots-job:
-  image: curlimages/curl:latest
-  depends_on:
-    - api
-  command: >
-    sh -c "
-    while true; do
-      sleep 86400
-      curl -X POST -H 'X-Jobs-Token: ${JOBS_TOKEN}' http://api:8000/api/channels/jobs/update-snapshots
-    done
-    "
-  networks:
-    - tubequant-network
+```bash
+docker-compose up -d
+```
+
+Para subir **sem** o job (e usar cron ou script manual):
+
+```bash
+docker-compose up -d postgres api web
 ```
 
 ### Resposta

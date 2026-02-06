@@ -1,20 +1,20 @@
 'use client'
 
+import { useState, useEffect } from 'react'
 import type { ElementType } from 'react'
-import { Video, TrendingUp, Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { Video, TrendingUp, Flame, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { getDashboardSummary, type DashboardSummary as SummaryType } from '@/lib/api/dashboard'
 
 interface SummaryCardProps {
   title: string
   value: string
-  change: number
   icon: ElementType
   accentColor: string
   accentBg: string
 }
 
-function SummaryCard({ title, value, change, icon: Icon, accentColor, accentBg }: SummaryCardProps) {
-  const isPositive = change >= 0
+function SummaryCard({ title, value, icon: Icon, accentColor, accentBg }: SummaryCardProps) {
   return (
     <div
       data-slot="summary-card"
@@ -36,43 +36,73 @@ function SummaryCard({ title, value, change, icon: Icon, accentColor, accentBg }
           <Icon className={cn('size-5', accentColor)} />
         </div>
       </div>
-      <div data-slot="summary-card-change" className="mt-3 flex items-center gap-1.5">
-        {isPositive ? (
-          <ArrowUpRight className="size-3.5 text-success" />
-        ) : (
-          <ArrowDownRight className="size-3.5 text-destructive" />
-        )}
-        <span className={cn('text-xs font-semibold', isPositive ? 'text-success' : 'text-destructive')}>
-          {isPositive ? '+' : ''}{change}%
-        </span>
-        <span className="text-xs text-foreground-subtle">vs. ontem</span>
-      </div>
     </div>
   )
 }
 
+function formatNumber(n: number | null): string {
+  if (n == null) return '—'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return n.toLocaleString('pt-BR')
+}
+
 export function SummaryCards() {
+  const [summary, setSummary] = useState<SummaryType | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    getDashboardSummary()
+      .then(setSummary)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar'))
+      .finally(() => setLoading(false))
+  }, [])
+
+  if (loading) {
+    return (
+      <div data-slot="summary-cards" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            data-slot="summary-card"
+            className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          >
+            <Loader2 className="size-6 animate-spin text-foreground-subtle" />
+            <span className="text-sm text-foreground-subtle">Carregando...</span>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div data-slot="summary-cards" className="rounded-xl border border-border bg-surface-raised p-5">
+        <p className="text-sm text-foreground-subtle">{error}</p>
+      </div>
+    )
+  }
+
+  const s = summary!
   const cards: SummaryCardProps[] = [
     {
       title: 'Vídeos Monitorados',
-      value: '12.847',
-      change: 4.3,
+      value: formatNumber(s.total_videos),
       icon: Video,
       accentColor: 'text-info',
       accentBg: 'bg-info/10',
     },
     {
       title: 'Média VPH da Rede',
-      value: '3.241',
-      change: 12.7,
+      value: s.avg_vph != null ? formatNumber(Math.round(s.avg_vph)) : '—',
       icon: TrendingUp,
       accentColor: 'text-success',
       accentBg: 'bg-primary-glow',
     },
     {
-      title: 'Outliers Detectados Hoje',
-      value: '38',
-      change: -2.1,
+      title: 'Outliers Detectados',
+      value: formatNumber(s.total_outliers),
       icon: Flame,
       accentColor: 'text-warning',
       accentBg: 'bg-warning/10',

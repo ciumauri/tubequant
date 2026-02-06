@@ -1,0 +1,27 @@
+"""Schemas do dashboard (resumo e outliers)."""
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class DashboardSummary(BaseModel):
+    """Resumo agregado do dashboard do usuário."""
+    total_videos: int = 0
+    avg_vph: float | None = None
+    total_outliers: int = 0
+    total_channels: int = 0
+
+
+class OutlierVideoItem(BaseModel):
+    """Item de vídeo outlier para a tabela do dashboard."""
+    id: str
+    title: str | None
+    channel_id: str
+    channel_title: str | None
+    last_vph: float | None
+    total_views: int | None
+    thumbnail_url: str | None
+    published_at: datetime | None
+
+    class Config:
+        from_attributes = True
