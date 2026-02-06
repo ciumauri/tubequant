@@ -148,6 +148,58 @@ export async function changePassword(data: ChangePasswordData): Promise<void> {
   }
 }
 
+export async function exportUserData(): Promise<Record<string, unknown>> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Faça login para exportar dados');
+
+  const response = await fetch(`${getApiBaseUrl()}/api/auth/me/export`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    let errorMessage = 'Não foi possível exportar os dados';
+    try {
+      const error = await response.json();
+      errorMessage = typeof error.detail === 'string' ? error.detail : errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    throw new Error(errorMessage);
+  }
+
+  return response.json();
+}
+
+export interface DeleteAccountData {
+  password?: string;
+  confirm: boolean;
+}
+
+export async function deleteAccount(data: DeleteAccountData): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Faça login para excluir a conta');
+
+  const response = await fetch(`${getApiBaseUrl()}/api/auth/me`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    let errorMessage = 'Não foi possível excluir a conta';
+    try {
+      const error = await response.json();
+      errorMessage = typeof error.detail === 'string' ? error.detail : errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    throw new Error(errorMessage);
+  }
+}
+
 export async function getGoogleAuthorizationUrl(): Promise<string> {
   const response = await fetch(`${getApiBaseUrl()}/api/auth/google/authorization-url`);
   if (!response.ok) throw new Error('Não foi possível obter a URL de autorização do Google');

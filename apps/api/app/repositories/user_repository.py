@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -28,3 +29,8 @@ class UserRepository:
         self.db.commit()
         self.db.refresh(user)
         return user
+
+    def soft_delete(self, user: User) -> None:
+        """Soft delete: marca deleted_at para que o usuário não possa mais fazer login."""
+        user.deleted_at = datetime.now(timezone.utc)
+        self.db.commit()

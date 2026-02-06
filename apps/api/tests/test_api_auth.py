@@ -107,3 +107,69 @@ def test_me_token_invalido(client):
         headers={"Authorization": "Bearer token-invalido"},
     )
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_export_me_sem_token(client):
+    response = client.get("/api/auth/me/export")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_export_me_com_token(client, auth_headers):
+    response = client.get("/api/auth/me/export", headers=auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "user" in data
+    assert "channels" in data
+    assert "exported_at" in data
+    assert data["user"]["email"] == "teste@example.com"
+
+
+def test_delete_me_sem_token(client):
+    response = client.request(
+        "DELETE", "/api/auth/me", json={"confirm": True}
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_delete_me_sem_confirm(client, auth_headers):
+    response = client.request(
+        "DELETE", "/api/auth/me",
+        headers=auth_headers,
+        json={"confirm": False},
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "confirmação" in response.json()["detail"].lower()
+
+
+def test_delete_me_ok(client, db_session, auth_headers):
+    """Exclui conta; após isso o usuário não consegue mais fazer login."""
+    from app.core.auth import get_password_hash
+    from app.models.user import User, UserRole
+
+    user = User(
+        email="delete@example.com",
+        password_hash=get_password_hash("minhasenha"),
+        role=UserRole.USER,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    login_resp = client.post(
+        "/api/auth/login",
+        json={"email": "delete@example.com", "password": "minhasenha"},
+    )
+    assert login_resp.status_code == status.HTTP_200_OK
+    token = login_resp.json()["access_token"]
+
+    del_resp = client.request(
+        "DELETE", "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"confirm": True, "password": "minhasenha"},
+    )
+    assert del_resp.status_code == status.HTTP_204_NO_CONTENT
+
+    login_again = client.post(
+        "/api/auth/login",
+        json={"email": "delete@example.com", "password": "minhasenha"},
+    )
+    assert login_again.status_code == status.HTTP_401_UNAUTHORIZED

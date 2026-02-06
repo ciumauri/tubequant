@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -11,12 +12,16 @@ from app.core.auth import (
 )
 from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
-from app.schemas.user import UserCreate, UserLogin, PasswordChange
+from app.repositories.channel_repository import ChannelRepository
+from app.repositories.video_repository import VideoRepository
+from app.schemas.user import UserCreate, UserLogin, PasswordChange, DeleteAccountRequest
 
 
 class AuthService:
     def __init__(self, db: Session):
         self.repository = UserRepository(db)
+        self.channel_repo = ChannelRepository(db)
+        self.video_repo = VideoRepository(db)
 
     def register_user(self, user_data: UserCreate) -> User:
         existing = self.repository.get_by_email(user_data.email)
@@ -75,3 +80,58 @@ class AuthService:
             )
         user.password_hash = get_password_hash(data.new_password)
         self.repository.update(user)
+
+    def export_user_data(self, user_id: UUID) -> dict:
+        """Retorna dados do usuário para exportação (canais, contagem de vídeos)."""
+        user = self.repository.get_by_id(user_id)
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
+        channels = self.channel_repo.list_by_user_id(user_id)
+        channel_ids = [c.id for c in channels]
+        total_videos = self.video_repo.count_by_channel_ids(channel_ids) if channel_ids else 0
+        return {
+            "exported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "user": {
+                "id": str(user.id),
+                "email": user.email,
+                "role": user.role.value,
+                "created_at": user.created_at.isoformat() if user.created_at else None,
+            },
+            "channels": [
+                {
+                    "id": c.id,
+                    "title": c.title,
+                    "custom_url": c.custom_url,
+                    "category": c.category,
+                    "sub_count": c.sub_count,
+                    "view_count": c.view_count,
+                    "video_count": c.video_count,
+                    "avg_views_baseline": c.avg_views_baseline,
+                }
+                for c in channels
+            ],
+            "total_videos": total_videos,
+        }
+
+    def delete_account(self, user_id: UUID, data: DeleteAccountRequest) -> None:
+        """Exclui a conta do usuário (soft delete). Exige confirmação e senha (se houver)."""
+        user = self.repository.get_by_id(user_id)
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
+        if not data.confirm:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Marque a confirmação para excluir sua conta",
+            )
+        if user.password_hash:
+            if not data.password:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Informe sua senha para confirmar a exclusão",
+                )
+            if not verify_password(data.password, user.password_hash):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Senha incorreta",
+                )
+        self.repository.soft_delete(user)

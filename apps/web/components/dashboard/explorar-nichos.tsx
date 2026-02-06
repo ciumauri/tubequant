@@ -10,11 +10,14 @@ import {
   Flame,
   Eye,
   Loader2,
+  X,
+  ExternalLink,
 } from 'lucide-react'
 import { useState, useEffect, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import { Sparkline } from './sparkline'
 import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
+import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 
 const TREND_COLOR_MAP: Record<string, string> = {
@@ -36,6 +39,8 @@ export function ExplorarNichos() {
   const [data, setData] = useState<{ niches: NicheItem[]; total_hot: number; total_monitored: number; max_growth: number } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [detailNiche, setDetailNiche] = useState<NicheItem | null>(null)
+  const [detailChannels, setDetailChannels] = useState<Channel[] | null>(null)
 
   const fetchNiches = useCallback(async () => {
     setLoading(true)
@@ -56,6 +61,21 @@ export function ExplorarNichos() {
     fetchNiches()
   }, [fetchNiches])
 
+  const openDetail = async (niche: NicheItem) => {
+    setDetailNiche(niche)
+    setDetailChannels(null)
+    if (niche.total_channels > 0) {
+      try {
+        const chs = await listChannels()
+        setDetailChannels(chs.filter((c) => (c.category ?? '').trim() === niche.name))
+      } catch {
+        setDetailChannels([])
+      }
+    } else {
+      setDetailChannels([])
+    }
+  }
+
   const niches = data?.niches ?? []
   const filteredNiches = niches
     .filter(
@@ -72,6 +92,73 @@ export function ExplorarNichos() {
 
   return (
     <div data-slot="explorar-nichos-page" className="flex flex-col gap-6">
+      {/* Modal Detalhes do Nicho */}
+      {detailNiche && (
+        <div
+          data-slot="niche-detail-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setDetailNiche(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="niche-detail-title"
+        >
+          <div
+            className="w-full max-w-lg rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="niche-detail-title" className="text-lg font-semibold text-foreground">
+                {detailNiche.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDetailNiche(null)}
+                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
+                aria-label="Fechar"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-foreground-subtle">
+              {detailNiche.total_channels} canal(is) · VPH médio {detailNiche.avg_vph.toLocaleString('pt-BR')}
+            </p>
+            <div className="mt-4 max-h-64 overflow-y-auto rounded-lg border border-border">
+              {detailChannels === null ? (
+                <div className="flex items-center justify-center gap-2 py-8">
+                  <Loader2 className="size-5 animate-spin text-brand" />
+                  <span className="text-sm text-foreground-subtle">Carregando canais...</span>
+                </div>
+              ) : detailChannels.length === 0 ? (
+                <div className="py-8 text-center text-sm text-foreground-subtle">
+                  {detailNiche.total_channels === 0
+                    ? 'Adicione canais com esta categoria no Rastreador para vê-los aqui.'
+                    : 'Nenhum canal encontrado.'}
+                </div>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {detailChannels.map((ch) => (
+                    <li key={ch.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-foreground">{ch.title || ch.id}</p>
+                        <p className="truncate text-xs text-foreground-subtle">{ch.custom_url || ch.id}</p>
+                      </div>
+                      <a
+                        href={`https://www.youtube.com/channel/${ch.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
+                        aria-label="Abrir no YouTube"
+                      >
+                        <ExternalLink className="size-4" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <div data-slot="niche-stats" className="grid gap-4 sm:grid-cols-3">
         <div
           data-slot="niche-stat"
@@ -243,7 +330,7 @@ export function ExplorarNichos() {
               <button
                 type="button"
                 aria-label={`Ver detalhes de ${niche.name}`}
-                onClick={() => toast.info('Em breve', { description: 'Detalhes do nicho estarão disponíveis em breve.' })}
+                onClick={() => openDetail(niche)}
                 className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Eye className="size-3.5" />

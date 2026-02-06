@@ -39,3 +39,10 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class DeleteAccountRequest(BaseModel):
+    """Confirmação para excluir conta. Obrigatório para contas com senha."""
+
+    password: str | None = None
+    confirm: bool = False

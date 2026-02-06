@@ -13,10 +13,12 @@ import {
   Smartphone,
   Globe,
   Clock,
+  X,
+  Loader2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
-import { changePassword as apiChangePassword } from '@/lib/api/auth'
+import { changePassword as apiChangePassword, exportUserData, deleteAccount } from '@/lib/api/auth'
 
 const SETTINGS_STORAGE_KEY = 'tubequant_settings'
 
@@ -278,6 +280,12 @@ function NotificacoesTab() {
 
 function PreferenciasTab() {
   const [prefs, setPrefs] = useState<StoredPreferencias>(defaultPreferencias)
+  const [exportLoading, setExportLoading] = useState(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [deleteLoading, setDeleteLoading] = useState(false)
+  const { logout } = useAuth()
 
   useEffect(() => {
     setPrefs(loadStoredPreferencias())
@@ -287,6 +295,43 @@ function PreferenciasTab() {
     const nextFull = { ...prefs, ...next }
     setPrefs(nextFull)
     saveSettings(loadStoredNotifications(), nextFull)
+  }
+
+  const handleExport = async () => {
+    setExportLoading(true)
+    try {
+      const data = await exportUserData()
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `tubequant-export-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success('Dados exportados com sucesso')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao exportar dados')
+    } finally {
+      setExportLoading(false)
+    }
+  }
+
+  const handleDeleteAccount = async () => {
+    if (!deleteConfirm) {
+      toast.error('Marque a confirmação para excluir sua conta')
+      return
+    }
+    setDeleteLoading(true)
+    try {
+      await deleteAccount({ password: deletePassword || undefined, confirm: deleteConfirm })
+      toast.success('Conta excluída')
+      logout()
+      window.location.href = '/'
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao excluir conta')
+    } finally {
+      setDeleteLoading(false)
+    }
   }
 
   return (
@@ -352,18 +397,109 @@ function PreferenciasTab() {
         <div className="flex flex-col gap-3">
           <button
             type="button"
-            className="w-fit rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={handleExport}
+            disabled={exportLoading}
+            className="w-fit rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            Exportar Meus Dados
+            {exportLoading ? (
+              <>
+                <Loader2 className="mr-2 inline size-4 animate-spin" />
+                Exportando…
+              </>
+            ) : (
+              'Exportar Meus Dados'
+            )}
           </button>
           <button
             type="button"
+            onClick={() => setDeleteModalOpen(true)}
             className="w-fit rounded-lg border border-destructive/30 px-4 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Excluir Minha Conta
           </button>
         </div>
       </SettingsSection>
+
+      {deleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => !deleteLoading && setDeleteModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 id="delete-modal-title" className="text-lg font-semibold text-destructive">
+                Excluir conta
+              </h3>
+              <button
+                type="button"
+                onClick={() => !deleteLoading && setDeleteModalOpen(false)}
+                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
+                aria-label="Fechar"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-foreground-subtle">
+              Esta ação não pode ser desfeita. Todos os seus dados serão removidos.
+            </p>
+            <div className="mt-4 flex flex-col gap-3">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={deleteConfirm}
+                  onChange={(e) => setDeleteConfirm(e.target.checked)}
+                  className="rounded border-border"
+                />
+                <span className="text-sm text-foreground">Confirmo que desejo excluir minha conta</span>
+              </label>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="delete-password" className="text-xs font-medium text-foreground-subtle">
+                  Senha (se sua conta usa email/senha)
+                </label>
+                <input
+                  id="delete-password"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Digite sua senha"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  disabled={deleteLoading}
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => !deleteLoading && setDeleteModalOpen(false)}
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={deleteLoading || !deleteConfirm}
+                className="rounded-lg bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+              >
+                {deleteLoading ? (
+                  <>
+                    <Loader2 className="mr-2 inline size-4 animate-spin" />
+                    Excluindo…
+                  </>
+                ) : (
+                  'Excluir conta'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

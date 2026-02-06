@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.user import UserCreate, UserLogin, UserResponse, PasswordChange
+from app.schemas.user import UserCreate, UserLogin, UserResponse, PasswordChange, DeleteAccountRequest
 from app.api.dependencies import get_current_user
 from app.services.auth_service import AuthService
 
@@ -37,3 +37,24 @@ def change_password(
     """Altera a senha do usuário. Requer senha atual. Contas só Google não têm senha."""
     service = AuthService(db)
     service.change_password(current_user.id, data)
+
+
+@router.get("/me/export")
+def export_my_data(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Exporta dados do usuário (perfil, canais, contagem de vídeos) em JSON."""
+    service = AuthService(db)
+    return service.export_user_data(current_user.id)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_my_account(
+    data: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Exclui a conta do usuário (soft delete). Exige confirmação e senha (contas com senha)."""
+    service = AuthService(db)
+    service.delete_account(current_user.id, data)

@@ -87,6 +87,9 @@ export function RastreadorCanais() {
       ? channels.reduce((acc, ch) => acc + (ch.avg_views_baseline ?? 0), 0) / channels.length
       : 0
 
+  const totalViews7d = channels.reduce((acc, ch) => acc + (ch.views_gained_7d ?? 0), 0)
+  const channelsGrowing = channels.filter((ch) => (ch.subscribers_gained_7d ?? 0) > 0).length
+
   const handleAddChannel = async (e: React.FormEvent) => {
     e.preventDefault()
     const channelId = parseChannelId(addInput)
@@ -286,7 +289,9 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Views Semanais</p>
-            <p className="text-2xl font-bold text-foreground">—</p>
+            <p className="text-2xl font-bold text-foreground">
+              {loading ? '—' : formatViewCount(totalViews7d)}
+            </p>
           </div>
         </div>
         <div
@@ -298,7 +303,9 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Em Crescimento</p>
-            <p className="text-2xl font-bold text-foreground">—</p>
+            <p className="text-2xl font-bold text-foreground">
+              {loading ? '—' : channelsGrowing}
+            </p>
           </div>
         </div>
       </div>
