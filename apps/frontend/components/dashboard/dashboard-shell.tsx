@@ -1,15 +1,15 @@
 'use client'
 
 import { Menu } from 'lucide-react'
-import { SidebarProvider, useSidebar } from './sidebar-context'
-import { NavigationProvider, useNavigation } from './navigation-context'
-import { Sidebar } from './sidebar'
-import { DashboardHeader } from './dashboard-header'
-import { SummaryCards } from './summary-cards'
-import { OutlierTable } from './outlier-table'
-import { ExplorarNichos } from './explorar-nichos'
-import { RastreadorCanais } from './rastreador-canais'
-import { Configuracoes } from './configuracoes'
+import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
+import { NavigationProvider, useNavigation } from '@/components/dashboard/navigation-context'
+import { Sidebar } from '@/components/dashboard/sidebar'
+import { DashboardHeader } from '@/components/dashboard/dashboard-header'
+import { SummaryCards } from '@/components/dashboard/summary-cards'
+import { OutlierTable } from '@/components/dashboard/outlier-table'
+import { ExplorarNichos } from '@/components/dashboard/explorar-nichos'
+import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
+import { Configuracoes } from '@/components/dashboard/configuracoes'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -42,7 +42,7 @@ function InnerShell() {
       <Sidebar />
       <div
         data-slot="dashboard-main"
-        className="ml-0 flex flex-1 flex-col transition-all duration-300 md:ml-[var(--sidebar-width)]"
+        className="ml-0 flex flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
         style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       >
         <div className="flex items-center md:hidden">

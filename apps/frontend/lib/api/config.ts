@@ -8,21 +8,20 @@ export function getApiBaseUrlFromEnv(
 ): string {
   const envUrl = env.NEXT_PUBLIC_SERVER_URL || env.NEXT_PUBLIC_API_URL;
 
-  if (envUrl && envUrl.includes('backend:8000')) {
-    return 'http://localhost:8000';
-  }
+  if (envUrl && envUrl.includes('backend:8001')) return 'http://localhost:8001';
+  if (envUrl && envUrl.includes('backend:8000')) return 'http://localhost:8000';
   if (envUrl) return envUrl;
   if (typeof win !== 'undefined') {
     const hostname = win.location.hostname;
     if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
       return 'https://api.tubequant.example.com';
     }
-    return 'http://localhost:8000';
+    return 'http://localhost:8001';
   }
   if (env.NODE_ENV === 'production') {
     return 'https://api.tubequant.example.com';
   }
-  return 'http://localhost:8000';
+  return 'http://localhost:8001';
 }
 
 export const getApiBaseUrl = () =>

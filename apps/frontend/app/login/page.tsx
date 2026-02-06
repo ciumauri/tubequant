@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAuth } from '@/lib/contexts/auth-context'
-import { Loader2 } from 'lucide-react'
+import { getGoogleAuthorizationUrl } from '@/lib/api/auth'
+import { Loader2, Mail } from 'lucide-react'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -39,6 +40,20 @@ export default function LoginPage() {
     }
   }
 
+  const handleGoogleLogin = async () => {
+    try {
+      setError(null)
+      setIsLoading(true)
+      const url = await getGoogleAuthorizationUrl()
+      window.location.href = url
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao iniciar login com Google'
+      setError(msg)
+      toast.error('Erro ao fazer login com Google', { description: msg })
+      setIsLoading(false)
+    }
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-surface">
       <Header />
@@ -53,13 +68,34 @@ export default function LoginPage() {
               Entre com sua conta para continuar
             </CardDescription>
           </CardHeader>
-          <form onSubmit={handleSubmit}>
+          <div className="space-y-4">
             <CardContent className="space-y-4 p-0 pt-6">
               {error && (
                 <p className="text-sm text-destructive" role="alert">
                   {error}
                 </p>
               )}
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={handleGoogleLogin}
+                disabled={isLoading}
+              >
+                <Mail className="mr-2 size-4" />
+                Entrar com Google
+              </Button>
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <span className="w-full border-t border-border" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-surface-raised px-2 text-foreground-subtle">ou</span>
+                </div>
+              </div>
+            </CardContent>
+            <form onSubmit={handleSubmit}>
+            <CardContent className="space-y-4 pt-0">
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-foreground-subtle">
                   Email
@@ -101,6 +137,7 @@ export default function LoginPage() {
               </p>
             </CardFooter>
           </form>
+          </div>
         </Card>
       </main>
     </div>

@@ -1,4 +1,4 @@
-import { API_BASE_URL, API_ENDPOINTS } from './config';
+import { API_BASE_URL, getApiBaseUrl, API_ENDPOINTS } from './config';
 
 export interface LoginData {
   email: string;
@@ -12,6 +12,7 @@ export interface RegisterData {
 
 export interface AuthResponse {
   access_token: string;
+  refresh_token?: string;
   token_type: string;
   user: { id: string; email: string; role: string };
 }
@@ -82,4 +83,17 @@ export function logout(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  const REFRESH_KEY = 'refresh_token';
+  localStorage.removeItem(REFRESH_KEY);
+}
+
+/**
+ * Retorna a URL de autorização do Google para login (redirecionar o usuário).
+ */
+export async function getGoogleAuthorizationUrl(): Promise<string> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/google/authorization-url`);
+  if (!res.ok) throw new Error('Não foi possível obter a URL de autorização do Google');
+  const data = await res.json();
+  if (!data.authorization_url) throw new Error('URL de autorização não retornada');
+  return data.authorization_url;
 }

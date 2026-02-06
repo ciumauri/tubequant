@@ -1,0 +1,28 @@
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.models.user import User
+from app.schemas.user import UserCreate, UserLogin, UserResponse
+from app.api.dependencies import get_current_user
+from app.services.auth_service import AuthService
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def register(user_data: UserCreate, db: Session = Depends(get_db)):
+    service = AuthService(db)
+    user = service.register_user(user_data)
+    return UserResponse(id=str(user.id), email=user.email, role=user.role.value)
+
+
+@router.post("/login")
+def login(login_data: UserLogin, db: Session = Depends(get_db)):
+    service = AuthService(db)
+    return service.authenticate_user(login_data)
+
+
+@router.get("/me", response_model=UserResponse)
+def me(current_user: User = Depends(get_current_user)):
+    return UserResponse(id=str(current_user.id), email=current_user.email, role=current_user.role.value)
