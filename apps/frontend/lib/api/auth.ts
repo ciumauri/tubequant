@@ -1,4 +1,7 @@
-import { API_BASE_URL, getApiBaseUrl, API_ENDPOINTS } from './config';
+/**
+ * API de autenticação — mesmo padrão do photo-events-platform
+ */
+import { API_BASE_URL, getApiBaseUrl } from './config';
 
 export interface LoginData {
   email: string;
@@ -40,29 +43,53 @@ export function isAuthenticated(): boolean {
 }
 
 export async function login(data: LoginData): Promise<AuthResponse> {
-  const res = await fetch(`${API_BASE_URL}${API_ENDPOINTS.auth.login}`, {
+  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Email ou senha incorretos');
+
+  if (!response.ok) {
+    let errorMessage = 'Email ou senha incorretos';
+    try {
+      const error = await response.json();
+      errorMessage = error.detail || error.message || errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    throw new Error(errorMessage);
   }
-  return res.json();
+
+  const authData = await response.json();
+
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(TOKEN_KEY, authData.access_token);
+    if (authData.refresh_token) localStorage.setItem('refresh_token', authData.refresh_token);
+    localStorage.setItem(USER_KEY, JSON.stringify(authData.user));
+  }
+
+  return authData;
 }
 
 export async function register(data: RegisterData): Promise<{ id: string; email: string }> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+  const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Erro ao registrar');
+
+  if (!response.ok) {
+    let errorMessage = 'Erro ao registrar usuário';
+    try {
+      const error = await response.json();
+      errorMessage = error.detail || error.message || errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    throw new Error(errorMessage);
   }
-  return res.json();
+
+  return response.json();
 }
 
 export async function getCurrentUser(): Promise<{
@@ -72,28 +99,26 @@ export async function getCurrentUser(): Promise<{
 } | null> {
   const token = getStoredToken();
   if (!token) return null;
-  const res = await fetch(`${API_BASE_URL}${API_ENDPOINTS.auth.me}`, {
+
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) return null;
-  return res.json();
+
+  if (!response.ok) return null;
+  return response.json();
 }
 
 export function logout(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
-  const REFRESH_KEY = 'refresh_token';
-  localStorage.removeItem(REFRESH_KEY);
+  localStorage.removeItem('refresh_token');
 }
 
-/**
- * Retorna a URL de autorização do Google para login (redirecionar o usuário).
- */
 export async function getGoogleAuthorizationUrl(): Promise<string> {
-  const res = await fetch(`${getApiBaseUrl()}/api/auth/google/authorization-url`);
-  if (!res.ok) throw new Error('Não foi possível obter a URL de autorização do Google');
-  const data = await res.json();
+  const response = await fetch(`${getApiBaseUrl()}/api/auth/google/authorization-url`);
+  if (!response.ok) throw new Error('Não foi possível obter a URL de autorização do Google');
+  const data = await response.json();
   if (!data.authorization_url) throw new Error('URL de autorização não retornada');
   return data.authorization_url;
 }

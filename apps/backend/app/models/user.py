@@ -1,12 +1,11 @@
 import enum
 import uuid
-from datetime import datetime, timezone
 
-from sqlalchemy import Column, String, DateTime, Enum as SQLEnum
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy import Column, String, DateTime
 from sqlalchemy.sql import func
 
 from app.core.database import Base
+from app.core.db_compat import CompatUUID, role_enum_column
 
 
 class UserRole(str, enum.Enum):
@@ -17,10 +16,10 @@ class UserRole(str, enum.Enum):
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
     email = Column(String, unique=True, index=True, nullable=False)
     password_hash = Column(String, nullable=True)  # null para usuários só Google
-    role = Column(SQLEnum(UserRole), nullable=False, default=UserRole.USER)
+    role = role_enum_column(UserRole, pg_enum_name="userrole", default=UserRole.USER)
 
     google_access_token = Column(String, nullable=True)
     google_refresh_token = Column(String, nullable=True)

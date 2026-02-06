@@ -15,6 +15,8 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 def verify_password(plain_password: str, hashed_password: str | None) -> bool:
     if not hashed_password:
         return False
+    if len(plain_password.encode("utf-8")) > 72:
+        plain_password = plain_password.encode("utf-8")[:72].decode("utf-8", errors="ignore")
     try:
         return pwd_context.verify(plain_password, hashed_password)
     except Exception:
@@ -22,6 +24,9 @@ def verify_password(plain_password: str, hashed_password: str | None) -> bool:
 
 
 def get_password_hash(password: str) -> str:
+    # bcrypt limita a 72 bytes; truncar para evitar ValueError
+    if len(password.encode("utf-8")) > 72:
+        password = password.encode("utf-8")[:72].decode("utf-8", errors="ignore")
     return pwd_context.hash(password)
 
 

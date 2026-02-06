@@ -50,11 +50,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (data: LoginData) => {
     const auth = await apiLogin(data);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("access_token", auth.access_token);
-      if (auth.refresh_token) localStorage.setItem("refresh_token", auth.refresh_token);
-      localStorage.setItem("user", JSON.stringify(auth.user));
-    }
     setUser(auth.user);
     toast.success("Login realizado!", { description: `Bem-vindo, ${auth.user.email}` });
     router.push("/");
