@@ -1,25 +1,58 @@
 'use client'
 
-import { Menu } from 'lucide-react'
+import { useState } from 'react'
+import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
 import { NavigationProvider, useNavigation } from '@/components/dashboard/navigation-context'
 import { Sidebar } from '@/components/dashboard/sidebar'
 import { DashboardHeader } from '@/components/dashboard/dashboard-header'
 import { SummaryCards } from '@/components/dashboard/summary-cards'
 import { OutlierTable } from '@/components/dashboard/outlier-table'
+import { refreshDashboard } from '@/lib/api/dashboard'
+import { toast } from '@/lib/utils/toast'
+import { cn } from '@/lib/utils'
 import { ExplorarNichos } from '@/components/dashboard/explorar-nichos'
 import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
 import { Configuracoes } from '@/components/dashboard/configuracoes'
 
 function PageContent() {
   const { currentPage } = useNavigation()
+  const [refreshTrigger, setRefreshTrigger] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    try {
+      const res = await refreshDashboard()
+      toast.success('Dados atualizados', {
+        description: `${res.channels_processed} canal(is), ${res.videos_updated} vídeo(s), ${res.outliers_set} outlier(s) detectado(s).`,
+      })
+      setRefreshTrigger((t) => t + 1)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao atualizar dados')
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   switch (currentPage) {
     case 'dashboard':
       return (
         <div data-slot="dashboard-page" className="flex flex-col gap-6">
-          <SummaryCards />
-          <OutlierTable />
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <h1 className="text-lg font-semibold text-foreground md:text-xl">Dashboard</h1>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="flex w-fit items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} />
+              {refreshing ? 'Atualizando…' : 'Atualizar dados'}
+            </button>
+          </div>
+          <SummaryCards refreshTrigger={refreshTrigger} />
+          <OutlierTable refreshTrigger={refreshTrigger} />
         </div>
       )
     case 'explorar-nichos':

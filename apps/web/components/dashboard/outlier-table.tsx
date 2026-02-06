@@ -82,7 +82,11 @@ function OutlierTableContent({ children }: { children: React.ReactNode }) {
   )
 }
 
-export function OutlierTable() {
+interface OutlierTableProps {
+  refreshTrigger?: number
+}
+
+export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
   const [outliers, setOutliers] = useState<OutlierVideoItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -92,7 +96,7 @@ export function OutlierTable() {
       .then(setOutliers)
       .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [refreshTrigger])
 
   return (
     <OutlierTableRoot>

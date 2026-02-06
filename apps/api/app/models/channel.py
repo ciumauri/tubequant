@@ -7,23 +7,19 @@ from app.core.db_compat import CompatUUID
 
 
 class Channel(Base):
-    """Canal do YouTube rastreado pelo usuário."""
+    """Canal do YouTube (global: um registro por canal; vários usuários podem rastrear o mesmo)."""
 
     __tablename__ = "channels"
 
     id = Column(String, primary_key=True)  # YouTube Channel ID (ex: UC...)
-    user_id = Column(
-        CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
 
     title = Column(String, nullable=True)
     thumbnail_url = Column(String, nullable=True)
     custom_url = Column(String, nullable=True)
     sub_count = Column(BigInteger, nullable=True, default=0)
-    view_count = Column(BigInteger, nullable=True)  # Total de views do canal (Data API)
-    video_count = Column(BigInteger, nullable=True)  # Quantidade de vídeos publicados
-    avg_views_baseline = Column(Float, nullable=True)  # Média de views dos últimos 10–20 vídeos
-    category = Column(String, nullable=True)  # Nicho/categoria (ex: Tecnologia, Finanças, Gaming)
+    view_count = Column(BigInteger, nullable=True)
+    video_count = Column(BigInteger, nullable=True)
+    avg_views_baseline = Column(Float, nullable=True)
     last_updated = Column(DateTime(timezone=True), nullable=True, onupdate=func.now())
 
     videos = relationship("Video", back_populates="channel", cascade="all, delete-orphan")
@@ -32,6 +28,27 @@ class Channel(Base):
         back_populates="channel",
         cascade="all, delete-orphan",
     )
+    user_links = relationship(
+        "UserChannel",
+        back_populates="channel",
+        cascade="all, delete-orphan",
+    )
+
+
+class UserChannel(Base):
+    """Vínculo usuário–canal: qual usuário rastreia qual canal (categoria é por usuário)."""
+
+    __tablename__ = "user_channels"
+
+    user_id = Column(
+        CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    channel_id = Column(
+        String, ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True
+    )
+    category = Column(String, nullable=True)  # Nicho/categoria (ex: Tecnologia, Finanças)
+
+    channel = relationship("Channel", back_populates="user_links")
 
 
 class ChannelMetricsSnapshot(Base):

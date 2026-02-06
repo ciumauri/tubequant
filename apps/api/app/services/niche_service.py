@@ -29,20 +29,20 @@ class NicheService:
         Retorna nichos (categorias) com stats agregados dos canais do usuário.
         Inclui categorias sugeridas (sem canais) para descoberta.
         """
-        channels = self.channel_repo.list_by_user_id(user_id)
+        channel_tuples = self.channel_repo.list_by_user_id(user_id)
         aggregates = self.channel_repo.aggregate_by_category(user_id)
 
         # Mapa category -> stats
         agg_map = {a["category"]: a for a in aggregates}
 
-        # Canais por categoria (para growth)
+        # Canais por categoria (para growth): (Channel, category)
         channels_by_cat: dict[str, list] = {}
-        for ch in channels:
-            if ch.category and ch.category.strip():
-                cat = ch.category.strip()
-                if cat not in channels_by_cat:
-                    channels_by_cat[cat] = []
-                channels_by_cat[cat].append(ch)
+        for ch, cat in channel_tuples:
+            if cat and cat.strip():
+                c = cat.strip()
+                if c not in channels_by_cat:
+                    channels_by_cat[c] = []
+                channels_by_cat[c].append(ch)
 
         # Growth médio por categoria (views 7d / view_count * 100)
         growth_by_cat: dict[str, float] = {}

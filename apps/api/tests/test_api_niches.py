@@ -5,7 +5,7 @@ import pytest
 from fastapi import status
 
 from app.core.auth import get_password_hash
-from app.models.channel import Channel
+from app.models.channel import Channel, UserChannel
 from app.models.user import User, UserRole
 
 
@@ -24,15 +24,17 @@ def user_with_niche_channels(db_session):
     for i, cat in enumerate(["Tecnologia", "Finanças", "Tecnologia"]):
         ch = Channel(
             id=f"UCniche{i}{'x' * (21 - len(str(i)))}",
-            user_id=user.id,
             title=f"Canal {cat} {i}",
             sub_count=1000 + i * 100,
             view_count=50000,
             video_count=10,
             avg_views_baseline=3000.0 + i * 500,
-            category=cat,
         )
         db_session.add(ch)
+    db_session.commit()
+    for i, cat in enumerate(["Tecnologia", "Finanças", "Tecnologia"]):
+        cid = f"UCniche{i}{'x' * (21 - len(str(i)))}"
+        db_session.add(UserChannel(user_id=user.id, channel_id=cid, category=cat))
     db_session.commit()
     return user
 

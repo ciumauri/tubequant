@@ -86,8 +86,8 @@ class AuthService:
         user = self.repository.get_by_id(user_id)
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado")
-        channels = self.channel_repo.list_by_user_id(user_id)
-        channel_ids = [c.id for c in channels]
+        channel_tuples = self.channel_repo.list_by_user_id(user_id)
+        channel_ids = [c.id for c, _ in channel_tuples]
         total_videos = self.video_repo.count_by_channel_ids(channel_ids) if channel_ids else 0
         return {
             "exported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -102,13 +102,13 @@ class AuthService:
                     "id": c.id,
                     "title": c.title,
                     "custom_url": c.custom_url,
-                    "category": c.category,
+                    "category": cat,
                     "sub_count": c.sub_count,
                     "view_count": c.view_count,
                     "video_count": c.video_count,
                     "avg_views_baseline": c.avg_views_baseline,
                 }
-                for c in channels
+                for c, cat in channel_tuples
             ],
             "total_videos": total_videos,
         }

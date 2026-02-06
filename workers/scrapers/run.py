@@ -27,7 +27,7 @@ def main():
     try:
         channel_repo = ChannelRepository(db)
         video_repo = VideoRepository(db)
-        channels = channel_repo.list_all()
+        channels = channel_repo.list_all_tracked()
         if not channels:
             print("Nenhum canal rastreado.")
             return

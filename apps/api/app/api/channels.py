@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 router = APIRouter(prefix="/api/channels", tags=["channels"])
 
 
-def _channel_to_response(service: ChannelService, channel: Channel) -> ChannelResponse:
+def _channel_to_response(
+    service: ChannelService,
+    channel: Channel,
+    user_id: str,
+    category: str | None = None,
+) -> ChannelResponse:
     """Monta ChannelResponse com crescimento 7d e estimativa de ganhos."""
     views_7d: int | None = None
     subs_7d: int | None = None
@@ -25,7 +30,7 @@ def _channel_to_response(service: ChannelService, channel: Channel) -> ChannelRe
     max_usd = earnings[1] if earnings else None
     return ChannelResponse(
         id=channel.id,
-        user_id=str(channel.user_id),
+        user_id=user_id,
         title=channel.title,
         thumbnail_url=channel.thumbnail_url,
         custom_url=channel.custom_url,
@@ -33,7 +38,7 @@ def _channel_to_response(service: ChannelService, channel: Channel) -> ChannelRe
         view_count=channel.view_count,
         video_count=channel.video_count,
         avg_views_baseline=channel.avg_views_baseline,
-        category=channel.category,
+        category=category,
         last_updated=channel.last_updated,
         views_gained_7d=views_7d,
         subscribers_gained_7d=subs_7d,
@@ -50,8 +55,8 @@ def add_channel(
 ):
     """Adiciona um canal do YouTube para rastreamento (por ID)."""
     service = ChannelService(db)
-    channel = service.add_channel(current_user.id, data)
-    return _channel_to_response(service, channel)
+    channel, category = service.add_channel(current_user.id, data)
+    return _channel_to_response(service, channel, str(current_user.id), category)
 
 
 @router.get("", response_model=list[ChannelResponse])
@@ -61,8 +66,9 @@ def list_my_channels(
 ):
     """Lista os canais que o usuário está rastreando (com crescimento 7d e estimativa de ganhos)."""
     service = ChannelService(db)
-    channels = service.list_my_channels(current_user.id)
-    return [_channel_to_response(service, c) for c in channels]
+    user_id_str = str(current_user.id)
+    items = service.list_my_channels(current_user.id)
+    return [_channel_to_response(service, ch, user_id_str, cat) for ch, cat in items]
 
 
 @router.patch("/{channel_id}", response_model=ChannelResponse)
@@ -74,8 +80,8 @@ def update_channel(
 ):
     """Atualiza metadados do canal (ex: categoria/nicho)."""
     service = ChannelService(db)
-    channel = service.update_channel(channel_id, current_user.id, data)
-    return _channel_to_response(service, channel)
+    channel, category = service.update_channel(channel_id, current_user.id, data)
+    return _channel_to_response(service, channel, str(current_user.id), category)
 
 
 @router.patch("/{channel_id}/refresh", response_model=ChannelResponse)
@@ -86,8 +92,8 @@ def refresh_channel(
 ):
     """Atualiza metadados do canal (título, thumbnail, inscritos) pela YouTube API e snapshot do dia."""
     service = ChannelService(db)
-    channel = service.refresh_channel_metadata(channel_id, current_user.id)
-    return _channel_to_response(service, channel)
+    channel, category = service.refresh_channel_metadata(channel_id, current_user.id)
+    return _channel_to_response(service, channel, str(current_user.id), category)
 
 
 @router.post("/jobs/update-snapshots", status_code=status.HTTP_200_OK)

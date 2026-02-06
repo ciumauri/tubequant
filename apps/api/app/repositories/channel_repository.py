@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
-from app.models.channel import Channel
+from app.models.channel import Channel, UserChannel
 
 
 class ChannelRepository:
@@ -13,35 +13,50 @@ class ChannelRepository:
     def get_by_id(self, channel_id: str) -> Channel | None:
         return self.db.get(Channel, channel_id)
 
-    def get_by_id_and_user(self, channel_id: str, user_id: UUID) -> Channel | None:
-        stmt = select(Channel).where(Channel.id == channel_id).where(Channel.user_id == user_id)
-        return self.db.scalar(stmt)
+    def get_or_create(self, channel_id: str, **kwargs) -> Channel:
+        channel = self.get_by_id(channel_id)
+        if channel:
+            for k, v in kwargs.items():
+                if hasattr(channel, k) and v is not None:
+                    setattr(channel, k, v)
+            self.db.commit()
+            self.db.refresh(channel)
+            return channel
+        channel = Channel(id=channel_id, **kwargs)
+        self.db.add(channel)
+        self.db.commit()
+        self.db.refresh(channel)
+        return channel
 
-    def list_by_user_id(self, user_id: UUID):
-        stmt = select(Channel).where(Channel.user_id == user_id).order_by(Channel.last_updated.desc().nullslast())
-        return list(self.db.scalars(stmt).all())
+    def list_by_user_id(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
+        """Delega para UserChannelRepository; mantido para compatibilidade de interface."""
+        from app.repositories.user_channel_repository import UserChannelRepository
+        uc_repo = UserChannelRepository(self.db)
+        return uc_repo.list_channels_by_user_id(user_id)
 
-    def list_all(self):
-        """Lista todos os canais rastreados (para jobs agendados)."""
-        stmt = select(Channel)
+    def list_all_tracked(self) -> list[Channel]:
+        """Lista canais que têm pelo menos um usuário rastreando (para workers)."""
+        stmt = (
+            select(Channel)
+            .join(UserChannel, UserChannel.channel_id == Channel.id)
+            .distinct()
+        )
         return list(self.db.scalars(stmt).all())
 
     def aggregate_by_category(self, user_id: UUID) -> list[dict]:
-        """
-        Agrega canais do usuário por categoria (nicho).
-        Retorna lista de dicts com: category, avg_vph, total_channels, total_videos, channel_ids.
-        """
+        """Agrega canais do usuário por categoria (UserChannel.category)."""
         stmt = (
             select(
-                Channel.category,
+                UserChannel.category,
                 func.avg(Channel.avg_views_baseline).label("avg_vph"),
                 func.count(Channel.id).label("total_channels"),
                 func.coalesce(func.sum(Channel.video_count), 0).label("total_videos"),
             )
-            .where(Channel.user_id == user_id)
-            .where(Channel.category.isnot(None))
-            .where(Channel.category != "")
-            .group_by(Channel.category)
+            .join(Channel, Channel.id == UserChannel.channel_id)
+            .where(UserChannel.user_id == user_id)
+            .where(UserChannel.category.isnot(None))
+            .where(UserChannel.category != "")
+            .group_by(UserChannel.category)
         )
         rows = self.db.execute(stmt).all()
         return [

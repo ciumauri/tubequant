@@ -5,7 +5,7 @@ import pytest
 from fastapi import status
 
 from app.core.auth import get_password_hash
-from app.models.channel import Channel
+from app.models.channel import Channel, UserChannel
 from app.models.user import User, UserRole
 from app.models.video import Video
 
@@ -24,7 +24,6 @@ def user_with_channel(db_session):
 
     channel = Channel(
         id="UCdashboard12345678901234",
-        user_id=user.id,
         title="Canal Teste",
         sub_count=5000,
         view_count=100000,
@@ -33,6 +32,10 @@ def user_with_channel(db_session):
     db_session.add(channel)
     db_session.commit()
     db_session.refresh(channel)
+
+    uc = UserChannel(user_id=user.id, channel_id=channel.id)
+    db_session.add(uc)
+    db_session.commit()
 
     video = Video(
         id="videoid12345678901234567",
@@ -113,6 +116,19 @@ def test_dashboard_outliers_com_auth_lista_vazia(client, auth_headers):
     response = client.get("/api/dashboard/outliers", headers=auth_headers)
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == []
+
+
+def test_dashboard_refresh_sem_auth(client):
+    """POST /api/dashboard/refresh sem token retorna 401."""
+    response = client.post("/api/dashboard/refresh")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_dashboard_refresh_sem_canais(client, auth_headers):
+    """POST /api/dashboard/refresh com usuário sem canais retorna 400."""
+    response = client.post("/api/dashboard/refresh", headers=auth_headers)
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "adicione canais" in response.json()["detail"].lower()
 
 
 def test_dashboard_outliers_retorna_apenas_outliers(client, user_with_channel, auth_headers_dashboard, db_session):

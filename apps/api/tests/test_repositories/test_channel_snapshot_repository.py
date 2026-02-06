@@ -4,14 +4,14 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.channel import Channel, ChannelMetricsSnapshot
+from app.models.channel import Channel, ChannelMetricsSnapshot, UserChannel
 from app.models.user import User, UserRole
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
 
 
 @pytest.fixture
 def test_channel(db_session):
-    """Cria um canal de teste."""
+    """Cria um canal de teste (global + vínculo)."""
     user = User(
         email=f"user_{uuid4().hex[:8]}@example.com",
         password_hash="hash",
@@ -23,7 +23,6 @@ def test_channel(db_session):
 
     channel = Channel(
         id="UCtest123456789012345678",
-        user_id=user.id,
         title="Test Channel",
         sub_count=1000,
         view_count=50000,
@@ -32,6 +31,9 @@ def test_channel(db_session):
     db_session.add(channel)
     db_session.commit()
     db_session.refresh(channel)
+
+    db_session.add(UserChannel(user_id=user.id, channel_id=channel.id))
+    db_session.commit()
     return channel
 
 

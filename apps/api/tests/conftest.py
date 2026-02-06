@@ -20,7 +20,7 @@ from app.core.database import Base, get_db
 from app.main import app
 from fastapi.testclient import TestClient
 
-from app.models import User, Channel, ChannelMetricsSnapshot, Video, MetricsHistory  # noqa: F401 - registra modelos no Base
+from app.models import User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory  # noqa: F401 - registra modelos no Base
 
 
 @pytest.fixture(scope="session")

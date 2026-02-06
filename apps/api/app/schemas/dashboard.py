@@ -12,6 +12,15 @@ class DashboardSummary(BaseModel):
     total_channels: int = 0
 
 
+class DashboardRefreshResponse(BaseModel):
+    """Resposta do refresh manual (scraper + analyzer)."""
+    channels_processed: int
+    videos_updated: int
+    metrics_added: int
+    outliers_set: int
+    errors: list[str] = []
+
+
 class OutlierVideoItem(BaseModel):
     """Item de vídeo outlier para a tabela do dashboard."""
     id: str

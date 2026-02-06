@@ -47,7 +47,11 @@ function formatNumber(n: number | null): string {
   return n.toLocaleString('pt-BR')
 }
 
-export function SummaryCards() {
+interface SummaryCardsProps {
+  refreshTrigger?: number
+}
+
+export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
   const [summary, setSummary] = useState<SummaryType | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -57,7 +61,7 @@ export function SummaryCards() {
       .then(setSummary)
       .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [refreshTrigger])
 
   if (loading) {
     return (

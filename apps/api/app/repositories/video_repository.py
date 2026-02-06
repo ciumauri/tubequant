@@ -117,3 +117,15 @@ class VideoRepository:
         """Lista todos os vídeos com channel carregado (para o analyzer)."""
         stmt = select(Video).options(joinedload(Video.channel)).order_by(Video.channel_id, Video.id)
         return list(self.db.scalars(stmt).unique().all())
+
+    def list_videos_with_channel_by_channel_ids(self, channel_ids: list[str]):
+        """Lista vídeos dos canais com channel carregado (para o analyzer)."""
+        if not channel_ids:
+            return []
+        stmt = (
+            select(Video)
+            .options(joinedload(Video.channel))
+            .where(Video.channel_id.in_(channel_ids))
+            .order_by(Video.channel_id, Video.id)
+        )
+        return list(self.db.scalars(stmt).unique().all())
