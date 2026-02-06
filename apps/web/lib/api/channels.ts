@@ -14,6 +14,7 @@ export interface Channel {
   view_count: number | null;
   video_count: number | null;
   avg_views_baseline: number | null;
+  category: string | null;
   last_updated: string | null;
   /** Views ganhas nos últimos 7 dias (snapshots); null se sem histórico */
   views_gained_7d: number | null;
@@ -42,11 +43,13 @@ export async function listChannels(): Promise<Channel[]> {
   return res.json();
 }
 
-export async function addChannel(channelId: string): Promise<Channel> {
+export async function addChannel(channelId: string, category?: string | null): Promise<Channel> {
+  const body: { channel_id: string; category?: string } = { channel_id: channelId };
+  if (category && category.trim()) body.category = category.trim();
   const res = await fetch(`${getApiBaseUrl()}/api/channels`, {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({ channel_id: channelId }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -63,6 +66,19 @@ export async function refreshChannel(channelId: string): Promise<Channel> {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao atualizar dados do canal');
+  }
+  return res.json();
+}
+
+export async function updateChannel(channelId: string, data: { category?: string | null }): Promise<Channel> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/${encodeURIComponent(channelId)}`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ category: data.category }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao atualizar canal');
   }
   return res.json();
 }

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app.models.channel import Channel
@@ -25,6 +25,34 @@ class ChannelRepository:
         """Lista todos os canais rastreados (para jobs agendados)."""
         stmt = select(Channel)
         return list(self.db.scalars(stmt).all())
+
+    def aggregate_by_category(self, user_id: UUID) -> list[dict]:
+        """
+        Agrega canais do usuário por categoria (nicho).
+        Retorna lista de dicts com: category, avg_vph, total_channels, total_videos, channel_ids.
+        """
+        stmt = (
+            select(
+                Channel.category,
+                func.avg(Channel.avg_views_baseline).label("avg_vph"),
+                func.count(Channel.id).label("total_channels"),
+                func.coalesce(func.sum(Channel.video_count), 0).label("total_videos"),
+            )
+            .where(Channel.user_id == user_id)
+            .where(Channel.category.isnot(None))
+            .where(Channel.category != "")
+            .group_by(Channel.category)
+        )
+        rows = self.db.execute(stmt).all()
+        return [
+            {
+                "category": r.category,
+                "avg_vph": float(r.avg_vph or 0),
+                "total_channels": r.total_channels,
+                "total_videos": int(r.total_videos or 0),
+            }
+            for r in rows
+        ]
 
     def create(self, channel: Channel) -> Channel:
         self.db.add(channel)

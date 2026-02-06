@@ -11,9 +11,16 @@ class ChannelCreate(BaseModel):
         max_length=100,
         description="YouTube Channel ID (UC...) ou handle (ex: @codigofontetv ou codigofontetv)",
     )
+    category: str | None = Field(None, max_length=80, description="Nicho/categoria (ex: Tecnologia, Finanças)")
 
     class Config:
-        json_schema_extra = {"example": {"channel_id": "UC_x5XG1OV2P6uZZ5FSM9Ttw"}}
+        json_schema_extra = {"example": {"channel_id": "UC_x5XG1OV2P6uZZ5FSM9Ttw", "category": "Tecnologia"}}
+
+
+class ChannelUpdate(BaseModel):
+    """Payload para atualizar canal (categoria)."""
+
+    category: str | None = Field(None, max_length=80, description="Nicho/categoria")
 
 
 class ChannelResponse(BaseModel):
@@ -26,6 +33,7 @@ class ChannelResponse(BaseModel):
     view_count: int | None
     video_count: int | None
     avg_views_baseline: float | None
+    category: str | None = None
     last_updated: datetime | None
     # Crescimento 7 dias (snapshots); None se ainda não houver histórico
     views_gained_7d: int | None = None

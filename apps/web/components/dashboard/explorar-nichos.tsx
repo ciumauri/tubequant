@@ -9,35 +9,13 @@ import {
   ArrowUpRight,
   Flame,
   Eye,
+  Loader2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import { Sparkline } from './sparkline'
-
-interface NicheData {
-  id: string
-  name: string
-  category: string
-  avgVph: number
-  totalChannels: number
-  totalVideos: string
-  growth: number
-  saturation: 'low' | 'medium' | 'high'
-  trend: number[]
-  trendColorVar: 'success' | 'warning' | 'destructive' | 'info'
-  hot: boolean
-}
-
-const mockNiches: NicheData[] = [
-  { id: '1', name: 'IA Generativa', category: 'Tecnologia', avgVph: 8420, totalChannels: 342, totalVideos: '12.4K', growth: 34.2, saturation: 'medium', trend: [1200, 2400, 3800, 5200, 6100, 7300, 8000, 8420], trendColorVar: 'success', hot: true },
-  { id: '2', name: 'Renda Extra Online', category: 'Finanças', avgVph: 6100, totalChannels: 891, totalVideos: '45.2K', growth: 18.5, saturation: 'high', trend: [3200, 3800, 4200, 4800, 5100, 5600, 5900, 6100], trendColorVar: 'warning', hot: true },
-  { id: '3', name: 'Saúde Mental', category: 'Saúde', avgVph: 5200, totalChannels: 567, totalVideos: '28.7K', growth: 22.1, saturation: 'medium', trend: [2100, 2800, 3200, 3900, 4200, 4600, 5000, 5200], trendColorVar: 'success', hot: false },
-  { id: '4', name: 'Minecraft Mods', category: 'Gaming', avgVph: 4800, totalChannels: 1203, totalVideos: '89.1K', growth: -3.2, saturation: 'high', trend: [5400, 5200, 5000, 4900, 4800, 4700, 4750, 4800], trendColorVar: 'destructive', hot: false },
-  { id: '5', name: 'Cozinha Vegana', category: 'Culinária', avgVph: 3900, totalChannels: 234, totalVideos: '8.9K', growth: 45.8, saturation: 'low', trend: [800, 1200, 1800, 2400, 2900, 3200, 3600, 3900], trendColorVar: 'success', hot: true },
-  { id: '6', name: 'Day Trade Cripto', category: 'Finanças', avgVph: 3400, totalChannels: 456, totalVideos: '22.3K', growth: -8.7, saturation: 'high', trend: [4200, 4000, 3800, 3600, 3500, 3400, 3350, 3400], trendColorVar: 'destructive', hot: false },
-  { id: '7', name: 'Automação Residencial', category: 'Tecnologia', avgVph: 2800, totalChannels: 128, totalVideos: '4.2K', growth: 62.3, saturation: 'low', trend: [400, 700, 1100, 1500, 1900, 2200, 2500, 2800], trendColorVar: 'success', hot: true },
-  { id: '8', name: 'Estudo para Concursos', category: 'Educação', avgVph: 2100, totalChannels: 678, totalVideos: '34.5K', growth: 5.4, saturation: 'high', trend: [1800, 1850, 1900, 1950, 2000, 2050, 2080, 2100], trendColorVar: 'info', hot: false },
-]
+import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
+import { toast } from '@/lib/utils/toast'
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',
@@ -55,8 +33,31 @@ const saturationLabels: Record<string, { label: string; className: string }> = {
 export function ExplorarNichos() {
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<'growth' | 'vph' | 'saturation'>('growth')
+  const [data, setData] = useState<{ niches: NicheItem[]; total_hot: number; total_monitored: number; max_growth: number } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  const filteredNiches = mockNiches
+  const fetchNiches = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await getNichesExplore()
+      setData(res)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao carregar nichos'
+      setError(msg)
+      toast.error('Erro ao carregar nichos', { description: msg })
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchNiches()
+  }, [fetchNiches])
+
+  const niches = data?.niches ?? []
+  const filteredNiches = niches
     .filter(
       (n) =>
         n.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -64,7 +65,7 @@ export function ExplorarNichos() {
     )
     .sort((a, b) => {
       if (sortBy === 'growth') return b.growth - a.growth
-      if (sortBy === 'vph') return b.avgVph - a.avgVph
+      if (sortBy === 'vph') return b.avg_vph - a.avg_vph
       const satOrder = { low: 0, medium: 1, high: 2 }
       return satOrder[a.saturation] - satOrder[b.saturation]
     })
@@ -81,7 +82,7 @@ export function ExplorarNichos() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Nichos em Alta</p>
-            <p className="text-2xl font-bold text-foreground">4</p>
+            <p className="text-2xl font-bold text-foreground">{loading ? '—' : (data?.total_hot ?? 0)}</p>
           </div>
         </div>
         <div
@@ -93,7 +94,7 @@ export function ExplorarNichos() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Nichos Monitorados</p>
-            <p className="text-2xl font-bold text-foreground">8</p>
+            <p className="text-2xl font-bold text-foreground">{loading ? '—' : (data?.total_monitored ?? 0)}</p>
           </div>
         </div>
         <div
@@ -105,7 +106,9 @@ export function ExplorarNichos() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Maior Crescimento</p>
-            <p className="text-2xl font-bold text-foreground">+62.3%</p>
+            <p className="text-2xl font-bold text-foreground">
+              {loading ? '—' : data?.max_growth != null ? `${data.max_growth >= 0 ? '+' : ''}${data.max_growth.toFixed(1)}%` : '—'}
+            </p>
           </div>
         </div>
       </div>
@@ -141,6 +144,18 @@ export function ExplorarNichos() {
         </div>
       </div>
 
+      {error && (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-5 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex flex-col items-center justify-center gap-3 py-16">
+          <Loader2 className="size-8 animate-spin text-brand" />
+          <p className="text-sm text-foreground-subtle">Carregando nichos...</p>
+        </div>
+      ) : (
       <div data-slot="niche-grid" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {filteredNiches.map((niche) => (
           <div
@@ -148,7 +163,7 @@ export function ExplorarNichos() {
             data-slot="niche-card"
             className="group relative overflow-hidden rounded-xl border border-border bg-surface-raised p-5 transition-colors hover:border-primary/20"
           >
-            {niche.hot && (
+            {niche.hot && niche.total_channels > 0 && (
               <div className="absolute right-4 top-4">
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary-glow px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-success">
                   <Flame className="size-3" />
@@ -168,14 +183,14 @@ export function ExplorarNichos() {
               <div className="flex flex-col gap-0.5">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">VPH Médio</span>
                 <span className="text-xl font-bold tabular-nums text-foreground">
-                  {niche.avgVph.toLocaleString('pt-BR')}
+                  {niche.avg_vph.toLocaleString('pt-BR')}
                 </span>
               </div>
               <Sparkline
                 data={niche.trend}
                 width={72}
                 height={32}
-                color={TREND_COLOR_MAP[niche.trendColorVar] ?? 'var(--success)'}
+                color={TREND_COLOR_MAP[niche.trend_color_var] ?? 'var(--success)'}
               />
             </div>
 
@@ -184,14 +199,14 @@ export function ExplorarNichos() {
                 <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">Canais</span>
                 <span className="flex items-center gap-1 text-xs font-semibold text-foreground">
                   <Users className="size-3 text-foreground-subtle" />
-                  {niche.totalChannels}
+                  {niche.total_channels}
                 </span>
               </div>
               <div className="flex flex-col gap-0.5">
                 <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">Vídeos</span>
                 <span className="flex items-center gap-1 text-xs font-semibold text-foreground">
                   <Video className="size-3 text-foreground-subtle" />
-                  {niche.totalVideos}
+                  {niche.total_videos}
                 </span>
               </div>
               <div className="flex flex-col gap-0.5">
@@ -228,6 +243,7 @@ export function ExplorarNichos() {
               <button
                 type="button"
                 aria-label={`Ver detalhes de ${niche.name}`}
+                onClick={() => toast.info('Em breve', { description: 'Detalhes do nicho estarão disponíveis em breve.' })}
                 className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Eye className="size-3.5" />
@@ -237,6 +253,16 @@ export function ExplorarNichos() {
           </div>
         ))}
       </div>
+      )}
+
+      {!loading && !error && filteredNiches.length === 0 && (
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface-raised py-12">
+          <Search className="size-8 text-foreground-subtle" />
+          <p className="text-sm text-foreground-subtle text-center">
+            Nenhum nicho encontrado com essa busca.
+          </p>
+        </div>
+      )}
     </div>
   )
 }

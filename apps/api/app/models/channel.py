@@ -23,6 +23,7 @@ class Channel(Base):
     view_count = Column(BigInteger, nullable=True)  # Total de views do canal (Data API)
     video_count = Column(BigInteger, nullable=True)  # Quantidade de vídeos publicados
     avg_views_baseline = Column(Float, nullable=True)  # Média de views dos últimos 10–20 vídeos
+    category = Column(String, nullable=True)  # Nicho/categoria (ex: Tecnologia, Finanças, Gaming)
     last_updated = Column(DateTime(timezone=True), nullable=True, onupdate=func.now())
 
     videos = relationship("Video", back_populates="channel", cascade="all, delete-orphan")

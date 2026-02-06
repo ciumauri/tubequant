@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.channel import Channel
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
-from app.schemas.channel import ChannelCreate
+from app.schemas.channel import ChannelCreate, ChannelUpdate
 from app.services.youtube_resolve import fetch_channel_details, is_channel_id, resolve_handle_to_channel_id
 
 
@@ -44,6 +44,7 @@ class ChannelService:
             sub_count=details.get("sub_count", 0),
             view_count=details.get("view_count"),
             video_count=details.get("video_count"),
+            category=(data.category.strip() or None) if data.category else None,
         )
         channel = self.repo.create(channel)
         vc = details.get("view_count") or 0
@@ -56,6 +57,15 @@ class ChannelService:
 
     def get_channel(self, channel_id: str, user_id: UUID) -> Channel | None:
         return self.repo.get_by_id_and_user(channel_id, user_id)
+
+    def update_channel(self, channel_id: str, user_id: UUID, data: ChannelUpdate) -> Channel:
+        """Atualiza categoria do canal."""
+        channel = self.repo.get_by_id_and_user(channel_id, user_id)
+        if not channel:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
+        if data.category is not None:
+            channel.category = data.category.strip() or None
+        return self.repo.update(channel)
 
     def remove_channel(self, channel_id: str, user_id: UUID) -> None:
         channel = self.repo.get_by_id_and_user(channel_id, user_id)

@@ -20,9 +20,11 @@ import {
   addChannel,
   removeChannel,
   refreshChannel,
+  updateChannel,
   parseChannelId,
   type Channel,
 } from '@/lib/api/channels'
+import { SUGGESTED_CATEGORIES } from '@/lib/api/niches'
 import { toast } from '@/lib/utils/toast'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
@@ -48,10 +50,12 @@ export function RastreadorCanais() {
   const [searchQuery, setSearchQuery] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [addInput, setAddInput] = useState('')
+  const [addCategory, setAddCategory] = useState<string>('')
   const [addLoading, setAddLoading] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
+  const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null)
 
   const fetchChannels = useCallback(async () => {
     setLoading(true)
@@ -121,6 +125,20 @@ export function RastreadorCanais() {
     }
   }
 
+  const handleCategoryChange = async (channelId: string, category: string) => {
+    setUpdatingCategoryId(channelId)
+    try {
+      await updateChannel(channelId, { category: category || null })
+      toast.success('Categoria atualizada')
+      fetchChannels()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao atualizar categoria'
+      toast.error('Erro ao atualizar categoria', { description: msg })
+    } finally {
+      setUpdatingCategoryId(null)
+    }
+  }
+
   const handleRemove = async (channelId: string) => {
     if (!confirm('Remover este canal do rastreamento?')) return
     setRemovingId(channelId)
@@ -171,6 +189,27 @@ export function RastreadorCanais() {
               Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube.
             </p>
             <form onSubmit={handleAddChannel} className="mt-4 flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="add-category" className="text-xs font-medium text-foreground-subtle">
+                  Categoria / Nicho (opcional)
+                </label>
+                <select
+                  id="add-category"
+                  value={addCategory}
+                  onChange={(e) => setAddCategory(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  disabled={addLoading}
+                >
+                  <option value="">Nenhuma</option>
+                  {SUGGESTED_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="add-input" className="text-xs font-medium text-foreground-subtle">
+                  ID ou URL do canal
+                </label>
               <input
                 type="text"
                 value={addInput}
@@ -183,6 +222,7 @@ export function RastreadorCanais() {
                 disabled={addLoading}
                 autoFocus
               />
+              </div>
               {addError && (
                 <p className="text-sm text-destructive" role="alert">
                   {addError}
@@ -301,6 +341,7 @@ export function RastreadorCanais() {
               <thead>
                 <tr className="border-b border-border">
                   <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Canal</th>
+                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Nicho</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Inscritos</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Views</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Vídeos</th>
@@ -342,6 +383,23 @@ export function RastreadorCanais() {
                           </p>
                         </div>
                       </div>
+                    </td>
+                    <td className="px-5 py-4">
+                      <select
+                        value={channel.category ?? ''}
+                        onChange={(e) => handleCategoryChange(channel.id, e.target.value)}
+                        disabled={updatingCategoryId === channel.id}
+                        className="min-w-[120px] rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                        title="Alterar categoria/nicho"
+                      >
+                        <option value="">—</option>
+                        {SUGGESTED_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                      {updatingCategoryId === channel.id && (
+                        <Loader2 className="ml-1 inline size-3 animate-spin text-foreground-subtle" />
+                      )}
                     </td>
                     <td className="px-5 py-4 text-right">
                       <span className="text-sm font-medium tabular-nums text-foreground">

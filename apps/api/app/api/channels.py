@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
 from app.api.dependencies import get_current_user
 from app.models.channel import Channel
 from app.models.user import User
-from app.schemas.channel import ChannelCreate, ChannelResponse
+from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate
 from app.services.channel_service import ChannelService
 from app.services.earnings_estimator import estimate_earnings
 from app.core.database import get_db
@@ -33,6 +33,7 @@ def _channel_to_response(service: ChannelService, channel: Channel) -> ChannelRe
         view_count=channel.view_count,
         video_count=channel.video_count,
         avg_views_baseline=channel.avg_views_baseline,
+        category=channel.category,
         last_updated=channel.last_updated,
         views_gained_7d=views_7d,
         subscribers_gained_7d=subs_7d,
@@ -62,6 +63,19 @@ def list_my_channels(
     service = ChannelService(db)
     channels = service.list_my_channels(current_user.id)
     return [_channel_to_response(service, c) for c in channels]
+
+
+@router.patch("/{channel_id}", response_model=ChannelResponse)
+def update_channel(
+    channel_id: str,
+    data: ChannelUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Atualiza metadados do canal (ex: categoria/nicho)."""
+    service = ChannelService(db)
+    channel = service.update_channel(channel_id, current_user.id, data)
+    return _channel_to_response(service, channel)
 
 
 @router.patch("/{channel_id}/refresh", response_model=ChannelResponse)
