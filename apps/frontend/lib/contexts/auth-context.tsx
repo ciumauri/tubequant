@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const auth = await apiLogin(data);
     setUser(auth.user);
     toast.success("Login realizado!", { description: `Bem-vindo, ${auth.user.email}` });
-    router.push("/");
+    router.push("/dashboard");
   };
 
   const logout = () => {
