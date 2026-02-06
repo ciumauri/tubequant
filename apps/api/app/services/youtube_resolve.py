@@ -85,3 +85,66 @@ def resolve_handle_to_channel_id(handle: str) -> str:
             detail="Resposta inválida da YouTube API",
         )
     return channel_id
+
+
+def fetch_channel_details(channel_id: str) -> dict:
+    """
+    Busca título, thumbnail, custom_url e subscriberCount na YouTube Data API v3.
+    Retorna dict com: title, thumbnail_url, custom_url, sub_count (int).
+    """
+    if not is_channel_id(channel_id):
+        raise ValueError("channel_id inválido")
+    api_key = (settings.youtube_api_key or "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="YOUTUBE_API_KEY não configurada",
+        )
+    params = {
+        "part": "snippet,statistics",
+        "id": channel_id,
+        "key": api_key,
+    }
+    with httpx.Client(timeout=15.0) as client:
+        resp = client.get(CHANNELS_URL, params=params)
+    if resp.status_code != 200:
+        try:
+            err = resp.json()
+            msg = err.get("error", {}).get("message", resp.text)
+        except Exception:
+            msg = resp.text
+        if "blocked" in msg.lower() or "V3DataChannelService" in msg:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Chamadas à YouTube Data API v3 estão bloqueadas. "
+                    "Habilite a API e/ou libere a chave para YouTube Data API v3."
+                ),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Erro ao consultar YouTube API: {msg}",
+        )
+    data = resp.json()
+    items = data.get("items") or []
+    if not items:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Canal não encontrado na YouTube API",
+        )
+    item = items[0]
+    snippet = item.get("snippet") or {}
+    statistics = item.get("statistics") or {}
+    thumbnails = snippet.get("thumbnails") or {}
+    thumb_default = thumbnails.get("default") or thumbnails.get("medium") or thumbnails.get("high") or {}
+    sub_count_str = statistics.get("subscriberCount") or "0"
+    try:
+        sub_count = int(sub_count_str)
+    except (TypeError, ValueError):
+        sub_count = 0
+    return {
+        "title": (snippet.get("title") or "").strip() or None,
+        "thumbnail_url": (thumb_default.get("url") or "").strip() or None,
+        "custom_url": (snippet.get("customUrl") or "").strip() or None,
+        "sub_count": sub_count,
+    }

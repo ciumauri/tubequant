@@ -22,12 +22,19 @@ class GoogleOAuthService:
         self.redirect_uri = settings.google_oauth_redirect_uri
         self._timeout = httpx.Timeout(30.0)
 
+    # Escopos: login (openid, email, profile) + YouTube Analytics e canal do usuário
+    SCOPES = (
+        "openid email profile "
+        "https://www.googleapis.com/auth/youtube.readonly "
+        "https://www.googleapis.com/auth/yt-analytics.readonly"
+    )
+
     def get_authorization_url(self, state: str) -> str:
         params = {
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
             "response_type": "code",
-            "scope": "openid email profile",
+            "scope": self.SCOPES,
             "state": state,
             "access_type": "offline",
             "prompt": "consent",
@@ -67,6 +74,26 @@ class GoogleOAuthService:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token Google inválido ou expirado",
+            ) from e
+
+    def refresh_access_token(self, refresh_token: str) -> dict[str, Any]:
+        """Obtém novo access_token usando o refresh_token. Retorna dict com access_token, expires_in, etc."""
+        try:
+            payload = {
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            }
+            with httpx.Client(timeout=self._timeout) as client:
+                response = client.post(TOKEN_ENDPOINT, data=payload)
+                response.raise_for_status()
+            return response.json()
+        except httpx.HTTPError as e:
+            logger.error("Erro ao renovar token: %s", e)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Não foi possível renovar o token Google",
             ) from e
 
 

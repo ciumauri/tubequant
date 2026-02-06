@@ -46,6 +46,18 @@ export async function addChannel(channelId: string): Promise<Channel> {
   return res.json();
 }
 
+export async function refreshChannel(channelId: string): Promise<Channel> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/${encodeURIComponent(channelId)}/refresh`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao atualizar dados do canal');
+  }
+  return res.json();
+}
+
 export async function removeChannel(channelId: string): Promise<void> {
   const res = await fetch(`${getApiBaseUrl()}/api/channels/${encodeURIComponent(channelId)}`, {
     method: 'DELETE',
@@ -55,6 +67,45 @@ export async function removeChannel(channelId: string): Promise<void> {
     const err = await res.json().catch(() => ({}));
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao remover canal');
   }
+}
+
+/** Canal YouTube vinculado à conta Google (para analytics). */
+export interface MyYouTubeChannel {
+  channelId: string | null;
+  connected: boolean;
+}
+
+export async function getMyYouTubeChannel(): Promise<MyYouTubeChannel> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/me/youtube-channel`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) return { channelId: null, connected: false };
+  return res.json();
+}
+
+/** Resposta do relatório de analytics do canal do usuário (YouTube Analytics API). */
+export interface ChannelAnalyticsMe {
+  channelId: string;
+  totalViews: number;
+  viewsLast7Days: number;
+  subscribersGainedTotal: number;
+  subscribersGainedLast7Days: number;
+  estimatedMinutesWatched: number;
+  chartData: Array<{ date: string; views: number; subscribersGained: number; estimatedMinutesWatched: number }>;
+  startDate: string;
+  endDate: string;
+}
+
+export async function getMyChannelAnalytics(lastDays: number = 30): Promise<ChannelAnalyticsMe> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/channels/analytics/me?last_days=${Math.min(365, Math.max(1, lastDays))}`,
+    { headers: getAuthHeaders() }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar analytics');
+  }
+  return res.json();
 }
 
 /**

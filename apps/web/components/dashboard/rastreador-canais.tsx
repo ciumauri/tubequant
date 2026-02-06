@@ -12,9 +12,20 @@ import {
   X,
   Loader2,
   Trash2,
+  RefreshCw,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { listChannels, addChannel, removeChannel, parseChannelId, type Channel } from '@/lib/api/channels'
+import {
+  listChannels,
+  addChannel,
+  removeChannel,
+  refreshChannel,
+  getMyYouTubeChannel,
+  getMyChannelAnalytics,
+  parseChannelId,
+  type Channel,
+  type ChannelAnalyticsMe,
+} from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
@@ -36,6 +47,10 @@ export function RastreadorCanais() {
   const [addLoading, setAddLoading] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
+  const [refreshingId, setRefreshingId] = useState<string | null>(null)
+  const [myAnalytics, setMyAnalytics] = useState<ChannelAnalyticsMe | null>(null)
+  const [analyticsLoading, setAnalyticsLoading] = useState(true)
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null)
 
   const fetchChannels = useCallback(async () => {
     setLoading(true)
@@ -55,6 +70,35 @@ export function RastreadorCanais() {
   useEffect(() => {
     fetchChannels()
   }, [fetchChannels])
+
+  useEffect(() => {
+    let cancelled = false
+    setAnalyticsLoading(true)
+    setAnalyticsError(null)
+    getMyYouTubeChannel()
+      .then((my) => {
+        if (cancelled || !my.connected || !my.channelId) {
+          setMyAnalytics(null)
+          return
+        }
+        return getMyChannelAnalytics(30)
+      })
+      .then((data) => {
+        if (!cancelled && data) setMyAnalytics(data)
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setAnalyticsError(e instanceof Error ? e.message : 'Erro ao carregar analytics')
+          setMyAnalytics(null)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAnalyticsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const filteredChannels = channels.filter(
     (ch) =>
@@ -88,6 +132,20 @@ export function RastreadorCanais() {
       toast.error('Erro ao adicionar canal', { description: msg })
     } finally {
       setAddLoading(false)
+    }
+  }
+
+  const handleRefresh = async (channelId: string) => {
+    setRefreshingId(channelId)
+    try {
+      await refreshChannel(channelId)
+      toast.success('Dados atualizados', { description: 'Título, thumbnail e inscritos foram atualizados.' })
+      fetchChannels()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao atualizar'
+      toast.error('Erro ao atualizar canal', { description: msg })
+    } finally {
+      setRefreshingId(null)
     }
   }
 
@@ -179,6 +237,57 @@ export function RastreadorCanais() {
           </div>
         </div>
       )}
+
+      {/* Analytics do seu canal (YouTube Analytics API — requer login com Google com escopos YouTube) */}
+      <div data-slot="my-channel-analytics" className="rounded-xl border border-border bg-surface-raised p-5">
+        <h3 className="text-sm font-semibold text-foreground">Analytics do seu canal</h3>
+        {analyticsLoading && (
+          <div className="mt-3 flex items-center gap-2 text-sm text-foreground-subtle">
+            <Loader2 className="size-4 animate-spin" />
+            Carregando...
+          </div>
+        )}
+        {!analyticsLoading && analyticsError && (
+          <p className="mt-3 text-sm text-foreground-subtle">
+            Faça login com Google e autorize o YouTube para ver views e inscritos do seu canal.
+            <a href="/login" className="ml-2 text-primary hover:underline">Ir para o login</a>
+          </p>
+        )}
+        {!analyticsLoading && !myAnalytics && !analyticsError && (
+          <p className="mt-3 text-sm text-foreground-subtle">
+            Conecte sua conta Google (login com Google) para ver views e inscritos do seu canal.
+            <a href="/login" className="ml-2 text-primary hover:underline">Ir para o login</a>
+          </p>
+        )}
+        {!analyticsLoading && myAnalytics && (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Total de views</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                  {myAnalytics.totalViews.toLocaleString('pt-BR')}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Views ganhas (7 dias)</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-success">
+                  +{myAnalytics.viewsLast7Days.toLocaleString('pt-BR')}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Inscritos ganhos (total)</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                  {myAnalytics.subscribersGainedTotal >= 0 ? '+' : ''}{myAnalytics.subscribersGainedTotal.toLocaleString('pt-BR')}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">Inscritos ganhos (7 dias)</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-success">
+                  +{myAnalytics.subscribersGainedLast7Days.toLocaleString('pt-BR')}
+                </p>
+              </div>
+            </div>
+          )}
+      </div>
 
       <div data-slot="tracker-stats" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
@@ -323,6 +432,20 @@ export function RastreadorCanais() {
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleRefresh(channel.id)}
+                          disabled={refreshingId === channel.id}
+                          className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                          aria-label="Atualizar dados do canal"
+                          title="Atualizar título, thumbnail e inscritos"
+                        >
+                          {refreshingId === channel.id ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <RefreshCw className="size-4" />
+                          )}
+                        </button>
                         <a
                           href={`${YOUTUBE_CHANNEL_URL}${channel.id}`}
                           target="_blank"
