@@ -212,4 +212,20 @@ describe('DashboardShell', () => {
       expect(screen.getByTestId('outlier-table')).toHaveAttribute('data-refresh-trigger', '1');
     });
   });
+
+  it('returns null for invalid page', () => {
+    mockUseNavigation.mockReturnValue({
+      currentPage: 'invalid-page',
+      setCurrentPage: jest.fn(),
+    });
+
+    render(<DashboardShell />);
+    
+    // Should not render any page content
+    expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('outlier-table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('explorar-nichos')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rastreador-canais')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('configuracoes')).not.toBeInTheDocument();
+  });
 });

@@ -123,6 +123,24 @@ describe('LoginPage', () => {
     });
   });
 
+  it('handles non-Error objects in login error', async () => {
+    mockLogin.mockRejectedValue('String error');
+    
+    render(<LoginPage />);
+    
+    const emailInput = screen.getByLabelText('Email');
+    const passwordInput = screen.getByLabelText('Senha');
+    const submitButton = screen.getByRole('button', { name: 'Entrar' });
+    
+    fireEvent.change(emailInput, { target: { value: 'test@example.com' } });
+    fireEvent.change(passwordInput, { target: { value: 'password123' } });
+    fireEvent.click(submitButton);
+    
+    await waitFor(() => {
+      expect(screen.getByText('Erro ao fazer login.')).toBeInTheDocument();
+    });
+  });
+
   it('shows loading state during submission', async () => {
     mockLogin.mockImplementation(() => new Promise(() => {}));
     
@@ -171,6 +189,19 @@ describe('LoginPage', () => {
     
     await waitFor(() => {
       expect(screen.getByText(errorMessage)).toBeInTheDocument();
+    });
+  });
+
+  it('handles non-Error objects in Google login error', async () => {
+    (getGoogleAuthorizationUrl as jest.Mock).mockRejectedValue('Google error string');
+    
+    render(<LoginPage />);
+    
+    const googleButton = screen.getByRole('button', { name: 'Entrar com Google' });
+    fireEvent.click(googleButton);
+    
+    await waitFor(() => {
+      expect(screen.getByText('Erro ao iniciar login com Google')).toBeInTheDocument();
     });
   });
 

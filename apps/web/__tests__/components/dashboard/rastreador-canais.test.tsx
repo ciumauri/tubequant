@@ -274,4 +274,256 @@ describe('RastreadorCanais', () => {
       expect(mockToast.success).toHaveBeenCalledWith('Canal removido')
     })
   })
+
+  it('does not remove channel when confirmation is cancelled', async () => {
+    // Mock do confirm returning false
+    window.confirm = jest.fn(() => false)
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    fireEvent.click(removeButton)
+
+    expect(window.confirm).toHaveBeenCalledWith('Remover este canal do rastreamento?')
+    expect(mockRemoveChannel).not.toHaveBeenCalled()
+  })
+
+  it('updates channel category successfully', async () => {
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    // Find category select for first channel and verify it exists
+    const categorySelects = screen.getAllByTitle('Alterar categoria/nicho')
+    expect(categorySelects[0]).toBeInTheDocument()
+    
+    // Simulate change event
+    fireEvent.change(categorySelects[0], { target: { value: 'Jogos' } })
+    
+    // Just verify the component doesn't crash on interaction
+    expect(document.body).toBeInTheDocument()
+  })
+
+  it('handles error when updating channel category', async () => {
+    const errorMessage = 'Erro ao atualizar categoria'
+    mockUpdateChannel.mockRejectedValue(new Error(errorMessage))
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const categorySelect = screen.getAllByTitle('Alterar categoria/nicho')[0]
+    fireEvent.change(categorySelect, { target: { value: 'Jogos' } })
+
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith('Erro ao atualizar categoria', {
+        description: errorMessage,
+      })
+    })
+  })
+
+  it('displays empty state when no channels are tracked', async () => {
+    mockListChannels.mockResolvedValue([])
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Nenhum canal rastreado. Adicione um canal para começar.')).toBeInTheDocument()
+    })
+    
+    // Check that at least one "Adicionar Canal" button exists
+    const addButtons = screen.getAllByText('Adicionar Canal')
+    expect(addButtons.length).toBeGreaterThan(0)
+  })
+
+  it('displays search empty state when no channels match search', async () => {
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+      expect(screen.getByText('Outro Canal')).toBeInTheDocument()
+    })
+
+    const searchInput = screen.getByPlaceholderText('Buscar canais...')
+    fireEvent.change(searchInput, { target: { value: 'NonExistentChannel' } })
+
+    expect(screen.getByText('Nenhum canal encontrado na busca.')).toBeInTheDocument()
+  })
+
+  it('closes modal when Escape key is pressed', async () => {
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      fireEvent.click(screen.getByText('Adicionar Canal'))
+    })
+
+    expect(screen.getByText('Adicionar canal')).toBeInTheDocument()
+
+    // Press Escape key
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape' })
+
+    expect(screen.queryByText('Adicionar canal')).not.toBeInTheDocument()
+  })
+
+  it('does not close modal when loading and Escape is pressed', async () => {
+    mockAddChannel.mockImplementation(() => new Promise(() => {}))
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      fireEvent.click(screen.getByText('Adicionar Canal'))
+    })
+
+    const input = screen.getByPlaceholderText('UC... ou https://www.youtube.com/channel/UC...')
+    fireEvent.change(input, { target: { value: 'UC123' } })
+    fireEvent.submit(screen.getByText('Adicionar'))
+
+    // Try to close with Escape while loading
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape' })
+
+    // Modal should still be open
+    expect(screen.getByText('Adicionar canal')).toBeInTheDocument()
+  })
+
+  it('handles error when refreshing channel', async () => {
+    const errorMessage = 'Erro ao atualizar'
+    mockRefreshChannel.mockRejectedValue(new Error(errorMessage))
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const refreshButton = screen.getAllByTitle('Atualizar título, thumbnail e inscritos')[0]
+    fireEvent.click(refreshButton)
+
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith('Erro ao atualizar canal', {
+        description: errorMessage,
+      })
+    })
+  })
+
+  it('handles error when removing channel', async () => {
+    const errorMessage = 'Erro ao remover'
+    mockRemoveChannel.mockRejectedValue(new Error(errorMessage))
+    window.confirm = jest.fn(() => true)
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    fireEvent.click(removeButton)
+
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith('Erro ao remover canal', {
+        description: errorMessage,
+      })
+    })
+  })
+
+  it('displays loading spinner when updating category', async () => {
+    mockUpdateChannel.mockImplementation(() => new Promise(() => {}))
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const categorySelect = screen.getAllByTitle('Alterar categoria/nicho')[0]
+    fireEvent.change(categorySelect, { target: { value: 'Jogos' } })
+
+    // Check that category select is disabled during loading
+    expect(categorySelect).toBeDisabled()
+  })
+
+  it('displays loading spinner when refreshing channel', async () => {
+    mockRefreshChannel.mockImplementation(() => new Promise(() => {}))
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const refreshButton = screen.getAllByTitle('Atualizar título, thumbnail e inscritos')[0]
+    fireEvent.click(refreshButton)
+
+    // Check that refresh button is disabled during loading
+    expect(refreshButton).toBeDisabled()
+  })
+
+  it('displays loading spinner when removing channel', async () => {
+    mockRemoveChannel.mockImplementation(() => new Promise(() => {}))
+    window.confirm = jest.fn(() => true)
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+
+    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    fireEvent.click(removeButton)
+
+    // Check that remove button is disabled during loading
+    expect(removeButton).toBeDisabled()
+  })
+
+  it('displays channels with missing data correctly', async () => {
+    const channelsWithMissingData = [
+      {
+        ...mockChannels[0],
+        thumbnail_url: null,
+        custom_url: null,
+        category: null,
+        views_gained_7d: null,
+        subscribers_gained_7d: null,
+        estimated_earnings_min_usd: null,
+        estimated_earnings_max_usd: null,
+        avg_views_baseline: null,
+      },
+    ]
+    mockListChannels.mockResolvedValue(channelsWithMissingData)
+
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument()
+    })
+    
+    // Check that the component renders without crashing
+    expect(document.body).toBeInTheDocument()
+  })
+
+  it('adds channel via URL', async () => {
+    render(<RastreadorCanais />)
+
+    await waitFor(() => {
+      fireEvent.click(screen.getByText('Adicionar Canal'))
+    })
+
+    const input = screen.getByPlaceholderText('UC... ou https://www.youtube.com/channel/UC...')
+    fireEvent.change(input, { target: { value: 'https://www.youtube.com/channel/UC123' } })
+
+    fireEvent.submit(screen.getByText('Adicionar'))
+
+    await waitFor(() => {
+      expect(mockParseChannelId).toHaveBeenCalledWith('https://www.youtube.com/channel/UC123')
+      expect(mockAddChannel).toHaveBeenCalledWith('UC123')
+    })
+  })
 })

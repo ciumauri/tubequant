@@ -104,6 +104,35 @@ describe('AuthProvider', () => {
     })
   })
 
+  it('handles getCurrentUser returning null', async () => {
+    mockGetStoredUser.mockReturnValue(mockUser)
+    mockIsAuthenticated.mockReturnValue(true)
+    mockGetCurrentUser.mockResolvedValue(null)
+
+    const TestComponent = () => {
+      const { user, isLoading } = useAuth()
+      return (
+        <div>
+          <div data-testid="user">{user?.email || 'null'}</div>
+          <div data-testid="loading">{isLoading.toString()}</div>
+        </div>
+      )
+    }
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('user')).toHaveTextContent('null')
+      expect(screen.getByTestId('loading')).toHaveTextContent('false')
+    })
+
+    expect(mockGetCurrentUser).toHaveBeenCalled()
+  })
+
   it('sets loading to false when not authenticated', async () => {
     mockGetStoredUser.mockReturnValue(null)
     mockIsAuthenticated.mockReturnValue(false)

@@ -23,30 +23,30 @@
         <div class='clearfix'>
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">76.92% </span>
+                <span class="strong">100% </span>
                 <span class="quiet">Statements</span>
-                <span class='fraction'>20/26</span>
+                <span class='fraction'>26/26</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">50% </span>
+                <span class="strong">100% </span>
                 <span class="quiet">Branches</span>
-                <span class='fraction'>1/2</span>
+                <span class='fraction'>12/12</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">25% </span>
+                <span class="strong">100% </span>
                 <span class="quiet">Functions</span>
-                <span class='fraction'>1/4</span>
+                <span class='fraction'>4/4</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">76.92% </span>
+                <span class="strong">100% </span>
                 <span class="quiet">Lines</span>
-                <span class='fraction'>20/26</span>
+                <span class='fraction'>26/26</span>
             </div>
         
             
@@ -61,7 +61,7 @@
             </div>
         </template>
     </div>
-    <div class='status-line medium'></div>
+    <div class='status-line high'></div>
     <pre><table class="coverage">
 <tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
 <a name='L2'></a><a href='#L2'>2</a>
@@ -99,20 +99,20 @@
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-no">&nbsp;</span>
-<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-no">&nbsp;</span>
-<span class="cline-any cline-no">&nbsp;</span>
-<span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-yes">1x</span>
-<span class="cline-any cline-no">&nbsp;</span>
-<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">import { toast as sonnerToast } from 'sonner';
@@ -124,21 +124,21 @@ interface ToastOptions {
 }
 &nbsp;
 export const toast = {
-  success: <span class="fstat-no" title="function not covered" >(message: string, options?: ToastOptions | string) =&gt; {</span>
-<span class="cstat-no" title="statement not covered" >    const opts = typeof options === 'string' ? { description: options } : options;</span>
-<span class="cstat-no" title="statement not covered" >    return sonnerToast.success(message, { duration: 1000, ...opts });</span>
+  success: (message: string, options?: ToastOptions | string) =&gt; {
+    const opts = typeof options === 'string' ? { description: options } : options;
+    return sonnerToast.success(message, { duration: 1000, ...opts });
   },
   error: (message: string, options?: ToastOptions | string) =&gt; {
-    const opts = typeof options === 'string' <span class="branch-0 cbranch-no" title="branch not covered" >? { description: options } </span>: options;
+    const opts = typeof options === 'string' ? { description: options } : options;
     return sonnerToast.error(message, { duration: 2000, ...opts });
   },
-  info: <span class="fstat-no" title="function not covered" >(message: string, options?: ToastOptions | string) =&gt; {</span>
-<span class="cstat-no" title="statement not covered" >    const opts = typeof options === 'string' ? { description: options } : options;</span>
-<span class="cstat-no" title="statement not covered" >    return sonnerToast.info(message, { duration: 1000, ...opts });</span>
+  info: (message: string, options?: ToastOptions | string) =&gt; {
+    const opts = typeof options === 'string' ? { description: options } : options;
+    return sonnerToast.info(message, { duration: 1000, ...opts });
   },
-  warning: <span class="fstat-no" title="function not covered" >(message: string, options?: ToastOptions | string) =&gt; {</span>
-<span class="cstat-no" title="statement not covered" >    const opts = typeof options === 'string' ? { description: options } : options;</span>
-<span class="cstat-no" title="statement not covered" >    return sonnerToast.warning(message, { duration: 1500, ...opts });</span>
+  warning: (message: string, options?: ToastOptions | string) =&gt; {
+    const opts = typeof options === 'string' ? { description: options } : options;
+    return sonnerToast.warning(message, { duration: 1500, ...opts });
   },
 };
 &nbsp;</pre></td></tr></table></pre>
@@ -148,7 +148,7 @@ export const toast = {
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2026-02-07T15:00:55.816Z
+                at 2026-02-07T16:37:18.404Z
             </div>
         <script src="../../prettify.js"></script>
         <script>
