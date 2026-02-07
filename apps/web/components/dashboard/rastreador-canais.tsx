@@ -338,7 +338,7 @@ export function RastreadorCanais() {
           </div>
         )}
         {loading ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-16">
+          <div className="flex flex-col items-center justify-center gap-3 py-16" role="status">
             <Loader2 className="size-8 animate-spin text-brand" />
             <p className="text-sm text-foreground-subtle">Carregando canais...</p>
           </div>
