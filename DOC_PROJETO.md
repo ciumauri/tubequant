@@ -19,7 +19,7 @@ tubequant/
 └── docker-compose.yml
 ```
 
-## 3. STACK TECNOLÓGICA
+## 4. STACK TECNOLÓGICA
 - **API:** FastAPI (Python 3.11+)
 - **Web:** Next.js 19 (App Router) + Tailwind CSS v4
 - **Workers:** Python scripts executados via shell loop no Docker (a cada 2h)
@@ -28,7 +28,7 @@ tubequant/
 - **Infra:** Vercel (Web) + Digital Ocean (API / Workers / DB)
 - **Testes:** Jest + Testing Library (100% dos testes passando)
 
-## 4. DATA SCHEMA (SQLAlchemy/PostgreSQL)
+## 5. DATA SCHEMA (SQLAlchemy/PostgreSQL)
 
 ### Table: channels
 - id: String (PK - YouTube Channel ID)
@@ -36,8 +36,12 @@ tubequant/
 - thumbnail_url: String
 - custom_url: String
 - sub_count: BigInt
+- view_count: BigInt
+- video_count: BigInt
 - avg_views_baseline: Float (Média de views dos últimos 10-20 vídeos)
 - last_updated: DateTime
+- is_deleted: Boolean (True se canal foi excluído)
+- deleted_at: DateTime (Data de exclusão)
 
 ### Table: videos
 - id: String (PK - YouTube Video ID)
@@ -48,6 +52,7 @@ tubequant/
 - last_vph: Float (Último cálculo de Views Per Hour)
 - total_views: BigInt
 - is_outlier: Boolean (True se VPH > 3x a média do canal)
+- is_short: Boolean (True se for Short #short/#shorts no título)
 
 ### Table: metrics_history
 - id: BigInt (PK)
@@ -55,11 +60,26 @@ tubequant/
 - view_count: BigInt
 - collected_at: DateTime (Default: NOW)
 
-## 5. WORKERS (Automatização)
+### Table: channel_metrics_snapshots
+- id: BigInt (PK)
+- channel_id: String (FK)
+- snapshot_date: Date
+- view_count: BigInt
+- sub_count: BigInt
+- video_count: BigInt
+
+### Table: user_channels
+- user_id: UUID (FK)
+- channel_id: String (FK)
+- category: String (Categoria/nicho atribuído pelo usuário)
+- created_at: DateTime
+
+## 6. WORKERS (Automatização)
 
 ### Scraper (`workers/scrapers/run.py`)
 - Busca vídeos recentes de cada canal rastreado
 - Grava em `videos` e `metrics_history`
+- Detecta Shorts automaticamente via título
 - Atualiza `avg_views_baseline` do canal
 - Usa batch requests (50 IDs por vez) para economizar cota YouTube
 
@@ -67,6 +87,7 @@ tubequant/
 - Calcula VPH: `(view_count_atual - view_count_anterior) / horas_decorridas`
 - Detecta outliers: `last_vph > 3 × (avg_views_baseline / 24)`
 - Atualiza `last_vph` e `is_outlier` na tabela videos
+- Salva snapshots diários em `channel_metrics_snapshots`
 
 ### Execução
 Os workers rodam via `docker-compose.yml`:
@@ -83,18 +104,21 @@ Fórmula: `(Views_Atual - Views_Anterior) / Tempo_Decorrido_em_Horas`.
 ### Detecção de Outliers:
 Um vídeo é marcado como outlier se o seu `last_vph` for significativamente maior que a `avg_views_baseline` do canal dividida por 24h.
 
-## 7. REQUISITOS DE INFRA (Digital Ocean 4GB)
+## 8. REQUISITOS DE INFRA (Digital Ocean 4GB)
 - Docker Compose com: `api`, `web`, `workers`, `postgres`
 - Limitar memória do Worker (max 1.5GB) para não crashar o Droplet
 - Batch Requests (50 IDs por vez) já implementados na API do YouTube
 - Redis opcional para cache de detalhes de canal (24h)
 
-## 8. DIRETRIZES DE DESENVOLVIMENTO
+## 9. DIRETRIZES DE DESENVOLVIMENTO
 - Use Clean Architecture
 - No Frontend, use Server Components por padrão
 - No Backend, use Pydantic para validação de esquemas
 - Implemente autenticação JWT para o SaaS
 - Mantenha testes atualizados (todos devem passar)
+- Adicione migrações Alembic para alterações no banco
+
+## 10. PADRÕES DE FRONTEND (DESIGN SYSTEM)
 
 ## 9. PADRÕES DE FRONTEND (DESIGN SYSTEM)
 

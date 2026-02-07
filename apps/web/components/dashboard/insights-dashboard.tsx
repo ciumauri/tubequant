@@ -1,0 +1,281 @@
+'use client'
+
+import { useState, useEffect, useCallback } from 'react'
+import { TrendingUp, TrendingDown, Minus, BarChart3, PieChart, Award, Zap, Target } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { getInsights, type InsightsData } from '@/lib/api/dashboard'
+import { toast } from '@/lib/utils/toast'
+
+export function InsightsDashboard() {
+  const [insights, setInsights] = useState<InsightsData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchInsights = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await getInsights()
+      setInsights(res)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao carregar insights'
+      setError(msg)
+      toast.error('Erro ao carregar insights', { description: msg })
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchInsights()
+  }, [fetchInsights])
+
+  const formatNumber = (n: number | null) => {
+    if (n == null) return '-'
+    if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`
+    if (n >= 1000) return `${(n / 1000).toFixed(1)}K`
+    return n.toLocaleString('pt-BR')
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+      </div>
+    )
+  }
+
+  if (error || !insights) {
+    return (
+      <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-center">
+        <p className="text-sm text-destructive">{error || 'Erro ao carregar dados'}</p>
+        <button
+          onClick={fetchInsights}
+          className="mt-2 text-xs font-medium text-brand hover:underline"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    )
+  }
+
+  const totalPerformance = insights.performance_trends.improving + insights.performance_trends.stable + insights.performance_trends.declining
+
+  return (
+    <div data-slot="insights-dashboard" className="flex flex-col gap-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-lg font-semibold text-foreground md:text-xl flex items-center gap-2">
+          <BarChart3 className="size-5 text-brand" />
+          Painel de Insights Estratégicos
+        </h1>
+        <p className="mt-1 text-sm text-foreground-subtle">
+          Métricas consolidadas para análise estratégica dos seus canais
+        </p>
+      </div>
+
+      {/* Overview Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          icon={Target}
+          label="Canais Rastreados"
+          value={insights.total_channels}
+          color="primary"
+        />
+        <StatCard
+          icon={BarChart3}
+          label="Total de Vídeos"
+          value={formatNumber(insights.total_videos)}
+          color="info"
+        />
+        <StatCard
+          icon={Zap}
+          label="Outliers Detectados"
+          value={insights.total_outliers}
+          color="warning"
+        />
+        <StatCard
+          icon={TrendingUp}
+          label="VPH Médio"
+          value={formatNumber(insights.avg_vph)}
+          color="success"
+        />
+      </div>
+
+      {/* Top Performers */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Top VPH */}
+        <div className="rounded-xl border border-border bg-surface-raised p-5">
+          <div className="flex items-center gap-2">
+            <Award className="size-5 text-warning" />
+            <h3 className="font-semibold text-foreground">Canal com Maior VPH</h3>
+          </div>
+          {insights.top_performing_channel ? (
+            <div className="mt-4">
+              <p className="text-sm font-medium text-foreground">
+                {insights.top_performing_channel.title || 'Canal sem título'}
+              </p>
+              <p className="mt-1 text-xs text-foreground-subtle">
+                {formatNumber(insights.top_performing_channel.avg_vph)} views/hora em média
+              </p>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-foreground-subtle">Nenhum canal com dados de VPH</p>
+          )}
+        </div>
+
+        {/* Fastest Growing */}
+        <div className="rounded-xl border border-border bg-surface-raised p-5">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="size-5 text-success" />
+            <h3 className="font-semibold text-foreground">Maior Crescimento (7d)</h3>
+          </div>
+          {insights.fastest_growing_channel ? (
+            <div className="mt-4">
+              <p className="text-sm font-medium text-foreground">
+                {insights.fastest_growing_channel.title || 'Canal sem título'}
+              </p>
+              <div className="mt-1 flex gap-4 text-xs text-foreground-subtle">
+                <span>+{formatNumber(insights.fastest_growing_channel.views_gained_7d)} views</span>
+                <span>+{formatNumber(insights.fastest_growing_channel.subs_gained_7d)} inscritos</span>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-foreground-subtle">Dados de crescimento insuficientes</p>
+          )}
+        </div>
+      </div>
+
+      {/* Content Distribution */}
+      <div className="rounded-xl border border-border bg-surface-raised p-5">
+        <div className="flex items-center gap-2">
+          <PieChart className="size-5 text-brand" />
+          <h3 className="font-semibold text-foreground">Distribuição de Conteúdo</h3>
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <div className="text-center">
+            <p className="text-2xl font-bold text-foreground">{insights.content_distribution.shorts}</p>
+            <p className="text-xs text-foreground-subtle">Shorts</p>
+          </div>
+          <div className="text-center">
+            <p className="text-2xl font-bold text-foreground">{insights.content_distribution.longs}</p>
+            <p className="text-xs text-foreground-subtle">Vídeos Longos</p>
+          </div>
+          <div className="text-center">
+            <p className="text-2xl font-bold text-brand">{insights.content_distribution.shorts_percentage}%</p>
+            <p className="text-xs text-foreground-subtle">% Shorts</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Performance Trends */}
+      {totalPerformance > 0 && (
+        <div className="rounded-xl border border-border bg-surface-raised p-5">
+          <h3 className="font-semibold text-foreground">Tendências de Performance</h3>
+          <p className="text-xs text-foreground-subtle mb-4">Baseado em views ganhos nos últimos 7 dias</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <TrendCard
+              icon={TrendingUp}
+              label="Em Alta"
+              value={insights.performance_trends.improving}
+              total={totalPerformance}
+              color="success"
+            />
+            <TrendCard
+              icon={Minus}
+              label="Estáveis"
+              value={insights.performance_trends.stable}
+              total={totalPerformance}
+              color="warning"
+            />
+            <TrendCard
+              icon={TrendingDown}
+              label="Em Queda"
+              value={insights.performance_trends.declining}
+              total={totalPerformance}
+              color="destructive"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Category Breakdown */}
+      {insights.category_breakdown.length > 0 && (
+        <div className="rounded-xl border border-border bg-surface-raised p-5">
+          <h3 className="font-semibold text-foreground">Breakdown por Categoria</h3>
+          <div className="mt-4 space-y-3">
+            {insights.category_breakdown.map((cat) => (
+              <div key={cat.category} className="flex items-center justify-between">
+                <span className="text-sm text-foreground">{cat.category}</span>
+                <div className="flex gap-4 text-xs text-foreground-subtle">
+                  <span>{cat.total_channels} canais</span>
+                  <span>{formatNumber(cat.total_videos)} vídeos</span>
+                  <span className="text-brand">{formatNumber(cat.avg_vph)} VPH</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface StatCardProps {
+  icon: React.ComponentType<{ className?: string }>
+  label: string
+  value: string | number
+  color: 'primary' | 'info' | 'warning' | 'success'
+}
+
+function StatCard({ icon: Icon, label, value, color }: StatCardProps) {
+  const colorClasses = {
+    primary: 'bg-primary-glow text-primary',
+    info: 'bg-info/10 text-info',
+    warning: 'bg-warning/10 text-warning',
+    success: 'bg-success/10 text-success',
+  }
+
+  return (
+    <div className="rounded-xl border border-border bg-surface-raised p-4">
+      <div className="flex items-center gap-3">
+        <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', colorClasses[color])}>
+          <Icon className="size-5" />
+        </div>
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{label}</p>
+          <p className="text-2xl font-bold text-foreground">{value}</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface TrendCardProps {
+  icon: React.ComponentType<{ className?: string }>
+  label: string
+  value: number
+  total: number
+  color: 'success' | 'warning' | 'destructive'
+}
+
+function TrendCard({ icon: Icon, label, value, total, color }: TrendCardProps) {
+  const colorClasses = {
+    success: 'text-success bg-success/10',
+    warning: 'text-warning bg-warning/10',
+    destructive: 'text-destructive bg-destructive/10',
+  }
+
+  const percentage = total > 0 ? Math.round((value / total) * 100) : 0
+
+  return (
+    <div className={cn('rounded-lg p-4', colorClasses[color])}>
+      <div className="flex items-center gap-2">
+        <Icon className="size-4" />
+        <span className="text-sm font-medium">{label}</span>
+      </div>
+      <p className="mt-2 text-2xl font-bold">{value}</p>
+      <p className="text-xs opacity-80">{percentage}% dos canais</p>
+    </div>
+  )
+}

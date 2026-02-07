@@ -21,6 +21,8 @@ class Channel(Base):
     video_count = Column(BigInteger, nullable=True)
     avg_views_baseline = Column(Float, nullable=True)
     last_updated = Column(DateTime(timezone=True), nullable=True, onupdate=func.now())
+    is_deleted = Column(Boolean, nullable=False, default=False)  # True se o canal foi excluído/deletado
+    deleted_at = Column(DateTime(timezone=True), nullable=True)  # Data de exclusão
 
     videos = relationship("Video", back_populates="channel", cascade="all, delete-orphan")
     metrics_snapshots = relationship(

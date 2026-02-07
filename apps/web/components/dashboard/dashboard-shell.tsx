@@ -14,6 +14,8 @@ import { cn } from '@/lib/utils'
 import { ExplorarNichos } from '@/components/dashboard/explorar-nichos'
 import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
 import { Configuracoes } from '@/components/dashboard/configuracoes'
+import { InsightsDashboard } from '@/components/dashboard/insights-dashboard'
+import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -59,6 +61,10 @@ function PageContent() {
       return <ExplorarNichos />
     case 'rastreador-canais':
       return <RastreadorCanais />
+    case 'banco-titulos':
+      return <BancoTitulos />
+    case 'insights':
+      return <InsightsDashboard />
     case 'configuracoes':
       return <Configuracoes />
     default:

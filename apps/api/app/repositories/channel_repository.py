@@ -80,6 +80,12 @@ class ChannelRepository:
         self.db.refresh(channel)
         return channel
 
-    def delete(self, channel: Channel) -> None:
-        self.db.delete(channel)
-        self.db.commit()
+    def list_deleted_by_user_id(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
+        """Lista canais excluídos/deletados que o usuário rastreava."""
+        stmt = (
+            select(Channel, UserChannel.category)
+            .join(UserChannel, UserChannel.channel_id == Channel.id)
+            .where(UserChannel.user_id == user_id)
+            .where(Channel.is_deleted == True)
+        )
+        return list(self.db.execute(stmt).all())

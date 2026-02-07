@@ -128,3 +128,44 @@ class ChannelService:
                 failed += 1
                 errors.append(f"{channel.id}: {str(e)}")
         return {"updated": updated, "failed": failed, "errors": errors}
+
+    def list_deleted_channels(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
+        """Lista canais excluídos/deletados que o usuário rastreava."""
+        return self.repo.list_deleted_by_user_id(user_id)
+
+    def get_growth_history(self, channel_id: str, days: int = 30) -> list[dict]:
+        """Retorna histórico de crescimento do canal nos últimos N dias."""
+        snapshots = self.snapshot_repo.get_history(channel_id, days)
+        return [
+            {
+                "date": s.snapshot_date.isoformat(),
+                "view_count": s.view_count,
+                "sub_count": s.sub_count,
+                "video_count": s.video_count,
+            }
+            for s in snapshots
+        ]
+
+    def get_growth_rankings(self, user_id: UUID, limit: int = 10) -> list[dict]:
+        """Retorna rankings de canais com maior crescimento (views e subs em 7d)."""
+        channels = self.list_by_user_id(user_id)
+        rankings = []
+        
+        for channel, category in channels:
+            growth = self.get_growth_7d(channel.id)
+            if growth:
+                views_7d, subs_7d = growth
+                rankings.append({
+                    "channel_id": channel.id,
+                    "title": channel.title,
+                    "thumbnail_url": channel.thumbnail_url,
+                    "category": category,
+                    "views_gained_7d": views_7d,
+                    "subscribers_gained_7d": subs_7d,
+                    "total_views": channel.view_count,
+                    "total_subs": channel.sub_count,
+                })
+        
+        # Ordena por views ganhos (maior primeiro)
+        rankings.sort(key=lambda x: x["views_gained_7d"], reverse=True)
+        return rankings[:limit]

@@ -5,7 +5,8 @@ from app.api.dependencies import get_current_user
 from app.models.user import User
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
-from app.schemas.dashboard import DashboardSummary, OutlierVideoItem, DashboardRefreshResponse
+from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
+from app.schemas.dashboard import DashboardSummary, OutlierVideoItem, DashboardRefreshResponse, OutlierTitleItem
 from app.services.jobs_service import JobsService
 from app.core.database import get_db
 from sqlalchemy.orm import Session
@@ -83,3 +84,204 @@ def get_outliers(
         )
         for v in videos
     ]
+
+@router.get("/outliers/titles", response_model=list[OutlierTitleItem])
+def get_outlier_titles(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Banco de Títulos Outliers - lista títulos de vídeos que viralizaram.
+    Útil para inspirar novos títulos baseados em padrões de sucesso.
+    """
+    channel_repo = ChannelRepository(db)
+    video_repo = VideoRepository(db)
+
+    channel_tuples = channel_repo.list_by_user_id(current_user.id)
+    channel_ids = [c.id for c, _ in channel_tuples]
+    channel_by_id = {c.id: c for c, _ in channel_tuples}
+
+    # Busca outliers com títulos válidos
+    videos = video_repo.list_by_channel_ids(channel_ids, outliers_only=True, min_vph=1000)
+
+    # Filtra apenas vídeos com títulos
+    titled_videos = [v for v in videos if v.title and len(v.title.strip()) > 5]
+
+    return [
+        OutlierTitleItem(
+            id=v.id,
+            title=v.title,
+            channel_title=(channel_by_id[v.channel_id].title if v.channel_id in channel_by_id else None),
+            last_vph=v.last_vph,
+            total_views=v.total_views,
+            published_at=v.published_at,
+            is_short="#short" in (v.title or "").lower() or "shorts" in (v.title or "").lower(),
+        )
+        for v in titled_videos
+    ]
+
+@router.get("/stats/video-types", response_model=dict)
+def get_video_type_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Estatísticas de vídeos por tipo (Shorts vs Longs) dos canais do usuário.
+    """
+    from sqlalchemy import func
+    
+    channel_repo = ChannelRepository(db)
+    channel_tuples = channel_repo.list_by_user_id(current_user.id)
+    channel_ids = [c.id for c, _ in channel_tuples]
+    
+    if not channel_ids:
+        return {"shorts_count": 0, "longs_count": 0, "shorts_percentage": 0}
+    
+    # Conta shorts e longs
+    shorts_stmt = (
+        select(func.count())
+        .select_from(Video)
+        .where(Video.channel_id.in_(channel_ids))
+        .where(Video.is_short == True)
+    )
+    longs_stmt = (
+        select(func.count())
+        .select_from(Video)
+        .where(Video.channel_id.in_(channel_ids))
+        .where(Video.is_short == False)
+    )
+    
+    shorts_count = db.scalar(shorts_stmt) or 0
+    longs_count = db.scalar(longs_stmt) or 0
+    total = shorts_count + longs_count
+    
+    return {
+        "shorts_count": shorts_count,
+        "longs_count": longs_count,
+        "shorts_percentage": round((shorts_count / total) * 100, 1) if total > 0 else 0,
+    }
+
+
+@router.get("/insights", response_model=dict)
+def get_insights(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Painel de Insights Estratégicos - métricas consolidadas para análise.
+    Retorna métricas avançadas de performance dos canais rastreados.
+    """
+    from sqlalchemy import func, desc
+    
+    channel_repo = ChannelRepository(db)
+    video_repo = VideoRepository(db)
+    
+    channel_tuples = channel_repo.list_by_user_id(current_user.id)
+    channel_ids = [c.id for c, _ in channel_tuples]
+    
+    if not channel_ids:
+        return {
+            "total_channels": 0,
+            "total_videos": 0,
+            "total_outliers": 0,
+            "avg_vph": 0,
+            "top_performing_channel": None,
+            "fastest_growing_channel": None,
+            "content_distribution": {"shorts": 0, "longs": 0},
+            "category_breakdown": [],
+            "performance_trends": {"improving": 0, "stable": 0, "declining": 0},
+        }
+    
+    # Métricas básicas
+    total_videos = video_repo.count_by_channel_ids(channel_ids)
+    total_outliers = video_repo.count_outliers_by_channel_ids(channel_ids)
+    avg_vph = video_repo.avg_vph_by_channel_ids(channel_ids)
+    
+    # Canal com maior VPH
+    top_channel_stmt = (
+        select(Channel, func.avg(Video.last_vph).label("avg_channel_vph"))
+        .join(Video, Video.channel_id == Channel.id)
+        .where(Channel.id.in_(channel_ids))
+        .where(Video.last_vph.isnot(None))
+        .group_by(Channel.id)
+        .order_by(desc("avg_channel_vph"))
+        .limit(1)
+    )
+    top_result = db.execute(top_channel_stmt).first()
+    top_channel = None
+    if top_result:
+        ch, avg_ch_vph = top_result
+        top_channel = {
+            "id": ch.id,
+            "title": ch.title,
+            "avg_vph": round(float(avg_ch_vph or 0), 2),
+        }
+    
+    # Canal com maior crescimento (7d)
+    snapshot_repo = ChannelSnapshotRepository(db)
+    fastest_growing = None
+    max_growth = -1
+    for ch, _ in channel_tuples:
+        growth = snapshot_repo.get_growth_7d(ch.id)
+        if growth and growth[0] > max_growth:
+            max_growth = growth[0]
+            fastest_growing = {
+                "id": ch.id,
+                "title": ch.title,
+                "views_gained_7d": growth[0],
+                "subs_gained_7d": growth[1],
+            }
+    
+    # Distribuição de conteúdo (shorts vs longs)
+    shorts_stmt = (
+        select(func.count())
+        .select_from(Video)
+        .where(Video.channel_id.in_(channel_ids))
+        .where(Video.is_short == True)
+    )
+    longs_stmt = (
+        select(func.count())
+        .select_from(Video)
+        .where(Video.channel_id.in_(channel_ids))
+        .where(Video.is_short == False)
+    )
+    shorts_count = db.scalar(shorts_stmt) or 0
+    longs_count = db.scalar(longs_stmt) or 0
+    
+    # Breakdown por categoria
+    category_data = channel_repo.aggregate_by_category(current_user.id)
+    
+    # Tendências de performance (comparando com 7 dias atrás)
+    improving = 0
+    stable = 0
+    declining = 0
+    for ch, _ in channel_tuples:
+        growth = snapshot_repo.get_growth_7d(ch.id)
+        if growth:
+            views_7d = growth[0]
+            if views_7d > 10000:
+                improving += 1
+            elif views_7d > 1000:
+                stable += 1
+            else:
+                declining += 1
+    
+    return {
+        "total_channels": len(channel_tuples),
+        "total_videos": total_videos,
+        "total_outliers": total_outliers,
+        "avg_vph": round(avg_vph or 0, 2),
+        "top_performing_channel": top_channel,
+        "fastest_growing_channel": fastest_growing,
+        "content_distribution": {
+            "shorts": shorts_count,
+            "longs": longs_count,
+            "shorts_percentage": round((shorts_count / (shorts_count + longs_count)) * 100, 1) if (shorts_count + longs_count) > 0 else 0,
+        },
+        "category_breakdown": category_data,
+        "performance_trends": {
+            "improving": improving,
+            "stable": stable,
+            "declining": declining,
+        },
+    }

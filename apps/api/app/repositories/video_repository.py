@@ -11,8 +11,9 @@ class VideoRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def list_by_channel_ids(self, channel_ids: list[str], *, outliers_only: bool = False):
-        """Lista vídeos dos canais; se outliers_only=True, apenas is_outlier=True."""
+    def list_by_channel_ids(self, channel_ids: list[str], *, outliers_only: bool = False, min_vph: float | None = None):
+        """Lista vídeos dos canais; se outliers_only=True, apenas is_outlier=True.
+        Se min_vph fornecido, filtra apenas vídeos com last_vph >= min_vph."""
         stmt = (
             select(Video)
             .where(Video.channel_id.in_(channel_ids))
@@ -20,6 +21,8 @@ class VideoRepository:
         )
         if outliers_only:
             stmt = stmt.where(Video.is_outlier == True)
+        if min_vph is not None:
+            stmt = stmt.where(Video.last_vph >= min_vph)
         return list(self.db.scalars(stmt).all())
 
     def count_by_channel_ids(self, channel_ids: list[str]) -> int:
@@ -68,10 +71,12 @@ class VideoRepository:
         total_views: int | None = None,
     ) -> Video:
         """Cria ou atualiza um vídeo (para o worker scraper)."""
-        video = self.get_by_id(video_id)
+        video = self.db.get(Video, video_id)
+        is_short = "#short" in (title or "").lower() or "shorts" in (title or "").lower()
         if video:
             if title is not None:
                 video.title = title
+                video.is_short = is_short
             if published_at is not None:
                 video.published_at = published_at
             if thumbnail_url is not None:
@@ -88,6 +93,7 @@ class VideoRepository:
             published_at=published_at,
             thumbnail_url=thumbnail_url,
             total_views=total_views or 0,
+            is_short=is_short,
         )
         self.db.add(video)
         self.db.commit()

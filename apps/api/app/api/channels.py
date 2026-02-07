@@ -125,3 +125,55 @@ def remove_channel(
     """Remove um canal do seu rastreamento."""
     service = ChannelService(db)
     service.remove_channel(channel_id, current_user.id)
+
+
+@router.get("/deleted/list", response_model=list[ChannelResponse])
+def list_deleted_channels(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista canais excluídos/deletados que o usuário rastreava.
+    Útil para identificar canais que sumiram do YouTube.
+    """
+    service = ChannelService(db)
+    channels = service.list_deleted_channels(current_user.id)
+    return [
+        _channel_to_response(service, ch, str(current_user.id), cat)
+        for ch, cat in channels
+    ]
+
+
+@router.get("/{channel_id}/growth-history", response_model=list[dict])
+def get_channel_growth_history(
+    channel_id: str,
+    days: int = Query(30, ge=7, le=365),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Histórico de crescimento do canal (views e subs) nos últimos N dias.
+    Default: 30 dias. Min: 7, Max: 365.
+    """
+    service = ChannelService(db)
+    # Verifica se usuário rastreia este canal
+    user_channels = service.list_by_user_id(current_user.id)
+    if not any(ch.id == channel_id for ch, _ in user_channels):
+        raise HTTPException(status_code=404, detail="Canal não encontrado")
+    
+    history = service.get_growth_history(channel_id, days)
+    return history
+
+
+@router.get("/rankings/growth", response_model=list[dict])
+def get_growth_rankings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    limit: int = Query(10, ge=5, le=50),
+):
+    """
+    Rankings de canais com maior crescimento (views e subs ganhos em 7d).
+    Retorna top N canais com maior crescimento.
+    """
+    service = ChannelService(db)
+    return service.get_growth_rankings(current_user.id, limit)

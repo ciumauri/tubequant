@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Zap,
   X,
+  BookOpen,
+  BarChart3,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
@@ -18,6 +20,8 @@ const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] 
   { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' },
   { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' },
   { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' },
+  { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' },
+  { label: 'Insights', icon: BarChart3, page: 'insights' },
   { label: 'Configurações', icon: Settings, page: 'configuracoes' },
 ]
 

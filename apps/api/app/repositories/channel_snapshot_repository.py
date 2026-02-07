@@ -72,3 +72,19 @@ class ChannelSnapshotRepository:
         views_gained = max(0, snap_today.view_count - snap_past.view_count)
         subs_gained = snap_today.sub_count - snap_past.sub_count  # pode ser negativo
         return (views_gained, subs_gained)
+
+    def get_history(self, channel_id: str, days: int = 30) -> list[ChannelMetricsSnapshot]:
+        """Retorna histórico de snapshots dos últimos N dias para um canal."""
+        from datetime import date, timedelta
+        
+        end_date = date.today()
+        start_date = end_date - timedelta(days=days)
+        
+        stmt = (
+            select(ChannelMetricsSnapshot)
+            .where(ChannelMetricsSnapshot.channel_id == channel_id)
+            .where(ChannelMetricsSnapshot.snapshot_date >= start_date)
+            .where(ChannelMetricsSnapshot.snapshot_date <= end_date)
+            .order_by(ChannelMetricsSnapshot.snapshot_date.desc())
+        )
+        return list(self.db.scalars(stmt).all())

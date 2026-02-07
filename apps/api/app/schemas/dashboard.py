@@ -34,3 +34,17 @@ class OutlierVideoItem(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class OutlierTitleItem(BaseModel):
+    """Item de título outlier para o banco de títulos."""
+    id: str
+    title: str
+    channel_title: str | None
+    last_vph: float | None
+    total_views: int | None
+    published_at: datetime | None
+    is_short: bool = False
+
+    class Config:
+        from_attributes = True

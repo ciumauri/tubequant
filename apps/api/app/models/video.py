@@ -18,6 +18,7 @@ class Video(Base):
     last_vph = Column(Float, nullable=True)  # Último Views Per Hour
     total_views = Column(BigInteger, nullable=True, default=0)
     is_outlier = Column(Boolean, nullable=False, default=False)  # True se VPH > 3x média do canal
+    is_short = Column(Boolean, nullable=False, default=False)  # True se for Short (#short, #shorts no título)
 
     channel = relationship("Channel", back_populates="videos")
     metrics_history = relationship("MetricsHistory", back_populates="video", cascade="all, delete-orphan")
