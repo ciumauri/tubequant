@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Date, DateTime, Float, BigInteger, ForeignKey, String, UniqueConstraint, Integer
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, BigInteger, ForeignKey, String, UniqueConstraint, Integer
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 

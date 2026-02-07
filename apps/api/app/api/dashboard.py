@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends, status
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
+from app.models.channel import Channel
+from app.models.video import Video
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
@@ -10,6 +12,7 @@ from app.schemas.dashboard import DashboardSummary, OutlierVideoItem, DashboardR
 from app.services.jobs_service import JobsService
 from app.core.database import get_db
 from sqlalchemy.orm import Session
+from sqlalchemy import select, func
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
