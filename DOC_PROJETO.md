@@ -14,17 +14,19 @@ tubequant/
 │   ├── shared-types  # TypeScript interfaces (User, Channel, Video, etc.)
 │   └── database      # Documentação; modelos SQLAlchemy ficam em apps/api
 ├── workers/
-│   ├── scrapers      # Coleta via YouTube Data API (futuro)
-│   └── analyzer      # Lógica VPH e detecção de outliers (futuro)
+│   ├── scrapers      # Coleta de vídeos via YouTube Data API
+│   └── analyzer      # Cálculo de VPH e detecção de outliers
 └── docker-compose.yml
 ```
 
 ## 3. STACK TECNOLÓGICA
 - **API:** FastAPI (Python 3.11+)
-- **Web:** Next.js (App Router) + Tailwind
-- **Task Queue:** Celery + Redis (futuro)
-- **Database:** PostgreSQL (Docker / Digital Ocean)
+- **Web:** Next.js 19 (App Router) + Tailwind CSS v4
+- **Workers:** Python scripts executados via shell loop no Docker (a cada 2h)
+- **Cache:** Redis (opcional, comentado no docker-compose)
+- **Database:** PostgreSQL 15 (Docker / Digital Ocean)
 - **Infra:** Vercel (Web) + Digital Ocean (API / Workers / DB)
+- **Testes:** Jest + Testing Library (100% dos testes passando)
 
 ## 4. DATA SCHEMA (SQLAlchemy/PostgreSQL)
 
@@ -53,7 +55,26 @@ tubequant/
 - view_count: BigInt
 - collected_at: DateTime (Default: NOW)
 
-## 5. LÓGICA CORE (ENGINE)
+## 5. WORKERS (Automatização)
+
+### Scraper (`workers/scrapers/run.py`)
+- Busca vídeos recentes de cada canal rastreado
+- Grava em `videos` e `metrics_history`
+- Atualiza `avg_views_baseline` do canal
+- Usa batch requests (50 IDs por vez) para economizar cota YouTube
+
+### Analyzer (`workers/analyzer/run.py`)
+- Calcula VPH: `(view_count_atual - view_count_anterior) / horas_decorridas`
+- Detecta outliers: `last_vph > 3 × (avg_views_baseline / 24)`
+- Atualiza `last_vph` e `is_outlier` na tabela videos
+
+### Execução
+Os workers rodam via `docker-compose.yml`:
+- Executam a cada 2h (scraper → analyzer)
+- Snapshots job diário (2h da manhã)
+- Workers são independentes (não usam Celery, shell loop simples)
+
+## 6. LÓGICA CORE (ENGINE)
 
 ### Cálculo de VPH:
 O worker deve buscar o `view_count` atual e comparar com o último registro em `metrics_history`.
@@ -62,18 +83,20 @@ Fórmula: `(Views_Atual - Views_Anterior) / Tempo_Decorrido_em_Horas`.
 ### Detecção de Outliers:
 Um vídeo é marcado como outlier se o seu `last_vph` for significativamente maior que a `avg_views_baseline` do canal dividida por 24h.
 
-## 6. REQUISITOS DE INFRA (Digital Ocean 4GB)
-- Configurar Docker Compose com: `api`, `worker`, `redis`, `db`.
-- Limitar memória do Worker (max 1.5GB) para não crashar o Droplet.
-- Implementar Batch Requests (50 IDs por vez) na API do YouTube para economizar cota.
+## 7. REQUISITOS DE INFRA (Digital Ocean 4GB)
+- Docker Compose com: `api`, `web`, `workers`, `postgres`
+- Limitar memória do Worker (max 1.5GB) para não crashar o Droplet
+- Batch Requests (50 IDs por vez) já implementados na API do YouTube
+- Redis opcional para cache de detalhes de canal (24h)
 
-## 7. DIRETRIZES PARA O CURSOR AI
-- Use Clean Architecture.
-- No Frontend, use Server Components por padrão.
-- No Backend, use Pydantic para validação de esquemas.
-- Implemente autenticação JWT para o SaaS.
+## 8. DIRETRIZES DE DESENVOLVIMENTO
+- Use Clean Architecture
+- No Frontend, use Server Components por padrão
+- No Backend, use Pydantic para validação de esquemas
+- Implemente autenticação JWT para o SaaS
+- Mantenha testes atualizados (todos devem passar)
 
-## 8. PADRÕES DE FRONTEND (DESIGN SYSTEM)
+## 9. PADRÕES DE FRONTEND (DESIGN SYSTEM)
 
 ### Stack & Regras de Implementação
 - **React 19:** Não usar `forwardRef`. Sempre usar `Named Exports`.
