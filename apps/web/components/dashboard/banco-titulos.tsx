@@ -7,6 +7,7 @@ import { getOutlierTitles, exportOutlierTitlesToCSV, type OutlierTitleItem, type
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { OutlierFiltersPanel } from './outlier-filters'
+import { CardSkeleton } from './skeletons'
 
 export function BancoTitulos() {
   const [titles, setTitles] = useState<OutlierTitleItem[]>([])
@@ -177,7 +178,7 @@ export function BancoTitulos() {
           {filteredTitles.map((title) => (
             <div
               key={title.id}
-              className="group flex items-start gap-3 rounded-xl border border-border bg-surface-raised p-4 transition-colors hover:border-brand/30"
+              className="group flex items-start gap-3 rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:border-brand/50 hover:shadow-md hover:-translate-y-0.5"
             >
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-foreground leading-relaxed">
@@ -202,9 +203,9 @@ export function BancoTitulos() {
               <button
                 onClick={() => handleCopy(title.title, title.id)}
                 className={cn(
-                  'shrink-0 rounded-lg p-2 transition-colors',
+                  'shrink-0 rounded-lg p-2 transition-all duration-200 hover:scale-110',
                   copiedId === title.id
-                    ? 'bg-success/10 text-success'
+                    ? 'bg-success/10 text-success scale-110'
                     : 'text-foreground-subtle hover:text-foreground hover:bg-accent'
                 )}
                 title="Copiar título"
