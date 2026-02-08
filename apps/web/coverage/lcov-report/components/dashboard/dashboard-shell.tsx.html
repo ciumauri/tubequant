@@ -23,16 +23,16 @@
         <div class='clearfix'>
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">100% </span>
+                <span class="strong">98.34% </span>
                 <span class="quiet">Statements</span>
-                <span class='fraction'>108/108</span>
+                <span class='fraction'>119/121</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">88.88% </span>
+                <span class="strong">80% </span>
                 <span class="quiet">Branches</span>
-                <span class='fraction'>16/18</span>
+                <span class='fraction'>16/20</span>
             </div>
         
             
@@ -44,9 +44,9 @@
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">100% </span>
+                <span class="strong">98.34% </span>
                 <span class="quiet">Lines</span>
-                <span class='fraction'>108/108</span>
+                <span class='fraction'>119/121</span>
             </div>
         
             
@@ -171,7 +171,20 @@
 <a name='L106'></a><a href='#L106'>106</a>
 <a name='L107'></a><a href='#L107'>107</a>
 <a name='L108'></a><a href='#L108'>108</a>
-<a name='L109'></a><a href='#L109'>109</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
+<a name='L109'></a><a href='#L109'>109</a>
+<a name='L110'></a><a href='#L110'>110</a>
+<a name='L111'></a><a href='#L111'>111</a>
+<a name='L112'></a><a href='#L112'>112</a>
+<a name='L113'></a><a href='#L113'>113</a>
+<a name='L114'></a><a href='#L114'>114</a>
+<a name='L115'></a><a href='#L115'>115</a>
+<a name='L116'></a><a href='#L116'>116</a>
+<a name='L117'></a><a href='#L117'>117</a>
+<a name='L118'></a><a href='#L118'>118</a>
+<a name='L119'></a><a href='#L119'>119</a>
+<a name='L120'></a><a href='#L120'>120</a>
+<a name='L121'></a><a href='#L121'>121</a>
+<a name='L122'></a><a href='#L122'>122</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
@@ -188,6 +201,13 @@
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">16x</span>
+<span class="cline-any cline-yes">16x</span>
+<span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">16x</span>
@@ -233,10 +253,14 @@
 <span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">16x</span>
-<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">16x</span>
+<span class="cline-any cline-no">&nbsp;</span>
 <span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">16x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">16x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">9x</span>
@@ -270,6 +294,8 @@
 <span class="cline-any cline-yes">9x</span>
 <span class="cline-any cline-yes">9x</span>
 <span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">9x</span>
+<span class="cline-any cline-yes">9x</span>
 <span class="cline-any cline-yes">9x</span>
 <span class="cline-any cline-yes">9x</span>
 <span class="cline-any cline-yes">9x</span>
@@ -285,6 +311,8 @@ import { useState } from 'react'
 import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
 import { NavigationProvider, useNavigation } from '@/components/dashboard/navigation-context'
+import { NotificationProvider } from '@/components/dashboard/notification-context'
+import { useOutlierNotifications } from '@/components/dashboard/use-outlier-notifications'
 import { Sidebar } from '@/components/dashboard/sidebar'
 import { DashboardHeader } from '@/components/dashboard/dashboard-header'
 import { SummaryCards } from '@/components/dashboard/summary-cards'
@@ -295,11 +323,16 @@ import { cn } from '@/lib/utils'
 import { ExplorarNichos } from '@/components/dashboard/explorar-nichos'
 import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
 import { Configuracoes } from '@/components/dashboard/configuracoes'
+import { InsightsDashboard } from '@/components/dashboard/insights-dashboard'
+import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 &nbsp;
 function PageContent() {
   const { currentPage } = useNavigation()
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
+&nbsp;
+  // Enable outlier notifications
+  useOutlierNotifications({ checkInterval: 60000, enabled: true })
 &nbsp;
   const handleRefresh = async () =&gt; {
     setRefreshing(true)
@@ -340,6 +373,10 @@ function PageContent() {
       return &lt;ExplorarNichos /&gt;
     case 'rastreador-canais':
       return &lt;RastreadorCanais /&gt;
+<span class="branch-0 cbranch-no" title="branch not covered" >    case 'banco-titulos':</span>
+<span class="cstat-no" title="statement not covered" >      return &lt;BancoTitulos /&gt;</span>
+<span class="branch-0 cbranch-no" title="branch not covered" >    case 'insights':</span>
+<span class="cstat-no" title="statement not covered" >      return &lt;InsightsDashboard /&gt;</span>
     case 'configuracoes':
       return &lt;Configuracoes /&gt;
     default:
@@ -382,7 +419,9 @@ export function DashboardShell() {
   return (
     &lt;NavigationProvider&gt;
       &lt;SidebarProvider&gt;
-        &lt;InnerShell /&gt;
+        &lt;NotificationProvider&gt;
+          &lt;InnerShell /&gt;
+        &lt;/NotificationProvider&gt;
       &lt;/SidebarProvider&gt;
     &lt;/NavigationProvider&gt;
   )
@@ -394,7 +433,7 @@ export function DashboardShell() {
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2026-02-07T16:37:18.404Z
+                at 2026-02-08T19:02:54.974Z
             </div>
         <script src="../../prettify.js"></script>
         <script>
