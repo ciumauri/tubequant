@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ExternalLink, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getOutliers, type OutlierVideoItem, type OutlierFilters } from '@/lib/api/dashboard'
+import { getOutliers, exportOutliersToCSV, type OutlierVideoItem, type OutlierFilters } from '@/lib/api/dashboard'
 import { listChannels } from '@/lib/api/channels'
 import { OutlierFiltersPanel } from './outlier-filters'
 
@@ -92,6 +92,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
   const [outliers, setOutliers] = useState<OutlierVideoItem[]>([])
   const [channels, setChannels] = useState<Array<{ id: string; title: string }>>([])
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [filters, setFilters] = useState<OutlierFilters>({
     sort_by: 'last_vph',
@@ -141,6 +142,17 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
     })
   }
 
+  const handleExportCSV = async () => {
+    setExporting(true)
+    try {
+      await exportOutliersToCSV(filters)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao exportar CSV')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <OutlierTableRoot>
       <OutlierTableHeader>
@@ -163,7 +175,9 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
           onFiltersChange={setFilters}
           onApplyFilters={handleApplyFilters}
           onResetFilters={handleResetFilters}
+          onExportCSV={handleExportCSV}
           isLoading={loading}
+          isExporting={exporting}
         />
       </div>
 

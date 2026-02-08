@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { tv } from 'tailwind-variants';
 import { twMerge } from 'tailwind-merge';
+import { Download } from 'lucide-react';
 import type { OutlierFilters } from '@/lib/api/dashboard';
 
 const filterStyles = tv({
@@ -45,7 +46,9 @@ interface OutlierFiltersProps {
   onFiltersChange: (filters: OutlierFilters) => void;
   onApplyFilters: () => void;
   onResetFilters: () => void;
+  onExportCSV?: () => void;
   isLoading?: boolean;
+  isExporting?: boolean;
 }
 
 export function OutlierFiltersPanel({
@@ -54,7 +57,9 @@ export function OutlierFiltersPanel({
   onFiltersChange,
   onApplyFilters,
   onResetFilters,
+  onExportCSV,
   isLoading = false,
+  isExporting = false,
 }: OutlierFiltersProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -100,6 +105,21 @@ export function OutlierFiltersPanel({
             disabled={isLoading}
           >
             Limpar filtros
+          </button>
+        )}
+        
+        {onExportCSV && (
+          <button
+            type="button"
+            onClick={onExportCSV}
+            className={twMerge(
+              buttonStyles({ variant: 'secondary' }),
+              'flex items-center gap-2'
+            )}
+            disabled={isLoading || isExporting}
+          >
+            <Download className="w-4 h-4" />
+            {isExporting ? 'Exportando...' : 'CSV'}
           </button>
         )}
       </div>

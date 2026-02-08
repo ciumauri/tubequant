@@ -125,6 +125,40 @@ export async function getOutlierTitles(filters: OutlierFilters = {}): Promise<Ou
   return res.json();
 }
 
+/**
+ * Exporta outliers para CSV com os filtros aplicados.
+ * Inicia download automático do arquivo.
+ */
+export async function exportOutliersToCSV(filters: OutlierFilters = {}): Promise<void> {
+  const queryString = buildQueryString({ ...filters, limit: 2000 });
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers/export/csv${queryString ? `?${queryString}` : ''}`;
+  
+  const res = await fetch(url, {
+    headers: getAuthHeaders(),
+  });
+  
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao exportar CSV');
+  }
+  
+  // Pega o nome do arquivo do header ou usa um padrão
+  const disposition = res.headers.get('Content-Disposition');
+  const filenameMatch = disposition?.match(/filename="?([^"]+)"?/);
+  const filename = filenameMatch?.[1] || 'outliers.csv';
+  
+  // Cria blob e inicia download
+  const blob = await res.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(downloadUrl);
+}
+
 export interface InsightsData {
   total_channels: number;
   total_videos: number;

@@ -1,5 +1,8 @@
-"""Endpoints do dashboard: resumo, outliers e refresh manual."""
-from fastapi import APIRouter, Depends, status
+"""Endpoints do dashboard: resumo, outliers, refresh manual e exportação."""
+import csv
+import io
+from datetime import datetime
+from fastapi import APIRouter, Depends, status, Response
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -366,3 +369,104 @@ def get_insights(
             "declining": declining,
         },
     }
+
+
+@router.get("/outliers/export/csv")
+def export_outliers_csv(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    channel_id: str | None = None,
+    min_vph: float | None = None,
+    max_vph: float | None = None,
+    is_short: bool | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    search: str | None = None,
+    sort_by: str = "last_vph",
+    sort_order: str = "desc",
+    limit: int = 1000,
+):
+    """
+    Exporta outliers filtrados para CSV.
+    Útil para análise em Excel ou outras ferramentas.
+    
+    Filtros disponíveis (mesmos do endpoint /outliers):
+    - channel_id, min_vph, max_vph, is_short, date_from, date_to, search
+    - sort_by: last_vph, total_views, published_at
+    - sort_order: asc, desc
+    - limit: máximo 2000 registros
+    """
+    channel_repo = ChannelRepository(db)
+    video_repo = VideoRepository(db)
+
+    channel_tuples = channel_repo.list_by_user_id(current_user.id)
+    channel_ids = [c.id for c, _ in channel_tuples]
+    channel_by_id = {c.id: c for c, _ in channel_tuples}
+    
+    # Se channel_id foi fornecido, valida se pertence ao usuário
+    if channel_id and channel_id not in channel_ids:
+        # Retorna CSV vazio
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["id", "title", "channel_title", "last_vph", "total_views", "published_at", "is_short"])
+        return Response(
+            content=output.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=outliers_empty.csv"}
+        )
+    
+    # Se tiver channel_id específico, usa apenas ele
+    target_channel_ids = [channel_id] if channel_id else channel_ids
+
+    # Busca outliers
+    videos = video_repo.list_filtered(
+        target_channel_ids,
+        outliers_only=True,
+        min_vph=min_vph,
+        max_vph=max_vph,
+        is_short=is_short,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        limit=min(limit, 2000),
+    )
+
+    # Gera CSV
+    output = io.StringIO()
+    writer = csv.writer(output)
+    
+    # Header
+    writer.writerow([
+        "Video ID", "Título", "Canal", "Channel ID", 
+        "VPH", "Total Views", "Data Publicação", "Tipo", "URL"
+    ])
+    
+    # Dados
+    for v in videos:
+        channel_title = channel_by_id[v.channel_id].title if v.channel_id in channel_by_id else None
+        video_type = "Short" if v.is_short else "Long"
+        youtube_url = f"https://youtube.com/watch?v={v.id}"
+        
+        writer.writerow([
+            v.id,
+            v.title or "",
+            channel_title or "",
+            v.channel_id,
+            v.last_vph or 0,
+            v.total_views or 0,
+            v.published_at.strftime("%Y-%m-%d %H:%M") if v.published_at else "",
+            video_type,
+            youtube_url,
+        ])
+    
+    # Gera nome do arquivo com timestamp
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"outliers_{timestamp}.csv"
+    
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
