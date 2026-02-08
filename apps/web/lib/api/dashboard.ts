@@ -235,3 +235,44 @@ export async function getInsights(): Promise<InsightsData> {
   }
   return res.json();
 }
+
+export interface TimelineData {
+  date: string;
+  total_views: number;
+  total_subscribers: number;
+}
+
+export async function getGrowthTimeline(days: number = 30): Promise<TimelineData[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/timeline?days=${days}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar timeline');
+  }
+  return res.json();
+}
+
+export interface ChannelComparisonData {
+  id: string;
+  title: string | null;
+  thumbnail_url: string | null;
+  total_videos: number;
+  total_views: number;
+  avg_vph: number;
+  outliers_count: number;
+  views_gained_7d: number;
+  subs_gained_7d: number;
+  last_updated: string | null;
+}
+
+export async function getChannelComparison(): Promise<ChannelComparisonData[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/channel-comparison`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar comparação');
+  }
+  return res.json();
+}

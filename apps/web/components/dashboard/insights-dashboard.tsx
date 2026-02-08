@@ -3,13 +3,15 @@
 import { useState, useEffect, useCallback } from 'react'
 import { TrendingUp, TrendingDown, Minus, BarChart3, PieChart, Award, Zap, Target } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getInsights, type InsightsData } from '@/lib/api/dashboard'
+import { getInsights, getGrowthTimeline, getChannelComparison, type InsightsData, type TimelineData, type ChannelComparisonData } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
-import { ContentTypeDistribution, CategoryBreakdownChart } from './charts'
+import { ContentTypeDistribution, CategoryBreakdownChart, GrowthTimelineChart, ChannelComparisonChart } from './charts'
 import { InsightsDashboardSkeleton } from './skeletons'
 
 export function InsightsDashboard() {
   const [insights, setInsights] = useState<InsightsData | null>(null)
+  const [timelineData, setTimelineData] = useState<TimelineData[]>([])
+  const [comparisonData, setComparisonData] = useState<ChannelComparisonData[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -17,8 +19,14 @@ export function InsightsDashboard() {
     setLoading(true)
     setError(null)
     try {
-      const res = await getInsights()
-      setInsights(res)
+      const [insightsRes, timelineRes, comparisonRes] = await Promise.all([
+        getInsights(),
+        getGrowthTimeline(30),
+        getChannelComparison(),
+      ])
+      setInsights(insightsRes)
+      setTimelineData(timelineRes)
+      setComparisonData(comparisonRes)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao carregar insights'
       setError(msg)
@@ -207,6 +215,20 @@ export function InsightsDashboard() {
           <CategoryBreakdownChart data={insights.category_breakdown} />
         )}
       </div>
+
+      {/* Timeline Chart */}
+      {timelineData.length > 0 && (
+        <GrowthTimelineChart data={timelineData} />
+      )}
+
+      {/* Channel Comparison */}
+      {comparisonData.length > 0 && (
+        <ChannelComparisonChart 
+          data={comparisonData} 
+          metric="avg_vph"
+          title="Top Canais por VPH Médio"
+        />
+      )}
 
       {/* Category Breakdown */}
       {insights.category_breakdown.length > 0 && (
