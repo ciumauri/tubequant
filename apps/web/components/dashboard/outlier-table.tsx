@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { getOutliers, exportOutliersToCSV, type OutlierVideoItem, type OutlierFilters } from '@/lib/api/dashboard'
 import { listChannels } from '@/lib/api/channels'
 import { OutlierFiltersPanel } from './outlier-filters'
+import { CardSkeleton } from './skeletons'
 
 const YOUTUBE_VIDEO_URL = 'https://www.youtube.com/watch?v='
 
@@ -56,7 +57,7 @@ function OutlierTableRoot({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-slot="outlier-table"
-      className="overflow-hidden rounded-xl border border-border bg-surface-raised"
+      className="overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm transition-shadow duration-300 hover:shadow-md"
     >
       {children}
     </div>
@@ -162,10 +163,10 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
             Vídeos com performance acima do esperado (VPH alto)
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-glow px-3 py-1 text-xs font-semibold text-success">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-          Ao vivo
-        </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-glow px-3 py-1 text-xs font-semibold text-success animate-pulse">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
+            Ao vivo
+          </span>
       </OutlierTableHeader>
 
       <div className="px-5 py-4 border-b border-border">
