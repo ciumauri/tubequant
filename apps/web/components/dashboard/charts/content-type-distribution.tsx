@@ -30,7 +30,7 @@ export function ContentTypeDistribution({
   const total = shorts + longs;
 
   return (
-    <div className="bg-surface border border-border rounded-xl p-4">
+    <div className="bg-surface border border-border rounded-xl p-4 shadow-sm transition-shadow duration-300 hover:shadow-md">
       <h3 className="text-sm font-semibold text-foreground mb-4">{title}</h3>
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
