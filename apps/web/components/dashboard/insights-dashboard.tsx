@@ -5,6 +5,7 @@ import { TrendingUp, TrendingDown, Minus, BarChart3, PieChart, Award, Zap, Targe
 import { cn } from '@/lib/utils'
 import { getInsights, type InsightsData } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
+import { ContentTypeDistribution, CategoryBreakdownChart } from './charts'
 
 export function InsightsDashboard() {
   const [insights, setInsights] = useState<InsightsData | null>(null)
@@ -198,6 +199,17 @@ export function InsightsDashboard() {
           </div>
         </div>
       )}
+
+      {/* Charts Section */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ContentTypeDistribution
+          shorts={insights.content_distribution.shorts}
+          longs={insights.content_distribution.longs}
+        />
+        {insights.category_breakdown.length > 0 && (
+          <CategoryBreakdownChart data={insights.category_breakdown} />
+        )}
+      </div>
 
       {/* Category Breakdown */}
       {insights.category_breakdown.length > 0 && (
