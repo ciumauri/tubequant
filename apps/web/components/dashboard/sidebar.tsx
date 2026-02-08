@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Zap,
   X,
+  Search,
   BookOpen,
   BarChart3,
 } from 'lucide-react'
@@ -21,6 +22,7 @@ const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] 
   { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' },
   { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' },
   { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' },
+  { label: 'Descoberta de Canais', icon: Search, page: 'channel-discovery' },
   { label: 'Insights', icon: BarChart3, page: 'insights' },
   { label: 'Configurações', icon: Settings, page: 'configuracoes' },
 ]

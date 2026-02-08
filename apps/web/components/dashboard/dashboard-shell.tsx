@@ -18,6 +18,7 @@ import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
 import { Configuracoes } from '@/components/dashboard/configuracoes'
 import { InsightsDashboard } from '@/components/dashboard/insights-dashboard'
 import { BancoTitulos } from '@/components/dashboard/banco-titulos'
+import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -68,6 +69,8 @@ function PageContent() {
       return <RastreadorCanais />
     case 'banco-titulos':
       return <BancoTitulos />
+    case 'channel-discovery':
+      return <ChannelDiscovery />
     case 'insights':
       return <InsightsDashboard />
     case 'configuracoes':

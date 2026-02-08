@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.api import auth, google_oauth, channels, dashboard, niches
+from app.api import auth, google_oauth, channels, dashboard, niches, discovery
 
 app = FastAPI(
     title="TubeQuant API",
@@ -28,6 +28,7 @@ app.include_router(google_oauth.router)
 app.include_router(channels.router)
 app.include_router(dashboard.router)
 app.include_router(niches.router)
+app.include_router(discovery.router, prefix="/api")
 
 
 @app.get("/")
