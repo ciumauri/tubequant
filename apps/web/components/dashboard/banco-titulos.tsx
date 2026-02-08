@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { BookOpen, Copy, Check, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getOutlierTitles, type OutlierTitleItem, type OutlierFilters } from '@/lib/api/dashboard'
+import { getOutlierTitles, exportOutlierTitlesToCSV, type OutlierTitleItem, type OutlierFilters } from '@/lib/api/dashboard'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { OutlierFiltersPanel } from './outlier-filters'
@@ -12,6 +12,7 @@ export function BancoTitulos() {
   const [titles, setTitles] = useState<OutlierTitleItem[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [filters, setFilters] = useState<OutlierFilters>({
@@ -62,6 +63,19 @@ export function BancoTitulos() {
       sort_order: 'desc',
       limit: 100,
     })
+  }
+
+  const handleExportCSV = async () => {
+    setExporting(true)
+    try {
+      await exportOutlierTitlesToCSV(filters)
+      toast.success('CSV exportado com sucesso!')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Erro ao exportar CSV'
+      toast.error('Erro ao exportar CSV', { description: msg })
+    } finally {
+      setExporting(false)
+    }
   }
 
   const handleCopy = async (title: string, id: string) => {
@@ -120,7 +134,9 @@ export function BancoTitulos() {
         onFiltersChange={setFilters}
         onApplyFilters={handleApplyFilters}
         onResetFilters={handleResetFilters}
+        onExportCSV={handleExportCSV}
         isLoading={loading}
+        isExporting={exporting}
       />
 
       {/* Loading */}

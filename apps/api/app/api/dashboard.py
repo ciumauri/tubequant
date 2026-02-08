@@ -470,3 +470,105 @@ def export_outliers_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
+
+
+@router.get("/outliers/titles/export/csv")
+def export_outlier_titles_csv(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    channel_id: str | None = None,
+    min_vph: float | None = None,
+    max_vph: float | None = None,
+    is_short: bool | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    search: str | None = None,
+    sort_by: str = "last_vph",
+    sort_order: str = "desc",
+    limit: int = 1000,
+):
+    """
+    Exporta títulos de outliers para CSV.
+    Útil para análise de padrões de títulos que viralizaram.
+    
+    Filtros disponíveis (mesmos do endpoint /outliers/titles):
+    - channel_id, min_vph, max_vph, is_short, date_from, date_to, search
+    - sort_by: last_vph, total_views, published_at
+    - sort_order: asc, desc
+    - limit: máximo 2000 registros
+    """
+    channel_repo = ChannelRepository(db)
+    video_repo = VideoRepository(db)
+
+    channel_tuples = channel_repo.list_by_user_id(current_user.id)
+    channel_ids = [c.id for c, _ in channel_tuples]
+    channel_by_id = {c.id: c for c, _ in channel_tuples}
+    
+    # Se channel_id foi fornecido, valida se pertence ao usuário
+    if channel_id and channel_id not in channel_ids:
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["Video ID", "Título", "Canal", "VPH", "Views", "Data", "Tipo"])
+        return Response(
+            content=output.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=titulos_outliers_empty.csv"}
+        )
+    
+    target_channel_ids = [channel_id] if channel_id else channel_ids
+
+    # Busca outliers com títulos válidos
+    videos = video_repo.list_filtered(
+        target_channel_ids,
+        outliers_only=True,
+        min_vph=min_vph if min_vph else 1000,
+        max_vph=max_vph,
+        is_short=is_short,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        limit=min(limit, 2000),
+    )
+
+    # Filtra apenas vídeos com títulos
+    titled_videos = [v for v in videos if v.title and len(v.title.strip()) > 5]
+
+    # Gera CSV
+    output = io.StringIO()
+    writer = csv.writer(output)
+    
+    # Header
+    writer.writerow([
+        "Video ID", "Título", "Canal", "Channel ID",
+        "VPH", "Total Views", "Data Publicação", "Tipo", "URL"
+    ])
+    
+    # Dados
+    for v in titled_videos:
+        channel_title = channel_by_id[v.channel_id].title if v.channel_id in channel_by_id else None
+        video_type = "Short" if v.is_short else "Long"
+        youtube_url = f"https://youtube.com/watch?v={v.id}"
+        
+        writer.writerow([
+            v.id,
+            v.title or "",
+            channel_title or "",
+            v.channel_id,
+            v.last_vph or 0,
+            v.total_views or 0,
+            v.published_at.strftime("%Y-%m-%d %H:%M") if v.published_at else "",
+            video_type,
+            youtube_url,
+        ])
+    
+    # Gera nome do arquivo com timestamp
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"titulos_outliers_{timestamp}.csv"
+    
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
