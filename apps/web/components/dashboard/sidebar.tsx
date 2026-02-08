@@ -117,10 +117,11 @@ function SidebarContent({
                 closeMobile()
               }}
               className={cn(
-                'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors text-left',
+                'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 text-left',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                'hover:translate-x-0.5',
                 isActive
-                  ? 'bg-accent text-foreground'
+                  ? 'bg-accent text-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground'
               )}
               aria-current={isActive ? 'page' : undefined}
