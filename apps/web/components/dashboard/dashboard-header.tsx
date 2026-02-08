@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { ChevronDown, Bell, User, Check, LogOut } from 'lucide-react'
+import { ChevronDown, User, Check, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useNavigation, PAGE_TITLES } from './navigation-context'
 import { useAuth } from '@/lib/contexts/auth-context'
+import { NotificationBell } from './notification-bell'
 
 const niches = [
   'Tecnologia',
@@ -89,14 +90,7 @@ export function DashboardHeader() {
           )}
         </div>
 
-        <button
-          type="button"
-          aria-label="Notificações"
-          className="relative rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Bell className="size-5" />
-          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand" />
-        </button>
+        <NotificationBell />
 
         <div data-slot="profile-dropdown" className="relative" ref={profileRef}>
           <button

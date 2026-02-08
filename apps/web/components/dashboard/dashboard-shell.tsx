@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
 import { NavigationProvider, useNavigation } from '@/components/dashboard/navigation-context'
+import { NotificationProvider } from '@/components/dashboard/notification-context'
+import { useOutlierNotifications } from '@/components/dashboard/use-outlier-notifications'
 import { Sidebar } from '@/components/dashboard/sidebar'
 import { DashboardHeader } from '@/components/dashboard/dashboard-header'
 import { SummaryCards } from '@/components/dashboard/summary-cards'
@@ -21,6 +23,9 @@ function PageContent() {
   const { currentPage } = useNavigation()
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
+
+  // Enable outlier notifications
+  useOutlierNotifications({ checkInterval: 60000, enabled: true })
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -107,7 +112,9 @@ export function DashboardShell() {
   return (
     <NavigationProvider>
       <SidebarProvider>
-        <InnerShell />
+        <NotificationProvider>
+          <InnerShell />
+        </NotificationProvider>
       </SidebarProvider>
     </NavigationProvider>
   )
