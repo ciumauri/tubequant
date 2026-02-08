@@ -61,9 +61,29 @@ def refresh_dashboard(
 def get_outliers(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    channel_id: str | None = None,
+    min_vph: float | None = None,
+    max_vph: float | None = None,
+    is_short: bool | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    search: str | None = None,
+    sort_by: str = "last_vph",
+    sort_order: str = "desc",
+    limit: int = 100,
 ):
     """
     Lista vídeos outliers (VPH acima da média do canal) dos canais que o usuário rastreia.
+    
+    Filtros disponíveis:
+    - channel_id: Filtrar por canal específico
+    - min_vph/max_vph: Faixa de VPH
+    - is_short: True para Shorts, False para vídeos longos
+    - date_from/date_to: Período de publicação (formato: YYYY-MM-DD)
+    - search: Busca por texto no título
+    - sort_by: Ordenar por (last_vph, total_views, published_at)
+    - sort_order: asc ou desc
+    - limit: Limite de resultados (max 500)
     """
     channel_repo = ChannelRepository(db)
     video_repo = VideoRepository(db)
@@ -71,8 +91,27 @@ def get_outliers(
     channel_tuples = channel_repo.list_by_user_id(current_user.id)
     channel_ids = [c.id for c, _ in channel_tuples]
     channel_by_id = {c.id: c for c, _ in channel_tuples}
+    
+    # Se channel_id foi fornecido, valida se pertence ao usuário
+    if channel_id and channel_id not in channel_ids:
+        return []
+    
+    # Se tiver channel_id específico, usa apenas ele
+    target_channel_ids = [channel_id] if channel_id else channel_ids
 
-    videos = video_repo.list_by_channel_ids(channel_ids, outliers_only=True)
+    videos = video_repo.list_filtered(
+        target_channel_ids,
+        outliers_only=True,
+        min_vph=min_vph,
+        max_vph=max_vph,
+        is_short=is_short,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        limit=min(limit, 500),
+    )
 
     return [
         OutlierVideoItem(
@@ -92,10 +131,30 @@ def get_outliers(
 def get_outlier_titles(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    channel_id: str | None = None,
+    min_vph: float | None = None,
+    max_vph: float | None = None,
+    is_short: bool | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    search: str | None = None,
+    sort_by: str = "last_vph",
+    sort_order: str = "desc",
+    limit: int = 100,
 ):
     """
     Banco de Títulos Outliers - lista títulos de vídeos que viralizaram.
     Útil para inspirar novos títulos baseados em padrões de sucesso.
+    
+    Filtros disponíveis:
+    - channel_id: Filtrar por canal específico
+    - min_vph/max_vph: Faixa de VPH
+    - is_short: True para Shorts, False para vídeos longos
+    - date_from/date_to: Período de publicação (formato: YYYY-MM-DD)
+    - search: Busca por texto no título
+    - sort_by: Ordenar por (last_vph, total_views, published_at)
+    - sort_order: asc ou desc
+    - limit: Limite de resultados (max 500)
     """
     channel_repo = ChannelRepository(db)
     video_repo = VideoRepository(db)
@@ -103,9 +162,28 @@ def get_outlier_titles(
     channel_tuples = channel_repo.list_by_user_id(current_user.id)
     channel_ids = [c.id for c, _ in channel_tuples]
     channel_by_id = {c.id: c for c, _ in channel_tuples}
+    
+    # Se channel_id foi fornecido, valida se pertence ao usuário
+    if channel_id and channel_id not in channel_ids:
+        return []
+    
+    # Se tiver channel_id específico, usa apenas ele
+    target_channel_ids = [channel_id] if channel_id else channel_ids
 
     # Busca outliers com títulos válidos
-    videos = video_repo.list_by_channel_ids(channel_ids, outliers_only=True, min_vph=1000)
+    videos = video_repo.list_filtered(
+        target_channel_ids,
+        outliers_only=True,
+        min_vph=min_vph if min_vph else 1000,
+        max_vph=max_vph,
+        is_short=is_short,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        limit=min(limit, 500),
+    )
 
     # Filtra apenas vídeos com títulos
     titled_videos = [v for v in videos if v.title and len(v.title.strip()) > 5]
@@ -118,7 +196,7 @@ def get_outlier_titles(
             last_vph=v.last_vph,
             total_views=v.total_views,
             published_at=v.published_at,
-            is_short="#short" in (v.title or "").lower() or "shorts" in (v.title or "").lower(),
+            is_short=v.is_short,
         )
         for v in titled_videos
     ]

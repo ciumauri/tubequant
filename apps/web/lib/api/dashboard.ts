@@ -32,11 +32,40 @@ export interface OutlierTitleItem {
   is_short: boolean;
 }
 
+// Interface de filtros avançados
+export interface OutlierFilters {
+  channel_id?: string;
+  min_vph?: number;
+  max_vph?: number;
+  is_short?: boolean;
+  date_from?: string;
+  date_to?: string;
+  search?: string;
+  sort_by?: 'last_vph' | 'total_views' | 'published_at' | 'title';
+  sort_order?: 'asc' | 'desc';
+  limit?: number;
+}
+
 function getAuthHeaders(): HeadersInit {
   const token = getStoredToken();
   const headers: HeadersInit = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   return headers;
+}
+
+function buildQueryString(filters: OutlierFilters): string {
+  const params = new URLSearchParams();
+  if (filters.channel_id) params.append('channel_id', filters.channel_id);
+  if (filters.min_vph !== undefined) params.append('min_vph', filters.min_vph.toString());
+  if (filters.max_vph !== undefined) params.append('max_vph', filters.max_vph.toString());
+  if (filters.is_short !== undefined) params.append('is_short', filters.is_short.toString());
+  if (filters.date_from) params.append('date_from', filters.date_from);
+  if (filters.date_to) params.append('date_to', filters.date_to);
+  if (filters.search) params.append('search', filters.search);
+  if (filters.sort_by) params.append('sort_by', filters.sort_by);
+  if (filters.sort_order) params.append('sort_order', filters.sort_order);
+  if (filters.limit) params.append('limit', filters.limit.toString());
+  return params.toString();
 }
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
@@ -70,8 +99,10 @@ export async function refreshDashboard(): Promise<RefreshResult> {
   return res.json()
 }
 
-export async function getOutliers(): Promise<OutlierVideoItem[]> {
-  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/outliers`, {
+export async function getOutliers(filters: OutlierFilters = {}): Promise<OutlierVideoItem[]> {
+  const queryString = buildQueryString(filters);
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers${queryString ? `?${queryString}` : ''}`;
+  const res = await fetch(url, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
@@ -81,8 +112,10 @@ export async function getOutliers(): Promise<OutlierVideoItem[]> {
   return res.json();
 }
 
-export async function getOutlierTitles(): Promise<OutlierTitleItem[]> {
-  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/outliers/titles`, {
+export async function getOutlierTitles(filters: OutlierFilters = {}): Promise<OutlierTitleItem[]> {
+  const queryString = buildQueryString(filters);
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers/titles${queryString ? `?${queryString}` : ''}`;
+  const res = await fetch(url, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) {

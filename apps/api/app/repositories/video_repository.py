@@ -1,7 +1,7 @@
 """Repositório de vídeos para listagem e outliers."""
 from datetime import datetime
 
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_, desc, asc
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.video import Video, MetricsHistory
@@ -23,6 +23,93 @@ class VideoRepository:
             stmt = stmt.where(Video.is_outlier == True)
         if min_vph is not None:
             stmt = stmt.where(Video.last_vph >= min_vph)
+        return list(self.db.scalars(stmt).all())
+
+    def list_filtered(
+        self,
+        channel_ids: list[str],
+        *,
+        outliers_only: bool = False,
+        min_vph: float | None = None,
+        max_vph: float | None = None,
+        is_short: bool | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        search: str | None = None,
+        sort_by: str = "last_vph",
+        sort_order: str = "desc",
+        limit: int = 100,
+    ):
+        """Lista vídeos com filtros avançados.
+        
+        Filtros:
+        - outliers_only: apenas outliers
+        - min_vph/max_vph: faixa de VPH
+        - is_short: True para shorts, False para longs
+        - date_from/date_to: período de publicação (formato YYYY-MM-DD)
+        - search: busca por texto no título
+        - sort_by: campo para ordenação (last_vph, total_views, published_at)
+        - sort_order: asc ou desc
+        - limit: limite de resultados
+        """
+        if not channel_ids:
+            return []
+            
+        stmt = select(Video).where(Video.channel_id.in_(channel_ids))
+        
+        # Filtro de outliers
+        if outliers_only:
+            stmt = stmt.where(Video.is_outlier == True)
+        
+        # Filtro de VPH
+        if min_vph is not None:
+            stmt = stmt.where(Video.last_vph >= min_vph)
+        if max_vph is not None:
+            stmt = stmt.where(Video.last_vph <= max_vph)
+        
+        # Filtro de tipo de vídeo
+        if is_short is not None:
+            stmt = stmt.where(Video.is_short == is_short)
+        
+        # Filtro de data
+        if date_from:
+            try:
+                from_date = datetime.strptime(date_from, "%Y-%m-%d")
+                stmt = stmt.where(Video.published_at >= from_date)
+            except ValueError:
+                pass
+        if date_to:
+            try:
+                to_date = datetime.strptime(date_to, "%Y-%m-%d")
+                # Adiciona um dia para incluir o dia todo
+                from datetime import timedelta
+                to_date = to_date + timedelta(days=1)
+                stmt = stmt.where(Video.published_at < to_date)
+            except ValueError:
+                pass
+        
+        # Filtro de busca no título
+        if search:
+            search_pattern = f"%{search}%"
+            stmt = stmt.where(Video.title.ilike(search_pattern))
+        
+        # Ordenação
+        sort_column = Video.last_vph
+        if sort_by == "total_views":
+            sort_column = Video.total_views
+        elif sort_by == "published_at":
+            sort_column = Video.published_at
+        elif sort_by == "title":
+            sort_column = Video.title
+        
+        if sort_order.lower() == "asc":
+            stmt = stmt.order_by(asc(sort_column).nullslast())
+        else:
+            stmt = stmt.order_by(desc(sort_column).nullslast())
+        
+        # Limite
+        stmt = stmt.limit(limit)
+        
         return list(self.db.scalars(stmt).all())
 
     def count_by_channel_ids(self, channel_ids: list[str]) -> int:

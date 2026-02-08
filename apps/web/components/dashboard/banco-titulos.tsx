@@ -1,24 +1,30 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { BookOpen, Copy, Check, Search, Sparkles, Filter, ExternalLink } from 'lucide-react'
+import { BookOpen, Copy, Check, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getOutlierTitles, type OutlierTitleItem } from '@/lib/api/dashboard'
+import { getOutlierTitles, type OutlierTitleItem, type OutlierFilters } from '@/lib/api/dashboard'
+import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
+import { OutlierFiltersPanel } from './outlier-filters'
 
 export function BancoTitulos() {
   const [titles, setTitles] = useState<OutlierTitleItem[]>([])
+  const [channels, setChannels] = useState<Channel[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'all' | 'shorts' | 'longs'>('all')
+  const [filters, setFilters] = useState<OutlierFilters>({
+    sort_by: 'last_vph',
+    sort_order: 'desc',
+    limit: 100,
+  })
 
   const fetchTitles = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const res = await getOutlierTitles()
+      const res = await getOutlierTitles(filters)
       setTitles(res)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao carregar títulos'
@@ -27,11 +33,36 @@ export function BancoTitulos() {
     } finally {
       setLoading(false)
     }
+  }, [filters])
+
+  const fetchChannels = useCallback(async () => {
+    try {
+      const res = await listChannels()
+      setChannels(res)
+    } catch {
+      // Silently fail - filters will work without channel list
+    }
   }, [])
+
+  useEffect(() => {
+    fetchChannels()
+  }, [fetchChannels])
 
   useEffect(() => {
     fetchTitles()
   }, [fetchTitles])
+
+  const handleApplyFilters = () => {
+    fetchTitles()
+  }
+
+  const handleResetFilters = () => {
+    setFilters({
+      sort_by: 'last_vph',
+      sort_order: 'desc',
+      limit: 100,
+    })
+  }
 
   const handleCopy = async (title: string, id: string) => {
     try {
@@ -45,16 +76,6 @@ export function BancoTitulos() {
   }
 
   const filteredTitles = titles
-    .filter((t) => {
-      if (filter === 'shorts') return t.is_short
-      if (filter === 'longs') return !t.is_short
-      return true
-    })
-    .filter(
-      (t) =>
-        t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.channel_title?.toLowerCase() || '').includes(searchQuery.toLowerCase())
-    )
 
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return '-'
@@ -92,38 +113,15 @@ export function BancoTitulos() {
         </div>
       </div>
 
-      {/* Filtros e Busca */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
-          <input
-            type="text"
-            placeholder="Buscar títulos ou canais..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-lg border border-border bg-surface px-9 py-2 text-sm text-foreground placeholder:text-foreground-subtle focus:outline-none focus:ring-2 focus:ring-brand"
-          />
-        </div>
-        <div className="flex items-center gap-1 rounded-lg border border-border bg-surface p-1">
-          <Filter className="size-4 text-foreground-subtle mx-2" />
-          {(['all', 'shorts', 'longs'] as const).map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={cn(
-                'px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
-                filter === f
-                  ? 'bg-brand text-brand-foreground'
-                  : 'text-foreground-subtle hover:text-foreground hover:bg-accent'
-              )}
-            >
-              {f === 'all' && 'Todos'}
-              {f === 'shorts' && 'Shorts'}
-              {f === 'longs' && 'Vídeos Longos'}
-            </button>
-          ))}
-        </div>
-      </div>
+      {/* Filtros Avançados */}
+      <OutlierFiltersPanel
+        channels={channels.map(c => ({ id: c.id, title: c.title || 'Canal sem título' }))}
+        filters={filters}
+        onFiltersChange={setFilters}
+        onApplyFilters={handleApplyFilters}
+        onResetFilters={handleResetFilters}
+        isLoading={loading}
+      />
 
       {/* Loading */}
       {loading && (
@@ -151,8 +149,8 @@ export function BancoTitulos() {
           <Sparkles className="mx-auto size-8 text-foreground-subtle" />
           <h3 className="mt-4 text-sm font-medium text-foreground">Nenhum título encontrado</h3>
           <p className="mt-1 text-xs text-foreground-subtle">
-            {searchQuery
-              ? 'Tente ajustar sua busca ou filtros'
+            {titles.length === 0 && !loading
+              ? 'Nenhum título encontrado com os filtros atuais'
               : 'Aguarde o próximo processamento de outliers para ver títulos aqui'}
           </p>
         </div>

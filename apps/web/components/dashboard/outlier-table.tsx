@@ -1,9 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { ExternalLink, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getOutliers, type OutlierVideoItem } from '@/lib/api/dashboard'
+import { getOutliers, type OutlierVideoItem, type OutlierFilters } from '@/lib/api/dashboard'
+import { listChannels } from '@/lib/api/channels'
+import { OutlierFiltersPanel } from './outlier-filters'
 
 const YOUTUBE_VIDEO_URL = 'https://www.youtube.com/watch?v='
 
@@ -88,15 +90,56 @@ interface OutlierTableProps {
 
 export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
   const [outliers, setOutliers] = useState<OutlierVideoItem[]>([])
+  const [channels, setChannels] = useState<Array<{ id: string; title: string }>>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [filters, setFilters] = useState<OutlierFilters>({
+    sort_by: 'last_vph',
+    sort_order: 'desc',
+    limit: 100,
+  })
+
+  const fetchOutliers = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await getOutliers(filters)
+      setOutliers(res)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao carregar')
+    } finally {
+      setLoading(false)
+    }
+  }, [filters])
+
+  const fetchChannels = useCallback(async () => {
+    try {
+      const res = await listChannels()
+      setChannels(res.map(c => ({ id: c.id, title: c.title || 'Canal sem título' })))
+    } catch {
+      // Silently fail
+    }
+  }, [])
 
   useEffect(() => {
-    getOutliers()
-      .then(setOutliers)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar'))
-      .finally(() => setLoading(false))
-  }, [refreshTrigger])
+    fetchChannels()
+  }, [fetchChannels])
+
+  useEffect(() => {
+    fetchOutliers()
+  }, [fetchOutliers, refreshTrigger])
+
+  const handleApplyFilters = () => {
+    fetchOutliers()
+  }
+
+  const handleResetFilters = () => {
+    setFilters({
+      sort_by: 'last_vph',
+      sort_order: 'desc',
+      limit: 100,
+    })
+  }
 
   return (
     <OutlierTableRoot>
@@ -112,6 +155,17 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
           Ao vivo
         </span>
       </OutlierTableHeader>
+
+      <div className="px-5 py-4 border-b border-border">
+        <OutlierFiltersPanel
+          channels={channels}
+          filters={filters}
+          onFiltersChange={setFilters}
+          onApplyFilters={handleApplyFilters}
+          onResetFilters={handleResetFilters}
+          isLoading={loading}
+        />
+      </div>
 
       <OutlierTableContent>
         <thead>
