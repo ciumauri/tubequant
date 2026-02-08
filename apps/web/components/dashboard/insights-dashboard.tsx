@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { getInsights, type InsightsData } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
 import { ContentTypeDistribution, CategoryBreakdownChart } from './charts'
+import { InsightsDashboardSkeleton } from './skeletons'
 
 export function InsightsDashboard() {
   const [insights, setInsights] = useState<InsightsData | null>(null)
@@ -39,11 +40,7 @@ export function InsightsDashboard() {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-      </div>
-    )
+    return <InsightsDashboardSkeleton />
   }
 
   if (error || !insights) {
@@ -249,14 +246,14 @@ function StatCard({ icon: Icon, label, value, color }: StatCardProps) {
   }
 
   return (
-    <div className="rounded-xl border border-border bg-surface-raised p-4">
+    <div className="group rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-lg hover:border-brand/30 hover:-translate-y-0.5">
       <div className="flex items-center gap-3">
-        <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', colorClasses[color])}>
+        <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-300 group-hover:scale-110', colorClasses[color])}>
           <Icon className="size-5" />
         </div>
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{label}</p>
-          <p className="text-2xl font-bold text-foreground">{value}</p>
+          <p className="text-2xl font-bold text-foreground transition-colors group-hover:text-brand">{value}</p>
         </div>
       </div>
     </div>
@@ -273,20 +270,20 @@ interface TrendCardProps {
 
 function TrendCard({ icon: Icon, label, value, total, color }: TrendCardProps) {
   const colorClasses = {
-    success: 'text-success bg-success/10',
-    warning: 'text-warning bg-warning/10',
-    destructive: 'text-destructive bg-destructive/10',
+    success: 'text-success bg-success/10 border-success/20',
+    warning: 'text-warning bg-warning/10 border-warning/20',
+    destructive: 'text-destructive bg-destructive/10 border-destructive/20',
   }
 
   const percentage = total > 0 ? Math.round((value / total) * 100) : 0
 
   return (
-    <div className={cn('rounded-lg p-4', colorClasses[color])}>
+    <div className={cn('group rounded-lg p-4 border transition-all duration-300 hover:shadow-md hover:-translate-y-0.5', colorClasses[color])}>
       <div className="flex items-center gap-2">
-        <Icon className="size-4" />
+        <Icon className="size-4 transition-transform group-hover:scale-110" />
         <span className="text-sm font-medium">{label}</span>
       </div>
-      <p className="mt-2 text-2xl font-bold">{value}</p>
+      <p className="mt-2 text-2xl font-bold transition-colors group-hover:opacity-80">{value}</p>
       <p className="text-xs opacity-80">{percentage}% dos canais</p>
     </div>
   )
