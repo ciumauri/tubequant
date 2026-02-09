@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
+import { toast } from '@/lib/utils/toast';
 
 interface ChannelResult {
   channel_id: string;
@@ -213,22 +214,22 @@ export function ChannelDiscovery() {
         message += `\nℹ️ ${analysis.message}`;
       }
       
-      alert(message);
+      toast.success(message, { duration: 5000 });
     } catch (error) {
       console.error('Erro na análise:', error);
       const errorMessage = (error as Error).message;
       
       // Tratamento amigável de erros sem estourar no frontend
       if (errorMessage.includes('não encontrado')) {
-        alert(`🔍 Canal "${channel.title}" não encontrado.\n\nTente adicionar o canal ao rastreamento primeiro.`);
+        toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
       } else if (errorMessage.includes('Faça login')) {
-        alert(`🔒 Você precisa estar logado para analisar canais.\n\nFaça login e tente novamente.`);
+        toast.error('Você precisa estar logado para analisar canais. Faça login e tente novamente.');
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
-        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
+        toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else if (errorMessage.includes('conecte sua conta Google')) {
-        alert(`🔗 Conecte sua conta Google para ver analytics detalhados.\n\nVá em Configurações > Conectar conta Google.`);
+        toast.info('Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.');
       } else {
-        alert(`❌ Não foi possível analisar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
+        toast.error(`Não foi possível analisar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
     } finally {
       setAnalysisLoading(null);
@@ -249,7 +250,10 @@ export function ChannelDiscovery() {
       addTrackedChannel(channel.channel_id);
       
       // Mostrar mensagem de sucesso mais amigável
-      alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado\n• Comparar com outros canais`);
+      toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
+        description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais',
+        duration: 4000
+      });
     } catch (error) {
       console.error('Erro ao adicionar canal:', error);
       const errorMessage = (error as Error).message;
@@ -258,13 +262,16 @@ export function ChannelDiscovery() {
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         // Já está rastreado, atualizar o estado
         addTrackedChannel(channel.channel_id);
-        alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode:\n• Ver as métricas atualizadas em "Rastreador de Canais"\n• Analisar o desempenho clicando em "Analisar Canal"`);
+        toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
+          description: 'Você pode: Ver as métricas atualizadas em "Rastreador de Canais" • Analisar o desempenho clicando em "Analisar Canal"',
+          duration: 4000
+        });
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
-        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã ou use termos de busca mais específicos.`);
+        toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else if (errorMessage.includes('Faça login')) {
-        alert(`🔒 Você precisa estar logado para adicionar canais.\n\nFaça login e tente novamente.`);
+        toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
       } else {
-        alert(`❌ Não foi possível adicionar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
+        toast.error(`Não foi possível adicionar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
     } finally {
       setTrackingLoading(null);

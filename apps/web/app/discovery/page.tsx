@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { searchChannels, getNiches, ChannelResult } from '@/lib/api/discovery'
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels'
 import { useDiscovery } from '@/contexts/DiscoveryContext'
+import { toast } from '@/lib/utils/toast'
 
 export default function DiscoveryPage() {
   const [minSubscribers, setMinSubscribers] = useState(10000)
@@ -131,19 +132,19 @@ export default function DiscoveryPage() {
         message += `\nℹ️ ${analysis.message}`;
       }
       
-      alert(message);
+      toast.success(message, { duration: 5000 });
     } catch (error) {
       console.error('Erro na análise:', error);
       const errorMessage = (error as Error).message;
       
       if (errorMessage.includes('não encontrado')) {
-        alert(`🔍 Canal "${channel.title}" não encontrado.\n\nTente adicionar o canal ao rastreamento primeiro.`);
+        toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
       } else if (errorMessage.includes('Faça login')) {
-        alert(`🔒 Você precisa estar logado para analisar canais.\n\nFaça login e tente novamente.`);
+        toast.error('Você precisa estar logado para analisar canais. Faça login e tente novamente.');
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
-        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
+        toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else {
-        alert(`❌ Não foi possível analisar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
+        toast.error(`Não foi possível analisar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
     } finally {
       setAnalysisLoading(null);
@@ -160,20 +161,26 @@ export default function DiscoveryPage() {
       await addChannel(channel.channel_id);
       addTrackedChannel(channel.channel_id);
       
-      alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado`);
+      toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
+        description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado',
+        duration: 4000
+      });
     } catch (error) {
       console.error('Erro ao adicionar canal:', error);
       const errorMessage = (error as Error).message;
       
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         addTrackedChannel(channel.channel_id);
-        alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode analisar o desempenho clicando em "Analisar Canal"`);
+        toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
+          description: 'Você pode analisar o desempenho clicando em "Analisar Canal"',
+          duration: 4000
+        });
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
-        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
+        toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else if (errorMessage.includes('Faça login')) {
-        alert(`🔒 Você precisa estar logado para adicionar canais.\n\nFaça login e tente novamente.`);
+        toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
       } else {
-        alert(`❌ Não foi possível adicionar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
+        toast.error(`Não foi possível adicionar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
     } finally {
       setTrackingLoading(null);
@@ -318,11 +325,11 @@ export default function DiscoveryPage() {
             onClick={async () => {
               try {
                 const data = await getNiches()
-                alert(`Nichos disponíveis: ${data.length}`)
+                toast.info(`Nichos disponíveis: ${data.length}`);
                 console.log('Nichos:', data)
               } catch (error) {
                 console.error('Erro:', error)
-                alert((error as Error).message || 'Erro na API')
+                toast.error((error as Error).message || 'Erro na API');
               }
             }}
             className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700"
