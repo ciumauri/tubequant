@@ -472,6 +472,101 @@ def export_outliers_csv(
     )
 
 
+@router.get("/timeline")
+def get_timeline(
+    days: int = 30,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna dados de timeline para gráficos do dashboard."""
+    try:
+        channel_repo = ChannelRepository(db)
+        snapshot_repo = ChannelSnapshotRepository(db)
+        
+        # Buscar canais do usuário
+        channel_tuples = channel_repo.list_by_user_id(current_user.id)
+        channel_ids = [c.id for c, _ in channel_tuples]
+        
+        if not channel_ids:
+            return {"data": [], "message": "Nenhum canal encontrado"}
+        
+        # Buscar snapshots do período
+        from datetime import timedelta
+        cutoff_date = datetime.utcnow() - timedelta(days=days)
+        
+        snapshots = snapshot_repo.get_timeline_data(channel_ids, cutoff_date)
+        
+        # Agrupar por data
+        timeline_data = {}
+        for snapshot in snapshots:
+            date_key = snapshot.date.strftime("%Y-%m-%d")
+            if date_key not in timeline_data:
+                timeline_data[date_key] = {
+                    "date": date_key,
+                    "total_subscribers": 0,
+                    "total_views": 0,
+                    "channel_count": 0
+                }
+            
+            timeline_data[date_key]["total_subscribers"] += snapshot.subscribers or 0
+            timeline_data[date_key]["total_views"] += snapshot.views or 0
+            timeline_data[date_key]["channel_count"] += 1
+        
+        # Converter para lista e ordenar
+        result = sorted(timeline_data.values(), key=lambda x: x["date"])
+        
+        return {"data": result}
+        
+    except Exception as e:
+        return {"data": [], "error": str(e)}
+
+
+@router.get("/channel-comparison")
+def get_channel_comparison(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna dados para comparação entre canais do usuário."""
+    try:
+        channel_repo = ChannelRepository(db)
+        
+        # Buscar canais do usuário com categorias
+        channel_tuples = channel_repo.list_by_user_id(current_user.id)
+        
+        comparison_data = []
+        for channel, category in channel_tuples:
+            # Buscar snapshots recentes para crescimento
+            snapshot_repo = ChannelSnapshotRepository(db)
+            recent_snapshots = snapshot_repo.get_recent_snapshots(channel.id, days=7)
+            
+            growth_7d = 0
+            if len(recent_snapshots) >= 2:
+                oldest = recent_snapshots[0]
+                newest = recent_snapshots[-1]
+                if oldest.subscribers and newest.subscribers:
+                    growth_7d = ((newest.subscribers - oldest.subscribers) / oldest.subscribers) * 100
+            
+            comparison_data.append({
+                "id": channel.id,
+                "title": channel.title,
+                "thumbnail_url": channel.thumbnail_url,
+                "subscribers": channel.sub_count or 0,
+                "views": channel.view_count or 0,
+                "videos": channel.video_count or 0,
+                "category": category,
+                "growth_7d": round(growth_7d, 2),
+                "last_updated": channel.last_updated.isoformat() if channel.last_updated else None
+            })
+        
+        # Ordenar por número de inscritos
+        comparison_data.sort(key=lambda x: x["subscribers"], reverse=True)
+        
+        return {"data": comparison_data}
+        
+    except Exception as e:
+        return {"data": [], "error": str(e)}
+
+
 @router.get("/outliers/titles/export/csv")
 def export_outlier_titles_csv(
     current_user: User = Depends(get_current_user),

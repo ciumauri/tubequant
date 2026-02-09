@@ -432,7 +432,7 @@ def compare_channels(
             "growth_7d": 0.0,
             "growth_30d": 0.0,
             "estimated_monthly_earnings": ranking_service._estimate_monthly_earnings(ch1.view_count, ch1.video_count),
-            "created_at": ch1.created_at.isoformat() if ch1.created_at else None
+            "created_at": ch1.last_updated.isoformat() if ch1.last_updated else None
         }
         
         response2 = {
@@ -450,7 +450,7 @@ def compare_channels(
             "growth_7d": 0.0,
             "growth_30d": 0.0,
             "estimated_monthly_earnings": ranking_service._estimate_monthly_earnings(ch2.view_count, ch2.video_count),
-            "created_at": ch2.created_at.isoformat() if ch2.created_at else None
+            "created_at": ch2.last_updated.isoformat() if ch2.last_updated else None
         }
         
         # Comparação

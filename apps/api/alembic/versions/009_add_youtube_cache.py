@@ -1,7 +1,7 @@
 """Add youtube_cache table
 
-Revision ID: add_youtube_cache
-Revises: 
+Revision ID: 009
+Revises: 008
 Create Date: 2026-02-09 18:00:00.000000
 
 """
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = 'add_youtube_cache'
-down_revision = None
+revision = '009'
+down_revision = '008'
 branch_labels = None
 depends_on = None
 

@@ -48,10 +48,20 @@ export function RankingPage() {
 
   const [showFilters, setShowFilters] = useState(false)
 
+  const [filters, setFilters] = useState<RankingFilters>({
+    category: '',
+    country: '',
+    min_subscribers: undefined,
+    max_subscribers: undefined,
+    sort_by: 'subscribers',
+    order: 'desc'
+  })
+  const [growthFilter, setGrowthFilter] = useState<'all' | 'growing' | 'declining'>('all')
+
   const fetchRanking = async (reset = false) => {
     setLoading(true)
     try {
-      const filters: RankingFilters = {
+      const rankingFilters: RankingFilters = {
         category: category === 'Todas' ? undefined : category,
         sort_by: sortBy,
         order,
@@ -61,17 +71,27 @@ export function RankingPage() {
         offset: reset ? 0 : page * 50,
       }
 
-      const response = await getChannelRanking(filters)
+      // Aplicar filtro de crescimento se necessário
+      let filteredChannels = []
+      const response = await getChannelRanking(rankingFilters)
       
-      if (reset) {
-        setChannels(response.channels)
-        setPage(0)
+      if (growthFilter === 'growing') {
+        filteredChannels = response.channels.filter(ch => ch.growth_7d > 0)
+      } else if (growthFilter === 'declining') {
+        filteredChannels = response.channels.filter(ch => ch.growth_7d < 0)
       } else {
-        setChannels(prev => [...prev, ...response.channels])
+        filteredChannels = response.channels
       }
       
-      setTotal(response.total)
-      setHasMore(response.has_more)
+      if (reset) {
+        setChannels(filteredChannels)
+        setPage(0)
+      } else {
+        setChannels(prev => [...prev, ...filteredChannels])
+      }
+      
+      setTotal(filteredChannels.length)
+      setHasMore(filteredChannels.length >= 50)
     } catch (error) {
       toast.error('Erro ao carregar ranking', { description: (error as Error).message })
     } finally {
@@ -81,7 +101,7 @@ export function RankingPage() {
 
   useEffect(() => {
     fetchRanking(true)
-  }, [category, sortBy, order, minSubs, maxSubs])
+  }, [category, sortBy, order, minSubs, maxSubs, growthFilter])
 
   const loadMore = () => {
     setPage(prev => prev + 1)
@@ -113,18 +133,53 @@ export function RankingPage() {
         </p>
       </div>
 
-      {/* Filtros */}
-      <div className="flex flex-wrap gap-3">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowFilters(!showFilters)}
-          className="gap-2"
-        >
-          <Filter className="size-4" />
-          Filtros
-          <ChevronDown className={`size-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
-        </Button>
+      {/* Filtros Rápidos */}
+        <div className="mb-6 flex flex-wrap gap-2">
+          <button
+            onClick={() => {
+              const newFilter = growthFilter === 'all' ? 'growing' : growthFilter === 'growing' ? 'all' : 'all'
+              setGrowthFilter(newFilter)
+              fetchRanking(true)
+            }}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              growthFilter === 'all' 
+                ? 'bg-brand text-white' 
+                : growthFilter === 'growing'
+                ? 'bg-green-100 text-green-700 border border-green-200'
+                : 'bg-surface border border-border text-foreground hover:bg-surface-overlay'
+            }`}
+          >
+            {growthFilter === 'all' ? '🌍 Todos' : growthFilter === 'growing' ? '✅ Apenas Crescentes' : '🌍 Global'}
+          </button>
+          
+          <button
+            onClick={() => {
+              const newFilter = growthFilter === 'declining' ? 'all' : 'declining'
+              setGrowthFilter(newFilter)
+              fetchRanking(true)
+            }}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              growthFilter === 'declining'
+                ? 'bg-red-100 text-red-700 border border-red-200'
+                : 'bg-surface border border-border text-foreground hover:bg-surface-overlay'
+            }`}
+          >
+            {growthFilter === 'declining' ? '❌ Remover Decrescentes' : '📉 Apenas Decrescentes'}
+          </button>
+        </div>
+
+      <div className="flex flex-col lg:flex-row gap-4 mb-6">
+        {/* Filtros Avançados */}
+        <div className="flex-1">
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className="w-full lg:w-auto px-4 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-foreground hover:bg-surface-overlay transition-colors flex items-center justify-center lg:justify-start gap-2"
+          >
+            <Filter className="size-4" />
+            Filtros Avançados
+            <ChevronDown className={`size-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
 
         <div className="flex gap-2">
           <Button

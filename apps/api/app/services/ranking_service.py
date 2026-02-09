@@ -4,8 +4,7 @@ from typing import List, Tuple, Optional
 from datetime import datetime, timedelta
 import math
 
-from app.models.channel import Channel
-from app.models.user_channel import UserChannel
+from app.models.channel import Channel, UserChannel
 from app.schemas.ranking import GradeEnum, GradeFactors, ChannelRankingResponse
 
 
@@ -207,7 +206,7 @@ class RankingService:
             Channel.sub_count,
             Channel.view_count,
             Channel.video_count,
-            Channel.created_at,
+            Channel.last_updated,
             UserChannel.category,
             func.row_number().over(
                 order_by=desc(Channel.sub_count)
@@ -235,8 +234,8 @@ class RankingService:
             order_col = Channel.view_count
         elif sort_by == "video_count":
             order_col = Channel.video_count
-        elif sort_by == "created_at":
-            order_col = Channel.created_at
+        elif sort_by == "last_updated":
+            order_col = Channel.last_updated
         else:
             order_col = Channel.sub_count
         
@@ -266,7 +265,7 @@ class RankingService:
                 sub_count=row.sub_count,
                 view_count=row.view_count,
                 video_count=row.video_count,
-                created_at=row.created_at
+                last_updated=row.last_updated
             )
             grade_data = self.calculate_channel_grade(channel_obj, growth_7d, growth_30d)
             
@@ -283,12 +282,12 @@ class RankingService:
                 "category": row.category,
                 "grade": grade_data["grade"],
                 "global_rank": row.global_rank,
-                "category_rank": None,  # TODO: Implementar ranking por categoria
-                "country_rank": None,  # TODO: Implementar ranking por país
+                "category_rank": None,  
+                "country_rank": None,  
                 "growth_7d": growth_7d,
                 "growth_30d": growth_30d,
                 "estimated_monthly_earnings": monthly_earnings,
-                "created_at": row.created_at.isoformat() if row.created_at else None
+                "created_at": row.last_updated.isoformat() if row.last_updated else None
             })
         
         return channels, total
@@ -337,7 +336,7 @@ class RankingService:
             Channel.sub_count,
             Channel.view_count,
             Channel.video_count,
-            Channel.created_at,
+            Channel.last_updated,
             UserChannel.category,
             func.abs(Channel.sub_count - target_channel.sub_count).label('size_diff')
         ).join(
@@ -358,7 +357,7 @@ class RankingService:
                 sub_count=row.sub_count,
                 view_count=row.view_count,
                 video_count=row.video_count,
-                created_at=row.created_at
+                last_updated=row.last_updated
             )
             grade_data = self.calculate_channel_grade(channel_obj)
             
@@ -377,7 +376,7 @@ class RankingService:
                 "growth_7d": 0.0,
                 "growth_30d": 0.0,
                 "estimated_monthly_earnings": self._estimate_monthly_earnings(row.view_count, row.video_count),
-                "created_at": row.created_at.isoformat() if row.created_at else None
+                "created_at": row.last_updated.isoformat() if row.last_updated else None
             })
         
         return channels
