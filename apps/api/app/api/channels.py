@@ -6,6 +6,7 @@ from app.models.user import User
 from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate
 from app.services.channel_service import ChannelService
 from app.services.earnings_estimator import estimate_earnings
+from app.services.youtube_analytics_service import get_channel_analytics_summary
 from app.core.database import get_db
 from app.core.config import settings
 from sqlalchemy.orm import Session
@@ -177,3 +178,70 @@ def get_growth_rankings(
     """
     service = ChannelService(db)
     return service.get_growth_rankings(current_user.id, limit)
+
+
+@router.get("/{channel_id}/analyze", response_model=dict)
+def analyze_channel(
+    channel_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Análise detalhada de um canal.
+    Retorna métricas básicas do canal + analytics (se disponível).
+    """
+    service = ChannelService(db)
+    
+    # Verificar se usuário rastreia este canal
+    user_channels = service.list_by_user_id(current_user.id)
+    channel = None
+    for ch, _ in user_channels:
+        if ch.id == channel_id:
+            channel = ch
+            break
+    
+    if not channel:
+        raise HTTPException(status_code=404, detail="Canal não encontrado ou não rastreado")
+    
+    # Métricas básicas do canal
+    growth = service.get_growth_7d(channel.id)
+    views_7d, subs_7d = growth if growth else (None, None)
+    earnings = estimate_earnings(channel.view_count)
+    
+    analysis = {
+        "channel": {
+            "id": channel.id,
+            "title": channel.title,
+            "thumbnail_url": channel.thumbnail_url,
+            "sub_count": channel.sub_count,
+            "view_count": channel.view_count,
+            "video_count": channel.video_count,
+            "avg_views_baseline": channel.avg_views_baseline,
+            "last_updated": channel.last_updated,
+            "views_gained_7d": views_7d,
+            "subscribers_gained_7d": subs_7d,
+            "estimated_earnings_min_usd": earnings[0] if earnings else None,
+            "estimated_earnings_max_usd": earnings[1] if earnings else None,
+        },
+        "analytics": None,
+        "message": None
+    }
+    
+    # Tentar obter analytics do YouTube (só funciona para canais do próprio usuário)
+    try:
+        analytics = get_channel_analytics_summary(current_user, db, last_days=30)
+        # Só incluir analytics se for do mesmo canal
+        if analytics.get("channelId") == channel_id:
+            analysis["analytics"] = analytics
+            analysis["message"] = "Analytics detalhados disponíveis (seu próprio canal)"
+        else:
+            analysis["message"] = "Analytics detalhados disponíveis apenas para seu próprio canal do YouTube"
+    except HTTPException as e:
+        if "conecte sua conta Google" in str(e.detail):
+            analysis["message"] = "Conecte sua conta Google para ver analytics detalhados"
+        else:
+            analysis["message"] = f"Analytics não disponíveis: {e.detail}"
+    except Exception as e:
+        analysis["message"] = f"Analytics não disponíveis: {str(e)}"
+    
+    return analysis

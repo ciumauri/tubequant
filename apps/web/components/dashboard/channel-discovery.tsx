@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
+import { addChannel, analyzeChannel } from '@/lib/api/channels';
 
 interface ChannelResult {
   channel_id: string;
@@ -37,6 +38,8 @@ export function ChannelDiscovery() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches'>('search');
+  const [trackingLoading, setTrackingLoading] = useState<string | null>(null);
+  const [analysisLoading, setAnalysisLoading] = useState<string | null>(null);
 
   const niches: NicheCategory[] = [
     { id: '20', name: 'Gaming', description: 'Jogos e e-sports' },
@@ -104,6 +107,79 @@ export function ChannelDiscovery() {
     if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
     if (num >= 1000) return `${(num / 1000).toFixed(1)}K`;
     return num.toString();
+  };
+
+  const handleAnalyzeChannel = async (channel: ChannelResult) => {
+    setAnalysisLoading(channel.channel_id);
+    try {
+      // Primeiro adiciona o canal ao rastreamento (se ainda não estiver)
+      try {
+        await addChannel(channel.channel_id);
+      } catch (error) {
+        const errorMessage = (error as Error).message;
+        if (!errorMessage.includes('already exists') && !errorMessage.includes('já existe')) {
+          throw error;
+        }
+        // Canal já está rastreado, continua com a análise
+      }
+      
+      // Agora busca a análise detalhada
+      const analysis = await analyzeChannel(channel.channel_id);
+      
+      // TODO: Criar um modal ou página para exibir a análise
+      // Por enquanto, mostrar um resumo em alert
+      const channelData = analysis.channel;
+      let message = `Análise de "${channelData.title}":\n\n`;
+      message += `📊 Inscritos: ${channelData.sub_count?.toLocaleString('pt-BR')}\n`;
+      message += `👁️ Views totais: ${channelData.view_count?.toLocaleString('pt-BR')}\n`;
+      message += `🎥 Vídeos: ${channelData.video_count?.toLocaleString('pt-BR')}\n`;
+      
+      if (channelData.views_gained_7d !== null) {
+        message += `📈 Views (7 dias): +${channelData.views_gained_7d.toLocaleString('pt-BR')}\n`;
+      }
+      if (channelData.subscribers_gained_7d !== null) {
+        message += `👥 Inscritos (7 dias): +${channelData.subscribers_gained_7d.toLocaleString('pt-BR')}\n`;
+      }
+      
+      if (channelData.estimated_earnings_min_usd && channelData.estimated_earnings_max_usd) {
+        message += `💰 Estimativa de ganhos: $${channelData.estimated_earnings_min_usd.toFixed(0)}-$${channelData.estimated_earnings_max_usd.toFixed(0)}/mês\n`;
+      }
+      
+      if (analysis.message) {
+        message += `\nℹ️ ${analysis.message}`;
+      }
+      
+      alert(message);
+    } catch (error) {
+      console.error('Erro na análise:', error);
+      const errorMessage = (error as Error).message;
+      if (errorMessage.includes('não encontrado')) {
+        alert(`Canal "${channel.title}" precisa ser adicionado ao rastreamento primeiro.\n\nClique em "Adicionar ao Rastreamento" e depois em "Analisar Canal".`);
+      } else {
+        alert(`Erro ao analisar canal: ${errorMessage}`);
+      }
+    } finally {
+      setAnalysisLoading(null);
+    }
+  };
+
+  const handleAddToTracking = async (channel: ChannelResult) => {
+    setTrackingLoading(channel.channel_id);
+    try {
+      await addChannel(channel.channel_id);
+      // Mostrar mensagem de sucesso mais amigável
+      alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado\n• Comparar com outros canais`);
+    } catch (error) {
+      console.error('Erro ao adicionar canal:', error);
+      const errorMessage = (error as Error).message;
+      if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
+        alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode:\n• Ver as métricas atualizadas em "Rastreador de Canais"\n• Analisar o desempenho clicando em "Analisar Canal"`);
+      } else {
+        alert(`❌ Erro ao adicionar canal ao rastreamento.\n\nTente novamente ou verifique sua conexão.`);
+      }
+    } finally {
+      setTrackingLoading(null);
+    }
   };
 
   return (
@@ -335,11 +411,34 @@ export function ChannelDiscovery() {
                     </div>
 
                     <div className="mt-4 flex gap-2">
-                      <Button size="sm" variant="outline">
-                        Analisar Canal
+                      <Button 
+                        size="sm" 
+                        variant="outline"
+                        onClick={() => handleAnalyzeChannel(channel)}
+                        disabled={analysisLoading === channel.channel_id || trackingLoading === channel.channel_id}
+                      >
+                        {analysisLoading === channel.channel_id ? (
+                          <>
+                            <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
+                            Analisando...
+                          </>
+                        ) : (
+                          'Analisar Canal'
+                        )}
                       </Button>
-                      <Button size="sm">
-                        Adicionar ao Rastreamento
+                      <Button 
+                        size="sm"
+                        onClick={() => handleAddToTracking(channel)}
+                        disabled={trackingLoading === channel.channel_id || analysisLoading === channel.channel_id}
+                      >
+                        {trackingLoading === channel.channel_id ? (
+                          <>
+                            <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
+                            Adicionando...
+                          </>
+                        ) : (
+                          'Adicionar ao Rastreamento'
+                        )}
                       </Button>
                     </div>
                   </div>

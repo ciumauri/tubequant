@@ -94,6 +94,17 @@ export async function removeChannel(channelId: string): Promise<void> {
   }
 }
 
+export async function analyzeChannel(channelId: string): Promise<any> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/${encodeURIComponent(channelId)}/analyze`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao analisar canal');
+  }
+  return res.json();
+}
+
 /**
  * Extrai o ID do canal ou handle a partir de URL/texto.
  * Aceita: ID (UC...), URL youtube.com/channel/UC..., URL youtube.com/@handle, ou @handle.
