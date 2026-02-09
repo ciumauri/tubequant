@@ -137,8 +137,13 @@ export function RankingPage() {
         <div className="mb-6 flex flex-wrap gap-2">
           <button
             onClick={() => {
-              const newFilter = growthFilter === 'all' ? 'growing' : growthFilter === 'growing' ? 'all' : 'all'
-              setGrowthFilter(newFilter)
+              if (growthFilter === 'all') {
+                setGrowthFilter('growing')
+              } else if (growthFilter === 'growing') {
+                setGrowthFilter('all')
+              } else {
+                setGrowthFilter('all')
+              }
               fetchRanking(true)
             }}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -149,13 +154,18 @@ export function RankingPage() {
                 : 'bg-surface border border-border text-foreground hover:bg-surface-overlay'
             }`}
           >
-            {growthFilter === 'all' ? '🌍 Todos' : growthFilter === 'growing' ? '✅ Apenas Crescentes' : '🌍 Global'}
+            {growthFilter === 'all' ? '🌍 Todos' : growthFilter === 'growing' ? '✅ Crescentes' : '🌍 Global'}
           </button>
           
           <button
             onClick={() => {
-              const newFilter = growthFilter === 'declining' ? 'all' : 'declining'
-              setGrowthFilter(newFilter)
+              if (growthFilter === 'all') {
+                setGrowthFilter('declining')
+              } else if (growthFilter === 'declining') {
+                setGrowthFilter('all')
+              } else {
+                setGrowthFilter('all')
+              }
               fetchRanking(true)
             }}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -164,7 +174,7 @@ export function RankingPage() {
                 : 'bg-surface border border-border text-foreground hover:bg-surface-overlay'
             }`}
           >
-            {growthFilter === 'declining' ? '❌ Remover Decrescentes' : '📉 Apenas Decrescentes'}
+            {growthFilter === 'declining' ? '❌ Decrescentes' : '📉 Decrescentes'}
           </button>
         </div>
 
