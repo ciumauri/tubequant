@@ -13,7 +13,44 @@ const SUGGESTED_CATEGORIES = [
   'Renda Extra Online',
 ] as const;
 
-type Category = typeof SUGGESTED_CATEGORIES[number];
+type Category = typeof SUGGESTED_CATEGORIES[number] | string;
+
+/**
+ * Extrai categoria personalizada do título/descrição quando não há correspondência
+ */
+function extractCustomCategory(title: string, description?: string): string | null {
+  const text = `${title} ${description || ''}`.toLowerCase();
+  
+  // Padrões comuns de nomes de canais que podem indicar categoria
+  const patterns = [
+    // Gaming específico
+    /\b(\w+gaming|\w+games|\w+plays|\w+game|\w+jogos|\w+play)\b/i,
+    // Tech específico  
+    /\b(\w+tech|\w+techs|\w+lab|\w+labs|\w+dev|\w+devs|\w+code|\w+codes)\b/i,
+    // Finanças específico
+    /\b(\w+investe|\w+investimentos|\w+money|\w+dinheiro|\w+finanças|\w+financeiro)\b/i,
+    // Educação específico
+    /\b(\w+edu|\w+educa|\w+aulas|\w+cursos|\w+escola|\w+academia)\b/i,
+  ];
+  
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) {
+      // Capitaliza primeira letra e remove sufixos comuns
+      let category = match[1];
+      category = category.charAt(0).toUpperCase() + category.slice(1).toLowerCase();
+      
+      // Remove sufixos comuns
+      category = category.replace(/(gaming|games|plays|game|jogos|play|tech|techs|lab|labs|dev|devs|code|codes|investe|investimentos|money|dinheiro|finanças|financeiro|edu|educa|aulas|cursos|escola|academia)$/i, '');
+      
+      if (category.length >= 3 && category.length <= 30) {
+        return category;
+      }
+    }
+  }
+  
+  return null;
+}
 
 /**
  * Categoriza automaticamente um canal baseado no título e descrição
@@ -61,14 +98,20 @@ export function autoCategorizeChannel(title: string, description?: string): Cate
     return 'Renda Extra Online';
   }
   
+  // Tentar extrair categoria personalizada
+  const customCategory = extractCustomCategory(title, description);
+  if (customCategory) {
+    return customCategory;
+  }
+  
   return null;
 }
 
 /**
- * Verifica se uma categoria é válida
+ * Verifica se uma categoria é válida (agora aceita qualquer string)
  */
 export function isValidCategory(category: string): category is Category {
-  return SUGGESTED_CATEGORIES.includes(category as Category);
+  return typeof category === 'string' && category.trim().length > 0;
 }
 
 /**

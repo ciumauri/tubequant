@@ -26,6 +26,7 @@ import {
 } from '@/lib/api/channels'
 import { SUGGESTED_CATEGORIES } from '@/lib/api/niches'
 import { toast } from '@/lib/utils/toast'
+import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -82,6 +83,18 @@ export function RastreadorCanais() {
       (ch.custom_url ?? ch.id).toLowerCase().includes(searchQuery.toLowerCase())
   )
 
+  // Extrair categorias personalizadas dos canais existentes
+  const existingCategories = Array.from(new Set(
+    channels
+      .map(ch => ch.category)
+      .filter((cat): cat is string => cat != null && !SUGGESTED_CATEGORIES.includes(cat as any))
+  ));
+
+  const allCategories = [
+    ...SUGGESTED_CATEGORIES,
+    ...existingCategories.sort()
+  ];
+
   const avgBaseline =
     channels.length > 0
       ? channels.reduce((acc, ch) => acc + (ch.avg_views_baseline ?? 0), 0) / channels.length
@@ -100,8 +113,23 @@ export function RastreadorCanais() {
     setAddError(null)
     setAddLoading(true)
     try {
-      await addChannel(channelId)
-      toast.success('Canal adicionado', { description: 'O canal foi adicionado ao rastreamento.' })
+      // Se não foi selecionada categoria manualmente, tentar categorizar automaticamente
+      const category = addCategory.trim() || null;
+      let autoCategory = null;
+      
+      // Para obter o título do canal, precisamos fazer uma requisição extra ou usar o ID como fallback
+      // Por ora, vamos usar o ID como base para categorização automática
+      if (!category) {
+        autoCategory = autoCategorizeChannel(addInput);
+      }
+      
+      const finalCategory = category || autoCategory;
+      
+      await addChannel(channelId, finalCategory)
+      const categoryMsg = finalCategory && !category ? ` (categoria: ${finalCategory})` : '';
+      toast.success(`Canal adicionado${categoryMsg}`, { 
+        description: `O canal foi adicionado ao rastreamento.${categoryMsg ? ' Categoria detectada automaticamente.' : ''}` 
+      });
       setModalOpen(false)
       setAddInput('')
       fetchChannels()
@@ -204,7 +232,7 @@ export function RastreadorCanais() {
                   disabled={addLoading}
                 >
                   <option value="">Nenhuma</option>
-                  {SUGGESTED_CATEGORIES.map((cat) => (
+                  {allCategories.map((cat) => (
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
@@ -400,7 +428,7 @@ export function RastreadorCanais() {
                         title="Alterar categoria/nicho"
                       >
                         <option value="">—</option>
-                        {SUGGESTED_CATEGORIES.map((cat) => (
+                        {allCategories.map((cat) => (
                           <option key={cat} value={cat}>{cat}</option>
                         ))}
                       </select>
