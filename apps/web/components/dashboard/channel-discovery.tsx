@@ -9,6 +9,7 @@ import { searchChannels, getRecommendations } from '@/lib/api/discovery';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { toast } from '@/lib/utils/toast';
+import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 
 interface ChannelResult {
   channel_id: string;
@@ -176,7 +177,8 @@ export function ChannelDiscovery() {
       // Primeiro adiciona o canal ao rastreamento (se ainda não estiver)
       if (!isChannelTracked(channel.channel_id)) {
         try {
-          await addChannel(channel.channel_id);
+          const autoCategory = autoCategorizeChannel(channel.title, channel.description);
+          await addChannel(channel.channel_id, autoCategory);
           // Atualizar lista de canais rastreados
           addTrackedChannel(channel.channel_id);
         } catch (error) {
@@ -244,13 +246,15 @@ export function ChannelDiscovery() {
 
     setTrackingLoading(channel.channel_id);
     try {
-      await addChannel(channel.channel_id);
+      const autoCategory = autoCategorizeChannel(channel.title, channel.description);
+      await addChannel(channel.channel_id, autoCategory);
       
       // Atualizar lista de canais rastreados
       addTrackedChannel(channel.channel_id);
       
       // Mostrar mensagem de sucesso mais amigável
-      toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
+      const categoryMsg = autoCategory ? ` (categoria: ${autoCategory})` : '';
+      toast.success(`Canal "${channel.title}" adicionado ao rastreamento!${categoryMsg}`, {
         description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais',
         duration: 4000
       });

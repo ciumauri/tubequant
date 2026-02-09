@@ -5,6 +5,7 @@ import { searchChannels, getNiches, ChannelResult } from '@/lib/api/discovery'
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels'
 import { useDiscovery } from '@/contexts/DiscoveryContext'
 import { toast } from '@/lib/utils/toast'
+import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 
 export default function DiscoveryPage() {
   const [minSubscribers, setMinSubscribers] = useState(10000)
@@ -100,7 +101,8 @@ export default function DiscoveryPage() {
     try {
       if (!isChannelTracked(channel.channel_id)) {
         try {
-          await addChannel(channel.channel_id);
+          const autoCategory = autoCategorizeChannel(channel.title, channel.description);
+          await addChannel(channel.channel_id, autoCategory);
           addTrackedChannel(channel.channel_id);
         } catch (error) {
           const errorMessage = (error as Error).message;
@@ -158,11 +160,14 @@ export default function DiscoveryPage() {
 
     setTrackingLoading(channel.channel_id);
     try {
-      await addChannel(channel.channel_id);
+      const autoCategory = autoCategorizeChannel(channel.title, channel.description);
+      await addChannel(channel.channel_id, autoCategory);
       addTrackedChannel(channel.channel_id);
       
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
-        description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado',
+        description: autoCategory 
+          ? `Categoria detectada automaticamente: ${autoCategory}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado`
+          : 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado',
         duration: 4000
       });
     } catch (error) {
