@@ -1,13 +1,34 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { searchChannels, getNiches, ChannelResult } from '@/lib/api/discovery'
+import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels'
 
 export default function DiscoveryPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [results, setResults] = useState<ChannelResult[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [trackedChannels, setTrackedChannels] = useState<Set<string>>(new Set())
+  const [trackingLoading, setTrackingLoading] = useState<string | null>(null)
+  const [analysisLoading, setAnalysisLoading] = useState<string | null>(null)
+
+  // Carregar canais rastreados ao montar o componente
+  useEffect(() => {
+    const loadTrackedChannels = async () => {
+      try {
+        const channels = await listChannels();
+        const channelIds = new Set(channels.map(ch => ch.id));
+        setTrackedChannels(channelIds);
+      } catch (error) {
+        console.error('Erro ao carregar canais rastreados:', error);
+      }
+    };
+    loadTrackedChannels();
+  }, []);
+
+  // Verificar se canal já está sendo rastreado
+  const isChannelTracked = (channelId: string) => trackedChannels.has(channelId);
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return
@@ -39,6 +60,92 @@ export default function DiscoveryPage() {
     if (num >= 1000) return `${(num / 1000).toFixed(1)}K`
     return num.toString()
   }
+
+  const handleAnalyzeChannel = async (channel: ChannelResult) => {
+    setAnalysisLoading(channel.channel_id);
+    try {
+      if (!isChannelTracked(channel.channel_id)) {
+        try {
+          await addChannel(channel.channel_id);
+          setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+        } catch (error) {
+          const errorMessage = (error as Error).message;
+          if (!errorMessage.includes('already exists') && !errorMessage.includes('já existe')) {
+            throw error;
+          }
+        }
+      }
+      
+      const analysis = await analyzeChannel(channel.channel_id);
+      const channelData = analysis.channel;
+      let message = `Análise de "${channelData.title}":\n\n`;
+      message += `📊 Inscritos: ${channelData.sub_count?.toLocaleString('pt-BR')}\n`;
+      message += `👁️ Views totais: ${channelData.view_count?.toLocaleString('pt-BR')}\n`;
+      message += `🎥 Vídeos: ${channelData.video_count?.toLocaleString('pt-BR')}\n`;
+      
+      if (channelData.views_gained_7d !== null) {
+        message += `📈 Views (7 dias): +${channelData.views_gained_7d.toLocaleString('pt-BR')}\n`;
+      }
+      if (channelData.subscribers_gained_7d !== null) {
+        message += `👥 Inscritos (7 dias): +${channelData.subscribers_gained_7d.toLocaleString('pt-BR')}\n`;
+      }
+      
+      if (channelData.estimated_earnings_min_usd && channelData.estimated_earnings_max_usd) {
+        message += `💰 Estimativa de ganhos: $${channelData.estimated_earnings_min_usd.toFixed(0)}-$${channelData.estimated_earnings_max_usd.toFixed(0)}/mês\n`;
+      }
+      
+      if (analysis.message) {
+        message += `\nℹ️ ${analysis.message}`;
+      }
+      
+      alert(message);
+    } catch (error) {
+      console.error('Erro na análise:', error);
+      const errorMessage = (error as Error).message;
+      
+      if (errorMessage.includes('não encontrado')) {
+        alert(`🔍 Canal "${channel.title}" não encontrado.\n\nTente adicionar o canal ao rastreamento primeiro.`);
+      } else if (errorMessage.includes('Faça login')) {
+        alert(`🔒 Você precisa estar logado para analisar canais.\n\nFaça login e tente novamente.`);
+      } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
+        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
+      } else {
+        alert(`❌ Não foi possível analisar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
+      }
+    } finally {
+      setAnalysisLoading(null);
+    }
+  };
+
+  const handleAddToTracking = async (channel: ChannelResult) => {
+    if (isChannelTracked(channel.channel_id)) {
+      return;
+    }
+
+    setTrackingLoading(channel.channel_id);
+    try {
+      await addChannel(channel.channel_id);
+      setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+      
+      alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado`);
+    } catch (error) {
+      console.error('Erro ao adicionar canal:', error);
+      const errorMessage = (error as Error).message;
+      
+      if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
+        setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+        alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode analisar o desempenho clicando em "Analisar Canal"`);
+      } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
+        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
+      } else if (errorMessage.includes('Faça login')) {
+        alert(`🔒 Você precisa estar logado para adicionar canais.\n\nFaça login e tente novamente.`);
+      } else {
+        alert(`❌ Não foi possível adicionar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
+      }
+    } finally {
+      setTrackingLoading(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 p-8">
@@ -115,6 +222,45 @@ export default function DiscoveryPage() {
                       <span>👥 {formatNumber(channel.subscriber_count)} inscritos</span>
                       <span>👁️ {formatNumber(channel.avg_views_per_video)} views/vídeo</span>
                       <span>🌍 {channel.country}</span>
+                    </div>
+                    <div className="mt-4 flex gap-2">
+                      <button
+                        onClick={() => handleAnalyzeChannel(channel)}
+                        disabled={analysisLoading === channel.channel_id || trackingLoading === channel.channel_id}
+                        className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                      >
+                        {analysisLoading === channel.channel_id ? (
+                          <>
+                            <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
+                            Analisando...
+                          </>
+                        ) : (
+                          'Analisar Canal'
+                        )}
+                      </button>
+                      <button
+                        onClick={() => handleAddToTracking(channel)}
+                        disabled={
+                          trackingLoading === channel.channel_id || 
+                          analysisLoading === channel.channel_id ||
+                          isChannelTracked(channel.channel_id)
+                        }
+                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                      >
+                        {trackingLoading === channel.channel_id ? (
+                          <>
+                            <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
+                            Adicionando...
+                          </>
+                        ) : isChannelTracked(channel.channel_id) ? (
+                          <>
+                            <div className="h-4 w-4">✓</div>
+                            Já Rastreado
+                          </>
+                        ) : (
+                          'Adicionar ao Rastreamento'
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>

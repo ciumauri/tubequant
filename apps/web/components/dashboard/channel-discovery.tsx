@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
-import { addChannel, analyzeChannel } from '@/lib/api/channels';
+import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 
 interface ChannelResult {
   channel_id: string;
@@ -40,6 +40,25 @@ export function ChannelDiscovery() {
   const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches'>('search');
   const [trackingLoading, setTrackingLoading] = useState<string | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState<string | null>(null);
+  const [trackedChannels, setTrackedChannels] = useState<Set<string>>(new Set());
+
+  // Carregar canais rastreados ao montar o componente
+  useEffect(() => {
+    const loadTrackedChannels = async () => {
+      try {
+        const channels = await listChannels();
+        const channelIds = new Set(channels.map(ch => ch.id));
+        setTrackedChannels(channelIds);
+      } catch (error) {
+        console.error('Erro ao carregar canais rastreados:', error);
+        // Não estoura o erro no frontend
+      }
+    };
+    loadTrackedChannels();
+  }, []);
+
+  // Verificar se canal já está sendo rastreado
+  const isChannelTracked = (channelId: string) => trackedChannels.has(channelId);
 
   const niches: NicheCategory[] = [
     { id: '20', name: 'Gaming', description: 'Jogos e e-sports' },
@@ -113,14 +132,18 @@ export function ChannelDiscovery() {
     setAnalysisLoading(channel.channel_id);
     try {
       // Primeiro adiciona o canal ao rastreamento (se ainda não estiver)
-      try {
-        await addChannel(channel.channel_id);
-      } catch (error) {
-        const errorMessage = (error as Error).message;
-        if (!errorMessage.includes('already exists') && !errorMessage.includes('já existe')) {
-          throw error;
+      if (!isChannelTracked(channel.channel_id)) {
+        try {
+          await addChannel(channel.channel_id);
+          // Atualizar lista de canais rastreados
+          setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+        } catch (error) {
+          const errorMessage = (error as Error).message;
+          if (!errorMessage.includes('already exists') && !errorMessage.includes('já existe')) {
+            throw error;
+          }
+          // Canal já está rastreado, continua com a análise
         }
-        // Canal já está rastreado, continua com a análise
       }
       
       // Agora busca a análise detalhada
@@ -153,10 +176,18 @@ export function ChannelDiscovery() {
     } catch (error) {
       console.error('Erro na análise:', error);
       const errorMessage = (error as Error).message;
+      
+      // Tratamento amigável de erros sem estourar no frontend
       if (errorMessage.includes('não encontrado')) {
-        alert(`Canal "${channel.title}" precisa ser adicionado ao rastreamento primeiro.\n\nClique em "Adicionar ao Rastreamento" e depois em "Analisar Canal".`);
+        alert(`🔍 Canal "${channel.title}" não encontrado.\n\nTente adicionar o canal ao rastreamento primeiro.`);
+      } else if (errorMessage.includes('Faça login')) {
+        alert(`🔒 Você precisa estar logado para analisar canais.\n\nFaça login e tente novamente.`);
+      } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
+        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
+      } else if (errorMessage.includes('conecte sua conta Google')) {
+        alert(`🔗 Conecte sua conta Google para ver analytics detalhados.\n\nVá em Configurações > Conectar conta Google.`);
       } else {
-        alert(`Erro ao analisar canal: ${errorMessage}`);
+        alert(`❌ Não foi possível analisar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
       }
     } finally {
       setAnalysisLoading(null);
@@ -164,18 +195,35 @@ export function ChannelDiscovery() {
   };
 
   const handleAddToTracking = async (channel: ChannelResult) => {
+    // Se já está rastreado, não faz nada
+    if (isChannelTracked(channel.channel_id)) {
+      return;
+    }
+
     setTrackingLoading(channel.channel_id);
     try {
       await addChannel(channel.channel_id);
+      
+      // Atualizar lista de canais rastreados
+      setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+      
       // Mostrar mensagem de sucesso mais amigável
       alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado\n• Comparar com outros canais`);
     } catch (error) {
       console.error('Erro ao adicionar canal:', error);
       const errorMessage = (error as Error).message;
+      
+      // Tratamento amigável de erros sem estourar no frontend
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
+        // Já está rastreado, atualizar o estado
+        setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
         alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode:\n• Ver as métricas atualizadas em "Rastreador de Canais"\n• Analisar o desempenho clicando em "Analisar Canal"`);
+      } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
+        alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã ou use termos de busca mais específicos.`);
+      } else if (errorMessage.includes('Faça login')) {
+        alert(`🔒 Você precisa estar logado para adicionar canais.\n\nFaça login e tente novamente.`);
       } else {
-        alert(`❌ Erro ao adicionar canal ao rastreamento.\n\nTente novamente ou verifique sua conexão.`);
+        alert(`❌ Não foi possível adicionar o canal "${channel.title}".\n\nVerifique sua conexão e tente novamente.`);
       }
     } finally {
       setTrackingLoading(null);
@@ -429,12 +477,21 @@ export function ChannelDiscovery() {
                       <Button 
                         size="sm"
                         onClick={() => handleAddToTracking(channel)}
-                        disabled={trackingLoading === channel.channel_id || analysisLoading === channel.channel_id}
+                        disabled={
+                          trackingLoading === channel.channel_id || 
+                          analysisLoading === channel.channel_id ||
+                          isChannelTracked(channel.channel_id)
+                        }
                       >
                         {trackingLoading === channel.channel_id ? (
                           <>
                             <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
                             Adicionando...
+                          </>
+                        ) : isChannelTracked(channel.channel_id) ? (
+                          <>
+                            <div className="mr-2 h-4 w-4">✓</div>
+                            Já Rastreado
                           </>
                         ) : (
                           'Adicionar ao Rastreamento'
