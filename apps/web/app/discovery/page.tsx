@@ -12,6 +12,9 @@ export default function DiscoveryPage() {
   const [trackedChannels, setTrackedChannels] = useState<Set<string>>(new Set())
   const [trackingLoading, setTrackingLoading] = useState<string | null>(null)
   const [analysisLoading, setAnalysisLoading] = useState<string | null>(null)
+  const [lastSearchQuery, setLastSearchQuery] = useState('')
+  const [cachedResults, setCachedResults] = useState<ChannelResult[]>([])
+  const [usingCache, setUsingCache] = useState(false)
 
   // Carregar canais rastreados ao montar o componente
   useEffect(() => {
@@ -33,8 +36,18 @@ export default function DiscoveryPage() {
   const handleSearch = async () => {
     if (!searchQuery.trim()) return
     
+    // Verificar se já temos resultados em cache
+    if (lastSearchQuery === searchQuery && cachedResults.length > 0) {
+      console.log('Usando resultados em cache para:', searchQuery);
+      setResults(cachedResults);
+      setError(null);
+      setUsingCache(true);
+      return;
+    }
+    
     setLoading(true)
     setError(null)
+    setUsingCache(false)
     try {
       const data = await searchChannels({
         q: searchQuery,
@@ -46,6 +59,10 @@ export default function DiscoveryPage() {
         setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else {
         setResults(data);
+        // Salvar no cache
+        setLastSearchQuery(searchQuery);
+        setCachedResults(data);
+        console.log('Resultados salvos no cache para:', searchQuery);
       }
     } catch (error) {
       console.error('Erro:', error)
@@ -201,9 +218,17 @@ export default function DiscoveryPage() {
 
         {results.length > 0 && (
           <div className="space-y-4">
-            <h2 className="text-xl font-semibold text-gray-900">
-              {results.length} canais encontrados
-            </h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-semibold text-gray-900">
+                {results.length} canais encontrados
+              </h2>
+              {usingCache && (
+                <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
+                  <div className="h-2 w-2 bg-green-600 rounded-full"></div>
+                  Resultados em cache
+                </div>
+              )}
+            </div>
             {results.slice(0, 5).map((channel) => (
               <div key={channel.channel_id} className="bg-white rounded-lg shadow-md p-6">
                 <div className="flex gap-4">

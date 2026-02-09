@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
+import { useDiscovery } from '@/contexts/DiscoveryContext';
 
 interface ChannelResult {
   channel_id: string;
@@ -30,35 +31,45 @@ interface NicheCategory {
 }
 
 export function ChannelDiscovery() {
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState('');
-  const [results, setResults] = useState<ChannelResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches'>('search');
-  const [trackingLoading, setTrackingLoading] = useState<string | null>(null);
-  const [analysisLoading, setAnalysisLoading] = useState<string | null>(null);
-  const [trackedChannels, setTrackedChannels] = useState<Set<string>>(new Set());
+  
+  const {
+    state,
+    setSearchQuery,
+    setResults,
+    setLoading,
+    setError,
+    setTrackedChannels,
+    addTrackedChannel,
+    setTrackingLoading,
+    setAnalysisLoading,
+    setCache,
+    setUsingCache,
+    clearCache,
+    isChannelTracked,
+    isCached,
+  } = useDiscovery();
 
   // Carregar canais rastreados ao montar o componente
   useEffect(() => {
     const loadTrackedChannels = async () => {
       try {
         const channels = await listChannels();
-        const channelIds = new Set(channels.map(ch => ch.id));
-        setTrackedChannels(channelIds);
+        setTrackedChannels(channels);
       } catch (error) {
         console.error('Erro ao carregar canais rastreados:', error);
-        // Não estoura o erro no frontend
       }
     };
     loadTrackedChannels();
-  }, []);
+  }, [setTrackedChannels]);
 
-  // Verificar se canal já está sendo rastreado
-  const isChannelTracked = (channelId: string) => trackedChannels.has(channelId);
+  // Efeito para limpar cache quando filtros mudam
+  useEffect(() => {
+    clearCache();
+  }, [minSubscribers, maxSubscribers, clearCache]);
 
   const niches: NicheCategory[] = [
     { id: '20', name: 'Gaming', description: 'Jogos e e-sports' },
@@ -72,24 +83,40 @@ export function ChannelDiscovery() {
   ];
 
   const handleSearch = async () => {
-    if (!searchQuery.trim()) return;
+    if (!state.searchQuery.trim()) return;
+    
+    const searchParams = {
+      q: state.searchQuery,
+      min_subscribers: minSubscribers,
+      country: 'BR',
+      max_results: 50,
+      ...(maxSubscribers && { max_subscribers: Number(maxSubscribers) })
+    };
+
+    // Verificar se já temos resultados em cache
+    if (isCached(state.searchQuery, searchParams)) {
+      console.log('Usando resultados em cache para:', state.searchQuery);
+      // Obter resultados do cache do context
+      setResults(state.cachedResults);
+      setError(null);
+      setUsingCache(true);
+      return;
+    }
     
     setLoading(true);
     setError(null);
+    setUsingCache(false);
     try {
-      const data = await searchChannels({
-        q: searchQuery,
-        min_subscribers: minSubscribers,
-        country: 'BR',
-        max_results: 50,
-        ...(maxSubscribers && { max_subscribers: Number(maxSubscribers) })
-      });
+      const data = await searchChannels(searchParams);
       
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
         setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else {
         setResults(data);
+        // Salvar no cache
+        setCache(state.searchQuery, searchParams, data);
+        console.log('Resultados salvos no cache para:', state.searchQuery);
       }
     } catch (error) {
       console.error('Erro na busca:', error);
@@ -102,17 +129,33 @@ export function ChannelDiscovery() {
   const handleGetRecommendations = async (niche: string) => {
     setLoading(true);
     setError(null);
+    
+    const searchParams = {
+      niche,
+      limit: 50
+    };
+
+    // Verificar se já temos resultados em cache para este nicho
+    const cacheKey = `niche_${niche}_${searchParams.limit}`;
+    if (state.lastSearchQuery === cacheKey && JSON.stringify(state.lastSearchParams) === JSON.stringify(searchParams)) {
+      console.log('Usando resultados em cache para nicho:', niche);
+      setResults(state.cachedResults);
+      return;
+    }
+    
     try {
-      const data = await getRecommendations({
-        niche,
-        limit: 50
-      });
+      const data = await getRecommendations(searchParams);
       
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
         setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else {
         setResults(data);
+        // Salvar no cache
+        setLastSearchQuery(cacheKey);
+        setLastSearchParams(searchParams);
+        setCachedResults(data);
+        console.log('Resultados de nicho salvos no cache para:', niche);
       }
     } catch (error) {
       console.error('Erro nas recomendações:', error);
@@ -375,6 +418,12 @@ export function ChannelDiscovery() {
             <h2 className="text-lg font-semibold text-foreground">
               {results.length} canais encontrados
             </h2>
+            {usingCache && (
+              <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
+                <div className="h-2 w-2 bg-green-600 rounded-full"></div>
+                Resultados em cache
+              </div>
+            )}
             <div className="text-sm text-foreground-subtle">
               Ordenado por relevância
             </div>
