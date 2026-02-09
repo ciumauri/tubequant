@@ -48,3 +48,8 @@ pnpm-debug.log*
 # Temporary files
 *.tmp
 .cache/
+
+# Test Coverage
+coverage/
+*.lcov
+.nyc_output
