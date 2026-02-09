@@ -1,10 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
+from typing import Optional
 
 from app.api.dependencies import get_current_user
 from app.models.channel import Channel
 from app.models.user import User
 from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate
+from app.schemas.ranking import ChannelGradeResponse, RankingListResponse, ChannelComparisonResponse
 from app.services.channel_service import ChannelService
+from app.services.ranking_service import RankingService
 from app.services.earnings_estimator import estimate_earnings
 from app.services.youtube_analytics_service import get_channel_analytics_summary
 from app.core.database import get_db
@@ -245,3 +248,229 @@ def analyze_channel(
         analysis["message"] = f"Analytics não disponíveis: {str(e)}"
     
     return analysis
+
+
+# ===== ENDPOINTS DE RANKING (SocialBlade-style) =====
+
+@router.get("/ranking", response_model=RankingListResponse)
+def get_channel_ranking(
+    category: Optional[str] = Query(None, description="Filtrar por categoria"),
+    country: Optional[str] = Query(None, description="Filtrar por país"),
+    min_subscribers: Optional[int] = Query(None, description="Número mínimo de inscritos"),
+    max_subscribers: Optional[int] = Query(None, description="Número máximo de inscritos"),
+    sort_by: Optional[str] = Query("subscribers", description="Ordenar por: subscribers, views, growth, grade"),
+    order: Optional[str] = Query("desc", description="Ordem: asc, desc"),
+    limit: Optional[int] = Query(50, description="Limite de resultados"),
+    offset: Optional[int] = Query(0, description="Offset para paginação"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Busca ranking de canais com filtros avançados."""
+    try:
+        ranking_service = RankingService(db)
+        
+        channels, total = ranking_service.get_channel_ranking(
+            category=category,
+            country=country,
+            min_subscribers=min_subscribers,
+            max_subscribers=max_subscribers,
+            sort_by=sort_by or "subscribers",
+            order=order or "desc",
+            limit=limit or 50,
+            offset=offset or 0
+        )
+        
+        has_more = (offset or 0) + len(channels) < total
+        
+        return RankingListResponse(
+            channels=channels,
+            total=total,
+            has_more=has_more,
+            filters_applied={
+                "category": category,
+                "country": country,
+                "min_subscribers": min_subscribers,
+                "max_subscribers": max_subscribers,
+                "sort_by": sort_by,
+                "order": order,
+                "limit": limit,
+                "offset": offset
+            }
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao buscar ranking: {str(e)}"
+        )
+
+
+@router.get("/{channel_id}/grade", response_model=ChannelGradeResponse)
+def get_channel_grade(
+    channel_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Calcula grade/nota do canal baseado em múltiplos fatores."""
+    try:
+        ranking_service = RankingService(db)
+        channel_service = ChannelService(db)
+        
+        # Buscar canal
+        channel = channel_service.get_channel(channel_id, current_user.id)
+        if not channel:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Canal não encontrado"
+            )
+        
+        # Buscar dados de crescimento
+        growth_7d = None
+        growth_30d = None
+        growth_data = channel_service.get_growth_7d(channel_id)
+        if growth_data:
+            views_7d, subs_7d = growth_data
+            # Converter para percentuais (simplificado)
+            if channel.sub_count and channel.sub_count > 0:
+                growth_7d = (subs_7d / channel.sub_count) * 100
+                growth_30d = growth_7d * 4.3  # Estimativa para 30 dias
+        
+        # Calcular grade
+        grade_data = ranking_service.calculate_channel_grade(
+            channel, growth_7d, growth_30d
+        )
+        
+        return ChannelGradeResponse(**grade_data)
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao calcular grade: {str(e)}"
+        )
+
+
+@router.get("/{channel_id}/similar")
+def get_similar_channels(
+    channel_id: str,
+    limit: Optional[int] = Query(10, description="Limite de canais similares"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Busca canais similares baseado em categoria e tamanho."""
+    try:
+        ranking_service = RankingService(db)
+        channel_service = ChannelService(db)
+        
+        # Verificar se canal existe
+        channel = channel_service.get_channel(channel_id, current_user.id)
+        if not channel:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Canal não encontrado"
+            )
+        
+        # Buscar canais similares
+        similar_channels = ranking_service.get_similar_channels(channel_id, limit or 10)
+        
+        return similar_channels
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao buscar canais similares: {str(e)}"
+        )
+
+
+@router.get("/compare")
+def compare_channels(
+    channel1: str = Query(..., description="ID do primeiro canal"),
+    channel2: str = Query(..., description="ID do segundo canal"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Compara dois canais lado a lado."""
+    try:
+        ranking_service = RankingService(db)
+        channel_service = ChannelService(db)
+        
+        # Buscar ambos os canais
+        ch1 = channel_service.get_channel(channel1, current_user.id)
+        ch2 = channel_service.get_channel(channel2, current_user.id)
+        
+        if not ch1:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Canal {channel1} não encontrado"
+            )
+        
+        if not ch2:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Canal {channel2} não encontrado"
+            )
+        
+        # Calcular grades
+        grade1 = ranking_service.calculate_channel_grade(ch1)
+        grade2 = ranking_service.calculate_channel_grade(ch2)
+        
+        # Montar resposta
+        response1 = {
+            "channel_id": ch1.id,
+            "title": ch1.title,
+            "thumbnail_url": ch1.thumbnail_url,
+            "sub_count": ch1.sub_count,
+            "view_count": ch1.view_count,
+            "video_count": ch1.video_count,
+            "category": None,  # TODO: Buscar do UserChannel
+            "grade": grade1["grade"],
+            "global_rank": None,
+            "category_rank": None,
+            "country_rank": None,
+            "growth_7d": 0.0,
+            "growth_30d": 0.0,
+            "estimated_monthly_earnings": ranking_service._estimate_monthly_earnings(ch1.view_count, ch1.video_count),
+            "created_at": ch1.created_at.isoformat() if ch1.created_at else None
+        }
+        
+        response2 = {
+            "channel_id": ch2.id,
+            "title": ch2.title,
+            "thumbnail_url": ch2.thumbnail_url,
+            "sub_count": ch2.sub_count,
+            "view_count": ch2.view_count,
+            "video_count": ch2.video_count,
+            "category": None,  # TODO: Buscar do UserChannel
+            "grade": grade2["grade"],
+            "global_rank": None,
+            "category_rank": None,
+            "country_rank": None,
+            "growth_7d": 0.0,
+            "growth_30d": 0.0,
+            "estimated_monthly_earnings": ranking_service._estimate_monthly_earnings(ch2.view_count, ch2.video_count),
+            "created_at": ch2.created_at.isoformat() if ch2.created_at else None
+        }
+        
+        # Comparação
+        comparison = {
+            "winner_subscribers": channel1 if ch1.sub_count > ch2.sub_count else channel2,
+            "winner_views": channel1 if ch1.view_count > ch2.view_count else channel2,
+            "winner_growth": channel1 if grade1["score"] > grade2["score"] else channel2,
+            "winner_grade": channel1 if grade1["score"] > grade2["score"] else channel2,
+        }
+        
+        return ChannelComparisonResponse(
+            channel1=response1,
+            channel2=response2,
+            comparison=comparison
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao comparar canais: {str(e)}"
+        )

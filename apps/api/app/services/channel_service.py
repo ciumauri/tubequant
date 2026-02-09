@@ -9,6 +9,7 @@ from app.repositories.channel_snapshot_repository import ChannelSnapshotReposito
 from app.repositories.user_channel_repository import UserChannelRepository
 from app.schemas.channel import ChannelCreate, ChannelUpdate
 from app.services.youtube_resolve import fetch_channel_details, is_channel_id, resolve_handle_to_channel_id
+from app.services.youtube_cache_service import YouTubeCacheService
 
 
 class ChannelService:
@@ -16,6 +17,7 @@ class ChannelService:
         self.repo = ChannelRepository(db)
         self.uc_repo = UserChannelRepository(db)
         self.snapshot_repo = ChannelSnapshotRepository(db)
+        self.cache_service = YouTubeCacheService(db)
 
     def _save_snapshot(self, channel_id: str, view_count: int, sub_count: int, video_count: int | None) -> None:
         """Persiste snapshot do dia para crescimento semanal."""
@@ -35,7 +37,7 @@ class ChannelService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Você já está rastreando este canal",
             )
-        details = fetch_channel_details(channel_id)
+        details = self.cache_service.get_or_fetch_channel_data(channel_id)
         category = (data.category.strip() or None) if data.category else None
         channel = self.repo.get_or_create(
             channel_id,
@@ -81,7 +83,7 @@ class ChannelService:
         channel = self.get_channel(channel_id, user_id)
         if not channel:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
-        details = fetch_channel_details(channel_id)
+        details = self.cache_service.get_or_fetch_channel_data(channel_id)
         channel = self.repo.get_or_create(
             channel_id,
             title=details.get("title"),
@@ -112,7 +114,7 @@ class ChannelService:
         errors = []
         for channel in channels:
             try:
-                details = fetch_channel_details(channel.id)
+                details = self.cache_service.get_or_fetch_channel_data(channel.id)
                 vc = details.get("view_count") or 0
                 sc = details.get("sub_count") or 0
                 vc_count = details.get("video_count")
