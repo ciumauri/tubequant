@@ -5,6 +5,7 @@ import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock } from 'lucide-
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { searchChannels, getRecommendations } from '@/lib/api/discovery';
 
 interface ChannelResult {
   channel_id: string;
@@ -13,10 +14,11 @@ interface ChannelResult {
   thumbnail_url: string;
   subscriber_count: number;
   video_count: number;
-  total_views: number;
   avg_views_per_video: number;
-  engagement_rate: number;
   country: string;
+  published_at: string;
+  total_views?: number;
+  engagement_rate?: number;
   recommendation_score?: number;
 }
 
@@ -33,6 +35,7 @@ export function ChannelDiscovery() {
   const [maxSubscribers, setMaxSubscribers] = useState('');
   const [results, setResults] = useState<ChannelResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches'>('search');
 
   const niches: NicheCategory[] = [
@@ -50,30 +53,25 @@ export function ChannelDiscovery() {
     if (!searchQuery.trim()) return;
     
     setLoading(true);
+    setError(null);
     try {
-      const params = new URLSearchParams({
+      const data = await searchChannels({
         q: searchQuery,
-        min_subscribers: minSubscribers.toString(),
+        min_subscribers: minSubscribers,
         country: 'BR',
-        max_results: '50',
+        max_results: 50,
+        ...(maxSubscribers && { max_subscribers: Number(maxSubscribers) })
       });
       
-      if (maxSubscribers) {
-        params.append('max_subscribers', maxSubscribers);
-      }
-      
-      const response = await fetch(`/api/discovery/search?${params}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-        },
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
+      // Se retornou array vazio, provavelmente é erro de quota
+      if (data.length === 0) {
+        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+      } else {
         setResults(data);
       }
     } catch (error) {
       console.error('Erro na busca:', error);
+      setError((error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -81,29 +79,22 @@ export function ChannelDiscovery() {
 
   const handleGetRecommendations = async (niche: string) => {
     setLoading(true);
+    setError(null);
     try {
-      const params = new URLSearchParams({
+      const data = await getRecommendations({
         niche,
-        min_subscribers: minSubscribers.toString(),
-        country: 'BR',
+        limit: 50
       });
       
-      if (maxSubscribers) {
-        params.append('max_subscribers', maxSubscribers);
-      }
-      
-      const response = await fetch(`/api/discovery/recommendations?${params}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-        },
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
+      // Se retornou array vazio, provavelmente é erro de quota
+      if (data.length === 0) {
+        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+      } else {
         setResults(data);
       }
     } catch (error) {
       console.error('Erro nas recomendações:', error);
+      setError((error as Error).message);
     } finally {
       setLoading(false);
     }
@@ -163,6 +154,31 @@ export function ChannelDiscovery() {
           Nichos
         </button>
       </div>
+
+      {/* Error Message */}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4">
+          <div className="flex items-start gap-3">
+            <div className="text-red-500">
+              <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 20 20">
+                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+              </svg>
+            </div>
+            <div className="flex-1">
+              <h3 className="text-sm font-medium text-red-800">Erro na busca</h3>
+              <p className="mt-1 text-sm text-red-700">{error}</p>
+            </div>
+            <button
+              onClick={() => setError(null)}
+              className="text-red-500 hover:text-red-700"
+            >
+              <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+                <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="rounded-xl border border-border bg-surface p-6">
@@ -251,6 +267,9 @@ export function ChannelDiscovery() {
                     src={channel.thumbnail_url}
                     alt={channel.title}
                     className="h-16 w-16 rounded-lg object-cover"
+                    onError={(e) => {
+                      e.currentTarget.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="64" height="64"%3E%3Crect width="64" height="64" fill="%23ccc"/%3E%3Ctext x="50%25" y="50%25" text-anchor="middle" dy=".3em"%3ENo Img%3C/text%3E%3C/svg%3E';
+                    }}
                   />
                   <div className="flex-1">
                     <div className="flex items-start justify-between">
@@ -300,7 +319,7 @@ export function ChannelDiscovery() {
                         <div>
                           <div className="text-xs text-foreground-subtle">Engajamento</div>
                           <div className="text-sm font-medium text-foreground">
-                            {channel.engagement_rate.toFixed(1)}%
+                            {channel.engagement_rate ? `${channel.engagement_rate.toFixed(1)}%` : 'N/A'}
                           </div>
                         </div>
                       </div>
