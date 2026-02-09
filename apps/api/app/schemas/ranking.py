@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Optional, List
 from enum import Enum
 
@@ -42,13 +42,28 @@ class ChannelRankingResponse(BaseModel):
     video_count: int
     category: Optional[str]
     grade: str
-    global_rank: int
+    global_rank: int = 0
     category_rank: Optional[int]
     country_rank: Optional[int]
     growth_7d: float
     growth_30d: float
     estimated_monthly_earnings: Optional[float]
     created_at: str
+
+    @field_validator("title", "thumbnail_url", "created_at", mode="before")
+    @classmethod
+    def empty_str_if_none(cls, v):
+        return v if v is not None else ""
+
+    @field_validator("global_rank", "sub_count", "view_count", "video_count", mode="before")
+    @classmethod
+    def zero_if_none_int(cls, v):
+        return 0 if v is None else int(v)
+
+    @field_validator("growth_7d", "growth_30d", mode="before")
+    @classmethod
+    def zero_if_none_float(cls, v):
+        return 0.0 if v is None else float(v)
 
 
 class RankingListResponse(BaseModel):

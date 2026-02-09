@@ -1,10 +1,10 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import text, desc, asc, func
 from typing import List, Tuple, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 import math
 
-from app.models.channel import Channel, UserChannel
+from app.models.channel import Channel, UserChannel, ChannelMetricsSnapshot
 from app.schemas.ranking import GradeEnum, GradeFactors, ChannelRankingResponse
 
 
@@ -196,68 +196,117 @@ class RankingService:
         limit: int = 50,
         offset: int = 0
     ) -> Tuple[List[dict], int]:
-        """Busca ranking de canais com filtros."""
-        
-        # Query base
-        query = self.db.query(
-            Channel.id,
-            Channel.title,
-            Channel.thumbnail_url,
-            Channel.sub_count,
-            Channel.view_count,
-            Channel.video_count,
-            Channel.last_updated,
-            UserChannel.category,
-            func.row_number().over(
-                order_by=desc(Channel.sub_count)
-            ).label('global_rank')
-        ).join(
-            UserChannel, Channel.id == UserChannel.channel_id
-        ).filter(
-            UserChannel.category.isnot(None)  # Apenas canais com categoria
+        """Busca ranking de canais com filtros. Um resultado por canal (sem duplicados)."""
+        # Subquery: um registro por canal com categoria (evita duplicados ao juntar UserChannel)
+        uc_subq = (
+            self.db.query(
+                UserChannel.channel_id,
+                func.max(UserChannel.category).label("category"),
+            )
+            .group_by(UserChannel.channel_id)
         )
-        
-        # Aplicar filtros
         if category:
-            query = query.filter(UserChannel.category == category)
-        
-        if min_subscribers:
-            query = query.filter(Channel.sub_count >= min_subscribers)
-        
-        if max_subscribers:
-            query = query.filter(Channel.sub_count <= max_subscribers)
-        
-        # Ordenação
-        if sort_by == "subscribers":
-            order_col = Channel.sub_count
-        elif sort_by == "views":
-            order_col = Channel.view_count
-        elif sort_by == "video_count":
-            order_col = Channel.video_count
-        elif sort_by == "last_updated":
-            order_col = Channel.last_updated
+            uc_subq = uc_subq.filter(UserChannel.category == category)
+        # "Todas" / Global: não exige categoria; qualquer canal rastreado entra
+        uc_subq = uc_subq.subquery("uc")
+
+        # Query base: Channel + categoria (uma linha por canal)
+        base = (
+            self.db.query(
+                Channel.id,
+                Channel.title,
+                Channel.thumbnail_url,
+                Channel.sub_count,
+                Channel.view_count,
+                Channel.video_count,
+                Channel.last_updated,
+                uc_subq.c.category,
+                func.row_number().over(order_by=desc(Channel.sub_count)).label("global_rank"),
+            )
+            .join(uc_subq, Channel.id == uc_subq.c.channel_id)
+        )
+
+        # Filtros de faixa de inscritos
+        if min_subscribers is not None:
+            base = base.filter(Channel.sub_count >= min_subscribers)
+        if max_subscribers is not None:
+            base = base.filter(Channel.sub_count <= max_subscribers)
+
+        # Ordenação por crescimento (views ganhas em 7d) quando sort_by == "growth"
+        if sort_by == "growth":
+            today = date.today()
+            past = today - timedelta(days=7)
+            snap_t = (
+                self.db.query(
+                    ChannelMetricsSnapshot.channel_id,
+                    ChannelMetricsSnapshot.view_count.label("v_now"),
+                )
+                .filter(ChannelMetricsSnapshot.snapshot_date == today)
+            ).subquery("snap_t")
+            snap_p = (
+                self.db.query(
+                    ChannelMetricsSnapshot.channel_id,
+                    ChannelMetricsSnapshot.view_count.label("v_past"),
+                )
+                .filter(ChannelMetricsSnapshot.snapshot_date == past)
+            ).subquery("snap_p")
+            growth_subq = (
+                self.db.query(
+                    snap_t.c.channel_id,
+                    (func.coalesce(snap_t.c.v_now, 0) - func.coalesce(snap_p.c.v_past, 0)).label(
+                        "views_gained_7d"
+                    ),
+                )
+                .outerjoin(snap_p, snap_t.c.channel_id == snap_p.c.channel_id)
+            ).subquery("growth")
+            base = base.outerjoin(growth_subq, Channel.id == growth_subq.c.channel_id)
+            order_col = func.coalesce(growth_subq.c.views_gained_7d, 0)
         else:
-            order_col = Channel.sub_count
-        
-        if order.lower() == "desc":
-            query = query.order_by(desc(order_col))
+            order_col = None
+
+        if order_col is not None:
+            # Já definido para growth
+            if order.lower() == "desc":
+                base = base.order_by(desc(order_col))
+            else:
+                base = base.order_by(asc(order_col))
         else:
-            query = query.order_by(asc(order_col))
-        
-        # Contar total
-        total = query.count()
-        
-        # Aplicar paginação
-        results = query.offset(offset).limit(limit).all()
-        
-        # Converter para formato de resposta
+            if sort_by == "views":
+                order_col = Channel.view_count
+            elif sort_by == "video_count":
+                order_col = Channel.video_count
+            elif sort_by == "last_updated":
+                order_col = Channel.last_updated
+            else:
+                order_col = Channel.sub_count
+            if order.lower() == "desc":
+                base = base.order_by(desc(order_col))
+            else:
+                base = base.order_by(asc(order_col))
+
+        # Total (mesma base, sem paginação)
+        total = base.count()
+
+        # Paginação e execução
+        results = base.offset(offset).limit(limit).all()
+
+        # Crescimento real para growth_7d quando temos snapshots (opcional)
+        snapshot_repo = None
+        try:
+            from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
+            snapshot_repo = ChannelSnapshotRepository(self.db)
+        except Exception:
+            pass
+
         channels = []
         for row in results:
-            # Calcular crescimento (simulado por enquanto)
             growth_7d = 0.0
             growth_30d = 0.0
-            
-            # Calcular grade
+            if snapshot_repo:
+                g = snapshot_repo.get_growth_7d(row.id)
+                if g:
+                    growth_7d = float(g[0])
+
             channel_obj = Channel(
                 id=row.id,
                 title=row.title,
@@ -265,31 +314,29 @@ class RankingService:
                 sub_count=row.sub_count,
                 view_count=row.view_count,
                 video_count=row.video_count,
-                last_updated=row.last_updated
+                last_updated=row.last_updated,
             )
             grade_data = self.calculate_channel_grade(channel_obj, growth_7d, growth_30d)
-            
-            # Estimar ganhos mensais
             monthly_earnings = self._estimate_monthly_earnings(row.view_count, row.video_count)
-            
+
             channels.append({
                 "channel_id": row.id,
-                "title": row.title,
-                "thumbnail_url": row.thumbnail_url,
+                "title": row.title or "",
+                "thumbnail_url": row.thumbnail_url or "",
                 "sub_count": row.sub_count,
                 "view_count": row.view_count,
                 "video_count": row.video_count,
                 "category": row.category,
                 "grade": grade_data["grade"],
                 "global_rank": row.global_rank,
-                "category_rank": None,  
-                "country_rank": None,  
+                "category_rank": None,
+                "country_rank": None,
                 "growth_7d": growth_7d,
                 "growth_30d": growth_30d,
                 "estimated_monthly_earnings": monthly_earnings,
-                "created_at": row.last_updated.isoformat() if row.last_updated else None
+                "created_at": row.last_updated.isoformat() if row.last_updated else "",
             })
-        
+
         return channels, total
     
     def _estimate_monthly_earnings(self, total_views: int, video_count: int) -> Optional[float]:

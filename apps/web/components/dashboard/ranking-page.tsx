@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Trophy, TrendingUp, Users, Eye, Filter, ChevronDown, Globe, Star } from 'lucide-react'
-import { getChannelRanking, getCategoryRanking, getGlobalRanking, getGrowthRanking, type ChannelRanking, type RankingFilters } from '@/lib/api/ranking'
+import { getChannelRanking, type ChannelRanking, type RankingFilters } from '@/lib/api/ranking'
 import { getSuggestedCategories } from '@/lib/utils/category-auto'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,61 +47,59 @@ export function RankingPage() {
   const [maxSubs, setMaxSubs] = useState('')
 
   const [showFilters, setShowFilters] = useState(false)
-
-  const [filters, setFilters] = useState<RankingFilters>({
-    category: '',
-    country: '',
-    min_subscribers: undefined,
-    max_subscribers: undefined,
-    sort_by: 'subscribers',
-    order: 'desc'
-  })
+  const [globalActive, setGlobalActive] = useState(false)
   const [growthFilter, setGrowthFilter] = useState<'all' | 'growing' | 'declining'>('all')
 
-  const fetchRanking = async (reset = false) => {
+  /** Overrides usados na requisição quando o usuário clica em Global/Crescimento/Ordem (evita estado atrasado). */
+  type FetchOverrides = {
+    globalActive?: boolean
+    sortBy?: RankingFilters['sort_by']
+    order?: 'asc' | 'desc'
+  }
+
+  useEffect(() => {
+    fetchRanking(true)
+  }, [category, sortBy, order, minSubs, maxSubs, globalActive, growthFilter])
+
+  const fetchRanking = async (reset = false, overrides?: FetchOverrides) => {
     setLoading(true)
     try {
+      const useGlobal = overrides?.globalActive ?? globalActive
+      const useSortBy = overrides?.sortBy ?? sortBy
+      const useOrder = overrides?.order ?? order
+      const effectiveCategory = useGlobal ? 'Todas' : category
       const rankingFilters: RankingFilters = {
-        category: category === 'Todas' ? undefined : category,
-        sort_by: sortBy,
-        order,
+        category: effectiveCategory === 'Todas' ? undefined : effectiveCategory,
+        sort_by: useSortBy,
+        order: useOrder,
         min_subscribers: minSubs ? parseInt(minSubs) : undefined,
         max_subscribers: maxSubs ? parseInt(maxSubs) : undefined,
         limit: 50,
         offset: reset ? 0 : page * 50,
       }
 
-      // Aplicar filtro de crescimento se necessário
-      let filteredChannels = []
       const response = await getChannelRanking(rankingFilters)
-      
+      let filteredChannels = response.channels
       if (growthFilter === 'growing') {
         filteredChannels = response.channels.filter(ch => ch.growth_7d > 0)
       } else if (growthFilter === 'declining') {
         filteredChannels = response.channels.filter(ch => ch.growth_7d < 0)
-      } else {
-        filteredChannels = response.channels
       }
-      
+
       if (reset) {
         setChannels(filteredChannels)
         setPage(0)
       } else {
         setChannels(prev => [...prev, ...filteredChannels])
       }
-      
-      setTotal(filteredChannels.length)
-      setHasMore(filteredChannels.length >= 50)
+      setTotal(response.total)
+      setHasMore(response.has_more ?? filteredChannels.length >= 50)
     } catch (error) {
       toast.error('Erro ao carregar ranking', { description: (error as Error).message })
     } finally {
       setLoading(false)
     }
   }
-
-  useEffect(() => {
-    fetchRanking(true)
-  }, [category, sortBy, order, minSubs, maxSubs, growthFilter])
 
   const loadMore = () => {
     setPage(prev => prev + 1)
@@ -133,86 +131,84 @@ export function RankingPage() {
         </p>
       </div>
 
-      {/* Filtros Rápidos */}
-        <div className="mb-6 flex flex-wrap gap-2">
-          <button
-            onClick={() => {
-              if (growthFilter === 'all') {
-                setGrowthFilter('growing')
-              } else if (growthFilter === 'growing') {
-                setGrowthFilter('all')
-              } else {
-                setGrowthFilter('all')
-              }
-              fetchRanking(true)
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              growthFilter === 'all' 
-                ? 'bg-brand text-white' 
-                : growthFilter === 'growing'
-                ? 'bg-green-100 text-green-700 border border-green-200'
-                : 'bg-surface border border-border text-foreground hover:bg-surface-overlay'
-            }`}
-          >
-            {growthFilter === 'all' ? '🌍 Todos' : growthFilter === 'growing' ? '✅ Crescentes' : '🌍 Global'}
-          </button>
-          
-          <button
-            onClick={() => {
-              if (growthFilter === 'all') {
-                setGrowthFilter('declining')
-              } else if (growthFilter === 'declining') {
-                setGrowthFilter('all')
-              } else {
-                setGrowthFilter('all')
-              }
-              fetchRanking(true)
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              growthFilter === 'declining'
-                ? 'bg-red-100 text-red-700 border border-red-200'
-                : 'bg-surface border border-border text-foreground hover:bg-surface-overlay'
-            }`}
-          >
-            {growthFilter === 'declining' ? '❌ Decrescentes' : '📉 Decrescentes'}
-          </button>
-        </div>
+      {/* Filtros: Global, Crescimento, Ordem (refetch imediato com parâmetros corretos) */}
+      <div className="flex flex-wrap items-center gap-2 mb-6">
+        <Button
+          variant={globalActive ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => {
+            const next = !globalActive
+            setGlobalActive(next)
+            if (next) setCategory('Todas')
+            fetchRanking(true, { globalActive: next })
+          }}
+        >
+          <Globe className="size-4 mr-1" />
+          Global
+        </Button>
 
-      <div className="flex flex-col lg:flex-row gap-4 mb-6">
-        {/* Filtros Avançados */}
-        <div className="flex-1">
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className="w-full lg:w-auto px-4 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-foreground hover:bg-surface-overlay transition-colors flex items-center justify-center lg:justify-start gap-2"
-          >
-            <Filter className="size-4" />
-            Filtros Avançados
-            <ChevronDown className={`size-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
-          </button>
-        </div>
+        <Button
+          variant={sortBy === 'growth' ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => {
+            const nextSort = sortBy === 'growth' ? 'subscribers' : 'growth'
+            setSortBy(nextSort)
+            setOrder('desc')
+            fetchRanking(true, { sortBy: nextSort, order: 'desc' })
+          }}
+        >
+          <TrendingUp className="size-4 mr-1" />
+          Crescimento
+        </Button>
 
-        <div className="flex gap-2">
-          <Button
-            variant={category === 'Todas' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setCategory('Todas')}
-          >
-            <Globe className="size-4 mr-1" />
-            Global
-          </Button>
-          
-          <Button
-            variant={sortBy === 'growth' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => {
-              setSortBy('growth')
-              setOrder('desc')
-            }}
-          >
-            <TrendingUp className="size-4 mr-1" />
-            Crescimento
-          </Button>
-        </div>
+        <span className="text-sm text-foreground-subtle mx-1">Ordem:</span>
+        <Button
+          variant={order === 'desc' ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => {
+            setOrder('desc')
+            fetchRanking(true, { order: 'desc' })
+          }}
+        >
+          Decrescente
+        </Button>
+        <Button
+          variant={order === 'asc' ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => {
+            setOrder('asc')
+            fetchRanking(true, { order: 'asc' })
+          }}
+        >
+          Crescente
+        </Button>
+
+        <button
+          onClick={() => setShowFilters(!showFilters)}
+          className="ml-2 px-4 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-foreground hover:bg-surface-overlay transition-colors flex items-center gap-2"
+        >
+          <Filter className="size-4" />
+          Filtros Avançados
+          <ChevronDown className={`size-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+
+      {/* Filtro por crescimento (crescentes / decrescentes) */}
+      <div className="flex flex-wrap gap-2 mb-4">
+        <Button
+          variant={growthFilter === 'growing' ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setGrowthFilter(prev => prev === 'growing' ? 'all' : 'growing')}
+        >
+          Crescentes (7d)
+        </Button>
+        <Button
+          variant={growthFilter === 'declining' ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setGrowthFilter(prev => prev === 'declining' ? 'all' : 'declining')}
+        >
+          Decrescentes (7d)
+        </Button>
       </div>
 
       {/* Painel de Filtros Expandido */}

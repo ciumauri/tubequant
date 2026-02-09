@@ -267,10 +267,12 @@ def get_channel_ranking(
 ):
     """Busca ranking de canais com filtros avançados."""
     try:
+        # "Todas" ou vazio = sem filtro de categoria
+        effective_category = None if category in (None, "", "Todas") else category
         ranking_service = RankingService(db)
         
         channels, total = ranking_service.get_channel_ranking(
-            category=category,
+            category=effective_category,
             country=country,
             min_subscribers=min_subscribers,
             max_subscribers=max_subscribers,
@@ -416,47 +418,47 @@ def compare_channels(
         grade1 = ranking_service.calculate_channel_grade(ch1)
         grade2 = ranking_service.calculate_channel_grade(ch2)
         
-        # Montar resposta
+        # Montar resposta (ChannelRankingResponse exige str/number não nulos)
+        def _safe_int(v):
+            return int(v) if v is not None else 0
+
         response1 = {
             "channel_id": ch1.id,
-            "title": ch1.title,
-            "thumbnail_url": ch1.thumbnail_url,
-            "sub_count": ch1.sub_count,
-            "view_count": ch1.view_count,
-            "video_count": ch1.video_count,
-            "category": None,  # TODO: Buscar do UserChannel
+            "title": ch1.title or "",
+            "thumbnail_url": ch1.thumbnail_url or "",
+            "sub_count": _safe_int(ch1.sub_count),
+            "view_count": _safe_int(ch1.view_count),
+            "video_count": _safe_int(ch1.video_count),
+            "category": None,
             "grade": grade1["grade"],
-            "global_rank": None,
+            "global_rank": 0,
             "category_rank": None,
             "country_rank": None,
             "growth_7d": 0.0,
             "growth_30d": 0.0,
             "estimated_monthly_earnings": ranking_service._estimate_monthly_earnings(ch1.view_count, ch1.video_count),
-            "created_at": ch1.last_updated.isoformat() if ch1.last_updated else None
+            "created_at": ch1.last_updated.isoformat() if ch1.last_updated else "",
         }
-        
         response2 = {
             "channel_id": ch2.id,
-            "title": ch2.title,
-            "thumbnail_url": ch2.thumbnail_url,
-            "sub_count": ch2.sub_count,
-            "view_count": ch2.view_count,
-            "video_count": ch2.video_count,
-            "category": None,  # TODO: Buscar do UserChannel
+            "title": ch2.title or "",
+            "thumbnail_url": ch2.thumbnail_url or "",
+            "sub_count": _safe_int(ch2.sub_count),
+            "view_count": _safe_int(ch2.view_count),
+            "video_count": _safe_int(ch2.video_count),
+            "category": None,
             "grade": grade2["grade"],
-            "global_rank": None,
+            "global_rank": 0,
             "category_rank": None,
             "country_rank": None,
             "growth_7d": 0.0,
             "growth_30d": 0.0,
             "estimated_monthly_earnings": ranking_service._estimate_monthly_earnings(ch2.view_count, ch2.video_count),
-            "created_at": ch2.last_updated.isoformat() if ch2.last_updated else None
+            "created_at": ch2.last_updated.isoformat() if ch2.last_updated else "",
         }
-        
-        # Comparação
         comparison = {
-            "winner_subscribers": channel1 if ch1.sub_count > ch2.sub_count else channel2,
-            "winner_views": channel1 if ch1.view_count > ch2.view_count else channel2,
+            "winner_subscribers": channel1 if _safe_int(ch1.sub_count) > _safe_int(ch2.sub_count) else channel2,
+            "winner_views": channel1 if _safe_int(ch1.view_count) > _safe_int(ch2.view_count) else channel2,
             "winner_growth": channel1 if grade1["score"] > grade2["score"] else channel2,
             "winner_grade": channel1 if grade1["score"] > grade2["score"] else channel2,
         }

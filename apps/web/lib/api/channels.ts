@@ -105,6 +105,29 @@ export async function analyzeChannel(channelId: string): Promise<any> {
   return res.json();
 }
 
+/** Histórico de crescimento (snapshots) — date, view_count, sub_count, video_count */
+export interface GrowthHistoryEntry {
+  date: string;
+  view_count: number;
+  sub_count: number;
+  video_count?: number;
+}
+
+export async function getChannelGrowthHistory(
+  channelId: string,
+  days: number = 30
+): Promise<GrowthHistoryEntry[]> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/channels/${encodeURIComponent(channelId)}/growth-history?days=${days}`,
+    { headers: getAuthHeaders() }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar histórico de crescimento');
+  }
+  return res.json();
+}
+
 /**
  * Extrai o ID do canal ou handle a partir de URL/texto.
  * Aceita: ID (UC...), URL youtube.com/channel/UC..., URL youtube.com/@handle, ou @handle.
