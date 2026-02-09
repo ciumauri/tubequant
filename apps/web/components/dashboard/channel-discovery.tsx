@@ -152,9 +152,7 @@ export function ChannelDiscovery() {
       } else {
         setResults(data);
         // Salvar no cache
-        setLastSearchQuery(cacheKey);
-        setLastSearchParams(searchParams);
-        setCachedResults(data);
+        setCache(cacheKey, searchParams, data);
         console.log('Resultados de nicho salvos no cache para:', niche);
       }
     } catch (error) {
@@ -179,7 +177,7 @@ export function ChannelDiscovery() {
         try {
           await addChannel(channel.channel_id);
           // Atualizar lista de canais rastreados
-          setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+          addTrackedChannel(channel.channel_id);
         } catch (error) {
           const errorMessage = (error as Error).message;
           if (!errorMessage.includes('already exists') && !errorMessage.includes('já existe')) {
@@ -248,7 +246,7 @@ export function ChannelDiscovery() {
       await addChannel(channel.channel_id);
       
       // Atualizar lista de canais rastreados
-      setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+      addTrackedChannel(channel.channel_id);
       
       // Mostrar mensagem de sucesso mais amigável
       alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado\n• Comparar com outros canais`);
@@ -259,7 +257,7 @@ export function ChannelDiscovery() {
       // Tratamento amigável de erros sem estourar no frontend
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         // Já está rastreado, atualizar o estado
-        setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+        addTrackedChannel(channel.channel_id);
         alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode:\n• Ver as métricas atualizadas em "Rastreador de Canais"\n• Analisar o desempenho clicando em "Analisar Canal"`);
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã ou use termos de busca mais específicos.`);
@@ -323,7 +321,7 @@ export function ChannelDiscovery() {
       </div>
 
       {/* Error Message */}
-      {error && (
+      {state.error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4">
           <div className="flex items-start gap-3">
             <div className="text-red-500">
@@ -333,7 +331,7 @@ export function ChannelDiscovery() {
             </div>
             <div className="flex-1">
               <h3 className="text-sm font-medium text-red-800">Erro na busca</h3>
-              <p className="mt-1 text-sm text-red-700">{error}</p>
+              <p className="mt-1 text-sm text-red-700">{state.error}</p>
             </div>
             <button
               onClick={() => setError(null)}
@@ -358,11 +356,11 @@ export function ChannelDiscovery() {
               <div className="flex gap-2">
                 <Input
                   placeholder="Ex: tecnologia, gaming, culinária..."
-                  value={searchQuery}
+                  value={state.searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="flex-1"
                 />
-                <Button onClick={handleSearch} disabled={loading}>
+                <Button onClick={handleSearch} disabled={state.loading}>
                   <Search className="h-4 w-4" />
                 </Button>
               </div>
@@ -412,13 +410,13 @@ export function ChannelDiscovery() {
       )}
 
       {/* Results */}
-      {results.length > 0 && (
+      {state.results.length > 0 && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-foreground">
-              {results.length} canais encontrados
+              {state.results.length} canais encontrados
             </h2>
-            {usingCache && (
+            {state.usingCache && (
               <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
                 <div className="h-2 w-2 bg-green-600 rounded-full"></div>
                 Resultados em cache
@@ -430,7 +428,7 @@ export function ChannelDiscovery() {
           </div>
 
           <div className="space-y-4">
-            {results.map((channel) => (
+            {state.results.map((channel: ChannelResult) => (
               <div
                 key={channel.channel_id}
                 className="rounded-xl border border-border bg-surface p-6 transition-all hover:border-brand hover:shadow-lg"
@@ -512,9 +510,9 @@ export function ChannelDiscovery() {
                         size="sm" 
                         variant="outline"
                         onClick={() => handleAnalyzeChannel(channel)}
-                        disabled={analysisLoading === channel.channel_id || trackingLoading === channel.channel_id}
+                        disabled={state.analysisLoading === channel.channel_id || state.trackingLoading === channel.channel_id}
                       >
-                        {analysisLoading === channel.channel_id ? (
+                        {state.analysisLoading === channel.channel_id ? (
                           <>
                             <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
                             Analisando...
@@ -527,12 +525,12 @@ export function ChannelDiscovery() {
                         size="sm"
                         onClick={() => handleAddToTracking(channel)}
                         disabled={
-                          trackingLoading === channel.channel_id || 
-                          analysisLoading === channel.channel_id ||
+                          state.trackingLoading === channel.channel_id || 
+                          state.analysisLoading === channel.channel_id ||
                           isChannelTracked(channel.channel_id)
                         }
                       >
-                        {trackingLoading === channel.channel_id ? (
+                        {state.trackingLoading === channel.channel_id ? (
                           <>
                             <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
                             Adicionando...
@@ -555,7 +553,7 @@ export function ChannelDiscovery() {
         </div>
       )}
 
-      {loading && (
+      {state.loading && (
         <div className="flex items-center justify-center py-12">
           <div className="text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-brand border-t-transparent"></div>

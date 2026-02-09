@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useReducer, ReactNode } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, ReactNode } from 'react';
 import { ChannelResult } from '@/lib/api/discovery';
 import { Channel } from '@/lib/api/channels';
 
@@ -139,58 +139,58 @@ const DiscoveryContext = createContext<DiscoveryContextType | undefined>(undefin
 export function DiscoveryProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(discoveryReducer, initialState);
 
-  const setSearchQuery = (query: string) => {
+  const setSearchQuery = useCallback((query: string) => {
     dispatch({ type: 'SET_SEARCH_QUERY', payload: query });
-  };
+  }, []);
 
-  const setResults = (results: ChannelResult[]) => {
+  const setResults = useCallback((results: ChannelResult[]) => {
     dispatch({ type: 'SET_RESULTS', payload: results });
-  };
+  }, []);
 
-  const setLoading = (loading: boolean) => {
+  const setLoading = useCallback((loading: boolean) => {
     dispatch({ type: 'SET_LOADING', payload: loading });
-  };
+  }, []);
 
-  const setError = (error: string | null) => {
+  const setError = useCallback((error: string | null) => {
     dispatch({ type: 'SET_ERROR', payload: error });
-  };
+  }, []);
 
-  const setTrackedChannels = (channels: Channel[]) => {
+  const setTrackedChannels = useCallback((channels: Channel[]) => {
     dispatch({ type: 'SET_TRACKED_CHANNELS', payload: channels });
-  };
+  }, []);
 
-  const addTrackedChannel = (channelId: string) => {
+  const addTrackedChannel = useCallback((channelId: string) => {
     dispatch({ type: 'ADD_TRACKED_CHANNEL', payload: channelId });
-  };
+  }, []);
 
-  const setTrackingLoading = (channelId: string | null) => {
+  const setTrackingLoading = useCallback((channelId: string | null) => {
     dispatch({ type: 'SET_TRACKING_LOADING', payload: channelId });
-  };
+  }, []);
 
-  const setAnalysisLoading = (channelId: string | null) => {
+  const setAnalysisLoading = useCallback((channelId: string | null) => {
     dispatch({ type: 'SET_ANALYSIS_LOADING', payload: channelId });
-  };
+  }, []);
 
-  const setCache = (query: string, params: any, results: ChannelResult[]) => {
+  const setCache = useCallback((query: string, params: any, results: ChannelResult[]) => {
     dispatch({ type: 'SET_CACHE', payload: { query, params, results } });
-  };
+  }, []);
 
-  const setUsingCache = (using: boolean) => {
+  const setUsingCache = useCallback((using: boolean) => {
     dispatch({ type: 'SET_USING_CACHE', payload: using });
-  };
+  }, []);
 
-  const clearCache = () => {
+  const clearCache = useCallback(() => {
     dispatch({ type: 'CLEAR_CACHE' });
-  };
+  }, []);
 
-  const isChannelTracked = (channelId: string): boolean => {
+  const isChannelTracked = useCallback((channelId: string): boolean => {
     return state.trackedChannels.has(channelId);
-  };
+  }, [state.trackedChannels]);
 
-  const isCached = (query: string, params: any): boolean => {
+  const isCached = useCallback((query: string, params: any): boolean => {
     return state.lastSearchQuery === query && 
            JSON.stringify(state.lastSearchParams) === JSON.stringify(params);
-  };
+  }, [state.lastSearchQuery, state.lastSearchParams]);
 
   const value: DiscoveryContextType = {
     state,

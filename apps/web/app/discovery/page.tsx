@@ -3,43 +3,60 @@
 import { useState, useEffect } from 'react'
 import { searchChannels, getNiches, ChannelResult } from '@/lib/api/discovery'
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels'
+import { useDiscovery } from '@/contexts/DiscoveryContext'
 
 export default function DiscoveryPage() {
-  const [searchQuery, setSearchQuery] = useState('')
-  const [results, setResults] = useState<ChannelResult[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [trackedChannels, setTrackedChannels] = useState<Set<string>>(new Set())
-  const [trackingLoading, setTrackingLoading] = useState<string | null>(null)
-  const [analysisLoading, setAnalysisLoading] = useState<string | null>(null)
-  const [lastSearchQuery, setLastSearchQuery] = useState('')
-  const [cachedResults, setCachedResults] = useState<ChannelResult[]>([])
-  const [usingCache, setUsingCache] = useState(false)
+  const [minSubscribers, setMinSubscribers] = useState(10000)
+  
+  const {
+    state: {
+      searchQuery,
+      results,
+      loading,
+      error,
+      trackedChannels,
+      trackingLoading,
+      analysisLoading,
+      usingCache,
+    },
+    setSearchQuery,
+    setResults,
+    setLoading,
+    setError,
+    setTrackedChannels,
+    addTrackedChannel,
+    setTrackingLoading,
+    setAnalysisLoading,
+    setCache,
+    setUsingCache,
+    isChannelTracked,
+    isCached,
+  } = useDiscovery();
 
   // Carregar canais rastreados ao montar o componente
   useEffect(() => {
     const loadTrackedChannels = async () => {
       try {
         const channels = await listChannels();
-        const channelIds = new Set(channels.map(ch => ch.id));
-        setTrackedChannels(channelIds);
+        setTrackedChannels(channels);
       } catch (error) {
         console.error('Erro ao carregar canais rastreados:', error);
       }
     };
     loadTrackedChannels();
-  }, []);
+  }, [setTrackedChannels]);
 
   // Verificar se canal já está sendo rastreado
-  const isChannelTracked = (channelId: string) => trackedChannels.has(channelId);
+  const isChannelTrackedLocal = (channelId: string) => trackedChannels.has(channelId);
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return
     
     // Verificar se já temos resultados em cache
-    if (lastSearchQuery === searchQuery && cachedResults.length > 0) {
+    if (isCached(searchQuery, { min_subscribers: minSubscribers })) {
       console.log('Usando resultados em cache para:', searchQuery);
-      setResults(cachedResults);
+      const { state } = useDiscovery();
+      setResults(state.cachedResults);
       setError(null);
       setUsingCache(true);
       return;
@@ -51,7 +68,7 @@ export default function DiscoveryPage() {
     try {
       const data = await searchChannels({
         q: searchQuery,
-        min_subscribers: 10000
+        min_subscribers: minSubscribers
       })
       
       // Se retornou array vazio, provavelmente é erro de quota
@@ -60,8 +77,7 @@ export default function DiscoveryPage() {
       } else {
         setResults(data);
         // Salvar no cache
-        setLastSearchQuery(searchQuery);
-        setCachedResults(data);
+        setCache(searchQuery, { min_subscribers: minSubscribers }, data);
         console.log('Resultados salvos no cache para:', searchQuery);
       }
     } catch (error) {
@@ -84,7 +100,7 @@ export default function DiscoveryPage() {
       if (!isChannelTracked(channel.channel_id)) {
         try {
           await addChannel(channel.channel_id);
-          setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+          addTrackedChannel(channel.channel_id);
         } catch (error) {
           const errorMessage = (error as Error).message;
           if (!errorMessage.includes('already exists') && !errorMessage.includes('já existe')) {
@@ -142,7 +158,7 @@ export default function DiscoveryPage() {
     setTrackingLoading(channel.channel_id);
     try {
       await addChannel(channel.channel_id);
-      setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+      addTrackedChannel(channel.channel_id);
       
       alert(`✅ Canal "${channel.title}" adicionado ao rastreamento!\n\nAgora você pode:\n• Ver as métricas na página "Rastreador de Canais"\n• Analisar o desempenho detalhado`);
     } catch (error) {
@@ -150,7 +166,7 @@ export default function DiscoveryPage() {
       const errorMessage = (error as Error).message;
       
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
-        setTrackedChannels(prev => new Set([...prev, channel.channel_id]));
+        addTrackedChannel(channel.channel_id);
         alert(`📊 Canal "${channel.title}" já está sendo rastreado!\n\nVocê pode analisar o desempenho clicando em "Analisar Canal"`);
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         alert(`⚠️ Limite diário da API do YouTube atingido.\n\nTente novamente amanhã.`);
