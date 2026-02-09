@@ -19,6 +19,8 @@ import { Configuracoes } from '@/components/dashboard/configuracoes'
 import { InsightsDashboard } from '@/components/dashboard/insights-dashboard'
 import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
+import { RankingPage } from '@/components/dashboard/ranking-page'
+import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -71,6 +73,10 @@ function PageContent() {
       return <BancoTitulos />
     case 'channel-discovery':
       return <ChannelDiscovery />
+    case 'ranking':
+      return <RankingPage />
+    case 'channel-stats':
+      return <ChannelStatsPage />
     case 'insights':
       return <InsightsDashboard />
     case 'configuracoes':

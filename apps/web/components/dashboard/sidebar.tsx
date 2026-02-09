@@ -12,6 +12,8 @@ import {
   Search,
   BookOpen,
   BarChart3,
+  Trophy,
+  TrendingUp,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
@@ -23,6 +25,8 @@ const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] 
   { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' },
   { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' },
   { label: 'Descoberta de Canais', icon: Search, page: 'channel-discovery' },
+  { label: 'Ranking', icon: Trophy, page: 'ranking' },
+  { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' },
   { label: 'Insights', icon: BarChart3, page: 'insights' },
   { label: 'Configurações', icon: Settings, page: 'configuracoes' },
 ]

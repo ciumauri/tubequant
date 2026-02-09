@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'insights' | 'configuracoes'
+export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'configuracoes'
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
@@ -10,7 +10,9 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'rastreador-canais': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
   'banco-titulos': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
   'channel-discovery': { title: 'Descoberta de Canais', subtitle: 'Encontre canais performáticos globalmente' },
-  'insights': { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
+  ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
+  'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },
+  insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
   configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
 }
 

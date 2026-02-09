@@ -25,8 +25,10 @@ import {
   type Channel,
 } from '@/lib/api/channels'
 import { SUGGESTED_CATEGORIES } from '@/lib/api/niches'
-import { toast } from '@/lib/utils/toast'
+import { useAuth } from '@/lib/contexts/auth-context'
+import { useRouter } from 'next/navigation'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
+import { toast } from '@/lib/utils/toast'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -45,6 +47,8 @@ function formatViewCount(n: number | null): string {
 }
 
 export function RastreadorCanais() {
+  const { user, isLoading } = useAuth()
+  const router = useRouter()
   const [channels, setChannels] = useState<Channel[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -416,6 +420,12 @@ export function RastreadorCanais() {
                           <p className="text-[11px] text-foreground-subtle">
                             {channel.custom_url || channel.id}
                           </p>
+                          <button
+                            onClick={() => router.push(`/dashboard/channel/${channel.id}`)}
+                            className="mt-1 text-xs text-brand hover:underline"
+                          >
+                            Ver estatísticas →
+                          </button>
                         </div>
                       </div>
                     </td>
