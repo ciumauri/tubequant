@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = '009'
+revision = '009_add_youtube_cache'
 down_revision = '008'
 branch_labels = None
 depends_on = None

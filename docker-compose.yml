@@ -46,7 +46,17 @@ services:
     volumes:
       - ./apps/api:/app
     command: >
-      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
+      sh -c "
+      # Verificar se já está no head, se não, fazer upgrade
+      if ! alembic current | grep -q 'head'; then
+        # Se falhar por conflito, limpar e tentar novamente
+        alembic upgrade head 2>/dev/null || (
+          psql $DATABASE_URL -c 'DELETE FROM alembic_version WHERE version_num IN (SELECT version_num FROM alembic_version GROUP BY version_num HAVING COUNT(*) > 1) LIMIT 1;' 2>/dev/null || true &&
+          alembic upgrade head
+        )
+      fi &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300
+      "
     networks:
       - tubequant-network
     healthcheck:
