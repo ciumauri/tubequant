@@ -75,7 +75,7 @@ describe('ChannelStatsPage (real component)', () => {
     mockGetChannelGrade.mockResolvedValue(mockGrade);
     mockGetSimilarChannels.mockResolvedValue([mockSimilarChannel]);
     mockGetChannelGrowthHistory.mockResolvedValue([
-      { date: '2024-01-01', views_gained: 1000, subscribers_gained: 50 },
+      { date: '2024-01-01', view_count: 1000, sub_count: 50 },
     ]);
     mockCompareChannels.mockResolvedValue({
       channel1: mockChannel as never,
