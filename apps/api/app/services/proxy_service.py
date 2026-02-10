@@ -77,6 +77,7 @@ class BrightDataProvider(ProxyProvider):
             
         except Exception as e:
             logger.error(f"Erro ao atualizar proxies Bright Data: {e}")
+            self._proxies = []  # Limpar lista em caso de erro
             return False
 
 
@@ -111,6 +112,7 @@ class SmartProxyProvider(ProxyProvider):
             
         except Exception as e:
             logger.error(f"Erro ao configurar SmartProxy: {e}")
+            self._proxies = []  # Limpar lista em caso de erro
             return False
 
 
@@ -162,6 +164,7 @@ class CustomProxyProvider(ProxyProvider):
             
         except Exception as e:
             logger.error(f"Erro ao parsear proxies customizados: {e}")
+            self._proxies = []  # Limpar lista em caso de erro
             return False
 
 

@@ -13,7 +13,7 @@ class CPMConfig(Base):
 
     id = Column(String, primary_key=True)  # Formato: "niche_pais" (ex: "financas_us")
     niche = Column(String, nullable=False, index=True)  # Nicho/categoria
-    country_code = Column(String, length=2, nullable=False, index=True)  # ISO 3166-1 alpha-2
+    country_code = Column(String(2), nullable=False, index=True)  # ISO 3166-1 alpha-2
     cpm_min = Column(Float, nullable=False)  # CPM mínimo em USD
     cpm_max = Column(Float, nullable=False)  # CPM máximo em USD
     cpm_avg = Column(Float, nullable=False)  # CPM médio calculado
@@ -32,7 +32,7 @@ class CountryInfo(Base):
     
     __tablename__ = "country_infos"
 
-    country_code = Column(String, length=2, primary_key=True)  # ISO 3166-1 alpha-2
+    country_code = Column(String(2), primary_key=True)  # ISO 3166-1 alpha-2
     country_name = Column(String, nullable=False)
     region = Column(String, nullable=True)  # América Latina, Europa, etc.
     economic_tier = Column(String, nullable=True)  # high, medium, low

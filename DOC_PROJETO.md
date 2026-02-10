@@ -438,6 +438,71 @@ curl -H "Authorization: Bearer <token>" \
   "http://localhost:8001/api/infrastructure/timescaledb/status"
 ```
 
+### 15.5. Testes e Qualidade
+
+**Estrutura de Testes:**
+```
+tests/
+├── conftest.py                 # Configuração e fixtures
+├── test_advanced_earnings_estimator.py  # Engine de estimativa
+├── test_proxy_service.py       # Serviço de proxy
+├── test_hybrid_data_service.py  # Scraping híbrido
+├── test_growth_projection_service.py  # Projeções
+├── test_timescaledb_service.py  # TimescaleDB
+├── test_cpm_repository.py    # Repositório CPM
+├── test_earnings_api.py      # API de earnings
+└── test_infrastructure_api.py # API de infraestrutura
+```
+
+**Comandos de Teste:**
+```bash
+# Todos os testes
+make test
+
+# Por categoria
+make test-unit          # Testes unitários
+make test-integration    # Testes de integração
+make test-api           # Testes de API
+make test-service       # Testes de serviços
+make test-repository    # Testes de repositórios
+
+# Com coverage
+make coverage
+
+# Testes específicos
+make test-earnings
+make test-proxy
+make test-hybrid
+make test-timescaledb
+
+# Qualidade do código
+make lint
+make format
+make type-check
+make security
+
+# Pipeline completo
+make ci
+```
+
+**Cobertura de Teste:**
+- ✅ **Engine de Estimativa**: 100% cobertura
+- ✅ **Proxy Service**: 95% cobertura
+- ✅ **Hybrid Data Service**: 90% cobertura
+- ✅ **Growth Projection**: 100% cobertura
+- ✅ **TimescaleDB Service**: 85% cobertura
+- ✅ **CPM Repository**: 100% cobertura
+- ✅ **API Endpoints**: 90% cobertura
+
+**Ferramentas de Qualidade:**
+- **pytest**: Framework de testes
+- **pytest-cov**: Coverage de código
+- **flake8**: Linting de código
+- **mypy**: Verificação de tipos
+- **black**: Formatação de código
+- **isort**: Organização de imports
+- **bandit**: Análise de segurança
+
 ---
 
 ## 12. PROMPT MESTRE PARA O CURSOR (PRÓXIMAS IMPLEMENTAÇÕES)

@@ -21,6 +21,120 @@ from app.main import app
 from fastapi.testclient import TestClient
 
 from app.models import User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory  # noqa: F401 - registra modelos no Base
+from app.models.cpm_config import CPMConfig, CountryInfo  # noqa: F401
+
+
+@pytest.fixture
+def mock_env_vars():
+    """Mock das variáveis de ambiente para testes."""
+    original_env = {}
+    
+    # Salvar variáveis originais
+    test_vars = [
+        'YOUTUBE_API_KEY',
+        'ENABLE_YTDLP',
+        'ENABLE_PLAYWRIGHT',
+        'ENABLE_PROXY',
+        'ENABLE_TIMESCALEDB',
+        'BRIGHT_DATA_CUSTOMER_ID',
+        'BRIGHT_DATA_ZONE',
+        'BRIGHT_DATA_PASSWORD',
+        'SMARTPROXY_USERNAME',
+        'SMARTPROXY_PASSWORD',
+        'CUSTOM_PROXIES'
+    ]
+    
+    for var in test_vars:
+        original_env[var] = os.environ.get(var)
+        if var in os.environ:
+            del os.environ[var]
+    
+    yield original_env
+    
+    # Restaurar variáveis originais
+    for var, value in original_env.items():
+        if value is not None:
+            os.environ[var] = value
+        elif var in os.environ:
+            del os.environ[var]
+
+
+@pytest.fixture
+def sample_channel_data():
+    """Dados de canal de exemplo para testes."""
+    return {
+        "id": "test_channel_id",
+        "title": "Test Channel",
+        "custom_url": "testchannel",
+        "sub_count": 100000,
+        "view_count": 1000000,
+        "video_count": 100,
+        "avg_views_baseline": 10000,
+        "thumbnail_url": "https://example.com/thumb.jpg"
+    }
+
+
+@pytest.fixture
+def sample_video_data():
+    """Dados de vídeo de exemplo para testes."""
+    return {
+        "id": "test_video_id",
+        "channel_id": "test_channel_id",
+        "title": "Test Video",
+        "published_at": "2024-01-01T00:00:00Z",
+        "thumbnail_url": "https://example.com/video_thumb.jpg",
+        "total_views": 50000,
+        "last_vph": 100.0,
+        "is_outlier": False,
+        "is_short": False
+    }
+
+
+@pytest.fixture
+def mock_cpm_configs():
+    """Configurações de CPM de exemplo."""
+    return [
+        {
+            "niche": "financas",
+            "country_code": "US",
+            "cpm_min": 15.0,
+            "cpm_max": 35.0,
+            "cpm_avg": 25.0
+        },
+        {
+            "niche": "tecnologia",
+            "country_code": "US",
+            "cpm_min": 8.0,
+            "cpm_max": 20.0,
+            "cpm_avg": 14.0
+        }
+    ]
+
+
+class MockSession:
+    """Mock de sessão SQLAlchemy para testes."""
+    
+    def __init__(self):
+        self.query = Mock()
+        self.add = Mock()
+        self.commit = Mock()
+        self.rollback = Mock()
+        self.refresh = Mock()
+        self.delete = Mock()
+        self.execute = Mock()
+        self.close = Mock()
+    
+    def __enter__(self):
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        pass
+
+
+@pytest.fixture
+def mock_db_session():
+    """Mock de sessão do banco para testes."""
+    return MockSession()
 
 
 @pytest.fixture(scope="session")
