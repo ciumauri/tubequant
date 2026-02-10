@@ -21,6 +21,8 @@ import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
 import { RankingPage } from '@/components/dashboard/ranking-page'
 import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
+import { EarningsEstimatorPage } from '@/app/dashboard/earnings-estimator/page'
+import { HybridDataConfigPage } from '@/app/dashboard/hybrid-data-config/page'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -79,6 +81,10 @@ function PageContent() {
       return <ChannelStatsPage />
     case 'insights':
       return <InsightsDashboard />
+    case 'earnings-estimator':
+      return <EarningsEstimatorPage />
+    case 'hybrid-data-config':
+      return <HybridDataConfigPage />
     case 'configuracoes':
       return <Configuracoes />
     default:

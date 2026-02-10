@@ -421,3 +421,5 @@ export function EarningsEstimatorPage() {
     </div>
   )
 }
+
+export default EarningsEstimatorPage

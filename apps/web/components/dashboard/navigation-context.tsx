@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'configuracoes'
+export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'hybrid-data-config' | 'configuracoes'
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
@@ -13,6 +13,8 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
   'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },
   insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
+  'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
+  'hybrid-data-config': { title: 'Configuração de Dados Híbridos', subtitle: 'Gerencie fontes de dados e configurações de scraping' },
   configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
 }
 

@@ -447,3 +447,5 @@ export function HybridDataConfigPage() {
     </div>
   )
 }
+
+export default HybridDataConfigPage

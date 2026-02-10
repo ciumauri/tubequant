@@ -14,6 +14,8 @@ import {
   BarChart3,
   Trophy,
   TrendingUp,
+  DollarSign,
+  Database,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
@@ -28,6 +30,8 @@ const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] 
   { label: 'Ranking', icon: Trophy, page: 'ranking' },
   { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' },
   { label: 'Insights', icon: BarChart3, page: 'insights' },
+  { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' },
+  { label: 'Hybrid Data Config', icon: Database, page: 'hybrid-data-config' },
   { label: 'Configurações', icon: Settings, page: 'configuracoes' },
 ]
 
