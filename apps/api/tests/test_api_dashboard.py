@@ -5,7 +5,7 @@ import pytest
 from fastapi import status
 
 from app.core.auth import get_password_hash
-from app.models.channel import Channel, UserChannel
+from app.models.channel import Channel, UserChannel, ChannelMetricsSnapshot
 from app.models.user import User, UserRole
 from app.models.video import Video
 
@@ -262,6 +262,70 @@ def test_dashboard_outliers_titles_retorna_titulos(client, user_with_channel, au
     assert items[0]["title"] == video.title
 
 
+def test_dashboard_outliers_channel_id_invalido(client, user_with_channel, auth_headers_dashboard):
+    """GET /api/dashboard/outliers com channel_id que não pertence ao usuário retorna lista vazia."""
+    response = client.get(
+        "/api/dashboard/outliers?channel_id=UCcanal_que_nao_e_meu",
+        headers=auth_headers_dashboard,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
+
+
+def test_dashboard_outliers_titles_channel_id_invalido(client, user_with_channel, auth_headers_dashboard):
+    """GET /api/dashboard/outliers/titles com channel_id inválido retorna lista vazia."""
+    response = client.get(
+        "/api/dashboard/outliers/titles?channel_id=UCcanal_invalido",
+        headers=auth_headers_dashboard,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
+
+
+def test_dashboard_insights_com_snapshots_e_crescimento(client, user_with_channel, auth_headers_dashboard, db_session):
+    """GET /api/dashboard/insights com canais que têm snapshots exercita fastest_growing e performance_trends."""
+    from datetime import date, timedelta
+
+    user, channel, video = user_with_channel
+    today = date.today()
+    past = today - timedelta(days=7)
+    for d, v, s in [(past, 40_000, 900), (today, 55_000, 1100)]:
+        db_session.add(ChannelMetricsSnapshot(channel_id=channel.id, snapshot_date=d, view_count=v, sub_count=s))
+    db_session.commit()
+
+    response = client.get("/api/dashboard/insights", headers=auth_headers_dashboard)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["total_channels"] == 1
+    assert "fastest_growing_channel" in data
+    assert "performance_trends" in data
+    assert data["performance_trends"]["improving"] + data["performance_trends"]["stable"] + data["performance_trends"]["declining"] >= 0
+
+
+def test_dashboard_timeline_exception_retorna_data_vazia(client, auth_headers_dashboard):
+    """Se get_timeline lançar exceção, retorna { data: [], error: ... }."""
+    from unittest.mock import patch
+    with patch("app.api.dashboard.ChannelRepository") as mock_repo_cls:
+        mock_repo_cls.return_value.list_by_user_id.side_effect = RuntimeError("DB error")
+        response = client.get("/api/dashboard/timeline?days=7", headers=auth_headers_dashboard)
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data["data"] == []
+        assert "error" in data
+
+
+def test_dashboard_channel_comparison_exception_retorna_data_vazia(client, auth_headers_dashboard):
+    """Se get_channel_comparison lançar exceção, retorna { data: [], error: ... }."""
+    from unittest.mock import patch
+    with patch("app.api.dashboard.ChannelRepository") as mock_repo_cls:
+        mock_repo_cls.return_value.list_by_user_id.side_effect = RuntimeError("DB error")
+        response = client.get("/api/dashboard/channel-comparison", headers=auth_headers_dashboard)
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data["data"] == []
+        assert "error" in data
+
+
 # --- Export CSV outliers ---
 
 
@@ -320,3 +384,14 @@ def test_dashboard_export_outlier_titles_csv_com_auth(client, user_with_channel,
     assert "titulos_outliers" in response.headers.get("Content-Disposition", "")
     content = response.text
     assert "Título" in content or "Video ID" in content
+
+
+def test_dashboard_export_outlier_titles_csv_channel_id_invalido(client, user_with_channel, auth_headers_dashboard):
+    """GET /api/dashboard/outliers/titles/export/csv com channel_id inválido retorna CSV vazio."""
+    response = client.get(
+        "/api/dashboard/outliers/titles/export/csv?channel_id=UCinvalido_nao_meu",
+        headers=auth_headers_dashboard,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/csv" in response.headers.get("Content-Type", "")
+    assert "titulos_outliers_empty" in response.headers.get("Content-Disposition", "")

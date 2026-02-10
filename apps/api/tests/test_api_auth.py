@@ -124,6 +124,46 @@ def test_export_me_com_token(client, auth_headers):
     assert data["user"]["email"] == "teste@example.com"
 
 
+def test_change_password_ok(client, db_session):
+    """PATCH /api/auth/me/password altera a senha com sucesso."""
+    from app.core.auth import get_password_hash
+    from app.models.user import User, UserRole
+
+    user = User(
+        email="changepw@example.com",
+        password_hash=get_password_hash("oldpass"),
+        role=UserRole.USER,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    login_resp = client.post("/api/auth/login", json={"email": "changepw@example.com", "password": "oldpass"})
+    assert login_resp.status_code == status.HTTP_200_OK
+    token = login_resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.patch(
+        "/api/auth/me/password",
+        headers=headers,
+        json={"current_password": "oldpass", "new_password": "newpass"},
+    )
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+
+    assert client.post("/api/auth/login", json={"email": "changepw@example.com", "password": "oldpass"}).status_code == status.HTTP_401_UNAUTHORIZED
+    assert client.post("/api/auth/login", json={"email": "changepw@example.com", "password": "newpass"}).status_code == status.HTTP_200_OK
+
+
+def test_change_password_wrong_current(client, auth_headers):
+    """PATCH /api/auth/me/password com senha atual errada retorna 400."""
+    response = client.patch(
+        "/api/auth/me/password",
+        headers=auth_headers,
+        json={"current_password": "senha_errada", "new_password": "nova_senha"},
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "senha" in response.json().get("detail", "").lower() or "incorreta" in response.json().get("detail", "").lower()
+
+
 def test_delete_me_sem_token(client):
     response = client.request(
         "DELETE", "/api/auth/me", json={"confirm": True}

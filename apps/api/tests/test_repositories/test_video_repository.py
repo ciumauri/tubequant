@@ -148,3 +148,117 @@ def test_list_by_channel_ids_outliers_only(db_session, test_channel):
     assert len(all_videos) == 2
     assert len(outliers) == 1
     assert outliers[0].id == "vid_out"
+
+
+def test_list_filtered_empty_channel_ids(db_session):
+    """list_filtered com channel_ids vazio retorna lista vazia."""
+    repo = VideoRepository(db_session)
+    assert repo.list_filtered([]) == []
+
+
+def test_list_filtered_min_vph_max_vph(db_session, test_channel):
+    """list_filtered com min_vph e max_vph filtra por faixa de VPH."""
+    repo = VideoRepository(db_session)
+    for vid, title, vph in [("v1", "A", 500.0), ("v2", "B", 1500.0), ("v3", "C", 2500.0)]:
+        repo.create_or_update(vid, test_channel.id, title=title, total_views=100)
+        v = db_session.get(Video, vid)
+        v.last_vph = vph
+    db_session.commit()
+
+    result = repo.list_filtered(
+        [test_channel.id],
+        min_vph=1000.0,
+        max_vph=2000.0,
+    )
+    assert len(result) == 1
+    assert result[0].id == "v2"
+
+
+def test_list_filtered_is_short(db_session, test_channel):
+    """list_filtered com is_short filtra por tipo."""
+    repo = VideoRepository(db_session)
+    repo.create_or_update("vs", test_channel.id, title="Short #shorts", total_views=100)
+    repo.create_or_update("vl", test_channel.id, title="Long", total_views=200)
+    db_session.commit()
+    v_long = db_session.get(Video, "vl")
+    v_long.is_short = False
+    db_session.commit()
+
+    shorts = repo.list_filtered([test_channel.id], is_short=True)
+    longs = repo.list_filtered([test_channel.id], is_short=False)
+    assert len(shorts) == 1 and shorts[0].id == "vs"
+    assert len(longs) == 1 and longs[0].id == "vl"
+
+
+def test_list_filtered_date_from_date_to(db_session, test_channel):
+    """list_filtered com date_from e date_to filtra por período."""
+    repo = VideoRepository(db_session)
+    from datetime import datetime, timezone
+    d1 = datetime(2024, 3, 1, tzinfo=timezone.utc)
+    d2 = datetime(2024, 3, 15, tzinfo=timezone.utc)
+    repo.create_or_update("vd1", test_channel.id, title="Mar 1", published_at=d1, total_views=100)
+    repo.create_or_update("vd2", test_channel.id, title="Mar 15", published_at=d2, total_views=200)
+    db_session.commit()
+
+    result = repo.list_filtered(
+        [test_channel.id],
+        date_from="2024-03-05",
+        date_to="2024-03-20",
+    )
+    assert len(result) == 1
+    assert result[0].id == "vd2"
+
+
+def test_list_filtered_search(db_session, test_channel):
+    """list_filtered com search filtra por título."""
+    repo = VideoRepository(db_session)
+    repo.create_or_update("va", test_channel.id, title="Python tutorial", total_views=100)
+    repo.create_or_update("vb", test_channel.id, title="JavaScript guide", total_views=200)
+    db_session.commit()
+
+    result = repo.list_filtered([test_channel.id], search="Python")
+    assert len(result) == 1
+    assert result[0].title == "Python tutorial"
+
+
+def test_list_filtered_sort_by_and_order(db_session, test_channel):
+    """list_filtered com sort_by total_views e sort_order asc."""
+    repo = VideoRepository(db_session)
+    repo.create_or_update("vx", test_channel.id, title="X", total_views=300)
+    repo.create_or_update("vy", test_channel.id, title="Y", total_views=100)
+    db_session.commit()
+
+    result = repo.list_filtered(
+        [test_channel.id],
+        sort_by="total_views",
+        sort_order="asc",
+        limit=10,
+    )
+    assert len(result) >= 2
+    assert result[0].total_views <= result[-1].total_views
+
+
+def test_count_by_channel_ids_empty(db_session):
+    """count_by_channel_ids com lista vazia retorna 0."""
+    repo = VideoRepository(db_session)
+    assert repo.count_by_channel_ids([]) == 0
+
+
+def test_count_outliers_by_channel_ids_empty(db_session):
+    """count_outliers_by_channel_ids com lista vazia retorna 0."""
+    repo = VideoRepository(db_session)
+    assert repo.count_outliers_by_channel_ids([]) == 0
+
+
+def test_avg_vph_by_channel_ids_empty(db_session):
+    """avg_vph_by_channel_ids com lista vazia retorna None."""
+    repo = VideoRepository(db_session)
+    assert repo.avg_vph_by_channel_ids([]) is None
+
+
+def test_get_by_id(db_session, test_channel):
+    """get_by_id retorna vídeo existente ou None."""
+    repo = VideoRepository(db_session)
+    repo.create_or_update("vid_get", test_channel.id, title="Get", total_views=1)
+    assert repo.get_by_id("vid_get") is not None
+    assert repo.get_by_id("vid_nonexistent") is None
