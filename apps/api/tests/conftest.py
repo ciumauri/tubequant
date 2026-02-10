@@ -3,6 +3,7 @@ Configuração de testes: DB em SQLite em memória, client com override de get_d
 Para usar Postgres, defina TEST_DATABASE_URL e use DATABASE_URL=... ao rodar pytest.
 """
 import os
+from unittest.mock import Mock
 
 # Força SQLite em memória para testes (sobrescreve .env), antes de importar app.
 # Para usar Postgres: TEST_DATABASE_URL=postgresql://... pytest

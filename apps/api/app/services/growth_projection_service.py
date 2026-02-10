@@ -41,9 +41,10 @@ class GrowthProjectionService:
             # Ordenar snapshots por data (mais antigo primeiro)
             sorted_snapshots = sorted(snapshots, key=lambda x: x.snapshot_date)
             most_recent = sorted_snapshots[-1]
+            base_date = sorted_snapshots[0].snapshot_date
             
             for snapshot in sorted_snapshots:
-                days_ago = (most_recent.snapshot_date - snapshot.snapshot_date).days
+                days_ago = (snapshot.snapshot_date - base_date).days
                 X.append([days_ago])
                 y.append(snapshot.sub_count or 0)
             
@@ -107,8 +108,12 @@ class GrowthProjectionService:
             X = []
             y = []
             
-            for i, snapshot in enumerate(snapshots):
-                days_ago = (snapshots[0].snapshot_date - snapshot.snapshot_date).days
+            # Ordenar snapshots por data (mais antigo primeiro)
+            sorted_snapshots = sorted(snapshots, key=lambda x: x.snapshot_date)
+            base_date = sorted_snapshots[0].snapshot_date
+            
+            for snapshot in sorted_snapshots:
+                days_ago = (snapshot.snapshot_date - base_date).days
                 X.append([days_ago])
                 y.append(snapshot.view_count or 0)
             
@@ -117,7 +122,7 @@ class GrowthProjectionService:
             model.fit(X, y)
             
             # Projeção
-            current_views = y[0]
+            current_views = y[-1]  # Mais recente
             future_views = model.predict([[days_ahead]])[0]
             projected_growth = future_views - current_views
             

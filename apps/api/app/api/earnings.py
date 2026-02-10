@@ -4,6 +4,7 @@ API endpoints para estimativa avançada de ganhos.
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -63,7 +64,7 @@ def get_cpm_benchmarks(
     
     return {
         "benchmarks": benchmarks,
-        "generated_at": db.execute("SELECT NOW()").scalar()
+        "generated_at": db.execute(text("SELECT datetime('now')")).scalar()
     }
 
 
@@ -203,16 +204,35 @@ def compare_channel_earnings(
     ch1 = next((ch for ch, _ in user_channels if ch.id == channel1_id), None)
     ch2 = next((ch for ch, _ in user_channels if ch.id == channel2_id), None)
     
+    def _extract_earnings_data(earnings):
+        """Extrai dados de earnings de forma segura para evitar recursão."""
+        return {
+            "earnings_monthly": {
+                "min_usd": float(earnings["earnings_monthly"]["min_usd"]),
+                "max_usd": float(earnings["earnings_monthly"]["max_usd"]),
+                "avg_usd": float(earnings["earnings_monthly"]["avg_usd"])
+            },
+            "earnings_annual": {
+                "avg_usd": float(earnings["earnings_annual"]["avg_usd"])
+            },
+            "cpm": {
+                "min": float(earnings["cpm"]["min"]),
+                "max": float(earnings["cpm"]["max"]),
+                "avg": float(earnings["cpm"]["avg"])
+            },
+            "confidence": str(earnings["confidence"])
+        }
+
     comparison = {
         "channel1": {
             "channel_id": channel1_id,
             "title": ch1.title if ch1 else "Unknown",
-            "earnings": earnings1
+            "earnings": _extract_earnings_data(earnings1)
         },
         "channel2": {
             "channel_id": channel2_id,
             "title": ch2.title if ch2 else "Unknown",
-            "earnings": earnings2
+            "earnings": _extract_earnings_data(earnings2)
         },
         "winner": {
             "monthly_earnings": channel1_id if earnings1["earnings_monthly"]["avg_usd"] > earnings2["earnings_monthly"]["avg_usd"] else channel2_id,

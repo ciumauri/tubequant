@@ -113,6 +113,7 @@ class CPMRepository:
     def bulk_create_cpm_configs(self, configs_data: List[Dict]) -> List[CPMConfig]:
         """Cria múltiplas configurações de CPM em lote."""
         configs = []
+        has_updates = False
         
         for data in configs_data:
             niche = data.get("niche", "").lower()
@@ -137,10 +138,19 @@ class CPMRepository:
                 if notes:
                     existing.notes = notes
                 configs.append(existing)
+                has_updates = True
             else:
                 # Criar novo
                 config = self.create_cpm_config(niche, country_code, cpm_min, cpm_max, source, notes)
                 configs.append(config)
+        
+        # Fazer commit se houver atualizações (novos configs já fazem commit no create_cpm_config)
+        if has_updates:
+            self.db.commit()
+            # Refresh nos configs atualizados
+            for config in configs:
+                if config in [c for c in configs if hasattr(c, '_sa_instance_state')]:
+                    self.db.refresh(config)
         
         return configs
 

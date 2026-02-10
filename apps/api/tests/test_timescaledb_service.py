@@ -192,7 +192,7 @@ class TestTimescaleDBService:
         assert result['video_id'] == 'vid1'
         assert result['period_days'] == 30
         assert result['data_points'] == 2
-        assert result['total_growth'] == 400  # 1200 - 800
+        assert result['total_growth'] == 200  # 1200 - 1000
         assert result['avg_daily_growth'] == 200.0
         assert result['max_daily_growth'] == 200
         assert 'data' in result
@@ -308,10 +308,23 @@ class TestTimescaleDBService:
     def test_get_database_info_enabled(self, mock_db):
         """Testa obtenção de informações do banco com TimescaleDB."""
         # Mock das respostas do banco
+        mock_result1 = Mock()
+        mock_result1.scalar.return_value = "PostgreSQL 15.0"
+        
+        mock_result2 = Mock()
+        mock_result2.scalar.return_value = "2.12.0"
+        
+        mock_result3 = Mock()
+        mock_result3.__iter__ = Mock(return_value=iter([]))
+        
+        mock_result4 = Mock()
+        mock_result4.__iter__ = Mock(return_value=iter([]))
+        
         mock_db.execute.side_effect = [
-            Mock(scalar=lambda: "PostgreSQL 15.0"),  # Versão PG
-            Mock(scalar=lambda: "2.12.0"),  # Versão TimescaleDB
-            Mock()  # Hypertables
+            mock_result1,  # Versão PG
+            mock_result2,  # Versão TimescaleDB
+            mock_result3,  # Hypertables
+            mock_result4   # Continuous aggregates
         ]
         
         with patch.dict('os.environ', {'ENABLE_TIMESCALEDB': 'true'}):

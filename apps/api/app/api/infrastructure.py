@@ -4,6 +4,7 @@ API endpoints para infraestrutura (proxy e TimescaleDB).
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from typing import List, Dict, Optional
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -205,7 +206,7 @@ def infrastructure_health(
     """Health check geral da infraestrutura."""
     health_status = {
         "status": "healthy",
-        "timestamp": db.execute("SELECT NOW()").scalar(),
+        "timestamp": db.execute(text("SELECT datetime('now')")).scalar(),
         "services": {}
     }
     
@@ -239,7 +240,7 @@ def infrastructure_health(
     
     # Verificar banco principal
     try:
-        db.execute("SELECT 1")
+        db.execute(text("SELECT 1"))
         health_status["services"]["database"] = {
             "status": "healthy"
         }
