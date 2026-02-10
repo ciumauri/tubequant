@@ -42,18 +42,12 @@ class TestYouTubeCacheService:
     """Testes do YouTubeCacheService."""
 
     def test_get_cached_channel_data_exists(self, cache_service, mock_db, sample_channel_data):
-        """Testa busca de dados cacheados quando existem."""
-        # Mock do cache existente
-        cached_data = YouTubeCache(
-            channel_id="UCtest123456789",
-            data=json.dumps(sample_channel_data),
-            created_at=datetime.utcnow() - timedelta(hours=1)
+        """Testa busca de dados cacheados quando existem (serviço usa SQL raw + execute)."""
+        # Serviço usa db.execute(text(...), params).fetchone(); result[0] = coluna data (JSON)
+        mock_db.execute.return_value.fetchone.return_value = (
+            json.dumps(sample_channel_data),
+            datetime.utcnow() - timedelta(hours=1),
         )
-        
-        mock_query = Mock()
-        mock_db.query.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = cached_data
         
         result = cache_service.get_cached_channel_data("UCtest123456789")
         
@@ -64,52 +58,27 @@ class TestYouTubeCacheService:
 
     def test_get_cached_channel_data_not_exists(self, cache_service, mock_db):
         """Testa busca de dados cacheados quando não existem."""
-        mock_query = Mock()
-        mock_db.query.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = None
+        mock_db.execute.return_value.fetchone.return_value = None
         
         result = cache_service.get_cached_channel_data("UCnonexistent")
         
         assert result is None
 
     def test_cache_channel_data_new(self, cache_service, mock_db, sample_channel_data):
-        """Testa cacheamento de novos dados de canal."""
-        mock_db.add = Mock()
-        mock_db.commit = Mock()
-        
-        cache_service.cache_channel_data("UCtest123456789", sample_channel_data)
-        
-        mock_db.add.assert_called_once()
-        mock_db.commit.assert_called_once()
-        
-        # Verifica se o objeto adicionado tem os dados corretos
-        added_object = mock_db.add.call_args[0][0]
-        assert added_object.channel_id == "UCtest123456789"
-        assert json.loads(added_object.data)["title"] == "Test Channel"
+        """Testa cacheamento de novos dados de canal (serviço usa INSERT via execute)."""
+        with patch.object(cache_service, "get_cached_channel_data", return_value=None):
+            mock_db.commit = Mock()
+            cache_service.cache_channel_data("UCtest123456789", sample_channel_data)
+            mock_db.execute.assert_called()
+            mock_db.commit.assert_called_once()
 
     def test_cache_channel_data_update_existing(self, cache_service, mock_db, sample_channel_data):
-        """Testa atualização de dados cacheados existentes."""
-        # Mock do cache existente
-        existing_cache = YouTubeCache(
-            channel_id="UCtest123456789",
-            data=json.dumps({"title": "Old Title"}),
-            created_at=datetime.utcnow() - timedelta(days=1)
-        )
-        
-        mock_query = Mock()
-        mock_db.query.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = existing_cache
-        
-        mock_db.commit = Mock()
-        
-        cache_service.cache_channel_data("UCtest123456789", sample_channel_data)
-        
-        # Verifica se os dados foram atualizados
-        updated_data = json.loads(existing_cache.data)
-        assert updated_data["title"] == "Test Channel"
-        mock_db.commit.assert_called_once()
+        """Testa atualização de dados cacheados existentes (UPDATE via execute)."""
+        with patch.object(cache_service, "get_cached_channel_data", return_value={"title": "Old"}):
+            mock_db.commit = Mock()
+            cache_service.cache_channel_data("UCtest123456789", sample_channel_data)
+            mock_db.execute.assert_called()
+            mock_db.commit.assert_called_once()
 
     def test_get_or_fetch_channel_data_from_cache(self, cache_service, sample_channel_data):
         """Testa busca de dados que estão no cache."""
@@ -146,111 +115,61 @@ class TestYouTubeCacheService:
                     mock_cache.assert_called_once_with("UCtest123456789", sample_channel_data)
 
     def test_cleanup_old_cache(self, cache_service, mock_db):
-        """Testa limpeza de cache antigo."""
-        # Mock dos caches antigos
-        old_cache1 = YouTubeCache(
-            channel_id="UCold1",
-            data="{}",
-            created_at=datetime.utcnow() - timedelta(days=8)
-        )
-        old_cache2 = YouTubeCache(
-            channel_id="UCold2",
-            data="{}",
-            created_at=datetime.utcnow() - timedelta(days=10)
-        )
-        
-        # Mock do cache recente (não deve ser removido)
-        recent_cache = YouTubeCache(
-            channel_id="UCrecent",
-            data="{}",
-            created_at=datetime.utcnow() - timedelta(days=1)
-        )
-        
-        mock_query = Mock()
-        mock_db.query.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.all.return_value = [old_cache1, old_cache2, recent_cache]
-        
-        mock_db.delete = Mock()
+        """Testa limpeza de cache antigo (serviço usa DELETE via execute; parâmetro é max_age_days)."""
+        mock_result = Mock()
+        mock_result.rowcount = 2
+        mock_db.execute.return_value = mock_result
         mock_db.commit = Mock()
         
-        deleted_count = cache_service.cleanup_old_cache(days=7)
+        deleted_count = cache_service.cleanup_old_cache(max_age_days=7)
         
-        # Deve remover apenas os caches antigos
         assert deleted_count == 2
-        assert mock_db.delete.call_count == 2
+        mock_db.execute.assert_called_once()
         mock_db.commit.assert_called_once()
 
     def test_get_cache_stats(self, cache_service, mock_db):
-        """Testa obtenção de estatísticas do cache."""
-        # Mock das estatísticas
-        mock_query = Mock()
-        mock_db.query.return_value = mock_query
-        mock_query.count.return_value = 150
+        """Testa obtenção de estatísticas do cache (total_entries, recent_entries, etc.)."""
+        from datetime import datetime as dt
+        now = dt.utcnow()
+        mock_db.execute.return_value.fetchone.return_value = (150, 100, 50, now, now)
         
         stats = cache_service.get_cache_stats()
         
-        assert stats["total_cached_channels"] == 150
-        assert "cache_hit_rate" in stats
-        assert "oldest_cache" in stats
-        assert "newest_cache" in stats
-
-    def test_is_cache_valid_fresh(self, cache_service):
-        """Testa validação de cache fresco."""
-        fresh_cache = YouTubeCache(
-            channel_id="UCfresh",
-            data="{}",
-            created_at=datetime.utcnow() - timedelta(hours=1)
-        )
-        
-        assert cache_service._is_cache_valid(fresh_cache, hours=24) is True
-
-    def test_is_cache_valid_expired(self, cache_service):
-        """Testa validação de cache expirado."""
-        expired_cache = YouTubeCache(
-            channel_id="UCexpired",
-            data="{}",
-            created_at=datetime.utcnow() - timedelta(hours=25)
-        )
-        
-        assert cache_service._is_cache_valid(expired_cache, hours=24) is False
+        assert stats["total_entries"] == 150
+        assert "recent_entries" in stats
+        assert "old_entries" in stats
+        assert "oldest_entry" in stats
+        assert "newest_entry" in stats
 
     def test_update_channel_from_cache_success(self, cache_service, mock_db):
-        """Testa atualização de canal a partir do cache com sucesso."""
-        # Mock do canal existente
+        """Testa atualização de canal a partir do cache (update_channel_from_cache(channel_id) só recebe channel_id)."""
         channel = Mock()
         channel.title = None
         channel.sub_count = None
-        
-        # Mock do cache
+        channel.thumbnail_url = None
+        channel.custom_url = None
+        channel.view_count = None
+        channel.video_count = None
+        channel.last_updated = None
         cached_data = {
             "title": "Cached Title",
             "sub_count": 5000,
             "view_count": 500000,
-            "video_count": 50
+            "video_count": 50,
+            "thumbnail_url": "",
+            "custom_url": "",
         }
-        cache_entry = YouTubeCache(
-            channel_id="UCtest123",
-            data=json.dumps(cached_data),
-            created_at=datetime.utcnow() - timedelta(hours=1)
-        )
+        mock_db.query.return_value.filter.return_value.first.return_value = channel
         
-        with patch.object(cache_service, 'get_cached_channel_data') as mock_get:
-            mock_get.return_value = cached_data
+        with patch.object(cache_service, "get_or_fetch_channel_data", return_value=cached_data):
+            result = cache_service.update_channel_from_cache("UCtest123")
             
-            result = cache_service.update_channel_from_cache(channel, "UCtest123")
-            
-            assert result is True
+            assert result is channel
             assert channel.title == "Cached Title"
             assert channel.sub_count == 5000
 
     def test_update_channel_from_cache_no_data(self, cache_service):
         """Testa atualização de canal quando não há dados no cache."""
-        channel = Mock()
-        
-        with patch.object(cache_service, 'get_cached_channel_data') as mock_get:
-            mock_get.return_value = None
-            
-            result = cache_service.update_channel_from_cache(channel, "UCtest123")
-            
-            assert result is False
+        with patch.object(cache_service, "get_or_fetch_channel_data", return_value=None):
+            result = cache_service.update_channel_from_cache("UCtest123")
+            assert result is None

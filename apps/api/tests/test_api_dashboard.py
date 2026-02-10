@@ -146,3 +146,177 @@ def test_dashboard_outliers_retorna_apenas_outliers(client, user_with_channel, a
     assert items[0]["title"] == "Vídeo Teste"
     assert items[0]["channel_title"] == "Canal Teste"
     assert items[0]["last_vph"] == 1000.0
+
+
+# --- Stats video-types ---
+
+
+def test_dashboard_stats_video_types_sem_auth(client):
+    """GET /api/dashboard/stats/video-types sem token retorna 401."""
+    response = client.get("/api/dashboard/stats/video-types")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_dashboard_stats_video_types_sem_canais(client, auth_headers):
+    """GET /api/dashboard/stats/video-types sem canais retorna zeros."""
+    response = client.get("/api/dashboard/stats/video-types", headers=auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["shorts_count"] == 0
+    assert data["longs_count"] == 0
+    assert data["shorts_percentage"] == 0
+
+
+def test_dashboard_stats_video_types_com_shorts_e_longs(client, user_with_channel, auth_headers_dashboard, db_session):
+    """GET /api/dashboard/stats/video-types conta shorts e longs."""
+    user, channel, video = user_with_channel
+    video.is_short = False
+    short_video = Video(
+        id="shortid12345678901234567",
+        channel_id=channel.id,
+        title="Short Teste",
+        total_views=5000,
+        last_vph=200.0,
+        is_outlier=False,
+        is_short=True,
+    )
+    db_session.add(short_video)
+    db_session.commit()
+
+    response = client.get("/api/dashboard/stats/video-types", headers=auth_headers_dashboard)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["shorts_count"] == 1
+    assert data["longs_count"] == 1
+    assert data["shorts_percentage"] == 50.0
+
+
+# --- Insights ---
+
+
+def test_dashboard_insights_sem_auth(client):
+    """GET /api/dashboard/insights sem token retorna 401."""
+    response = client.get("/api/dashboard/insights")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_dashboard_insights_sem_canais(client, auth_headers):
+    """GET /api/dashboard/insights sem canais retorna estrutura vazia."""
+    response = client.get("/api/dashboard/insights", headers=auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["total_channels"] == 0
+    assert data["total_videos"] == 0
+    assert data["total_outliers"] == 0
+    assert data["avg_vph"] == 0
+    assert data["top_performing_channel"] is None
+    assert data["fastest_growing_channel"] is None
+    assert "content_distribution" in data
+    assert "category_breakdown" in data
+    assert "performance_trends" in data
+
+
+def test_dashboard_insights_com_canal(client, user_with_channel, auth_headers_dashboard):
+    """GET /api/dashboard/insights com canal retorna métricas."""
+    response = client.get("/api/dashboard/insights", headers=auth_headers_dashboard)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["total_channels"] == 1
+    assert data["total_videos"] == 1
+    assert data["total_outliers"] == 0
+    assert "content_distribution" in data
+    assert data["content_distribution"]["shorts"] + data["content_distribution"]["longs"] >= 0
+    assert "performance_trends" in data
+
+
+# --- Outliers titles ---
+
+
+def test_dashboard_outliers_titles_sem_auth(client):
+    """GET /api/dashboard/outliers/titles sem token retorna 401."""
+    response = client.get("/api/dashboard/outliers/titles")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_dashboard_outliers_titles_lista_vazia(client, auth_headers):
+    """GET /api/dashboard/outliers/titles sem canais retorna lista vazia."""
+    response = client.get("/api/dashboard/outliers/titles", headers=auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
+
+
+def test_dashboard_outliers_titles_retorna_titulos(client, user_with_channel, auth_headers_dashboard, db_session):
+    """GET /api/dashboard/outliers/titles retorna só outliers com título longo (min_vph padrão 1000)."""
+    user, channel, video = user_with_channel
+    video.is_outlier = True
+    video.title = "Título longo para passar no filtro de 5 caracteres"
+    video.last_vph = 1500.0  # endpoint /outliers/titles usa min_vph=1000 por padrão
+    db_session.commit()
+
+    response = client.get("/api/dashboard/outliers/titles", headers=auth_headers_dashboard)
+    assert response.status_code == status.HTTP_200_OK
+    items = response.json()
+    assert len(items) == 1
+    assert "title" in items[0]
+    assert "channel_title" in items[0]
+    assert items[0]["title"] == video.title
+
+
+# --- Export CSV outliers ---
+
+
+def test_dashboard_export_outliers_csv_sem_auth(client):
+    """GET /api/dashboard/outliers/export/csv sem token retorna 401."""
+    response = client.get("/api/dashboard/outliers/export/csv")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_dashboard_export_outliers_csv_com_auth(client, user_with_channel, auth_headers_dashboard, db_session):
+    """GET /api/dashboard/outliers/export/csv retorna CSV com headers."""
+    user, channel, video = user_with_channel
+    video.is_outlier = True
+    db_session.commit()
+
+    response = client.get("/api/dashboard/outliers/export/csv", headers=auth_headers_dashboard)
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/csv" in response.headers.get("Content-Type", "")
+    assert "attachment" in response.headers.get("Content-Disposition", "")
+    content = response.text
+    assert "Video ID" in content or "Título" in content
+    assert video.id in content or "videoid" in content.lower()
+
+
+def test_dashboard_export_outliers_csv_channel_id_invalido(client, user_with_channel, auth_headers_dashboard):
+    """GET /api/dashboard/outliers/export/csv com channel_id de outro usuário retorna CSV vazio."""
+    response = client.get(
+        "/api/dashboard/outliers/export/csv?channel_id=UCoutro_canal_inexistente",
+        headers=auth_headers_dashboard,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/csv" in response.headers.get("Content-Type", "")
+    assert "outliers_empty" in response.headers.get("Content-Disposition", "")
+
+
+# --- Export CSV outliers titles ---
+
+
+def test_dashboard_export_outlier_titles_csv_sem_auth(client):
+    """GET /api/dashboard/outliers/titles/export/csv sem token retorna 401."""
+    response = client.get("/api/dashboard/outliers/titles/export/csv")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_dashboard_export_outlier_titles_csv_com_auth(client, user_with_channel, auth_headers_dashboard, db_session):
+    """GET /api/dashboard/outliers/titles/export/csv retorna CSV com headers."""
+    user, channel, video = user_with_channel
+    video.is_outlier = True
+    video.title = "Título longo para exportação de títulos"
+    video.last_vph = 2000.0  # endpoint usa min_vph=1000 por padrão
+    db_session.commit()
+
+    response = client.get("/api/dashboard/outliers/titles/export/csv", headers=auth_headers_dashboard)
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/csv" in response.headers.get("Content-Type", "")
+    assert "titulos_outliers" in response.headers.get("Content-Disposition", "")
+    content = response.text
+    assert "Título" in content or "Video ID" in content

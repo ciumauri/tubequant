@@ -1,5 +1,5 @@
 """Repositório de snapshots diários de métricas por canal."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -75,16 +75,42 @@ class ChannelSnapshotRepository:
 
     def get_history(self, channel_id: str, days: int = 30) -> list[ChannelMetricsSnapshot]:
         """Retorna histórico de snapshots dos últimos N dias para um canal."""
-        from datetime import date, timedelta
-        
         end_date = date.today()
         start_date = end_date - timedelta(days=days)
-        
         stmt = (
             select(ChannelMetricsSnapshot)
             .where(ChannelMetricsSnapshot.channel_id == channel_id)
             .where(ChannelMetricsSnapshot.snapshot_date >= start_date)
             .where(ChannelMetricsSnapshot.snapshot_date <= end_date)
             .order_by(ChannelMetricsSnapshot.snapshot_date.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_timeline_data(
+        self, channel_ids: list[str], cutoff_date: datetime
+    ) -> list[ChannelMetricsSnapshot]:
+        """Retorna todos os snapshots dos canais desde cutoff_date (para timeline)."""
+        cutoff = cutoff_date.date() if isinstance(cutoff_date, datetime) else cutoff_date
+        if not channel_ids:
+            return []
+        stmt = (
+            select(ChannelMetricsSnapshot)
+            .where(ChannelMetricsSnapshot.channel_id.in_(channel_ids))
+            .where(ChannelMetricsSnapshot.snapshot_date >= cutoff)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_recent_snapshots(
+        self, channel_id: str, days: int = 7
+    ) -> list[ChannelMetricsSnapshot]:
+        """Retorna snapshots dos últimos N dias para um canal (ordenado do mais antigo ao mais recente)."""
+        end_date = date.today()
+        start_date = end_date - timedelta(days=days)
+        stmt = (
+            select(ChannelMetricsSnapshot)
+            .where(ChannelMetricsSnapshot.channel_id == channel_id)
+            .where(ChannelMetricsSnapshot.snapshot_date >= start_date)
+            .where(ChannelMetricsSnapshot.snapshot_date <= end_date)
+            .order_by(ChannelMetricsSnapshot.snapshot_date.asc())
         )
         return list(self.db.scalars(stmt).all())

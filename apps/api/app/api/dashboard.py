@@ -499,7 +499,7 @@ def get_timeline(
         # Agrupar por data
         timeline_data = {}
         for snapshot in snapshots:
-            date_key = snapshot.date.strftime("%Y-%m-%d")
+            date_key = snapshot.snapshot_date.strftime("%Y-%m-%d")
             if date_key not in timeline_data:
                 timeline_data[date_key] = {
                     "date": date_key,
@@ -507,9 +507,8 @@ def get_timeline(
                     "total_views": 0,
                     "channel_count": 0
                 }
-            
-            timeline_data[date_key]["total_subscribers"] += snapshot.subscribers or 0
-            timeline_data[date_key]["total_views"] += snapshot.views or 0
+            timeline_data[date_key]["total_subscribers"] += snapshot.sub_count or 0
+            timeline_data[date_key]["total_views"] += snapshot.view_count or 0
             timeline_data[date_key]["channel_count"] += 1
         
         # Converter para lista e ordenar
@@ -543,8 +542,8 @@ def get_channel_comparison(
             if len(recent_snapshots) >= 2:
                 oldest = recent_snapshots[0]
                 newest = recent_snapshots[-1]
-                if oldest.subscribers and newest.subscribers:
-                    growth_7d = ((newest.subscribers - oldest.subscribers) / oldest.subscribers) * 100
+                if oldest.sub_count and newest.sub_count:
+                    growth_7d = ((newest.sub_count - oldest.sub_count) / oldest.sub_count) * 100
             
             comparison_data.append({
                 "id": channel.id,

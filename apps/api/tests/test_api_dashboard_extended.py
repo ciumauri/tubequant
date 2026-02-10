@@ -1,15 +1,15 @@
 """Testes dos novos endpoints do dashboard (timeline, channel-comparison)."""
-from uuid import uuid4
 from datetime import datetime, timedelta
+from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from fastapi import status
 
 from app.core.auth import get_password_hash
-from app.models.channel import Channel, UserChannel
+from app.models.channel import Channel, UserChannel, ChannelMetricsSnapshot
 from app.models.user import User, UserRole
 from app.models.video import Video
-from app.models.channel_metrics_snapshot import ChannelMetricsSnapshot
 
 
 @pytest.fixture
@@ -60,15 +60,18 @@ def channels_dashboard_extended(db_session, user_dashboard_extended):
     for c in (ch1, ch2, ch3):
         db_session.refresh(c)
     
-    # Criar snapshots para timeline
-    base_date = datetime.utcnow() - timedelta(days=30)
-    for i, channel in enumerate([ch1, ch2, ch3]):
-        for day in range(30):  # 30 dias de dados
+    # Criar snapshots para timeline (crescimento simulado ao longo dos dias)
+    base_date = (datetime.utcnow() - timedelta(days=30)).date()
+    for channel in (ch1, ch2, ch3):
+        base_v = (channel.view_count or 0) - 30 * 5000
+        base_s = (channel.sub_count or 0) - 30 * 50
+        for day in range(30):
+            d = base_date + timedelta(days=day)
             snapshot = ChannelMetricsSnapshot(
                 channel_id=channel.id,
-                date=base_date + timedelta(days=day),
-                subscribers=channel.sub_count - (30 - day) * 100,  # Crescimento simulado
-                views=channel.view_count - (30 - day) * 10000,
+                snapshot_date=d,
+                view_count=max(0, base_v + day * 5000),
+                sub_count=max(0, base_s + day * 50),
             )
             db_session.add(snapshot)
     
@@ -147,16 +150,16 @@ class TestTimelineEndpoint:
         # Com 7 dias, deve ter menos dados que com 30
         assert len(data["data"]) <= 7
 
-    def test_get_timeline_no_channels(self, client, auth_headers_dashboard_extended):
+    def test_get_timeline_no_channels(self, client, db_session):
         """Testa busca de timeline quando usuário não tem canais."""
-        # Criar usuário sem canais
         empty_user = User(
             email=f"empty_{uuid4().hex[:8]}@example.com",
             password_hash=get_password_hash("senha123"),
             role=UserRole.USER,
         )
-        client.app.db.add(empty_user)
-        client.app.db.commit()
+        db_session.add(empty_user)
+        db_session.commit()
+        db_session.refresh(empty_user)
         
         # Login do usuário vazio
         login_response = client.post(
@@ -249,16 +252,16 @@ class TestChannelComparisonEndpoint:
             # O crescimento deve ser positivo baseado nos snapshots criados
             assert channel["growth_7d"] >= 0
 
-    def test_get_channel_comparison_no_channels(self, client, auth_headers_dashboard_extended):
+    def test_get_channel_comparison_no_channels(self, client, db_session):
         """Testa comparação quando usuário não tem canais."""
-        # Criar usuário sem canais
         empty_user = User(
             email=f"empty_comp_{uuid4().hex[:8]}@example.com",
             password_hash=get_password_hash("senha123"),
             role=UserRole.USER,
         )
-        client.app.db.add(empty_user)
-        client.app.db.commit()
+        db_session.add(empty_user)
+        db_session.commit()
+        db_session.refresh(empty_user)
         
         # Login do usuário vazio
         login_response = client.post(

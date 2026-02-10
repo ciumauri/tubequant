@@ -1,5 +1,5 @@
 """Testes do ChannelSnapshotRepository: snapshots diários de métricas."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -173,3 +173,124 @@ def test_get_growth_7d_negative_views(db_session, test_channel):
     views_gained, subs_gained = growth
     assert views_gained == 0  # Não pode ser negativo
     assert subs_gained == 100
+
+
+def test_get_timeline_data_empty_channel_ids(db_session):
+    """get_timeline_data com lista vazia retorna lista vazia."""
+    repo = ChannelSnapshotRepository(db_session)
+    result = repo.get_timeline_data([], datetime.utcnow())
+    assert result == []
+
+
+def test_get_timeline_data_returns_snapshots_in_range(db_session, test_channel):
+    """get_timeline_data retorna snapshots desde cutoff_date."""
+    repo = ChannelSnapshotRepository(db_session)
+    today = date.today()
+    # Dois snapshots: hoje e há 5 dias
+    repo.upsert_today(test_channel.id, view_count=50000, sub_count=1000, video_count=10)
+    past_date = today - timedelta(days=5)
+    past_snap = ChannelMetricsSnapshot(
+        channel_id=test_channel.id,
+        snapshot_date=past_date,
+        view_count=40000,
+        sub_count=900,
+        video_count=9,
+    )
+    db_session.add(past_snap)
+    db_session.commit()
+
+    cutoff = datetime.combine(today - timedelta(days=10), datetime.min.time())
+    result = repo.get_timeline_data([test_channel.id], cutoff)
+    assert len(result) >= 2
+    dates = {s.snapshot_date for s in result}
+    assert today in dates
+    assert past_date in dates
+
+
+def test_get_timeline_data_respects_cutoff(db_session, test_channel):
+    """get_timeline_data não retorna snapshots anteriores ao cutoff."""
+    repo = ChannelSnapshotRepository(db_session)
+    today = date.today()
+    old_date = today - timedelta(days=20)
+    old_snap = ChannelMetricsSnapshot(
+        channel_id=test_channel.id,
+        snapshot_date=old_date,
+        view_count=30000,
+        sub_count=800,
+        video_count=8,
+    )
+    db_session.add(old_snap)
+    db_session.commit()
+
+    cutoff = today - timedelta(days=10)
+    cutoff_dt = datetime.combine(cutoff, datetime.min.time())
+    result = repo.get_timeline_data([test_channel.id], cutoff_dt)
+    # Só deve ter snapshots >= cutoff; o de 20 dias atrás não entra
+    for s in result:
+        assert s.snapshot_date >= cutoff
+    assert not any(s.snapshot_date == old_date for s in result)
+
+
+def test_get_recent_snapshots_ordered_asc(db_session, test_channel):
+    """get_recent_snapshots retorna snapshots ordenados do mais antigo ao mais recente."""
+    repo = ChannelSnapshotRepository(db_session)
+    today = date.today()
+    repo.upsert_today(test_channel.id, view_count=50000, sub_count=1000, video_count=10)
+    yesterday = today - timedelta(days=1)
+    snap_yesterday = ChannelMetricsSnapshot(
+        channel_id=test_channel.id,
+        snapshot_date=yesterday,
+        view_count=49000,
+        sub_count=990,
+        video_count=10,
+    )
+    db_session.add(snap_yesterday)
+    db_session.commit()
+
+    result = repo.get_recent_snapshots(test_channel.id, days=7)
+    assert len(result) >= 2
+    dates = [s.snapshot_date for s in result]
+    assert dates == sorted(dates)
+
+
+def test_get_recent_snapshots_respects_days(db_session, test_channel):
+    """get_recent_snapshots só retorna snapshots nos últimos N dias."""
+    repo = ChannelSnapshotRepository(db_session)
+    repo.upsert_today(test_channel.id, view_count=50000, sub_count=1000, video_count=10)
+
+    result = repo.get_recent_snapshots(test_channel.id, days=7)
+    assert len(result) >= 1
+    end_date = date.today()
+    start_date = end_date - timedelta(days=7)
+    for s in result:
+        assert start_date <= s.snapshot_date <= end_date
+
+
+def test_get_history_empty(db_session, test_channel):
+    """get_history sem snapshots retorna lista vazia (ou só os que existem)."""
+    repo = ChannelSnapshotRepository(db_session)
+    result = repo.get_history(test_channel.id, days=30)
+    assert isinstance(result, list)
+    assert len(result) == 0
+
+
+def test_get_history_returns_ordered_desc(db_session, test_channel):
+    """get_history retorna snapshots ordenados por data desc."""
+    repo = ChannelSnapshotRepository(db_session)
+    today = date.today()
+    repo.upsert_today(test_channel.id, view_count=50000, sub_count=1000, video_count=10)
+    past = today - timedelta(days=3)
+    snap = ChannelMetricsSnapshot(
+        channel_id=test_channel.id,
+        snapshot_date=past,
+        view_count=40000,
+        sub_count=950,
+        video_count=9,
+    )
+    db_session.add(snap)
+    db_session.commit()
+
+    result = repo.get_history(test_channel.id, days=30)
+    assert len(result) >= 2
+    dates = [s.snapshot_date for s in result]
+    assert dates == sorted(dates, reverse=True)
