@@ -25,6 +25,9 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@tubequant/shared-types": [
+        "../../packages/shared-types/src"
       ]
     }
   },
