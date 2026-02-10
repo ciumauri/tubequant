@@ -220,8 +220,8 @@ describe('Sidebar', () => {
     const nav = document.querySelector('nav');
     expect(nav).toBeInTheDocument();
     
-    // Existem 2 sidebars (desktop e mobile) com 4 itens cada = 8 total
+    // Existem 2 sidebars (desktop e mobile) com 9 itens cada = 18 total
     const navItems = document.querySelectorAll('[data-slot="sidebar-nav-item"]');
-    expect(navItems.length).toBe(8);
+    expect(navItems.length).toBe(18);
   });
 });

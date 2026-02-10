@@ -4,10 +4,14 @@ import '@testing-library/jest-dom'
 import { DashboardHeader } from '@/components/dashboard/dashboard-header'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { useNavigation, PAGE_TITLES } from '@/components/dashboard/navigation-context'
+import { NotificationProvider } from '@/components/dashboard/notification-context'
 
 // Mock das dependências
 jest.mock('@/lib/contexts/auth-context')
 jest.mock('@/components/dashboard/navigation-context')
+
+const renderWithNotification = (ui: React.ReactElement) =>
+  render(<NotificationProvider>{ui}</NotificationProvider>)
 
 const mockUseAuth = useAuth as jest.MockedFunction<typeof useAuth>
 const mockUseNavigation = useNavigation as jest.MockedFunction<typeof useNavigation>
@@ -34,7 +38,7 @@ describe('DashboardHeader', () => {
   })
 
   it('renders header correctly', () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     expect(screen.getByRole('banner')).toBeInTheDocument()
   })
@@ -45,20 +49,20 @@ describe('DashboardHeader', () => {
       currentPage: 'explorar-nichos'
     })
 
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     expect(screen.getByText('Explorar Nichos')).toBeInTheDocument()
     expect(screen.getByText('Descubra oportunidades em nichos do YouTube')).toBeInTheDocument()
   })
 
   it('shows niche selector', () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     expect(screen.getByRole('button', { name: /selecionar nicho/i })).toBeInTheDocument()
   })
 
   it('opens niche dropdown when clicked', async () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
     fireEvent.click(nicheButton)
@@ -68,7 +72,7 @@ describe('DashboardHeader', () => {
   })
 
   it('changes niche selection', async () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
     fireEvent.click(nicheButton)
@@ -78,15 +82,15 @@ describe('DashboardHeader', () => {
   })
 
   it('shows notification button', () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const notificationButton = screen.getByRole('button', { name: /notificações/i })
     expect(notificationButton).toBeInTheDocument()
-    expect(notificationButton).toHaveAttribute('aria-label', 'Notificações')
+    expect(notificationButton.getAttribute('aria-label')).toMatch(/notificações/i)
   })
 
   it('opens profile dropdown when clicked', async () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const profileButton = screen.getByRole('button', { name: /menu do perfil/i })
     fireEvent.click(profileButton)
@@ -97,7 +101,7 @@ describe('DashboardHeader', () => {
   })
 
   it('closes profile dropdown when clicking outside', async () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const profileButton = screen.getByRole('button', { name: /Perfil/i })
     fireEvent.click(profileButton)
@@ -112,7 +116,7 @@ describe('DashboardHeader', () => {
       logout: mockLogout,
     } as any)
 
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const profileButton = screen.getByRole('button', { name: /menu do perfil/i })
     fireEvent.click(profileButton)
@@ -134,7 +138,7 @@ describe('DashboardHeader', () => {
       navigateTo: mockNavigateTo,
     })
 
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const profileButton = screen.getByRole('button', { name: /menu do perfil/i })
     fireEvent.click(profileButton)
@@ -160,7 +164,7 @@ describe('DashboardHeader', () => {
       refreshUser: jest.fn(),
     })
 
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     // Just check that header renders without crashing
     expect(screen.getByRole('banner')).toBeInTheDocument()
@@ -172,14 +176,14 @@ describe('DashboardHeader', () => {
       navigateTo: jest.fn(),
     })
 
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     // Should not crash and should render header
     expect(screen.getByRole('banner')).toBeInTheDocument()
   })
 
   it('shows all available niches in dropdown', async () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
     fireEvent.click(nicheButton)
@@ -189,7 +193,7 @@ describe('DashboardHeader', () => {
   })
 
   it('shows check icon for selected niche', async () => {
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
     fireEvent.click(nicheButton)
@@ -204,7 +208,7 @@ describe('DashboardHeader', () => {
       logout: jest.fn(),
     } as any)
 
-    render(<DashboardHeader />)
+    renderWithNotification(<DashboardHeader />)
 
     const profileButton = screen.getByRole('button', { name: /menu do perfil/i })
     fireEvent.click(profileButton)
@@ -225,7 +229,7 @@ describe('DashboardHeader', () => {
         navigateTo: jest.fn(),
       })
 
-      const { unmount } = render(<DashboardHeader />)
+      const { unmount } = renderWithNotification(<DashboardHeader />)
       
       const pageInfo = PAGE_TITLES[page]
       expect(screen.getByText(pageInfo.title)).toBeInTheDocument()

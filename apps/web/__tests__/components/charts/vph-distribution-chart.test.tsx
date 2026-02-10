@@ -12,7 +12,7 @@ describe('VphDistributionChart', () => {
   it('renders with data', () => {
     render(<VphDistributionChart data={mockData} />);
     
-    expect(screen.getByText('Distribuição de VPH')).toBeInTheDocument();
+    expect(screen.getByText('Distribuição por VPH')).toBeInTheDocument();
   });
 
   it('renders with custom title', () => {
@@ -24,6 +24,6 @@ describe('VphDistributionChart', () => {
   it('renders empty state when no data', () => {
     render(<VphDistributionChart data={[]} />);
     
-    expect(screen.getByText('Distribuição de VPH')).toBeInTheDocument();
+    expect(screen.getByText('Distribuição por VPH')).toBeInTheDocument();
   });
 });

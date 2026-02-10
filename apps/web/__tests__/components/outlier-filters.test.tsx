@@ -29,35 +29,32 @@ describe('OutlierFiltersPanel', () => {
 
   it('calls onApplyFilters when apply button clicked', () => {
     render(<OutlierFiltersPanel {...defaultProps} />);
-    
-    const applyButton = screen.getByText('Aplicar');
+    fireEvent.click(screen.getByText('Filtros Avançados'));
+    const applyButton = screen.getByText('Aplicar Filtros');
     fireEvent.click(applyButton);
-    
     expect(defaultProps.onApplyFilters).toHaveBeenCalled();
   });
 
   it('calls onResetFilters when reset button clicked', () => {
     render(<OutlierFiltersPanel {...defaultProps} />);
-    
-    const resetButton = screen.getByText('Resetar');
+    fireEvent.click(screen.getByText('Filtros Avançados'));
+    const resetButton = screen.getByText('Limpar');
     fireEvent.click(resetButton);
-    
     expect(defaultProps.onResetFilters).toHaveBeenCalled();
   });
 
   it('disables buttons when loading', () => {
     render(<OutlierFiltersPanel {...defaultProps} isLoading={true} />);
-    
-    const applyButton = screen.getByText('Aplicar');
+    fireEvent.click(screen.getByText('Filtros Avançados'));
+    const applyButton = screen.getByText('Carregando...');
     expect(applyButton).toBeDisabled();
   });
 
   it('calls onFiltersChange when channel selected', () => {
     render(<OutlierFiltersPanel {...defaultProps} />);
-    
+    fireEvent.click(screen.getByText('Filtros Avançados'));
     const channelSelect = screen.getByLabelText('Canal');
     fireEvent.change(channelSelect, { target: { value: '1' } });
-    
     expect(defaultProps.onFiltersChange).toHaveBeenCalled();
   });
 });

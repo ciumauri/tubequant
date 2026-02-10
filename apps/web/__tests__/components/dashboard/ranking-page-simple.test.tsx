@@ -2,20 +2,22 @@ import React from 'react'
 import { render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom'
 
-// Mock simples que retorna um componente válido
-jest.mock('@/components/dashboard/ranking-page', () => {
-  return {
-    __esModule: true,
-    default: () => React.createElement('div', {
-      'data-testid': 'ranking-container',
-      children: [
-        React.createElement('h1', null, 'Ranking de Canais'),
-        React.createElement('button', null, '🌍 Crescentes'),
-        React.createElement('button', null, '📉 Decrescentes')
-      ]
-    })
-  }
-})
+// Mock simples que retorna um componente válido (export nomeado)
+const MockRanking = () =>
+  React.createElement('div', {
+    'data-testid': 'ranking-container',
+    children: [
+      React.createElement('h1', { key: 'title' }, 'Ranking de Canais'),
+      React.createElement('button', { key: 'crescentes' }, 'Crescentes (7d)'),
+      React.createElement('button', { key: 'decrescentes' }, 'Decrescentes (7d)'),
+    ],
+  })
+
+jest.mock('@/components/dashboard/ranking-page', () => ({
+  __esModule: true,
+  default: MockRanking,
+  RankingPage: MockRanking,
+}))
 
 import { RankingPage } from '@/components/dashboard/ranking-page'
 
@@ -35,7 +37,7 @@ describe('RankingPage - Simple Tests', () => {
   it('deve exibir botões de filtro', () => {
     render(<RankingPage />)
     
-    expect(screen.getByText('🌍 Crescentes')).toBeInTheDocument()
-    expect(screen.getByText('📉 Decrescentes')).toBeInTheDocument()
+    expect(screen.getByText('Crescentes (7d)')).toBeInTheDocument()
+    expect(screen.getByText('Decrescentes (7d)')).toBeInTheDocument()
   })
 })

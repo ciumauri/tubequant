@@ -55,6 +55,7 @@ export function RankingPage() {
     globalActive?: boolean
     sortBy?: RankingFilters['sort_by']
     order?: 'asc' | 'desc'
+    offset?: number
   }
 
   useEffect(() => {
@@ -68,6 +69,7 @@ export function RankingPage() {
       const useSortBy = overrides?.sortBy ?? sortBy
       const useOrder = overrides?.order ?? order
       const effectiveCategory = useGlobal ? 'Todas' : category
+      const offsetValue = overrides?.offset ?? (reset ? 0 : page * 50)
       const rankingFilters: RankingFilters = {
         category: effectiveCategory === 'Todas' ? undefined : effectiveCategory,
         sort_by: useSortBy,
@@ -75,7 +77,7 @@ export function RankingPage() {
         min_subscribers: minSubs ? parseInt(minSubs) : undefined,
         max_subscribers: maxSubs ? parseInt(maxSubs) : undefined,
         limit: 50,
-        offset: reset ? 0 : page * 50,
+        offset: offsetValue,
       }
 
       const response = await getChannelRanking(rankingFilters)
@@ -102,8 +104,9 @@ export function RankingPage() {
   }
 
   const loadMore = () => {
-    setPage(prev => prev + 1)
-    fetchRanking(false)
+    const nextPage = page + 1
+    setPage(nextPage)
+    fetchRanking(false, { offset: nextPage * 50 })
   }
 
   const formatNumber = (num: number) => {
