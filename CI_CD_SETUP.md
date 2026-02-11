@@ -45,10 +45,12 @@ chmod 600 ~/.ssh/authorized_keys
 ```
 
 ### `SERVER_USER`
-Usuário SSH do servidor (ex: `root`).
+Usuário SSH do servidor (ex: `deploy` — o mesmo do photo-events e outros projetos no servidor).
 
 ### `SERVER_HOST`
 IP ou domínio do servidor (ex: `64.23.143.175`).
+
+**Neste servidor** (com photo-events e outros): use **`deploy`** em `SERVER_USER` e o mesmo host dos outros projetos. A chave `deploy@photo-events` está em `~/.ssh/authorized_keys` do usuário **deploy**.
 
 ## ✅ Como funciona o deploy automático
 
@@ -93,7 +95,7 @@ IP ou domínio do servidor (ex: `64.23.143.175`).
 
    Ou use o script local (após configurar `SERVER_USER` e `SERVER_HOST`):
    ```bash
-   export SERVER_USER=root
+   export SERVER_USER=deploy
    export SERVER_HOST=64.23.143.175
    ./deploy-to-production.sh
    ```

@@ -8,7 +8,7 @@
 set -e
 
 # Configurações - altere para seu servidor
-PROD_SERVER="${SERVER_USER:-root}@${SERVER_HOST:-SEU_SERVIDOR}"
+PROD_SERVER="${SERVER_USER:-deploy}@${SERVER_HOST:-SEU_SERVIDOR}"
 REPO_URL="git@github.com:ciumauri/tubequant.git"
 REPO_PATH="/opt/repositories/tubequant"
 
