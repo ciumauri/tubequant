@@ -20,6 +20,11 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
+      - name: Verificar chave SSH no agent
+        run: |
+          echo "Chaves no agent:"
+          ssh-add -l || true
+
       - name: Adicionar servidor ao known_hosts
         run: |
           mkdir -p ~/.ssh
