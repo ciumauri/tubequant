@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { useSidebar } from '@/components/dashboard/sidebar-context';
 import { useNavigation } from '@/components/dashboard/navigation-context';
+import { usePathname } from 'next/navigation';
 
 // Mock dos contextos
 jest.mock('@/components/dashboard/sidebar-context', () => ({
@@ -14,6 +15,10 @@ jest.mock('@/components/dashboard/navigation-context', () => ({
   useNavigation: jest.fn(),
 }));
 
+jest.mock('next/navigation', () => ({
+  usePathname: jest.fn(),
+}));
+
 // Mock do cn
 jest.mock('@/lib/utils', () => ({
   cn: (...args: any[]) => args.filter(Boolean).join(' '),
@@ -22,6 +27,7 @@ jest.mock('@/lib/utils', () => ({
 describe('Sidebar', () => {
   const mockUseSidebar = useSidebar as jest.Mock;
   const mockUseNavigation = useNavigation as jest.Mock;
+  const mockUsePathname = usePathname as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -37,6 +43,7 @@ describe('Sidebar', () => {
       setCurrentPage: jest.fn(),
       navigateTo: jest.fn(),
     });
+    mockUsePathname.mockReturnValue('/dashboard');
   });
 
   it('renders navigation items correctly', () => {
@@ -150,27 +157,19 @@ describe('Sidebar', () => {
       setCurrentPage: jest.fn(),
       navigateTo: jest.fn(),
     });
+    mockUsePathname.mockReturnValue('/dashboard/explorar-nichos');
 
     render(<Sidebar />);
     
-    const explorarItem = screen.getAllByText('Explorar Nichos')[0].closest('button');
+    const explorarItem = screen.getAllByText('Explorar Nichos')[0].closest('a');
     expect(explorarItem).toHaveClass('bg-accent', 'text-foreground');
   });
 
-  it('calls navigateTo when navigation item is clicked', () => {
-    const mockNavigateTo = jest.fn();
-    mockUseNavigation.mockReturnValue({
-      currentPage: 'dashboard',
-      setCurrentPage: jest.fn(),
-      navigateTo: mockNavigateTo,
-    });
-
+  it('has correct href for navigation items', () => {
     render(<Sidebar />);
     
-    const configuracoesItem = screen.getAllByText('Configurações')[0].closest('button');
-    fireEvent.click(configuracoesItem!);
-    
-    expect(mockNavigateTo).toHaveBeenCalledWith('configuracoes');
+    const configuracoesItem = screen.getAllByText('Configurações')[0].closest('a');
+    expect(configuracoesItem).toHaveAttribute('href', '/dashboard/configuracoes');
   });
 
   it('shows correct icons for navigation items', () => {

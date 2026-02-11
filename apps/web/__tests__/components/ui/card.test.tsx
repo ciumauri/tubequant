@@ -33,7 +33,7 @@ describe('Card Components', () => {
       
       const header = screen.getByText('Header content');
       expect(header).toBeInTheDocument();
-      expect(header).toHaveClass('flex', 'flex-col', 'space-y-1.5', 'p-2');
+      expect(header).toHaveClass('flex', 'flex-col', 'space-y-1.5', 'p-6');
     });
 
     it('applies custom className', () => {
@@ -85,7 +85,7 @@ describe('Card Components', () => {
       
       const content = screen.getByText('Card content');
       expect(content).toBeInTheDocument();
-      expect(content).toHaveClass('p-2', 'pt-0');
+      expect(content).toHaveClass('p-6', 'pt-0');
     });
 
     it('applies custom className', () => {
@@ -102,7 +102,7 @@ describe('Card Components', () => {
       
       const footer = screen.getByText('Footer content');
       expect(footer).toBeInTheDocument();
-      expect(footer).toHaveClass('flex', 'items-center', 'p-2', 'pt-0');
+      expect(footer).toHaveClass('flex', 'items-center', 'p-6', 'pt-0');
     });
 
     it('applies custom className', () => {
