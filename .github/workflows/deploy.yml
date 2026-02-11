@@ -22,16 +22,20 @@ jobs:
 
       - name: Adicionar servidor ao known_hosts
         run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
           ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
 
       - name: Preparar e enviar arquivos para servidor
         run: |
           # Criar diretório no servidor
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "mkdir -p /opt/repositories/tubequant"
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "mkdir -p /opt/repositories/tubequant"
 
           # Enviar repositório (API + workers; front fica no Vercel)
           echo "📤 Enviando código..."
           rsync -avz --delete \
+            -e "ssh -o StrictHostKeyChecking=accept-new" \
             --exclude='.git' \
             --exclude='node_modules' \
             --exclude='.next' \
@@ -47,7 +51,7 @@ jobs:
 
       - name: Deploy no servidor
         run: |
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'set -e
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'set -e
             cd /opt/repositories/tubequant
 
             if command -v docker-compose >/dev/null 2>&1; then
