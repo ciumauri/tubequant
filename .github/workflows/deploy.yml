@@ -29,7 +29,7 @@ jobs:
           # Criar diretório no servidor
           ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "mkdir -p /opt/repositories/tubequant"
 
-          # Enviar repositório (necessário para build do web - contexto monorepo)
+          # Enviar repositório (API + workers; front fica no Vercel)
           echo "📤 Enviando código..."
           rsync -avz --delete \
             --exclude='.git' \
@@ -70,13 +70,11 @@ jobs:
                 "POSTGRES_DB=tubequant" \
                 "SECRET_KEY=CHANGE_ME_STRONG_SECRET_KEY" \
                 "DEBUG=false" \
-                "API_PORT=8001" \
-                "WEB_PORT=3001" \
-                "NEXT_PUBLIC_SERVER_URL=http://localhost:8001" \
-                "CORS_ORIGINS=http://localhost:3001,http://web:3000" \
+                "API_PORT=8002" \
+                "CORS_ORIGINS=https://tubequant.vercel.app" \
                 "JOBS_TOKEN=" \
                 > .env
-              echo "⚠️  Configure o .env no servidor antes de usar em produção."
+              echo "⚠️  Configure o .env no servidor (CORS com URL do Vercel)."
             fi
 
             echo "🛑 Parando containers existentes..."
@@ -99,7 +97,7 @@ jobs:
       - name: Health Check API
         run: |
           sleep 10
-          if curl -sf "http://${{ secrets.SERVER_HOST }}:8001/health"; then
+          if curl -sf "http://${{ secrets.SERVER_HOST }}:8002/health"; then
             echo "✅ Health check API passou!"
           else
             echo "⚠️  Health check API falhou (deploy pode estar em progresso)"

@@ -1,6 +1,15 @@
 # 🚀 Configuração CI/CD - Deploy TubeQuant no servidor
 
-Este guia mostra como configurar o deploy automático via GitHub Actions e como subir um novo container no servidor.
+**Frontend (Next.js)** é deployado no **Vercel**. O servidor roda apenas **API**, **workers** e **jobs** (Postgres, API, workers, snapshots-job). Este guia cobre o deploy no servidor via GitHub Actions.
+
+## ⚠️ Servidor com outros sistemas (ex.: photo-events-platform)
+
+O deploy segue o mesmo padrão do **photo-events-platform**: cada projeto tem seu próprio compose e diretório, e **só** os containers desse projeto são afetados.
+
+- **Compose exclusivo:** sempre use `docker compose -f docker-compose.tubequant.yml` (nunca `docker compose` sem `-f`). Assim apenas os serviços do TubeQuant são criados/parados; photo-events e outros stacks **não** são tocados.
+- **Porta da API:** neste servidor o photo-events usa **8001** (nginx). O TubeQuant usa **8002** por padrão. Se precisar de outra porta, defina `API_PORT` no `.env`.
+- **Postgres:** não expõe porta no host (só na rede interna `tubequant-network`), igual ao photo-events (db só interno).
+- **Nomes:** containers (`tubequant-*`), rede (`tubequant-network`) e volumes (`tubequant_postgres_data`) são prefixados, como `photo-events-*` no outro projeto.
 
 ## 📋 Pré-requisitos
 
@@ -46,7 +55,7 @@ IP ou domínio do servidor (ex: `64.23.143.175`).
 1. **Push para `main` ou `master`** → dispara o workflow
 2. **GitHub Actions** faz checkout, configura SSH e envia o código via **rsync** para `/opt/repositories/tubequant`
 3. No servidor: **docker compose -f docker-compose.tubequant.yml up -d --build**
-4. **Health check** na API (`http://SERVER_HOST:8001/health`)
+4. **Health check** na API (`http://SERVER_HOST:8002/health`)
 
 ## 🎯 Executar deploy manualmente (Actions)
 
@@ -70,12 +79,11 @@ IP ou domínio do servidor (ex: `64.23.143.175`).
    POSTGRES_DB=tubequant
    SECRET_KEY=outra_chave_secreta_forte
    DEBUG=false
-   API_PORT=8001
-   WEB_PORT=3001
-   NEXT_PUBLIC_SERVER_URL=http://SEU_SERVIDOR:8001
-   CORS_ORIGINS=http://localhost:3001,http://web:3000,http://SEU_SERVIDOR:3001
+   API_PORT=8002
+   CORS_ORIGINS=https://tubequant.vercel.app
    JOBS_TOKEN=opcional_para_job_de_snapshots
    ```
+   No front (Vercel), defina `NEXT_PUBLIC_SERVER_URL` com a URL pública da API (ex: `http://SEU_SERVIDOR:8001` ou domínio com proxy).
 
 2. **Subir os containers (primeira vez ou após configurar .env):**
    ```bash
@@ -120,18 +128,15 @@ docker compose -f docker-compose.tubequant.yml logs -f
 - No servidor: `~/.ssh/authorized_keys` deve conter a chave pública correspondente.
 
 ### "Connection refused"
-- Teste: `ping SEU_SERVIDOR` e verifique firewall (portas 22, 8001, 3001 se expostas).
+- Teste: `ping SEU_SERVIDOR` e verifique firewall (portas 22 e 8002 para a API do TubeQuant).
 
 ### Container não inicia
-- Logs: `docker compose -f docker-compose.tubequant.yml logs api` (ou `web`, `postgres`).
+- Logs: `docker compose -f docker-compose.tubequant.yml logs api` (ou `postgres`, `workers`).
 - Confirme `.env` (senhas, `DATABASE_URL` implícita pelas variáveis de postgres).
 
 ### Health check falha no workflow
 - Containers podem levar mais de 20s para ficar saudáveis; o workflow continua mesmo se o health check falhar.
-- No servidor: `curl http://localhost:8001/health` e `curl http://localhost:3001`.
-
-### Build do web falha (pnpm/Next.js)
-- O workflow envia o monorepo inteiro (exceto `node_modules`, `.next`, etc.). O build do web usa o contexto da raiz do repositório; se faltar `packages/shared-types` ou `pnpm-workspace.yaml`, corrija o que é enviado pelo rsync ou inclua esses arquivos no repositório.
+- No servidor: `curl http://localhost:8002/health`.
 
 ## 🔄 Resumo: atualizar código e subir novo container
 
