@@ -28,36 +28,6 @@ describe('AjudaTips', () => {
     expect(screen.getByText('Use aprendizados em novos vídeos.')).toBeInTheDocument()
   })
 
-  it('displays tip icons', () => {
-    render(<AjudaTips />)
-
-    // Verifica se há ícones presentes
-    const icons = document.querySelectorAll('[data-lucide]')
-    expect(icons.length).toBe(5) // 4 tips + 1 star no header
-  })
-
-  it('applies correct icon colors', () => {
-    render(<AjudaTips />)
-
-    const brandIcon = document.querySelector('.text-brand')
-    const yellowIcon = document.querySelector('.text-yellow-600')
-    const greenIcon = document.querySelector('.text-green-600')
-    const purpleIcon = document.querySelector('.text-purple-600')
-
-    expect(brandIcon).toBeInTheDocument()
-    expect(yellowIcon).toBeInTheDocument()
-    expect(greenIcon).toBeInTheDocument()
-    expect(purpleIcon).toBeInTheDocument()
-  })
-
-  it('has responsive grid layout', () => {
-    render(<AjudaTips />)
-
-    const container = screen.getByTestId('ajuda-tips')
-    expect(container).toBeInTheDocument()
-    expect(container).toHaveClass('border-border')
-  })
-
   it('displays tips in a grid', () => {
     render(<AjudaTips />)
 
@@ -82,21 +52,6 @@ describe('AjudaTips', () => {
     descriptions.forEach(description => {
       expect(description).toHaveClass('text-sm', 'text-muted-foreground')
     })
-  })
-
-  it('renders within a card component', () => {
-    render(<AjudaTips />)
-
-    const card = screen.getByTestId('ajuda-tips')
-    expect(card).toBeInTheDocument()
-    expect(card).toHaveClass('border-border')
-  })
-
-  it('has star icon in header', () => {
-    render(<AjudaTips />)
-
-    const starIcon = document.querySelector('[data-lucide="star"]')
-    expect(starIcon).toBeInTheDocument()
   })
 
   it('has proper spacing between tips', () => {

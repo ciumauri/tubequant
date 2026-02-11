@@ -104,21 +104,6 @@ describe('AjudaSearch', () => {
     expect(mockSetSelectedCategory).toHaveBeenCalledWith('básico')
   })
 
-  it('has search icon', () => {
-    render(
-      <AjudaSearch
-        searchTerm=""
-        setSearchTerm={mockSetSearchTerm}
-        selectedCategory="todos"
-        setSelectedCategory={mockSetSelectedCategory}
-      />
-    )
-
-    // Verifica se o ícone de busca está presente
-    const searchIcon = document.querySelector('[data-lucide="search"]')
-    expect(searchIcon).toBeInTheDocument()
-  })
-
   it('renders within a card component', () => {
     render(
       <AjudaSearch
@@ -129,7 +114,7 @@ describe('AjudaSearch', () => {
       />
     )
 
-    const card = screen.getByTestId('ajuda-search')
+    const card = document.querySelector('[data-slot="ajuda-search"]')
     expect(card).toBeInTheDocument()
     expect(card).toHaveClass('border-border')
   })

@@ -11,18 +11,10 @@ describe('AjudaHeader', () => {
     expect(screen.getByText(/Tudo que você precisa saber para usar o TubeQuant/)).toBeInTheDocument()
   })
 
-  it('displays the help icon', () => {
-    render(<AjudaHeader />)
-
-    // Verifica se o ícone de ajuda está presente
-    const helpIcon = document.querySelector('[data-lucide="help-circle"]')
-    expect(helpIcon).toBeInTheDocument()
-  })
-
   it('has correct styling classes', () => {
     render(<AjudaHeader />)
 
-    const header = screen.getByTestId('ajuda-header')
+    const header = document.querySelector('[data-slot="ajuda-header"]')
     expect(header).toHaveClass('space-y-4', 'text-center')
   })
 

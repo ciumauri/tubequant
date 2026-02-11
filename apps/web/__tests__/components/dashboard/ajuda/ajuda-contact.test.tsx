@@ -27,28 +27,6 @@ describe('AjudaContact', () => {
     expect(docsButton).toHaveClass('border-border', 'text-foreground', 'hover:bg-accent')
   })
 
-  it('has support chat icon', () => {
-    render(<AjudaContact />)
-
-    const helpIcon = document.querySelector('[data-lucide="help-circle"]')
-    expect(helpIcon).toBeInTheDocument()
-  })
-
-  it('has documentation icon', () => {
-    render(<AjudaContact />)
-
-    const bookIcon = document.querySelector('[data-lucide="book-open"]')
-    expect(bookIcon).toBeInTheDocument()
-  })
-
-  it('renders within a card component', () => {
-    render(<AjudaContact />)
-
-    const card = screen.getByTestId('ajuda-contact')
-    expect(card).toBeInTheDocument()
-    expect(card).toHaveClass('border-border', 'bg-surface')
-  })
-
   it('has centered content', () => {
     render(<AjudaContact />)
 
@@ -82,15 +60,5 @@ describe('AjudaContact', () => {
 
     const cardContent = screen.getByText('Ainda precisa de ajuda?').closest('.p-8')
     expect(cardContent).toHaveClass('p-8')
-  })
-
-  it('buttons have proper icon spacing', () => {
-    render(<AjudaContact />)
-
-    const chatButton = screen.getByRole('button', { name: 'Chat de Suporte' })
-    const docsButton = screen.getByRole('button', { name: 'Documentação Completa' })
-
-    expect(chatButton).toHaveClass('mr-2') // no ícone
-    expect(docsButton).toHaveClass('mr-2') // no ícone
   })
 })

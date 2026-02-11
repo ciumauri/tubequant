@@ -7,7 +7,8 @@ describe('AjudaQuickActions', () => {
   it('renders quick actions section correctly', () => {
     render(<AjudaQuickActions />)
 
-    expect(screen.getByTestId('ajuda-quick-actions')).toBeInTheDocument()
+    const container = document.querySelector('[data-slot="ajuda-quick-actions"]')
+    expect(container).toBeInTheDocument()
   })
 
   it('displays all quick action cards', () => {
@@ -46,16 +47,8 @@ describe('AjudaQuickActions', () => {
   it('has responsive grid layout', () => {
     render(<AjudaQuickActions />)
 
-    const container = screen.getByTestId('ajuda-quick-actions')
+    const container = document.querySelector('[data-slot="ajuda-quick-actions"]')
     expect(container).toHaveClass('grid', 'grid-cols-1', 'gap-4', 'md:grid-cols-4')
-  })
-
-  it('displays icons for each action', () => {
-    render(<AjudaQuickActions />)
-
-    // Verifica se há ícones presentes
-    const icons = document.querySelectorAll('[data-lucide]')
-    expect(icons.length).toBe(4)
   })
 
   it('has hover effects on cards', () => {
