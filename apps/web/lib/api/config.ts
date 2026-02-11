@@ -14,12 +14,12 @@ export function getApiBaseUrlFromEnv(
   if (typeof win !== 'undefined') {
     const hostname = win.location.hostname;
     if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
-      return 'https://api.tubequant.example.com';
+      return 'http://64.23.143.175:8002';
     }
     return 'http://localhost:8001';
   }
   if (env.NODE_ENV === 'production') {
-    return 'https://api.tubequant.example.com';
+    return 'http://64.23.143.175:8002';
   }
   return 'http://localhost:8001';
 }

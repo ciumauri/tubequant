@@ -63,7 +63,7 @@ describe('config API', () => {
         location: { hostname: 'production.example.com' },
       } as Window
       const result = getApiBaseUrlFromEnv(env, mockWindow)
-      expect(result).toBe('https://api.tubequant.example.com')
+      expect(result).toBe('http://64.23.143.175:8002')
     })
 
     it('returns localhost:8001 when window is localhost', () => {
@@ -87,7 +87,7 @@ describe('config API', () => {
     it('returns production API URL when NODE_ENV is production and no window', () => {
       const env = { NODE_ENV: 'production' as const }
       const result = getApiBaseUrlFromEnv(env, undefined)
-      expect(result).toBe('https://api.tubequant.example.com')
+      expect(result).toBe('http://64.23.143.175:8002')
     })
 
     it('returns localhost:8001 when NODE_ENV is development and no window', () => {
