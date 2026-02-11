@@ -28,21 +28,21 @@ describe('EarningsEstimatorResults', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
     expect(screen.getByText('Resultados da Estimativa')).toBeInTheDocument()
-    expect(screen.getByText('Receitas Médias')).toBeInTheDocument()
-    expect(screen.getByText('Visualizações Estimadas')).toBeInTheDocument()
-    expect(screen.getByText('Nível de Confiança')).toBeInTheDocument()
+    expect(screen.getByText('Ganhos Mensais (Média)')).toBeInTheDocument()
+    expect(screen.getByText('Views Estimadas por Mês')).toBeInTheDocument()
+    expect(screen.getByText('Confiança da Estimativa')).toBeInTheDocument()
   })
 
   it('displays formatted earnings', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText('R$ 1.500,50')).toBeInTheDocument()
+    expect(screen.getAllByText('$1,500.50')).toHaveLength(2)
   })
 
   it('displays formatted views', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText('50.000')).toBeInTheDocument()
+    expect(screen.getByText('50,000')).toBeInTheDocument()
   })
 
   it('displays confidence level', () => {
