@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import { usePathname } from 'next/navigation'
 import { ChevronDown, User, Check, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useNavigation, PAGE_TITLES } from './navigation-context'
+import { PAGE_TITLES, PATH_TO_PAGE } from './navigation-context'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { NotificationBell } from './notification-bell'
 
@@ -21,9 +22,11 @@ export function DashboardHeader() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [selectedNiche, setSelectedNiche] = useState('Tecnologia')
   const profileRef = useRef<HTMLDivElement>(null)
-  const { currentPage } = useNavigation()
+  const pathname = usePathname()
   const { user, logout } = useAuth()
-  const pageInfo = PAGE_TITLES[currentPage]
+  const effectivePage =
+    pathname?.startsWith('/dashboard/channel/') ? 'channel-stats' : (pathname && PATH_TO_PAGE[pathname]) ?? 'dashboard'
+  const pageInfo = PAGE_TITLES[effectivePage]
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {

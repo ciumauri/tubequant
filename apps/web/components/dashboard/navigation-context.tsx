@@ -2,7 +2,23 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'hybrid-data-config' | 'configuracoes'
+export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'hybrid-data-config' | 'ajuda' | 'configuracoes'
+
+/** pathname → PageId para título no header (todas as sub-rotas) */
+export const PATH_TO_PAGE: Record<string, PageId> = {
+  '/dashboard': 'dashboard',
+  '/dashboard/explorar-nichos': 'explorar-nichos',
+  '/dashboard/rastreador-canais': 'rastreador-canais',
+  '/dashboard/banco-titulos': 'banco-titulos',
+  '/dashboard/channel-discovery': 'channel-discovery',
+  '/dashboard/ranking': 'ranking',
+  '/dashboard/estatisticas': 'channel-stats',
+  '/dashboard/insights': 'insights',
+  '/dashboard/earnings-estimator': 'earnings-estimator',
+  '/dashboard/hybrid-data-config': 'hybrid-data-config',
+  '/dashboard/ajuda': 'ajuda',
+  '/dashboard/configuracoes': 'configuracoes',
+}
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
@@ -15,6 +31,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
   'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
   'hybrid-data-config': { title: 'Configuração de Dados Híbridos', subtitle: 'Gerencie fontes de dados e configurações de scraping' },
+  ajuda: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
   configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
 }
 

@@ -16,10 +16,13 @@ import {
   TrendingUp,
   DollarSign,
   Database,
+  HelpCircle,
 } from 'lucide-react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
-import { useNavigation, type PageId } from './navigation-context'
+import type { PageId } from './navigation-context'
 
 const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] = [
   { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' },
@@ -32,6 +35,7 @@ const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] 
   { label: 'Insights', icon: BarChart3, page: 'insights' },
   { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' },
   { label: 'Hybrid Data Config', icon: Database, page: 'hybrid-data-config' },
+  { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' },
   { label: 'Configurações', icon: Settings, page: 'configuracoes' },
 ]
 
@@ -74,6 +78,21 @@ export function Sidebar() {
   )
 }
 
+const PAGE_ROUTES: Record<PageId, string> = {
+  dashboard: '/dashboard',
+  'explorar-nichos': '/dashboard/explorar-nichos',
+  'rastreador-canais': '/dashboard/rastreador-canais',
+  'banco-titulos': '/dashboard/banco-titulos',
+  'channel-discovery': '/dashboard/channel-discovery',
+  ranking: '/dashboard/ranking',
+  'channel-stats': '/dashboard/estatisticas',
+  insights: '/dashboard/insights',
+  'earnings-estimator': '/dashboard/earnings-estimator',
+  'hybrid-data-config': '/dashboard/hybrid-data-config',
+  ajuda: '/dashboard/ajuda',
+  configuracoes: '/dashboard/configuracoes',
+}
+
 function SidebarContent({
   collapsed,
   toggle,
@@ -85,8 +104,9 @@ function SidebarContent({
   showClose: boolean
   onClose?: () => void
 }) {
-  const { currentPage, navigateTo } = useNavigation()
+  const pathname = usePathname()
   const { closeMobile } = useSidebar()
+  const isOnChannelPage = pathname?.startsWith('/dashboard/channel/')
 
   return (
     <>
@@ -115,17 +135,17 @@ function SidebarContent({
 
       <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-1 px-3 py-4">
         {navItems.map((item) => {
-          const isActive = currentPage === item.page
+          const route = PAGE_ROUTES[item.page]
+          const isActive = isOnChannelPage
+            ? item.page === 'channel-stats'
+            : pathname === route
           return (
-            <button
+            <Link
               key={item.page}
-              type="button"
+              href={route}
               data-slot="sidebar-nav-item"
               data-active={isActive ? '' : undefined}
-              onClick={() => {
-                navigateTo(item.page)
-                closeMobile()
-              }}
+              onClick={() => closeMobile()}
               className={cn(
                 'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 text-left',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
@@ -143,7 +163,7 @@ function SidebarContent({
                 )}
               />
               {!collapsed && <span>{item.label}</span>}
-            </button>
+            </Link>
           )
         })}
       </nav>

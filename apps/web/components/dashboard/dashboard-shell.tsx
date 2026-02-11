@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
@@ -21,8 +22,9 @@ import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
 import { RankingPage } from '@/components/dashboard/ranking-page'
 import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
-import { EarningsEstimatorPage } from '@/app/dashboard/earnings-estimator/page'
-import { HybridDataConfigPage } from '@/app/dashboard/hybrid-data-config/page'
+import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
+import { HybridDataConfigPage } from '@/components/dashboard/hybrid-data-config-page'
+import { AjudaPage } from '@/components/dashboard/ajuda-page'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -85,6 +87,8 @@ function PageContent() {
       return <EarningsEstimatorPage />
     case 'hybrid-data-config':
       return <HybridDataConfigPage />
+    case 'ajuda':
+      return <AjudaPage />
     case 'configuracoes':
       return <Configuracoes />
     default:
@@ -92,7 +96,7 @@ function PageContent() {
   }
 }
 
-function InnerShell() {
+function InnerShell({ content }: { content?: ReactNode }) {
   const { collapsed, mounted, toggleMobile } = useSidebar()
   const sidebarWidth = mounted ? (collapsed ? 68 : 240) : 240
 
@@ -116,19 +120,19 @@ function InnerShell() {
         </div>
         <DashboardHeader />
         <main data-slot="dashboard-content" className="flex-1 p-4 md:p-6">
-          <PageContent />
+          {content ?? <PageContent />}
         </main>
       </div>
     </div>
   )
 }
 
-export function DashboardShell() {
+export function DashboardShell({ children }: { children?: ReactNode }) {
   return (
     <NavigationProvider>
       <SidebarProvider>
         <NotificationProvider>
-          <InnerShell />
+          <InnerShell content={children} />
         </NotificationProvider>
       </SidebarProvider>
     </NavigationProvider>
