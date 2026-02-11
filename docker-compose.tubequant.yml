@@ -1,5 +1,11 @@
-# Docker Compose para produção - TubeQuant
+# Docker Compose para produção - TubeQuant (servidor)
+# Frontend (Next.js) fica no Vercel; aqui só API, workers e jobs.
 # Uso: docker compose -f docker-compose.tubequant.yml up -d --build
+#
+# Mesmo padrão do photo-events-platform: compose próprio (-f) e nomes prefixados
+# para não afetar outros sistemas no servidor. Neste servidor o photo-events usa
+# 8001 (nginx), então a API do TubeQuant usa 8002 por padrão. Altere API_PORT no
+# .env se precisar de outra porta.
 
 services:
   postgres:
@@ -32,10 +38,10 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001}
       - PYTHONUNBUFFERED=1
     ports:
-      - "${API_PORT:-8001}:8000"
+      - "${API_PORT:-8002}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,29 +63,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
-
-  web:
-    build:
-      context: .
-      dockerfile: ./apps/web/Dockerfile
-    container_name: tubequant-web
-    restart: always
-    environment:
-      - NODE_ENV=production
-      - NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL:-http://localhost:8001}
-    ports:
-      - "${WEB_PORT:-3001}:3000"
-    depends_on:
-      api:
-        condition: service_healthy
-    networks:
-      - tubequant-network
-    healthcheck:
-      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:3000 || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
 
   workers:
     build:

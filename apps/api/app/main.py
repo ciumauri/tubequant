@@ -4,14 +4,21 @@ TubeQuant API - Monitoramento estratégico de YouTube (VPH e outliers).
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 
 from app.core.config import settings
 from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure
+
+_root_path = (settings.root_path or "").strip() or ""
 
 app = FastAPI(
     title="TubeQuant API",
     description="API para monitoramento de canais YouTube — VPH e outliers",
     version="1.0.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url="/openapi.json",
+    root_path=_root_path or None,
 )
 
 app.add_middleware(
@@ -32,6 +39,33 @@ app.include_router(discovery.router, prefix="/api")
 app.include_router(cache.router)
 app.include_router(earnings.router)
 app.include_router(infrastructure.router)
+
+# Docs com versões fixas do ReDoc/Swagger para evitar CDN quebrado (redoc@next)
+_OPENAPI_SPEC_URL = f"{_root_path.rstrip('/')}/openapi.json" if _root_path else "/openapi.json"
+_REDOC_JS = "https://cdn.jsdelivr.net/npm/redoc@2.1.3/bundles/redoc.standalone.js"
+_SWAGGER_JS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.9.0/swagger-ui-bundle.js"
+_SWAGGER_CSS = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.9.0/swagger-ui.css"
+
+
+@app.get("/redoc", include_in_schema=False)
+def redoc_html():
+    return get_redoc_html(
+        openapi_url=_OPENAPI_SPEC_URL,
+        title=f"{app.title} - ReDoc",
+        redoc_js_url=_REDOC_JS,
+        redoc_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
+
+
+@app.get("/docs", include_in_schema=False)
+def swagger_html():
+    return get_swagger_ui_html(
+        openapi_url=_OPENAPI_SPEC_URL,
+        title=f"{app.title} - Swagger",
+        swagger_js_url=_SWAGGER_JS,
+        swagger_css_url=_SWAGGER_CSS,
+        swagger_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
 
 
 @app.get("/")

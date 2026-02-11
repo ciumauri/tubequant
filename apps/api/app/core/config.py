@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # Token para endpoints de jobs agendados (cron, etc)
     jobs_token: str = ""
 
+    # Quando a API está atrás de um proxy com prefixo (ex: nginx /api), defina ex: root_path="/api"
+    # para /docs e /redoc carregarem o openapi.json no caminho correto
+    root_path: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

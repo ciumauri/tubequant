@@ -28,21 +28,21 @@ describe('EarningsEstimatorResults', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
     expect(screen.getByText('Resultados da Estimativa')).toBeInTheDocument()
-    expect(screen.getByText(/Receita Média/)).toBeInTheDocument()
-    expect(screen.getByText(/Visualizações Estimadas/)).toBeInTheDocument()
-    expect(screen.getByText(/Nível de Confiança/)).toBeInTheDocument()
+    expect(screen.getByText('Ganhos Mensais (Média)')).toBeInTheDocument()
+    expect(screen.getByText('Views Estimadas por Mês')).toBeInTheDocument()
+    expect(screen.getByText('Confiança da Estimativa')).toBeInTheDocument()
   })
 
   it('displays formatted earnings', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText('R$ 1.500,50')).toBeInTheDocument()
+    expect(screen.getAllByText('$1,500.50')).toHaveLength(2)
   })
 
   it('displays formatted views', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText('50.000')).toBeInTheDocument()
+    expect(screen.getByText('50,000')).toBeInTheDocument()
   })
 
   it('displays confidence level', () => {
@@ -54,28 +54,28 @@ describe('EarningsEstimatorResults', () => {
   it('shows detailed breakdown section', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText('Detalhamento de Receitas')).toBeInTheDocument()
-    expect(screen.getByText(/Receita por 1.000 visualizações/)).toBeInTheDocument()
+    expect(screen.getByText('Detalhes dos Ganhos')).toBeInTheDocument()
+    expect(screen.getByText('CPM Utilizado')).toBeInTheDocument()
   })
 
   it('displays CPM calculation', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText('R$ 30,01')).toBeInTheDocument()
+    expect(screen.getByText('$30.01')).toBeInTheDocument()
   })
 
   it('shows min and max earnings', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
-    expect(screen.getByText(/Receita Mínima/)).toBeInTheDocument()
-    expect(screen.getByText(/Receita Máxima/)).toBeInTheDocument()
+    expect(screen.getByText('Mínimo:')).toBeInTheDocument()
+    expect(screen.getByText('Máximo:')).toBeInTheDocument()
   })
 
   it('handles different currencies', () => {
     const usdEstimate = { ...mockEstimate, currency: 'USD' }
     render(<EarningsEstimatorResults estimate={usdEstimate} />)
 
-    expect(screen.getByText('$ 1.500,50')).toBeInTheDocument()
+    expect(screen.getAllByText('$1,500.50')).toHaveLength(2)
   })
 
   it('handles different confidence levels', () => {
@@ -89,7 +89,7 @@ describe('EarningsEstimatorResults', () => {
     const annualEstimate = { ...mockEstimate, period: 'annual' as const }
     render(<EarningsEstimatorResults estimate={annualEstimate} />)
 
-    expect(screen.getByText('Receitas Médias')).toBeInTheDocument()
-    expect(screen.getByText('por Ano')).toBeInTheDocument()
+    expect(screen.getByText('Ganhos Anuais (Média)')).toBeInTheDocument()
+    expect(screen.getByText('Views Estimadas por Ano')).toBeInTheDocument()
   })
 })

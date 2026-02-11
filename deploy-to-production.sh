@@ -1,6 +1,9 @@
 #!/bin/bash
 # Script para configurar e fazer deploy do TubeQuant no servidor
 # Uso: ./deploy-to-production.sh
+#
+# Mesmo servidor do photo-events: usa -f docker-compose.tubequant.yml (só mexe
+# nos containers tubequant-*). API na porta 8002 por padrão (photo-events usa 8001).
 
 set -e
 
@@ -32,8 +35,8 @@ fi
 
 # Clonar repositório se não existir
 if [ ! -d "tubequant" ]; then
-    echo "📥 Clonando repositório..."
-    if ! git clone https://github.com/ciumauri/tubequant.git 2>&1; then
+    echo "📥 Clonando repositório (SSH)..."
+    if ! git clone git@github.com:ciumauri/tubequant.git 2>&1; then
         echo ""
         echo "⚠️  Erro ao clonar repositório!"
         echo "   O repositório pode ser privado ou requer autenticação."
@@ -46,7 +49,7 @@ if [ ! -d "tubequant" ]; then
     fi
     echo "✅ Repositório clonado com sucesso"
 else
-    echo "🔄 Repositório já existe, atualizando..."
+    echo "🔄 Repositório já existe, atualizando (main/master)..."
     cd tubequant
     git fetch origin
     git reset --hard origin/main 2>/dev/null || git reset --hard origin/master 2>/dev/null || true
@@ -70,10 +73,8 @@ POSTGRES_PASSWORD=CHANGE_ME_STRONG_PASSWORD
 POSTGRES_DB=tubequant
 SECRET_KEY=CHANGE_ME_STRONG_SECRET_KEY
 DEBUG=false
-API_PORT=8001
-WEB_PORT=3001
-NEXT_PUBLIC_SERVER_URL=http://localhost:8001
-CORS_ORIGINS=http://localhost:3001,http://web:3000
+API_PORT=8002
+CORS_ORIGINS=https://tubequant.vercel.app
 JOBS_TOKEN=
 ENVEOF
     echo "⚠️  IMPORTANTE: Configure o arquivo .env antes de continuar!"
@@ -100,8 +101,8 @@ echo "📊 Status dos containers:"
 echo ""
 echo "✅ Deploy concluído!"
 echo "📝 Para ver logs: cd \$REPO_PATH && \$DC -f docker-compose.tubequant.yml logs -f"
-echo "🏥 Health check API: curl http://localhost:8001/health"
-echo "🌐 Web: http://localhost:3001"
+echo "🏥 Health check API: curl http://localhost:8002/health"
+echo "🌐 Front: Vercel (configure CORS_ORIGINS com a URL do app)"
 
 EOF
 
@@ -112,5 +113,5 @@ echo "⚠️  PRÓXIMOS PASSOS:"
 echo "   1. Configure o arquivo .env no servidor (se ainda não configurou):"
 echo "      ssh $PROD_SERVER 'nano $REPO_PATH/.env'"
 echo ""
-echo "   2. Defina NEXT_PUBLIC_SERVER_URL com a URL pública da API (ex: https://api.seudominio.com)"
+echo "   2. CORS_ORIGINS já aponta para https://tubequant.vercel.app; ajuste no .env se usar outro domínio"
 echo ""
