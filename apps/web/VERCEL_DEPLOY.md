@@ -1,34 +1,20 @@
-# Deploy no Vercel (monorepo)
+# Deploy no Vercel
 
-Para o build funcionar, o Vercel precisa usar a pasta **apps/web** como raiz do projeto.
+O app Next.js está em **apps/web**. O projeto no Vercel precisa usar essa pasta como raiz.
 
-## Passos obrigatórios no Dashboard
+## Configuração (uma vez no Dashboard)
 
-1. Acesse **Vercel** → seu projeto **web** → **Settings** → **General**.
-2. Em **Root Directory**:
-   - Clique em **Edit**.
-   - Digite: **`apps/web`**
-   - Confirme com **Save**.
-3. Em **Build & Development Settings**:
-   - **Install Command:** deixe em branco (usa o padrão).
-   - **Build Command:** deixe em branco (Next.js detectado em `apps/web`).
-4. Salve as alterações.
+1. **https://vercel.com/ciumauris-projects/tubequant/settings**
+2. **Root Directory:** `apps/web` (obrigatório)
+3. **Install Command**, **Build Command**, **Output Directory:** deixe tudo em branco (padrão = npm + Next.js)
 
-## Como fazer o deploy
+## Deploy
 
-**Sempre** a partir da **raiz do repositório**. Não rode `vercel` de dentro de `apps/web`:
+Da raiz do repo:
 
 ```bash
 cd ~/Repositories/tubequant
 vercel --prod --yes
 ```
 
-Se você rodar de dentro de `apps/web`, o Vercel monta o caminho errado (`apps/web/apps/web`) e dá erro. Com Root Directory = `apps/web`, o deploy **tem** que ser feito da raiz do repo.
-
-## Resumo
-
-| Configuração     | Valor        |
-|------------------|-------------|
-| Root Directory   | `apps/web`  |
-| Install Command  | (vazio)     |
-| Deploy           | Da raiz: `cd .../tubequant && vercel --prod --yes` |
+O `apps/web/package.json` usa `file:../../packages/shared-types`; o npm do Vercel resolve isso quando o repositório inteiro está disponível (incluir arquivos fora do Root Directory costuma estar ligado por padrão).
