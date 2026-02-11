@@ -49,7 +49,7 @@ if [ ! -d "tubequant" ]; then
     fi
     echo "✅ Repositório clonado com sucesso"
 else
-    echo "🔄 Repositório já existe, atualizando..."
+    echo "🔄 Repositório já existe, atualizando (main/master)..."
     cd tubequant
     git fetch origin
     git reset --hard origin/main 2>/dev/null || git reset --hard origin/master 2>/dev/null || true
