@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { ChevronDown, User, Check, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { PAGE_TITLES, PATH_TO_PAGE } from './navigation-context'
+import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { NotificationBell } from './notification-bell'
 
@@ -24,8 +24,10 @@ export function DashboardHeader() {
   const profileRef = useRef<HTMLDivElement>(null)
   const pathname = usePathname()
   const { user, logout } = useAuth()
-  const effectivePage =
-    pathname?.startsWith('/dashboard/channel/') ? 'channel-stats' : (pathname && PATH_TO_PAGE[pathname]) ?? 'dashboard'
+  const effectivePage: PageId =
+    pathname?.startsWith('/dashboard/channel/')
+      ? 'channel-stats'
+      : (pathname && PATH_TO_PAGE[pathname]) || 'dashboard'
   const pageInfo = PAGE_TITLES[effectivePage]
 
   useEffect(() => {
