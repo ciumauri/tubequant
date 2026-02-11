@@ -105,7 +105,7 @@ function InnerShell({ content }: { content?: ReactNode }) {
       <Sidebar />
       <div
         data-slot="dashboard-main"
-        className="ml-0 flex flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
+        className="ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
         style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       >
         <div className="flex items-center md:hidden">
@@ -113,13 +113,13 @@ function InnerShell({ content }: { content?: ReactNode }) {
             type="button"
             onClick={toggleMobile}
             aria-label="Abrir menu"
-            className="m-4 rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="m-3 rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:m-4"
           >
             <Menu className="size-5" />
           </button>
         </div>
         <DashboardHeader />
-        <main data-slot="dashboard-content" className="flex-1 p-4 md:p-6">
+        <main data-slot="dashboard-content" className="min-w-0 flex-1 overflow-x-auto p-4 md:p-6">
           {content ?? <PageContent />}
         </main>
       </div>

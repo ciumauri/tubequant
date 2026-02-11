@@ -41,16 +41,18 @@ export function DashboardHeader() {
   return (
     <header
       data-slot="header"
-      className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-surface px-4 md:px-6"
+      className="sticky top-0 z-20 flex h-auto min-h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 py-3 sm:px-4 md:px-6"
     >
-      <div data-slot="header-left" className="flex items-center gap-4">
-        <div>
-          <h1 className="text-lg font-semibold text-foreground">{pageInfo.title}</h1>
-          <p className="text-xs text-foreground-subtle">{pageInfo.subtitle}</p>
-        </div>
+      <div data-slot="header-left" className="min-w-0 flex-1">
+        <h1 className="truncate text-base font-semibold text-foreground sm:text-lg" title={pageInfo.title}>
+          {pageInfo.title}
+        </h1>
+        <p className="truncate text-xs text-foreground-subtle" title={pageInfo.subtitle}>
+          {pageInfo.subtitle}
+        </p>
       </div>
 
-      <div data-slot="header-right" className="flex items-center gap-3">
+      <div data-slot="header-right" className="flex shrink-0 items-center gap-2 sm:gap-3">
         <div data-slot="niche-selector" className="relative">
           <button
             type="button"

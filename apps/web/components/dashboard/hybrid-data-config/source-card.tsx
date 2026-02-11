@@ -43,8 +43,8 @@ export function SourceCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-center justify-between">
-          <Label htmlFor={`enabled-${title.replace(/\s+/g, '-').toLowerCase()}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor={`enabled-${title.replace(/\s+/g, '-').toLowerCase()}`} className="min-w-0">
             Habilitar {title}
           </Label>
           <Switch

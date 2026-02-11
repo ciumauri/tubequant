@@ -32,7 +32,7 @@ export function AjudaPage() {
 
   return (
     <div
-      className="mx-auto max-w-7xl space-y-8 p-6"
+      className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:space-y-8 sm:p-6"
       data-slot="ajuda-page"
     >
       <AjudaHeader />

@@ -281,17 +281,17 @@ export function ChannelStatsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
           <img
             src={channel.thumbnail_url || ''}
             alt={channel.title || ''}
-            className="size-20 rounded-full object-cover"
+            className="size-14 shrink-0 rounded-full object-cover sm:size-20"
           />
-          <div className="flex-1">
-            <h1 className="text-2xl font-bold text-foreground">{channel.title}</h1>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{channel.title}</h1>
             <p className="text-foreground-subtle mt-1">{channel.custom_url || channel.id}</p>
           
           <div className="mt-3 flex flex-wrap gap-4 text-sm">
@@ -336,8 +336,8 @@ export function ChannelStatsPage() {
       </div>
 
       {/* Abas */}
-      <div className="border-b border-border">
-        <nav className="flex gap-6">
+      <div className="min-w-0 border-b border-border">
+        <nav className="flex gap-4 overflow-x-auto py-1 sm:gap-6" aria-label="Abas do canal">
           {[
             { id: 'overview', label: 'Visão Geral', icon: BarChart3 },
             { id: 'growth', label: 'Crescimento', icon: TrendingUp },
@@ -347,13 +347,13 @@ export function ChannelStatsPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition-colors ${
+              className={`flex shrink-0 items-center gap-2 border-b-2 pb-3 text-xs font-medium transition-colors sm:text-sm ${
                 activeTab === tab.id
                   ? 'border-brand text-foreground'
                   : 'border-transparent text-foreground-subtle hover:text-foreground'
               }`}
             >
-              <tab.icon className="size-4" />
+              <tab.icon className="size-4 shrink-0" />
               {tab.label}
             </button>
           ))}

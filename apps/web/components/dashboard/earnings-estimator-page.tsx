@@ -92,15 +92,15 @@ export function EarningsEstimatorPage() {
   }, [countryCode])
 
   return (
-    <div className="space-y-6" data-slot="earnings-estimator-page">
-      <div className="flex items-center gap-2">
-        <DollarSign className="size-5 text-brand" />
-        <h1 className="text-2xl font-bold text-foreground">
+    <div className="min-w-0 space-y-6" data-slot="earnings-estimator-page">
+      <div className="flex min-w-0 items-center gap-2">
+        <DollarSign className="size-5 shrink-0 text-brand" />
+        <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
           Estimativa de Ganhos Avançada
         </h1>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <EarningsEstimatorForm
           channelId={channelId}
           setChannelId={setChannelId}

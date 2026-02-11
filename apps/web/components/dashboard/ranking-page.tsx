@@ -121,21 +121,21 @@ export function RankingPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <Trophy className="size-6 text-brand" />
-          <h1 className="text-xl font-semibold text-foreground">Ranking de Canais</h1>
+        <div className="flex min-w-0 items-center gap-3">
+          <Trophy className="size-6 shrink-0 text-brand" />
+          <h1 className="truncate text-lg font-semibold text-foreground sm:text-xl">Ranking de Canais</h1>
         </div>
         
-        <p className="text-sm text-foreground-subtle">
+        <p className="text-xs text-foreground-subtle sm:text-sm">
           Explore os melhores canais do YouTube por categoria, crescimento e desempenho
         </p>
       </div>
 
       {/* Filtros: Global, Crescimento, Ordem (refetch imediato com parâmetros corretos) */}
-      <div className="flex flex-wrap items-center gap-2 mb-6">
+      <div className="mb-6 flex flex-wrap items-center gap-2">
         <Button
           variant={globalActive ? 'default' : 'outline'}
           size="sm"
@@ -188,11 +188,12 @@ export function RankingPage() {
 
         <button
           onClick={() => setShowFilters(!showFilters)}
-          className="ml-2 px-4 py-2 bg-surface border border-border rounded-lg text-sm font-medium text-foreground hover:bg-surface-overlay transition-colors flex items-center gap-2"
+          className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-overlay sm:ml-2 sm:px-4 sm:text-sm"
         >
-          <Filter className="size-4" />
-          Filtros Avançados
-          <ChevronDown className={`size-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
+          <Filter className="size-4 shrink-0" />
+          <span className="hidden sm:inline">Filtros Avançados</span>
+          <span className="sm:hidden">Filtros</span>
+          <ChevronDown className={`size-4 shrink-0 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
         </button>
       </div>
 

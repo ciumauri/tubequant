@@ -122,15 +122,15 @@ export function HybridDataConfigPage() {
   }
 
   return (
-    <div className="space-y-6" data-slot="hybrid-data-config-page">
-      <div className="flex items-center gap-2">
-        <Database className="size-5 text-brand" />
-        <h1 className="text-2xl font-bold text-foreground">
+    <div className="min-w-0 space-y-6" data-slot="hybrid-data-config-page">
+      <div className="flex min-w-0 items-center gap-2">
+        <Database className="size-5 shrink-0 text-brand" />
+        <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
           Configuração de Dados Híbridos
         </h1>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <SourceCard
           title="YouTube Data API"
           icon={<Globe className="size-4 text-foreground" />}
