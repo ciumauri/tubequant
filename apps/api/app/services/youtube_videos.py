@@ -1,0 +1,95 @@
+"""
+Busca vídeos recentes de um canal via YouTube Data API v3.
+Usado pelo worker scraper para popular videos e metrics_history.
+"""
+from datetime import datetime
+
+import httpx
+
+from app.core.config import settings
+from app.services.youtube_resolve import is_channel_id
+
+SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+
+
+def fetch_channel_videos(channel_id: str, max_results: int = 50) -> list[dict]:
+    """
+    Busca os vídeos mais recentes de um canal (ordenados por data de publicação).
+    Retorna lista de dicts com: id, title, published_at (datetime), thumbnail_url, view_count.
+    Requer YOUTUBE_API_KEY. Custa ~100 (search) + 1 por vídeo (videos.list) em quota.
+    """
+    if not is_channel_id(channel_id):
+        raise ValueError("channel_id inválido")
+
+    api_key = (settings.youtube_api_key or "").strip()
+    if not api_key:
+        raise RuntimeError("YOUTUBE_API_KEY não configurada")
+
+    # 1) search.list: vídeos do canal ordenados por data
+    search_params = {
+        "part": "id",
+        "channelId": channel_id,
+        "type": "video",
+        "order": "date",
+        "maxResults": min(max_results, 50),
+        "key": api_key,
+    }
+    with httpx.Client(timeout=20.0) as client:
+        search_resp = client.get(SEARCH_URL, params=search_params)
+    if search_resp.status_code != 200:
+        err = search_resp.json().get("error", {}) if search_resp.headers.get("content-type", "").startswith("application/json") else {}
+        msg = err.get("message", search_resp.text)
+        raise RuntimeError(f"YouTube search.list falhou: {msg}")
+
+    search_data = search_resp.json()
+    items = search_data.get("items") or []
+    video_ids = []
+    for it in items:
+        vid = (it.get("id") or {}).get("videoId")
+        if vid:
+            video_ids.append(vid)
+
+    if not video_ids:
+        return []
+
+    # 2) videos.list: snippet + statistics (em lotes de 50)
+    results = []
+    for i in range(0, len(video_ids), 50):
+        batch_ids = video_ids[i : i + 50]
+        vid_params = {
+            "part": "snippet,statistics",
+            "id": ",".join(batch_ids),
+            "key": api_key,
+        }
+        with httpx.Client(timeout=20.0) as client:
+            vid_resp = client.get(VIDEOS_URL, params=vid_params)
+        if vid_resp.status_code != 200:
+            continue
+        vid_data = vid_resp.json()
+        for v in vid_data.get("items") or []:
+            vid_id = v.get("id")
+            if not vid_id:
+                continue
+            snippet = v.get("snippet") or {}
+            stats = v.get("statistics") or {}
+            thumbnails = snippet.get("thumbnails") or {}
+            thumb = thumbnails.get("default") or thumbnails.get("medium") or thumbnails.get("high") or {}
+            published_str = (snippet.get("publishedAt") or "").strip()
+            try:
+                published_at = datetime.fromisoformat(published_str.replace("Z", "+00:00")) if published_str else None
+            except (ValueError, TypeError):
+                published_at = None
+            try:
+                view_count = int(stats.get("viewCount") or 0)
+            except (TypeError, ValueError):
+                view_count = 0
+            results.append({
+                "id": vid_id,
+                "title": (snippet.get("title") or "").strip() or None,
+                "published_at": published_at,
+                "thumbnail_url": (thumb.get("url") or "").strip() or None,
+                "view_count": view_count,
+            })
+
+    return results

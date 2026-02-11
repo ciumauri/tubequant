@@ -1,6 +1,12 @@
-version: '3.8'
-
 services:
+  # Redis (opcional: cache 24h de detalhes de canal para reduzir cota da YouTube API)
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: tubequant-redis
+  #   ports: ["6379:6379"]
+  #   networks: [tubequant-network]
+  # Na API, defina REDIS_URL=redis://redis:6379/0 para ativar o cache.
+
   postgres:
     image: postgres:15-alpine
     container_name: tubequant-db
@@ -20,21 +26,37 @@ services:
     networks:
       - tubequant-network
 
-  backend:
+  api:
     build:
-      context: ./apps/backend
+      context: ./apps/api
       dockerfile: Dockerfile
-    container_name: tubequant-backend
+    container_name: tubequant-api
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://frontend:3000}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
     ports:
-      - "${BACKEND_PORT:-8001}:8000"
+      - "${API_PORT:-8001}:8000"
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - ./apps/api:/app
+    command: >
+      sh -c "
+      # Verificar se já está no head, se não, fazer upgrade
+      if ! alembic current | grep -q 'head'; then
+        # Se falhar por conflito, limpar e tentar novamente
+        alembic upgrade head 2>/dev/null || (
+          psql $DATABASE_URL -c 'DELETE FROM alembic_version WHERE version_num IN (SELECT version_num FROM alembic_version GROUP BY version_num HAVING COUNT(*) > 1) LIMIT 1;' 2>/dev/null || true &&
+          alembic upgrade head
+        )
+      fi &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300
+      "
     networks:
       - tubequant-network
     healthcheck:
@@ -44,26 +66,90 @@ services:
       retries: 3
       start_period: 10s
 
-  frontend:
+  web:
     build:
       context: .
-      dockerfile: ./apps/frontend/Dockerfile
-    container_name: tubequant-frontend
+      dockerfile: ./apps/web/Dockerfile
+    container_name: tubequant-web
     environment:
       - NODE_ENV=production
       - NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL:-http://localhost:8001}
     ports:
-      - "${FRONTEND_PORT:-3001}:3000"
+      - "${WEB_PORT:-3001}:3000"
     depends_on:
-      - backend
+      - api
     networks:
       - tubequant-network
     healthcheck:
-      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:3000 || exit 1"]
+      test: ["CMD-SHELL", "sh -c 'wget --quiet --tries=1 --spider http://127.0.0.1:3000 2>/dev/null || curl -sf http://127.0.0.1:3000 > /dev/null || exit 1'"]
       interval: 30s
       timeout: 10s
-      retries: 3
-      start_period: 40s
+      retries: 5
+      start_period: 60s
+
+  # Workers: scraper (coleta vídeos + métricas) e analyzer (VPH + outliers).
+  # Usa a mesma imagem da API; monta o repo para acessar workers/ e apps/api.
+  # Requer DATABASE_URL e YOUTUBE_API_KEY no .env. Roda a cada 2h (scraper → analyzer).
+  workers:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-workers
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: >
+      sh -c "
+        echo 'Workers: aguardando 90s para API e DB estabilizarem...'
+        sleep 90
+        while true; do
+          echo '--- Scraper ---'
+          PYTHONPATH=/workspace/apps/api python workers/scrapers/run.py || true
+          echo '--- Analyzer ---'
+          PYTHONPATH=/workspace/apps/api python workers/analyzer/run.py || true
+          echo 'Próxima execução em 2h.'
+          sleep 7200
+        done
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+
+  # Job opcional: atualiza snapshots de canais uma vez por dia (2h da manhã, aproximadamente).
+  # Requer JOBS_TOKEN no .env. Para desativar: docker-compose up -d postgres api web (sem snapshots-job).
+  snapshots-job:
+    image: curlimages/curl:latest
+    container_name: tubequant-snapshots-job
+    env_file:
+      - .env
+    environment:
+      - API_URL=http://api:8000
+      - JOBS_TOKEN=${JOBS_TOKEN}
+    depends_on:
+      api:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Snapshots job: aguardando 60s para API estabilizar..."
+        sleep 60
+        while true; do
+          echo "Executando update-snapshots..."
+          curl -sf -X POST -H "X-Jobs-Token: $${JOBS_TOKEN}" "$${API_URL}/api/channels/jobs/update-snapshots" || true
+          echo "Próxima execução em 24h."
+          sleep 86400
+        done
+    networks:
+      - tubequant-network
+    restart: unless-stopped
 
 volumes:
   postgres_data:

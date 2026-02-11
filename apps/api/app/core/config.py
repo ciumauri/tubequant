@@ -1,0 +1,50 @@
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    app_name: str = "TubeQuant"
+    debug: bool = False
+
+    database_url: str = "postgresql://user:password@localhost:5432/tubequant"
+
+    # JWT
+    secret_key: str = "your-secret-key-change-in-production"
+    algorithm: str = "HS256"
+    access_token_expire_minutes: int = 1440  # 24h
+    refresh_token_expire_days: int = 30
+
+    # YouTube APIs (3 distintas):
+    # 1) Data API v3: canais, vídeos, playlists, busca — API key.
+    # 2) Analytics API: reports.query, métricas, dimensões — OAuth 2.0.
+    #    https://developers.google.com/youtube/analytics/reference
+    # 3) Reporting API: jobs de relatórios em massa, download — OAuth 2.0.
+    #    https://developers.google.com/youtube/reporting/v1/reference/rest
+    youtube_api_key: str = ""  # Data API v3 (quota: 10k units/day)
+
+    # Redis (Celery broker)
+    redis_url: str = "redis://localhost:6379/0"
+
+    # Google OAuth 2.0 (login com Google)
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
+
+    # CORS (frontend pode rodar em 3000 ou 3001)
+    cors_origins: str = "http://localhost:3000,http://localhost:3001"
+
+    # Token para endpoints de jobs agendados (cron, etc)
+    jobs_token: str = ""
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        if isinstance(self.cors_origins, str):
+            return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001"]
+
+    class Config:
+        env_file = ".env"
+        case_sensitive = False
+        extra = "ignore"
+
+
+settings = Settings()

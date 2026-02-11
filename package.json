@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "packageManager": "pnpm@10.8.1",
-  "workspaces": ["apps/*"],
+  "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "dev:frontend": "pnpm --filter frontend dev",
-    "dev:backend": "pnpm --filter backend dev",
+    "dev:web": "pnpm --filter web dev",
+    "dev:api": "pnpm --filter api dev",
     "dev": "pnpm --parallel --filter './apps/*' dev",
-    "build:frontend": "pnpm --filter frontend build",
-    "build:backend": "pnpm --filter backend build",
+    "build:web": "pnpm --filter web build",
+    "build:api": "pnpm --filter api build",
     "build": "pnpm --recursive build",
     "lint": "pnpm --recursive run lint",
     "type-check": "pnpm --recursive run type-check"

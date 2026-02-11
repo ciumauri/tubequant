@@ -1,0 +1,644 @@
+'use client'
+
+import type { ReactNode } from 'react'
+import { useState, useEffect } from 'react'
+import { useAuth } from '@/lib/contexts/auth-context'
+import {
+  User,
+  Bell,
+  Shield,
+  Palette,
+  Save,
+  Mail,
+  Smartphone,
+  Globe,
+  Clock,
+  X,
+  Loader2,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { toast } from '@/lib/utils/toast'
+import { changePassword as apiChangePassword, exportUserData, deleteAccount } from '@/lib/api/auth'
+
+const SETTINGS_STORAGE_KEY = 'tubequant_settings'
+
+interface StoredNotifications {
+  emailOutliers: boolean
+  emailWeekly: boolean
+  pushNewOutlier: boolean
+  pushChannelAlert: boolean
+  pushNicheUpdate: boolean
+}
+
+interface StoredPreferencias {
+  language: string
+  timezone: string
+  vphThreshold: string
+}
+
+const defaultNotifications: StoredNotifications = {
+  emailOutliers: true,
+  emailWeekly: true,
+  pushNewOutlier: false,
+  pushChannelAlert: true,
+  pushNicheUpdate: false,
+}
+
+const defaultPreferencias: StoredPreferencias = {
+  language: 'pt-BR',
+  timezone: 'America/Sao_Paulo',
+  vphThreshold: '3000',
+}
+
+function loadStoredNotifications(): StoredNotifications {
+  if (typeof window === 'undefined') return defaultNotifications
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!raw) return defaultNotifications
+    const data = JSON.parse(raw)
+    return { ...defaultNotifications, ...data?.notificacoes }
+  } catch {
+    return defaultNotifications
+  }
+}
+
+function loadStoredPreferencias(): StoredPreferencias {
+  if (typeof window === 'undefined') return defaultPreferencias
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!raw) return defaultPreferencias
+    const data = JSON.parse(raw)
+    return { ...defaultPreferencias, ...data?.preferencias }
+  } catch {
+    return defaultPreferencias
+  }
+}
+
+function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPreferencias) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ notificacoes, preferencias }))
+  } catch {
+    // ignore
+  }
+}
+
+type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca'
+
+const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
+  { id: 'perfil', label: 'Perfil', icon: User },
+  { id: 'notificacoes', label: 'Notificações', icon: Bell },
+  { id: 'preferencias', label: 'Preferências', icon: Palette },
+  { id: 'seguranca', label: 'Segurança', icon: Shield },
+]
+
+interface ToggleSwitchProps {
+  enabled: boolean
+  onToggle: () => void
+  label: string
+}
+
+function ToggleSwitch({ enabled, onToggle, label }: ToggleSwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
+      aria-label={label}
+      onClick={onToggle}
+      className={cn(
+        'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+        enabled ? 'bg-primary' : 'bg-surface-overlay'
+      )}
+    >
+      <span
+        className={cn(
+          'pointer-events-none inline-block size-4 rounded-full bg-primary-foreground shadow-lg transition-transform',
+          enabled ? 'translate-x-6' : 'translate-x-1'
+        )}
+      />
+    </button>
+  )
+}
+
+interface SettingsSectionProps {
+  title: string
+  description: string
+  children: ReactNode
+}
+
+function SettingsSection({ title, description, children }: SettingsSectionProps) {
+  return (
+    <div
+      data-slot="settings-section"
+      className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6"
+    >
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <p className="mt-0.5 text-xs text-foreground-subtle">{description}</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function getInitials(email: string | null): string {
+  if (!email) return '?'
+  const parts = email.split('@')[0] || ''
+  const words = parts.replace(/[^a-z0-9]/gi, ' ').split(/\s+/).filter(Boolean)
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase()
+  if (parts.length >= 2) return parts.slice(0, 2).toUpperCase()
+  return parts[0]?.toUpperCase() ?? '?'
+}
+
+function PerfilTab() {
+  const { user } = useAuth()
+  const displayEmail = user?.email ?? ''
+  const displayRole = user?.role ?? 'USER'
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSection title="Informações Pessoais" description="Seus dados do perfil">
+        <div className="flex items-center gap-4">
+          <div
+            data-slot="avatar"
+            className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground"
+          >
+            {getInitials(user?.email ?? null)}
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-semibold text-foreground">{displayEmail || '—'}</p>
+            <p className="text-xs text-foreground-subtle capitalize">{displayRole}</p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="email" className="text-xs font-medium text-foreground-subtle">
+              Email
+            </label>
+            <input
+              id="email"
+              type="email"
+              value={displayEmail}
+              readOnly
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring read-only:cursor-default read-only:opacity-80"
+            />
+          </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Plano Atual" description="Assinaturas em breve">
+        <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-bold text-foreground">Plano gratuito</span>
+            <span className="text-xs text-foreground-subtle">Assinaturas e planos pagos serão lançados em breve.</span>
+          </div>
+        </div>
+      </SettingsSection>
+    </div>
+  )
+}
+
+function NotificacoesTab() {
+  const [settings, setSettings] = useState<StoredNotifications>(defaultNotifications)
+
+  useEffect(() => {
+    setSettings(loadStoredNotifications())
+  }, [])
+
+  const persist = (next: Partial<StoredNotifications>) => {
+    const nextFull = { ...settings, ...next }
+    setSettings(nextFull)
+    saveSettings(nextFull, loadStoredPreferencias())
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSection title="Notificações por Email" description="Configure quais emails você deseja receber">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Mail className="size-4 text-foreground-subtle" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Alertas de Outliers</p>
+                <p className="text-xs text-foreground-subtle">Receba emails quando novos outliers forem detectados</p>
+              </div>
+            </div>
+            <ToggleSwitch enabled={settings.emailOutliers} onToggle={() => persist({ emailOutliers: !settings.emailOutliers })} label="Alertas de outliers por email" />
+          </div>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Mail className="size-4 text-foreground-subtle" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Relatório Semanal</p>
+                <p className="text-xs text-foreground-subtle">Resumo semanal dos nichos monitorados</p>
+              </div>
+            </div>
+            <ToggleSwitch enabled={settings.emailWeekly} onToggle={() => persist({ emailWeekly: !settings.emailWeekly })} label="Relatório semanal por email" />
+          </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Notificações Push" description="Notificações em tempo real no navegador">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Smartphone className="size-4 text-foreground-subtle" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Novo Outlier Detectado</p>
+                <p className="text-xs text-foreground-subtle">Notificação imediata ao detectar um outlier</p>
+              </div>
+            </div>
+            <ToggleSwitch enabled={settings.pushNewOutlier} onToggle={() => persist({ pushNewOutlier: !settings.pushNewOutlier })} label="Push de novo outlier" />
+          </div>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Smartphone className="size-4 text-foreground-subtle" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Alerta de Canal</p>
+                <p className="text-xs text-foreground-subtle">Quando um canal rastreado publicar novo vídeo</p>
+              </div>
+            </div>
+            <ToggleSwitch enabled={settings.pushChannelAlert} onToggle={() => persist({ pushChannelAlert: !settings.pushChannelAlert })} label="Push de alerta de canal" />
+          </div>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Smartphone className="size-4 text-foreground-subtle" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Atualização de Nicho</p>
+                <p className="text-xs text-foreground-subtle">Mudanças significativas nos nichos monitorados</p>
+              </div>
+            </div>
+            <ToggleSwitch enabled={settings.pushNicheUpdate} onToggle={() => persist({ pushNicheUpdate: !settings.pushNicheUpdate })} label="Push de atualização de nicho" />
+          </div>
+        </div>
+      </SettingsSection>
+    </div>
+  )
+}
+
+function PreferenciasTab() {
+  const [prefs, setPrefs] = useState<StoredPreferencias>(defaultPreferencias)
+  const [exportLoading, setExportLoading] = useState(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [deleteLoading, setDeleteLoading] = useState(false)
+  const { logout } = useAuth()
+
+  useEffect(() => {
+    setPrefs(loadStoredPreferencias())
+  }, [])
+
+  const persist = (next: Partial<StoredPreferencias>) => {
+    const nextFull = { ...prefs, ...next }
+    setPrefs(nextFull)
+    saveSettings(loadStoredNotifications(), nextFull)
+  }
+
+  const handleExport = async () => {
+    setExportLoading(true)
+    try {
+      const data = await exportUserData()
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `tubequant-export-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success('Dados exportados com sucesso')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao exportar dados')
+    } finally {
+      setExportLoading(false)
+    }
+  }
+
+  const handleDeleteAccount = async () => {
+    if (!deleteConfirm) {
+      toast.error('Marque a confirmação para excluir sua conta')
+      return
+    }
+    setDeleteLoading(true)
+    try {
+      await deleteAccount({ password: deletePassword || undefined, confirm: deleteConfirm })
+      toast.success('Conta excluída')
+      logout()
+      window.location.href = '/'
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao excluir conta')
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSection title="Localização" description="Idioma e fuso horário da aplicação">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="language" className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
+              <Globe className="size-3.5" />
+              Idioma
+            </label>
+            <select
+              id="language"
+              value={prefs.language}
+              onChange={(e) => persist({ language: e.target.value })}
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="pt-BR">Português (BR)</option>
+              <option value="en">English</option>
+              <option value="es">Español</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="timezone" className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
+              <Clock className="size-3.5" />
+              Fuso Horário
+            </label>
+            <select
+              id="timezone"
+              value={prefs.timezone}
+              onChange={(e) => persist({ timezone: e.target.value })}
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              <option value="America/Sao_Paulo">Brasília (GMT-3)</option>
+              <option value="America/New_York">Nova York (GMT-5)</option>
+              <option value="Europe/London">Londres (GMT+0)</option>
+            </select>
+          </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Detecção de Outliers" description="Configure os parâmetros de detecção (salvo localmente)">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="vph-threshold" className="text-xs font-medium text-foreground-subtle">
+              Limite mínimo de VPH para outlier
+            </label>
+            <input
+              id="vph-threshold"
+              type="number"
+              value={prefs.vphThreshold}
+              onChange={(e) => persist({ vphThreshold: e.target.value })}
+              className="max-w-[200px] rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+            <p className="text-[11px] text-foreground-subtle">
+              Vídeos com VPH acima deste valor serão classificados como outliers
+            </p>
+          </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Dados e Privacidade" description="Controle seus dados na plataforma">
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exportLoading}
+            className="w-fit rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {exportLoading ? (
+              <>
+                <Loader2 className="mr-2 inline size-4 animate-spin" />
+                Exportando…
+              </>
+            ) : (
+              'Exportar Meus Dados'
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeleteModalOpen(true)}
+            className="w-fit rounded-lg border border-destructive/30 px-4 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Excluir Minha Conta
+          </button>
+        </div>
+      </SettingsSection>
+
+      {deleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => !deleteLoading && setDeleteModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 id="delete-modal-title" className="text-lg font-semibold text-destructive">
+                Excluir conta
+              </h3>
+              <button
+                type="button"
+                onClick={() => !deleteLoading && setDeleteModalOpen(false)}
+                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
+                aria-label="Fechar"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-foreground-subtle">
+              Esta ação não pode ser desfeita. Todos os seus dados serão removidos.
+            </p>
+            <div className="mt-4 flex flex-col gap-3">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={deleteConfirm}
+                  onChange={(e) => setDeleteConfirm(e.target.checked)}
+                  className="rounded border-border"
+                />
+                <span className="text-sm text-foreground">Confirmo que desejo excluir minha conta</span>
+              </label>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="delete-password" className="text-xs font-medium text-foreground-subtle">
+                  Senha (se sua conta usa email/senha)
+                </label>
+                <input
+                  id="delete-password"
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Digite sua senha"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  disabled={deleteLoading}
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => !deleteLoading && setDeleteModalOpen(false)}
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={deleteLoading || !deleteConfirm}
+                className="rounded-lg bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+              >
+                {deleteLoading ? (
+                  <>
+                    <Loader2 className="mr-2 inline size-4 animate-spin" />
+                    Excluindo…
+                  </>
+                ) : (
+                  'Excluir conta'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SegurancaTab() {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmitPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!currentPassword.trim() || !newPassword.trim()) {
+      toast.error('Preencha a senha atual e a nova senha.')
+      return
+    }
+    setLoading(true)
+    try {
+      await apiChangePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+      })
+      toast.success('Senha alterada com sucesso.')
+      setCurrentPassword('')
+      setNewPassword('')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível alterar a senha.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSection title="Alterar Senha" description="Mantenha sua conta segura com uma senha forte">
+        <form onSubmit={handleSubmitPassword} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="current-password" className="text-xs font-medium text-foreground-subtle">
+              Senha Atual
+            </label>
+            <input
+              id="current-password"
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Digite sua senha atual"
+              className="max-w-sm rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="new-password" className="text-xs font-medium text-foreground-subtle">
+              Nova Senha
+            </label>
+            <input
+              id="new-password"
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Digite a nova senha"
+              className="max-w-sm rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-fit rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {loading ? 'Salvando…' : 'Atualizar Senha'}
+          </button>
+        </form>
+      </SettingsSection>
+
+      <SettingsSection title="Autenticação de Dois Fatores" description="Adicione uma camada extra de segurança">
+        <div className="flex items-center justify-between rounded-lg border border-border bg-surface/50 p-4">
+          <div className="flex items-center gap-3">
+            <Shield className="size-5 text-foreground-subtle" />
+            <div>
+              <p className="text-sm font-medium text-foreground">2FA via Aplicativo</p>
+              <p className="text-xs text-foreground-subtle">Em breve.</p>
+            </div>
+          </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Sessões Ativas" description="Gerencie os dispositivos conectados">
+        <div className="rounded-lg border border-border bg-surface/50 p-4">
+          <p className="text-sm text-foreground-subtle">Visualização e encerramento de sessões em breve.</p>
+        </div>
+      </SettingsSection>
+    </div>
+  )
+}
+
+export function Configuracoes() {
+  const [activeTab, setActiveTab] = useState<SettingsTab>('perfil')
+
+  return (
+    <div data-slot="configuracoes-page" className="flex flex-col gap-6">
+      <div
+        data-slot="settings-tabs"
+        className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface-raised p-1.5"
+      >
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(
+              'flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              activeTab === tab.id ? 'bg-accent text-foreground' : 'text-foreground-subtle hover:text-foreground'
+            )}
+          >
+            <tab.icon className="size-4" />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div data-slot="settings-content">
+        {activeTab === 'perfil' && <PerfilTab />}
+        {activeTab === 'notificacoes' && <NotificacoesTab />}
+        {activeTab === 'preferencias' && <PreferenciasTab />}
+        {activeTab === 'seguranca' && <SegurancaTab />}
+      </div>
+
+      {(activeTab === 'notificacoes' || activeTab === 'preferencias') && (
+        <div data-slot="settings-save" className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              saveSettings(loadStoredNotifications(), loadStoredPreferencias())
+              toast.success('Configurações salvas.')
+            }}
+            className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Save className="size-4" />
+            Salvar Alterações
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

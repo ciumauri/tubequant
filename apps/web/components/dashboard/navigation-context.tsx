@@ -1,0 +1,64 @@
+'use client'
+
+import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
+
+export type PageId = 'dashboard' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'hybrid-data-config' | 'ajuda' | 'configuracoes'
+
+/** pathname → PageId para título no header (todas as sub-rotas) */
+export const PATH_TO_PAGE: Record<string, PageId> = {
+  '/dashboard': 'dashboard',
+  '/dashboard/explorar-nichos': 'explorar-nichos',
+  '/dashboard/rastreador-canais': 'rastreador-canais',
+  '/dashboard/banco-titulos': 'banco-titulos',
+  '/dashboard/channel-discovery': 'channel-discovery',
+  '/dashboard/ranking': 'ranking',
+  '/dashboard/estatisticas': 'channel-stats',
+  '/dashboard/insights': 'insights',
+  '/dashboard/earnings-estimator': 'earnings-estimator',
+  '/dashboard/hybrid-data-config': 'hybrid-data-config',
+  '/dashboard/ajuda': 'ajuda',
+  '/dashboard/configuracoes': 'configuracoes',
+}
+
+export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
+  dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
+  'explorar-nichos': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
+  'rastreador-canais': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
+  'banco-titulos': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
+  'channel-discovery': { title: 'Descoberta de Canais', subtitle: 'Encontre canais performáticos globalmente' },
+  ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
+  'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },
+  insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
+  'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
+  'hybrid-data-config': { title: 'Configuração de Dados Híbridos', subtitle: 'Gerencie fontes de dados e configurações de scraping' },
+  ajuda: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
+  configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
+}
+
+interface NavigationContextValue {
+  currentPage: PageId
+  navigateTo: (page: PageId) => void
+}
+
+const NavigationContext = createContext<NavigationContextValue | null>(null)
+
+export function useNavigation() {
+  const ctx = useContext(NavigationContext)
+  if (!ctx) throw new Error('useNavigation must be used within NavigationProvider')
+  return ctx
+}
+
+interface NavigationProviderProps {
+  children: ReactNode
+}
+
+export function NavigationProvider({ children }: NavigationProviderProps) {
+  const [currentPage, setCurrentPage] = useState<PageId>('dashboard')
+  const navigateTo = useCallback((page: PageId) => setCurrentPage(page), [])
+
+  return (
+    <NavigationContext.Provider value={{ currentPage, navigateTo }}>
+      {children}
+    </NavigationContext.Provider>
+  )
+}

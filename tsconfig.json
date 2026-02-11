@@ -10,5 +10,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "files": [],
-  "references": [{ "path": "./apps/frontend" }]
+  "references": [{ "path": "./apps/web" }]
 }

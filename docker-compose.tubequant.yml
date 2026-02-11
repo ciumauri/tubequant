@@ -1,0 +1,145 @@
+# Docker Compose para produção - TubeQuant
+# Uso: docker compose -f docker-compose.tubequant.yml up -d --build
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: tubequant-db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tubequant_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tubequant_password}
+      POSTGRES_DB: ${POSTGRES_DB:-tubequant}
+    expose:
+      - "5432"
+    volumes:
+      - tubequant_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tubequant_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tubequant-network
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: tubequant-api
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
+      - DEBUG=${DEBUG:-false}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "${API_PORT:-8001}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "
+      if ! alembic current 2>/dev/null | grep -q 'head'; then
+        alembic upgrade head 2>/dev/null || (
+          psql $$DATABASE_URL -c 'DELETE FROM alembic_version WHERE version_num IN (SELECT version_num FROM alembic_version GROUP BY version_num HAVING COUNT(*) > 1) LIMIT 1;' 2>/dev/null || true &&
+          alembic upgrade head
+        )
+      fi &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300
+      "
+    networks:
+      - tubequant-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      dockerfile: ./apps/web/Dockerfile
+    container_name: tubequant-web
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL:-http://localhost:8001}
+    ports:
+      - "${WEB_PORT:-3001}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:3000 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  workers:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-workers
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: >
+      sh -c "
+        echo 'Workers: aguardando 90s para API e DB estabilizarem...'
+        sleep 90
+        while true; do
+          echo '--- Scraper ---'
+          PYTHONPATH=/workspace/apps/api python workers/scrapers/run.py || true
+          echo '--- Analyzer ---'
+          PYTHONPATH=/workspace/apps/api python workers/analyzer/run.py || true
+          echo 'Próxima execução em 2h.'
+          sleep 7200
+        done
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+
+  snapshots-job:
+    image: curlimages/curl:latest
+    container_name: tubequant-snapshots-job
+    restart: always
+    environment:
+      - API_URL=http://api:8000
+      - JOBS_TOKEN=${JOBS_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Snapshots job: aguardando 60s para API estabilizar..."
+        sleep 60
+        while true; do
+          echo "Executando update-snapshots..."
+          curl -sf -X POST -H "X-Jobs-Token: $${JOBS_TOKEN}" "$${API_URL}/api/channels/jobs/update-snapshots" || true
+          echo "Próxima execução em 24h."
+          sleep 86400
+        done
+    networks:
+      - tubequant-network
+
+volumes:
+  tubequant_postgres_data:
+    driver: local
+
+networks:
+  tubequant-network:
+    driver: bridge

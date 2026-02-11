@@ -1,4 +1,4 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-build prod prod-up prod-down prod-logs prod-build build clean logs shell-frontend shell-backend migrate makemigrations
+.PHONY: help dev dev-up dev-down dev-logs dev-build prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations
 
 # Variáveis
 COMPOSE_DEV = docker-compose -f docker-compose.yml -f docker-compose.dev.yml
@@ -26,16 +26,16 @@ help:
 	@echo "  make build        - Builda todas as imagens"
 	@echo "  make clean        - Remove containers, volumes e imagens"
 	@echo "  make logs         - Mostra logs de todos os serviços"
-	@echo "  make shell-frontend - Abre shell no container do frontend"
-	@echo "  make shell-backend  - Abre shell no container do backend"
+	@echo "  make shell-web - Abre shell no container do web"
+	@echo "  make shell-api - Abre shell no container do api"
 	@echo "  make migrate      - Executa migrações do banco de dados"
 	@echo "  make makemigrations NAME='nome' - Cria nova migração"
 
 # Desenvolvimento
 dev: dev-build dev-up
 	@echo "✅ Serviços iniciados em modo desenvolvimento"
-	@echo "Frontend: http://localhost:3001"
-	@echo "Backend: http://localhost:8001"
+	@echo "Web: http://localhost:3001"
+	@echo "API: http://localhost:8001"
 
 dev-up:
 	$(COMPOSE_DEV) up -d
@@ -56,8 +56,8 @@ dev-build:
 # Produção
 prod: prod-build prod-up
 	@echo "✅ Serviços iniciados em modo produção"
-	@echo "Frontend: http://localhost:3001"
-	@echo "Backend: http://localhost:8001"
+	@echo "Web: http://localhost:3001"
+	@echo "API: http://localhost:8001"
 
 prod-up:
 	$(COMPOSE_PROD) up -d
@@ -89,21 +89,21 @@ clean:
 logs:
 	$(COMPOSE_PROD) logs -f
 
-shell-frontend:
-	$(COMPOSE_PROD) exec frontend sh
+shell-web:
+	$(COMPOSE_PROD) exec web sh
 
-shell-backend:
-	$(COMPOSE_PROD) exec backend sh
+shell-api:
+	$(COMPOSE_PROD) exec api sh
 
 migrate:
-	$(COMPOSE_PROD) exec backend alembic upgrade head
+	$(COMPOSE_PROD) exec api alembic upgrade head
 
 makemigrations:
 	@if [ -z "$(NAME)" ]; then \
 		echo "❌ Use: make makemigrations NAME='nome da migração'"; \
 		exit 1; \
 	fi
-	$(COMPOSE_PROD) exec backend alembic revision --autogenerate -m "$(NAME)"
+	$(COMPOSE_PROD) exec api alembic revision --autogenerate -m "$(NAME)"
 	@echo "✅ Migração criada: $(NAME)"
 
 # Padrão

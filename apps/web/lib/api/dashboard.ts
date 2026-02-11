@@ -1,0 +1,278 @@
+/**
+ * API do dashboard — resumo e outliers.
+ */
+import { getApiBaseUrl } from './config';
+import { getStoredToken } from './auth';
+
+export interface DashboardSummary {
+  total_videos: number;
+  avg_vph: number | null;
+  total_outliers: number;
+  total_channels: number;
+}
+
+export interface OutlierVideoItem {
+  id: string;
+  title: string | null;
+  channel_id: string;
+  channel_title: string | null;
+  last_vph: number | null;
+  total_views: number | null;
+  thumbnail_url: string | null;
+  published_at: string | null;
+}
+
+export interface OutlierTitleItem {
+  id: string;
+  title: string;
+  channel_title: string | null;
+  last_vph: number | null;
+  total_views: number | null;
+  published_at: string | null;
+  is_short: boolean;
+}
+
+// Interface de filtros avançados
+export interface OutlierFilters {
+  channel_id?: string;
+  min_vph?: number;
+  max_vph?: number;
+  is_short?: boolean;
+  date_from?: string;
+  date_to?: string;
+  search?: string;
+  sort_by?: 'last_vph' | 'total_views' | 'published_at' | 'title';
+  sort_order?: 'asc' | 'desc';
+  limit?: number;
+}
+
+function getAuthHeaders(): HeadersInit {
+  const token = getStoredToken();
+  const headers: HeadersInit = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
+function buildQueryString(filters: OutlierFilters): string {
+  const params = new URLSearchParams();
+  if (filters.channel_id) params.append('channel_id', filters.channel_id);
+  if (filters.min_vph !== undefined) params.append('min_vph', filters.min_vph.toString());
+  if (filters.max_vph !== undefined) params.append('max_vph', filters.max_vph.toString());
+  if (filters.is_short !== undefined) params.append('is_short', filters.is_short.toString());
+  if (filters.date_from) params.append('date_from', filters.date_from);
+  if (filters.date_to) params.append('date_to', filters.date_to);
+  if (filters.search) params.append('search', filters.search);
+  if (filters.sort_by) params.append('sort_by', filters.sort_by);
+  if (filters.sort_order) params.append('sort_order', filters.sort_order);
+  if (filters.limit) params.append('limit', filters.limit.toString());
+  return params.toString();
+}
+
+export async function getDashboardSummary(): Promise<DashboardSummary> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/summary`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar resumo');
+  }
+  return res.json();
+}
+
+export interface RefreshResult {
+  channels_processed: number
+  videos_updated: number
+  metrics_added: number
+  outliers_set: number
+  errors: string[]
+}
+
+export async function refreshDashboard(): Promise<RefreshResult> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/refresh`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao atualizar dados')
+  }
+  return res.json()
+}
+
+export async function getOutliers(filters: OutlierFilters = {}): Promise<OutlierVideoItem[]> {
+  const queryString = buildQueryString(filters);
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers${queryString ? `?${queryString}` : ''}`;
+  const res = await fetch(url, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar outliers');
+  }
+  return res.json();
+}
+
+export async function getOutlierTitles(filters: OutlierFilters = {}): Promise<OutlierTitleItem[]> {
+  const queryString = buildQueryString(filters);
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers/titles${queryString ? `?${queryString}` : ''}`;
+  const res = await fetch(url, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar títulos');
+  }
+  return res.json();
+}
+
+/**
+ * Exporta outliers para CSV com os filtros aplicados.
+ * Inicia download automático do arquivo.
+ */
+export async function exportOutliersToCSV(filters: OutlierFilters = {}): Promise<void> {
+  const queryString = buildQueryString({ ...filters, limit: 2000 });
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers/export/csv${queryString ? `?${queryString}` : ''}`;
+  
+  const res = await fetch(url, {
+    headers: getAuthHeaders(),
+  });
+  
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao exportar CSV');
+  }
+  
+  // Pega o nome do arquivo do header ou usa um padrão
+  const disposition = res.headers.get('Content-Disposition');
+  const filenameMatch = disposition?.match(/filename="?([^"]+)"?/);
+  const filename = filenameMatch?.[1] || 'outliers.csv';
+  
+  // Cria blob e inicia download
+  const blob = await res.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(downloadUrl);
+}
+
+/**
+ * Exporta títulos de outliers para CSV com os filtros aplicados.
+ * Inicia download automático do arquivo.
+ */
+export async function exportOutlierTitlesToCSV(filters: OutlierFilters = {}): Promise<void> {
+  const queryString = buildQueryString({ ...filters, limit: 2000 });
+  const url = `${getApiBaseUrl()}/api/dashboard/outliers/titles/export/csv${queryString ? `?${queryString}` : ''}`;
+  
+  const res = await fetch(url, {
+    headers: getAuthHeaders(),
+  });
+  
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao exportar CSV');
+  }
+  
+  const disposition = res.headers.get('Content-Disposition');
+  const filenameMatch = disposition?.match(/filename="?([^"]+)"?/);
+  const filename = filenameMatch?.[1] || 'titulos_outliers.csv';
+  
+  const blob = await res.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(downloadUrl);
+}
+
+export interface InsightsData {
+  total_channels: number;
+  total_videos: number;
+  total_outliers: number;
+  avg_vph: number;
+  top_performing_channel: {
+    id: string;
+    title: string | null;
+    avg_vph: number;
+  } | null;
+  fastest_growing_channel: {
+    id: string;
+    title: string | null;
+    views_gained_7d: number;
+    subs_gained_7d: number;
+  } | null;
+  content_distribution: {
+    shorts: number;
+    longs: number;
+    shorts_percentage: number;
+  };
+  category_breakdown: Array<{
+    category: string;
+    avg_vph: number;
+    total_channels: number;
+    total_videos: number;
+  }>;
+  performance_trends: {
+    improving: number;
+    stable: number;
+    declining: number;
+  };
+}
+
+export async function getInsights(): Promise<InsightsData> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/insights`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar insights');
+  }
+  return res.json();
+}
+
+export interface TimelineData {
+  date: string;
+  total_views: number;
+  total_subscribers: number;
+}
+
+export async function getGrowthTimeline(days: number = 30): Promise<TimelineData[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/timeline?days=${days}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar timeline');
+  }
+  return res.json();
+}
+
+export interface ChannelComparisonData {
+  id: string;
+  title: string | null;
+  thumbnail_url: string | null;
+  total_videos: number;
+  total_views: number;
+  avg_vph: number;
+  outliers_count: number;
+  views_gained_7d: number;
+  subs_gained_7d: number;
+  last_updated: string | null;
+}
+
+export async function getChannelComparison(): Promise<ChannelComparisonData[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/channel-comparison`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar comparação');
+  }
+  return res.json();
+}
