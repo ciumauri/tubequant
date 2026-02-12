@@ -41,47 +41,39 @@ def test_estimate_earnings_none():
 
 
 def test_estimate_earnings_default_category():
-    """Testa estimativa com categoria padrão (view_count = total lifetime, dividido por 60 meses)."""
-    result = estimate_earnings(120000)  # 120k views total → 120k/60 = 2k views/mês
+    """Testa estimativa com categoria padrão; CPM em BRL, convertido para USD (÷5)."""
+    result = estimate_earnings(120000)  # 120k/60 = 2k views/mês, CPM 1-4 BRL → (2, 8) BRL → (0.4, 1.6) USD
     assert result is not None
     min_usd, max_usd = result
-    # 120k / 60 meses = 2k views/mês, CPM padrão: 1.0 - 4.0
-    # Esperado: (2k / 1000) * 1.0 = 2 USD min, (2k / 1000) * 4.0 = 8 USD max
-    assert min_usd == 2.0
-    assert max_usd == 8.0
+    assert min_usd == 0.4
+    assert max_usd == 1.6
 
 
 def test_estimate_earnings_with_monthly_views():
-    """Testa estimativa usando monthly_views explícito."""
-    result = estimate_earnings(120000, monthly_views=20000)
+    """Testa estimativa usando monthly_views; CPM em BRL, convertido para USD (÷5)."""
+    result = estimate_earnings(120000, monthly_views=20000)  # (20, 80) BRL → (4, 16) USD
     assert result is not None
     min_usd, max_usd = result
-    # 20k views/mês, CPM padrão: 1.0 - 4.0
-    # Esperado: (20k / 1000) * 1.0 = 20 USD min, (20k / 1000) * 4.0 = 80 USD max
-    assert min_usd == 20.0
-    assert max_usd == 80.0
-
-
-def test_estimate_earnings_financas_category():
-    """Testa estimativa com categoria finanças (CPM mais alto)."""
-    result = estimate_earnings(120000, category="finanças")  # 120k/60 = 2k views/mês
-    assert result is not None
-    min_usd, max_usd = result
-    # 2k views/mês, CPM finanças: 3.0 - 8.0
-    # Esperado: (2k / 1000) * 3.0 = 6 USD min, (2k / 1000) * 8.0 = 16 USD max
-    assert min_usd == 6.0
+    assert min_usd == 4.0
     assert max_usd == 16.0
 
 
-def test_estimate_earnings_gaming_category():
-    """Testa estimativa com categoria gaming (CPM mais baixo)."""
-    result = estimate_earnings(120000, category="gaming")  # 120k/60 = 2k views/mês
+def test_estimate_earnings_financas_category():
+    """Testa estimativa com categoria finanças; CPM em BRL, convertido para USD (÷5)."""
+    result = estimate_earnings(120000, category="finanças")  # (6, 16) BRL → (1.2, 3.2) USD
     assert result is not None
     min_usd, max_usd = result
-    # 2k views/mês, CPM gaming: 1.0 - 3.0
-    # Esperado: (2k / 1000) * 1.0 = 2 USD min, (2k / 1000) * 3.0 = 6 USD max
-    assert min_usd == 2.0
-    assert max_usd == 6.0
+    assert min_usd == 1.2
+    assert max_usd == 3.2
+
+
+def test_estimate_earnings_gaming_category():
+    """Testa estimativa com categoria gaming; CPM em BRL, convertido para USD (÷5)."""
+    result = estimate_earnings(120000, category="gaming")  # (2, 6) BRL → (0.4, 1.2) USD
+    assert result is not None
+    min_usd, max_usd = result
+    assert min_usd == 0.4
+    assert max_usd == 1.2
 
 
 def test_estimate_earnings_monthly_views_zero():

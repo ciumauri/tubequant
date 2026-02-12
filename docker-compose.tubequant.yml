@@ -40,6 +40,7 @@ services:
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001}
       - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - USD_BRL_EXCHANGE_RATE=${USD_BRL_EXCHANGE_RATE:-5.0}
       - PYTHONUNBUFFERED=1
     expose:
       - "8000"

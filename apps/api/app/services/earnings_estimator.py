@@ -1,8 +1,10 @@
 """
 Estimativa de ganhos por views (CPM médio por nicho).
-Valores em USD, baseados em médias de mercado (Brasil/mundo).
+CPM em reais (Brasil); resultado convertido para USD dividindo pela cotação USD_BRL.
 """
 from typing import Tuple
+
+from app.core.config import settings
 
 # CPM médio em USD (por 1000 views) por categoria/nicho.
 # Intervalo (min, max) para dar faixa de ganhos estimados.
@@ -60,6 +62,12 @@ def estimate_earnings(
         return None
     key = normalize_category(category)
     cpm_min, cpm_max = CPM_BY_CATEGORY.get(key, CPM_BY_CATEGORY["default"])
-    min_usd = (views_30d / 1000.0) * cpm_min
-    max_usd = (views_30d / 1000.0) * cpm_max
+    # CPM em reais (BRL); converter para USD dividindo pela cotação (ex.: 5.5 BRL/USD)
+    min_val = (views_30d / 1000.0) * cpm_min
+    max_val = (views_30d / 1000.0) * cpm_max
+    rate = getattr(settings, "usd_brl_exchange_rate", None) or 5.0
+    if rate <= 0:
+        rate = 5.0
+    min_usd = min_val / rate
+    max_usd = max_val / rate
     return (round(min_usd, 2), round(max_usd, 2))

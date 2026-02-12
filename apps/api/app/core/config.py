@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # Token para endpoints de jobs agendados (cron, etc)
     jobs_token: str = ""
 
+    # Cotação BRL/USD para converter ganhos estimados (em reais) para dólar. Ex.: 5.5 = 1 USD = 5.5 BRL.
+    # Ganhos são calculados em BRL e divididos por este valor para exibir em USD. Padrão 5.0 se não definido.
+    usd_brl_exchange_rate: float = 5.0
+
     # Quando a API está atrás de um proxy com prefixo (ex: nginx /api), defina ex: root_path="/api"
     # para /docs e /redoc carregarem o openapi.json no caminho correto
     root_path: str = ""
