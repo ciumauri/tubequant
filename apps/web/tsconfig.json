@@ -1,4 +1,5 @@
 {
+  // TypeScript configuration for Next.js project
   "compilerOptions": {
     "target": "ES2020",
     "lib": [

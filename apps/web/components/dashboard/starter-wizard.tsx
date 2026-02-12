@@ -149,7 +149,7 @@ export function StarterWizard() {
       setCurrentStep(4)
       
       toast.success('Recomendações geradas!', {
-        description: `Encontramos ${response.recommended_niches.length} nichos perfeitos para você.`,
+        description: `Encontramos ${response.niches.length} nichos perfeitos para você.`,
       })
     } catch (error) {
       toast.error('Erro ao gerar recomendações', {
@@ -262,24 +262,28 @@ export function StarterWizard() {
             {recommendations && (
               <>
                 <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
-                  <h3 className="font-semibold text-lg mb-2">{recommendations.reasoning}</h3>
-                  <p className="text-muted-foreground">{recommendations.estimated_timeline}</p>
+                  <h3 className="font-semibold text-lg mb-2">
+                    {recommendations.total_results} nichos encontrados para você!
+                  </h3>
+                  <p className="text-muted-foreground">
+                    Baseado nos seus filtros: {Object.values(recommendations.filters_applied).filter(Boolean).join(', ')}
+                  </p>
                 </div>
 
                 <div className="grid gap-4">
                   <h4 className="font-medium">Nichos Recomendados</h4>
-                  {recommendations.recommended_niches.slice(0, 3).map((niche) => (
+                  {recommendations.niches.slice(0, 3).map((niche) => (
                     <Card key={niche.id} className="p-4">
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
                           <h5 className="font-medium">{niche.name}</h5>
-                          {niche.latest_score && (
+                          {niche.score && (
                             <div className="flex items-center gap-2 mt-2">
                               <Badge variant="secondary">
-                                Score: {niche.latest_score.score.toFixed(1)}
+                                Score: {niche.score.toFixed(1)}
                               </Badge>
                               <Badge variant="outline">
-                                Crescimento: {niche.latest_score.growth_score.toFixed(1)}
+                                Crescimento: {niche.growth_score?.toFixed(1) || 'N/A'}
                               </Badge>
                             </div>
                           )}
@@ -290,17 +294,31 @@ export function StarterWizard() {
                   ))}
                 </div>
 
-                <div className="grid gap-4">
-                  <h4 className="font-medium">Próximos Passos</h4>
-                  <div className="space-y-2">
-                    {recommendations.next_steps.map((step, index) => (
-                      <div key={index} className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-green-500" />
-                        <span className="text-sm">{step}</span>
-                      </div>
+                {recommendations.subniches.length > 0 && (
+                  <div className="grid gap-4">
+                    <h4 className="font-medium">Subnichos Recomendados</h4>
+                    {recommendations.subniches.slice(0, 3).map((subniche) => (
+                      <Card key={subniche.id} className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <h5 className="font-medium">{subniche.name}</h5>
+                            {subniche.score && (
+                              <div className="flex items-center gap-2 mt-2">
+                                <Badge variant="secondary">
+                                  Score: {subniche.score.toFixed(1)}
+                                </Badge>
+                                <Badge variant="outline">
+                                  Crescimento: {subniche.growth_score?.toFixed(1) || 'N/A'}
+                                </Badge>
+                              </div>
+                            )}
+                          </div>
+                          <TrendingUp className="h-5 w-5 text-green-500" />
+                        </div>
+                      </Card>
                     ))}
                   </div>
-                </div>
+                )}
               </>
             )}
           </div>

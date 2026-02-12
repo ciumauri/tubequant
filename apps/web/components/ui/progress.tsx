@@ -1,5 +1,8 @@
 "use client"
 
+/**
+ * Progress component - displays a progress bar
+ */
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
