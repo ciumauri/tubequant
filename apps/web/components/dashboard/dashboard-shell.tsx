@@ -25,6 +25,9 @@ import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
 import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
 import { HybridDataConfigPage } from '@/components/dashboard/hybrid-data-config-page'
 import { AjudaPage } from '@/components/dashboard/ajuda-page'
+import { StarterWizard } from '@/components/dashboard/starter-wizard'
+import { NicheExplorer } from '@/components/dashboard/niche-explorer'
+import { ContentPlans } from '@/components/dashboard/content-plans'
 
 function PageContent() {
   const { currentPage } = useNavigation()
@@ -66,9 +69,14 @@ function PageContent() {
             </button>
           </div>
           <SummaryCards refreshTrigger={refreshTrigger} />
-          <OutlierTable refreshTrigger={refreshTrigger} />
         </div>
       )
+    case 'starter-wizard':
+      return <StarterWizard />
+    case 'niches':
+      return <NicheExplorer />
+    case 'content-plans':
+      return <ContentPlans />
     case 'explorar-nichos':
       return <ExplorarNichos />
     case 'rastreador-canais':

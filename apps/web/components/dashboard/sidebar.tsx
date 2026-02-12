@@ -17,6 +17,7 @@ import {
   DollarSign,
   Database,
   HelpCircle,
+  Target,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -26,6 +27,9 @@ import type { PageId } from './navigation-context'
 
 const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] = [
   { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' },
+  { label: 'Starter AI', icon: Zap, page: 'starter-wizard' },
+  { label: 'Explorador de Nichos', icon: Compass, page: 'niches' },
+  { label: 'Planos de Conteúdo', icon: Target, page: 'content-plans' },
   { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' },
   { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' },
   { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' },
