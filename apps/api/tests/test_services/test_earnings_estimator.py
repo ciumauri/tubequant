@@ -41,15 +41,14 @@ def test_estimate_earnings_none():
 
 
 def test_estimate_earnings_default_category():
-    """Testa estimativa com categoria padrão."""
-    result = estimate_earnings(120000)  # 120k views total
+    """Testa estimativa com categoria padrão (view_count = total lifetime, dividido por 60 meses)."""
+    result = estimate_earnings(120000)  # 120k views total → 120k/60 = 2k views/mês
     assert result is not None
     min_usd, max_usd = result
-    # 120k / 12 meses = 10k views/mês
-    # CPM padrão: 1.0 - 4.0
-    # Esperado: (10k / 1000) * 1.0 = 10 USD min, (10k / 1000) * 4.0 = 40 USD max
-    assert min_usd == 10.0
-    assert max_usd == 40.0
+    # 120k / 60 meses = 2k views/mês, CPM padrão: 1.0 - 4.0
+    # Esperado: (2k / 1000) * 1.0 = 2 USD min, (2k / 1000) * 4.0 = 8 USD max
+    assert min_usd == 2.0
+    assert max_usd == 8.0
 
 
 def test_estimate_earnings_with_monthly_views():
@@ -65,24 +64,24 @@ def test_estimate_earnings_with_monthly_views():
 
 def test_estimate_earnings_financas_category():
     """Testa estimativa com categoria finanças (CPM mais alto)."""
-    result = estimate_earnings(120000, category="finanças")
+    result = estimate_earnings(120000, category="finanças")  # 120k/60 = 2k views/mês
     assert result is not None
     min_usd, max_usd = result
-    # 10k views/mês, CPM finanças: 3.0 - 8.0
-    # Esperado: (10k / 1000) * 3.0 = 30 USD min, (10k / 1000) * 8.0 = 80 USD max
-    assert min_usd == 30.0
-    assert max_usd == 80.0
+    # 2k views/mês, CPM finanças: 3.0 - 8.0
+    # Esperado: (2k / 1000) * 3.0 = 6 USD min, (2k / 1000) * 8.0 = 16 USD max
+    assert min_usd == 6.0
+    assert max_usd == 16.0
 
 
 def test_estimate_earnings_gaming_category():
     """Testa estimativa com categoria gaming (CPM mais baixo)."""
-    result = estimate_earnings(120000, category="gaming")
+    result = estimate_earnings(120000, category="gaming")  # 120k/60 = 2k views/mês
     assert result is not None
     min_usd, max_usd = result
-    # 10k views/mês, CPM gaming: 1.0 - 3.0
-    # Esperado: (10k / 1000) * 1.0 = 10 USD min, (10k / 1000) * 3.0 = 30 USD max
-    assert min_usd == 10.0
-    assert max_usd == 30.0
+    # 2k views/mês, CPM gaming: 1.0 - 3.0
+    # Esperado: (2k / 1000) * 1.0 = 2 USD min, (2k / 1000) * 3.0 = 6 USD max
+    assert min_usd == 2.0
+    assert max_usd == 6.0
 
 
 def test_estimate_earnings_monthly_views_zero():
@@ -93,12 +92,10 @@ def test_estimate_earnings_monthly_views_zero():
 
 def test_estimate_earnings_rounding():
     """Testa que valores são arredondados para 2 casas decimais."""
-    result = estimate_earnings(33333)  # 33333 / 12 = 2777.75 views/mês
+    result = estimate_earnings(33333)  # 33333 / 60 = 555 views/mês
     assert result is not None
     min_usd, max_usd = result
-    # Verifica que são floats com 2 casas decimais
     assert isinstance(min_usd, float)
     assert isinstance(max_usd, float)
-    # Verifica arredondamento (não deve ter mais de 2 casas)
     assert len(str(min_usd).split('.')[-1]) <= 2
     assert len(str(max_usd).split('.')[-1]) <= 2

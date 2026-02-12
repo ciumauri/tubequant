@@ -29,7 +29,12 @@ def _channel_to_response(
     growth = service.get_growth_7d(channel.id)
     if growth:
         views_7d, subs_7d = growth
-    earnings = estimate_earnings(channel.view_count)
+    # Estimativa mensal: preferir views dos últimos 7d extrapoladas; senão média conservadora (total/60 meses)
+    if views_7d is not None and views_7d > 0:
+        monthly_views = int(views_7d * 30 / 7)
+        earnings = estimate_earnings(1, monthly_views=monthly_views, category=category)
+    else:
+        earnings = estimate_earnings(channel.view_count, category=category)
     min_usd = earnings[0] if earnings else None
     max_usd = earnings[1] if earnings else None
     return ChannelResponse(

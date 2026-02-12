@@ -40,18 +40,23 @@ def estimate_earnings(
 ) -> tuple[float, float] | None:
     """
     Estima ganho mensal em USD (min, max) a partir de views.
-    Se monthly_views for passado, usa esse valor; senão estima como view_count/12.
-    Retorna (min_usd, max_usd) ou None se view_count for None/0.
+    - Se monthly_views for passado, usa esse valor (recomendado: views reais do mês ou extrapoladas de 7d).
+    - Senão, usa view_count como total acumulado do canal e divide por MESES_LIFETIME (ex.: 60)
+      para obter uma média mensal conservadora. Não usar view_count/12: view_count é total
+      histórico, não "views do último ano", o que inflaria a estimativa.
+    Retorna (min_usd, max_usd) ou None se não houver views.
     """
-    if view_count is None or view_count <= 0:
-        return None
     if monthly_views is not None:
         if monthly_views <= 0:
             return None
         views_30d = monthly_views
+    elif view_count is not None and view_count > 0:
+        # Total de views do canal (lifetime). Assumir ~5 anos para média mensal conservadora.
+        MESES_LIFETIME = 60
+        views_30d = view_count // MESES_LIFETIME
+        if views_30d <= 0:
+            return None
     else:
-        views_30d = view_count // 12  # aproximação: total/12 meses
-    if views_30d <= 0:
         return None
     key = normalize_category(category)
     cpm_min, cpm_max = CPM_BY_CATEGORY.get(key, CPM_BY_CATEGORY["default"])
