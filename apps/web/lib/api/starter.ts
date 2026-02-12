@@ -188,11 +188,15 @@ export async function getVideoFormatsBySubnicheId(
 export async function getRecommendations(
   request: RecommendationRequest
 ): Promise<RecommendationResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/starter/recommendations`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request)
-  })
+  const searchParams = new URLSearchParams()
+  
+  if (request.goal) searchParams.set('goal', request.goal)
+  if (request.time_available) searchParams.set('time_available', request.time_available)
+  if (request.country) searchParams.set('country', request.country)
+  if (request.language) searchParams.set('language', request.language)
+  if (request.experience_level) searchParams.set('experience_level', request.experience_level)
+
+  const response = await fetch(`${API_BASE_URL}/api/starter/recommendations?${searchParams.toString()}`)
   if (!response.ok) throw new Error('Failed to get recommendations')
   return response.json()
 }
