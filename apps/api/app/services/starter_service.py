@@ -1,0 +1,480 @@
+"""Serviço principal do Starter AI - recomendações e scoring."""
+import json
+import logging
+from datetime import datetime, timezone, timedelta
+from typing import List, Dict, Optional, Tuple
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.repositories.niche_repository import (
+    NicheRepository, SubnicheRepository, NicheScoreRepository,
+    SubnicheScoreRepository, VideoFormatRepository,
+    ContentPlanRepository, UserProgressRepository
+)
+from app.repositories.channel_repository import ChannelRepository
+from app.repositories.video_repository import VideoRepository
+from app.schemas.starter import (
+    NicheWithScore, SubnicheWithScore, ContentPlanGenerationRequest,
+    ContentPlanGenerationResponse, ContentPlan, UserProgress
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ScoringEngine:
+    """Motor de cálculo de scores de oportunidade para nichos e subnichos."""
+    
+    def __init__(self, db: Session):
+        self.db = db
+        self.channel_repo = ChannelRepository(db)
+        self.video_repo = VideoRepository(db)
+        self.niche_repo = NicheRepository(db)
+        self.subniche_repo = SubnicheRepository(db)
+        self.niche_score_repo = NicheScoreRepository(db)
+        self.subniche_score_repo = SubnicheScoreRepository(db)
+
+    def calculate_niche_score(self, niche_id: int) -> float:
+        """
+        Calcula score de oportunidade para um nicho.
+        
+        Fórmula: OpportunityScore = (GrowthScore * 0.35) + (OutlierRateScore * 0.25) + 
+                   (MonetizationScore * 0.25) + (LowCompetitionScore * 0.15)
+        """
+        growth_score = self._calculate_growth_score(niche_id)
+        outlier_score = self._calculate_outlier_score(niche_id)
+        monetization_score = self._calculate_monetization_score(niche_id)
+        competition_score = self._calculate_competition_score(niche_id)
+        
+        # Inverter competition score (menor competição = maior score)
+        competition_score_normalized = 100 - competition_score
+        
+        final_score = (
+            growth_score * 0.35 +
+            outlier_score * 0.25 +
+            monetization_score * 0.25 +
+            competition_score_normalized * 0.15
+        )
+        
+        return min(100, max(0, final_score))
+
+    def _calculate_growth_score(self, niche_id: int) -> float:
+        """Score baseado no crescimento médio dos canais do nicho."""
+        # TODO: Implementar lógica real usando snapshots
+        # Por enquanto, retorna um valor mock baseado em dados existentes
+        return 65.0
+
+    def _calculate_outlier_score(self, niche_id: int) -> float:
+        """Score baseado na taxa de vídeos outliers no nicho."""
+        # TODO: Implementar lógica real
+        return 45.0
+
+    def _calculate_monetization_score(self, niche_id: int) -> float:
+        """Score baseado no potencial de monetização (CPM * views)."""
+        # TODO: Implementar lógica real usando CPM configs
+        return 70.0
+
+    def _calculate_competition_score(self, niche_id: int) -> float:
+        """Score de competição (0-100, onde 100 é alta competição)."""
+        # TODO: Implementar lógica real
+        return 40.0
+
+    def calculate_subniche_score(self, subniche_id: int) -> float:
+        """Calcula score de oportunidade para um subnicho."""
+        # Similar ao niche score mas mais específico
+        growth_score = self._calculate_subniche_growth_score(subniche_id)
+        outlier_score = self._calculate_subniche_outlier_score(subniche_id)
+        monetization_score = self._calculate_subniche_monetization_score(subniche_id)
+        competition_score = self._calculate_subniche_competition_score(subniche_id)
+        
+        competition_score_normalized = 100 - competition_score
+        
+        final_score = (
+            growth_score * 0.35 +
+            outlier_score * 0.25 +
+            monetization_score * 0.25 +
+            competition_score_normalized * 0.15
+        )
+        
+        return min(100, max(0, final_score))
+
+    def _calculate_subniche_growth_score(self, subniche_id: int) -> float:
+        return 60.0
+
+    def _calculate_subniche_outlier_score(self, subniche_id: int) -> float:
+        return 50.0
+
+    def _calculate_subniche_monetization_score(self, subniche_id: int) -> float:
+        return 75.0
+
+    def _calculate_subniche_competition_score(self, subniche_id: int) -> float:
+        return 35.0
+
+
+class StarterService:
+    """Serviço principal do Starter AI."""
+    
+    def __init__(self, db: Session):
+        self.db = db
+        self.scoring_engine = ScoringEngine(db)
+        self.niche_repo = NicheRepository(db)
+        self.subniche_repo = SubnicheRepository(db)
+        self.niche_score_repo = NicheScoreRepository(db)
+        self.subniche_score_repo = SubnicheScoreRepository(db)
+        self.video_format_repo = VideoFormatRepository(db)
+        self.content_plan_repo = ContentPlanRepository(db)
+        self.progress_repo = UserProgressRepository(db)
+
+    def get_recommendations(self, goal: str, country: Optional[str] = None, 
+                           time_available_hours: Optional[int] = None) -> Tuple[List[NicheWithScore], List[SubnicheWithScore]]:
+        """
+        Retorna nichos e subnichos recomendados baseado nos filtros.
+        """
+        # Obter nichos com scores
+        niche_scores = self.niche_score_repo.get_top_niches(limit=20)
+        niches_with_score = []
+        
+        for score in niche_scores:
+            niche = self.niche_repo.get_by_id(score.niche_id)
+            if niche:
+                niche_with_score = NicheWithScore(
+                    id=niche.id,
+                    name=niche.name,
+                    category=niche.category,
+                    description=niche.description,
+                    created_at=niche.created_at,
+                    score=score.score,
+                    competition_score=score.competition_score,
+                    growth_score=score.growth_score,
+                    monetization_score=score.monetization_score,
+                    outlier_rate=score.outlier_rate,
+                    avg_vph=score.avg_vph,
+                    score_calculated_at=score.calculated_at
+                )
+                niches_with_score.append(niche_with_score)
+        
+        # Obter subnichos com scores
+        subniche_scores = self.subniche_score_repo.get_top_subniches(limit=30)
+        subniches_with_score = []
+        
+        for score in subniche_scores:
+            subniche = self.subniche_repo.get_by_id(score.subniche_id)
+            if subniche:
+                subniche_with_score = SubnicheWithScore(
+                    id=subniche.id,
+                    name=subniche.name,
+                    description=subniche.description,
+                    niche_id=subniche.niche_id,
+                    created_at=subniche.created_at,
+                    score=score.score,
+                    competition_score=score.competition_score,
+                    growth_score=score.growth_score,
+                    monetization_score=score.monetization_score,
+                    outlier_rate=score.outlier_rate,
+                    avg_vph=score.avg_vph,
+                    score_calculated_at=score.calculated_at
+                )
+                subniches_with_score.append(subniche_with_score)
+        
+        # Aplicar filtros adicionais baseado no goal e tempo disponível
+        if goal == "income":
+            # Priorizar nichos com maior monetization_score
+            niches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=True)
+            subniches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=True)
+        elif goal == "personal":
+            # Priorizar nichos com menor competição
+            niches_with_score.sort(key=lambda x: x.competition_score or 100)
+            subniches_with_score.sort(key=lambda x: x.competition_score or 100)
+        elif goal == "business":
+            # Balance entre crescimento e monetização
+            niches_with_score.sort(
+                key=lambda x: ((x.growth_score or 0) + (x.monetization_score or 0)) / 2, 
+                reverse=True
+            )
+            subniches_with_score.sort(
+                key=lambda x: ((x.growth_score or 0) + (x.monetization_score or 0)) / 2, 
+                reverse=True
+            )
+        
+        return niches_with_score[:10], subniches_with_score[:15]
+
+    def get_niche_subniches(self, niche_id: int) -> List[SubnicheWithScore]:
+        """Retorna subnichos de um nicho específico com seus scores."""
+        subniche_scores = self.subniche_score_repo.get_latest_by_niche_id(niche_id)
+        subniches_with_score = []
+        
+        for score in subniche_scores:
+            subniche = self.subniche_repo.get_by_id(score.subniche_id)
+            if subniche:
+                subniche_with_score = SubnicheWithScore(
+                    id=subniche.id,
+                    name=subniche.name,
+                    description=subniche.description,
+                    niche_id=subniche.niche_id,
+                    created_at=subniche.created_at,
+                    score=score.score,
+                    competition_score=score.competition_score,
+                    growth_score=score.growth_score,
+                    monetization_score=score.monetization_score,
+                    outlier_rate=score.outlier_rate,
+                    avg_vph=score.avg_vph,
+                    score_calculated_at=score.calculated_at
+                )
+                subniches_with_score.append(subniche_with_score)
+        
+        return sorted(subniches_with_score, key=lambda x: x.score or 0, reverse=True)
+
+    def get_subniche_formats(self, subniche_id: int) -> List:
+        """Retorna formatos de vídeo recomendados para um subnicho."""
+        from app.schemas.starter import VideoFormat
+        
+        formats = self.video_format_repo.get_by_subniche_id(subniche_id)
+        return [VideoFormat.model_validate(f) for f in formats]
+
+    def generate_content_plan(self, request: ContentPlanGenerationRequest, user_id: UUID) -> ContentPlanGenerationResponse:
+        """
+        Gera um plano de conteúdo personalizado baseado no nicho/subnicho e perfil do usuário.
+        """
+        # Obter informações do nicho/subnicho
+        niche = self.niche_repo.get_by_id(request.niche_id)
+        if not niche:
+            raise ValueError("Niche not found")
+        
+        subniche = None
+        if request.subniche_id:
+            subniche = self.subniche_repo.get_by_id(request.subniche_id)
+        
+        # Obter scores para dificuldade e probabilidade de sucesso
+        niche_score = self.niche_score_repo.get_latest_by_niche_id(request.niche_id)
+        subniche_score = None
+        if request.subniche_id:
+            subniche_score = self.subniche_score_repo.get_latest_by_niche_id(request.subniche_id)
+        
+        # Calcular métricas do plano
+        estimated_videos = self._calculate_estimated_videos(request.period_days, request.time_available_hours)
+        difficulty_level = self._calculate_difficulty_level(niche_score, subniche_score)
+        success_probability = self._calculate_success_probability(niche_score, subniche_score, request.goal)
+        
+        # Gerar estrutura do plano
+        plan_json = self._generate_plan_structure(
+            niche, subniche, request.period_days, 
+            request.time_available_hours, request.goal
+        )
+        
+        # Criar o plano no banco
+        content_plan = ContentPlan(
+            user_id=str(user_id),
+            niche_id=request.niche_id,
+            subniche_id=request.subniche_id,
+            period_days=request.period_days,
+            plan_json=plan_json
+        )
+        
+        created_plan = self.content_plan_repo.create(content_plan)
+        
+        # Criar progress tracking inicial
+        self._create_initial_progress(created_plan, user_id)
+        
+        return ContentPlanGenerationResponse(
+            plan=created_plan,
+            estimated_videos=estimated_videos,
+            difficulty_level=difficulty_level,
+            success_probability=success_probability
+        )
+
+    def _calculate_estimated_videos(self, period_days: int, time_available_hours: Optional[int]) -> int:
+        """Calcula número estimado de vídeos baseado no tempo disponível."""
+        if not time_available_hours:
+            # Padrão: 1 vídeo a cada 3 dias
+            return max(1, period_days // 3)
+        
+        # Estimativa: 4 horas por vídeo (roteiro, gravação, edição)
+        videos_per_day = time_available_hours / 24 / 4
+        return max(1, int(period_days * videos_per_day))
+
+    def _calculate_difficulty_level(self, niche_score, subniche_score) -> str:
+        """Calcula nível de dificuldade baseado nos scores."""
+        score = subniche_score.score if subniche_score else niche_score.score if niche_score else 50
+        
+        if score >= 80:
+            return "easy"
+        elif score >= 60:
+            return "medium"
+        elif score >= 40:
+            return "hard"
+        else:
+            return "expert"
+
+    def _calculate_success_probability(self, niche_score, subniche_score, goal: Optional[str]) -> float:
+        """Calcula probabilidade de sucesso baseado nos scores e objetivo."""
+        base_score = subniche_score.score if subniche_score else niche_score.score if niche_score else 50
+        
+        # Ajustar baseado no objetivo
+        if goal == "income":
+            # Foco em monetização
+            monetization_factor = (subniche_score.monetization_score if subniche_score else niche_score.monetization_score if niche_score else 50) / 100
+            return min(95, base_score * 0.7 + monetization_factor * 30)
+        elif goal == "personal":
+            # Foco em baixa competição
+            competition_factor = 1 - ((subniche_score.competition_score if subniche_score else niche_score.competition_score if niche_score else 50) / 100)
+            return min(95, base_score * 0.6 + competition_factor * 40)
+        else:
+            # Balanceado
+            return min(95, base_score * 0.8 + 10)
+
+    def _generate_plan_structure(self, niche, subniche, period_days: int, 
+                               time_available_hours: Optional[int], goal: Optional[str]) -> Dict:
+        """Gera estrutura JSON do plano de conteúdo."""
+        # Obter formatos recomendados
+        formats = []
+        if subniche:
+            formats = self.video_format_repo.get_by_subniche_id(subniche.id)
+        if not formats:
+            formats = self.video_format_repo.get_by_niche_id(niche.id)
+        
+        # Estrutura básica do plano
+        plan = {
+            "niche": niche.name,
+            "subniche": subniche.name if subniche else None,
+            "period_days": period_days,
+            "time_available_hours": time_available_hours,
+            "goal": goal,
+            "recommended_formats": [
+                {
+                    "name": f.name,
+                    "hook_template": f.hook_template,
+                    "structure": json.loads(f.structure_json) if f.structure_json else None,
+                    "duration_seconds": f.recommended_duration_seconds,
+                    "cta_template": f.cta_template
+                }
+                for f in formats[:3]  # Top 3 formatos
+            ],
+            "content_calendar": self._generate_content_calendar(period_days, formats),
+            "milestones": self._generate_milestones(period_days),
+            "tips": self._generate_tips(niche, subniche, goal)
+        }
+        
+        return json.dumps(plan, ensure_ascii=False)
+
+    def _generate_content_calendar(self, period_days: int, formats: List) -> List[Dict]:
+        """Gera calendário de conteúdo para o período."""
+        calendar = []
+        videos_per_week = max(1, len(formats))
+        
+        for week in range(period_days // 7 + 1):
+            for day in range(min(7, period_days - week * 7)):
+                day_number = week * 7 + day + 1
+                if day_number % (7 // videos_per_week) == 0:  # Dias de upload
+                    format_idx = (day_number // (7 // videos_per_week)) % len(formats) if formats else 0
+                    calendar.append({
+                        "day": day_number,
+                        "week": week + 1,
+                        "action": "upload_video",
+                        "format_suggestion": formats[format_idx].name if formats else "Default",
+                        "status": "pending"
+                    })
+                else:
+                    calendar.append({
+                        "day": day_number,
+                        "week": week + 1,
+                        "action": "prepare_content",
+                        "status": "pending"
+                    })
+        
+        return calendar
+
+    def _generate_milestones(self, period_days: int) -> List[Dict]:
+        """Gera marcos de progresso para o plano."""
+        milestones = []
+        
+        # Marcos baseados no período
+        if period_days >= 30:
+            milestones.extend([
+                {"day": 7, "title": "Primeiro Vídeo Publicado", "description": "Publique seu primeiro vídeo no nicho"},
+                {"day": 14, "title": "Análise Inicial", "description": "Analise as métricas do primeiro vídeo"},
+                {"day": 30, "title": "Consolidação", "description": "Consolide sua estratégia baseado nos resultados"}
+            ])
+        elif period_days >= 14:
+            milestones.extend([
+                {"day": 3, "title": "Primeiro Vídeo", "description": "Publique seu primeiro vídeo"},
+                {"day": 7, "title": "Ajustes", "description": "Faça ajustes baseado no feedback"},
+                {"day": 14, "title": "Resultados", "description": "Analise os resultados do período"}
+            ])
+        else:
+            milestones.extend([
+                {"day": 1, "title": "Planejamento", "description": "Planeje seu primeiro vídeo"},
+                {"day": period_days // 2, "title": "Execução", "description": "Publique seu vídeo"},
+                {"day": period_days, "title": "Análise", "description": "Analise os resultados"}
+            ])
+        
+        return milestones
+
+    def _generate_tips(self, niche, subniche, goal: Optional[str]) -> List[str]:
+        """Gera dicas personalizadas baseadas no nicho e objetivo."""
+        tips = [
+            f"Foque em conteúdo sobre {niche.name.lower()} para建立 autoridade",
+            "Mantenha uma frequência consistente de uploads",
+            "Interaja com seu público nos comentários"
+        ]
+        
+        if subniche:
+            tips.insert(0, f"Explore o subnicho {subniche.name.lower()} que tem menos competição")
+        
+        if goal == "income":
+            tips.extend([
+                "Otimize seus títulos e thumbnails para CTR",
+                "Pesquise palavras-chave para SEO do YouTube",
+                "Considere monetização múltipla (ads, patrocínios, etc)"
+            ])
+        elif goal == "personal":
+            tips.extend([
+                "Seja autêntico e mostre sua personalidade",
+                "Conecte-se genuinamente com seu público",
+                "Foque em qualidade sobre quantidade"
+            ])
+        
+        return tips
+
+    def _create_initial_progress(self, content_plan: ContentPlan, user_id: UUID):
+        """Cria entradas iniciais de progresso para o plano."""
+        # Criar progress para os primeiros marcos
+        plan_data = json.loads(content_plan.plan_json)
+        milestones = plan_data.get("milestones", [])
+        
+        for milestone in milestones[:3]:  # Primeiros 3 marcos
+            progress = UserProgress(
+                user_id=str(user_id),
+                plan_id=content_plan.id,
+                step=f"milestone_{milestone['day']}",
+                status="pending"
+            )
+            self.progress_repo.create_or_update(progress)
+
+    def update_progress(self, user_id: UUID, plan_id: str, step: str, status: str) -> float:
+        """Atualiza progresso do usuário e retorna taxa de conclusão."""
+        from app.schemas.starter import UserProgress
+        
+        progress = UserProgress(
+            user_id=str(user_id),
+            plan_id=plan_id,
+            step=step,
+            status=status
+        )
+        
+        updated_progress = self.progress_repo.create_or_update(progress)
+        completion_rate = self.progress_repo.get_completion_rate(str(user_id), plan_id)
+        
+        return completion_rate
+
+    def get_user_plans(self, user_id: UUID) -> List[ContentPlan]:
+        """Retorna todos os planos de conteúdo do usuário."""
+        plans = self.content_plan_repo.get_by_user_id(str(user_id))
+        return [ContentPlan.model_validate(p) for p in plans]
+
+    def get_plan_progress(self, user_id: UUID, plan_id: str) -> Tuple[List[UserProgress], float]:
+        """Retorna progresso detalhado de um plano."""
+        progress_list = self.progress_repo.get_by_user_and_plan(str(user_id), plan_id)
+        completion_rate = self.progress_repo.get_completion_rate(str(user_id), plan_id)
+        
+        progress_models = [UserProgress.model_validate(p) for p in progress_list]
+        return progress_models, completion_rate

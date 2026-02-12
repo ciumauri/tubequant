@@ -1,0 +1,304 @@
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from sqlalchemy import select, desc, and_
+from sqlalchemy.orm import Session
+
+from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
+from app.models.user import User
+
+
+class NicheRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_id(self, niche_id: int) -> Niche | None:
+        stmt = select(Niche).where(Niche.id == niche_id)
+        return self.db.scalar(stmt)
+
+    def get_by_name(self, name: str) -> Niche | None:
+        stmt = select(Niche).where(Niche.name == name)
+        return self.db.scalar(stmt)
+
+    def get_all(self) -> List[Niche]:
+        stmt = select(Niche).order_by(Niche.name)
+        return list(self.db.scalars(stmt).all())
+
+    def create(self, niche: Niche) -> Niche:
+        self.db.add(niche)
+        self.db.commit()
+        self.db.refresh(niche)
+        return niche
+
+    def update(self, niche: Niche) -> Niche:
+        self.db.commit()
+        self.db.refresh(niche)
+        return niche
+
+    def delete(self, niche: Niche) -> None:
+        self.db.delete(niche)
+        self.db.commit()
+
+
+class SubnicheRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_id(self, subniche_id: int) -> Subniche | None:
+        stmt = select(Subniche).where(Subniche.id == subniche_id)
+        return self.db.scalar(stmt)
+
+    def get_by_niche_id(self, niche_id: int) -> List[Subniche]:
+        stmt = select(Subniche).where(Subniche.niche_id == niche_id).order_by(Subniche.name)
+        return list(self.db.scalars(stmt).all())
+
+    def get_by_name_and_niche(self, name: str, niche_id: int) -> Subniche | None:
+        stmt = select(Subniche).where(
+            and_(Subniche.name == name, Subniche.niche_id == niche_id)
+        )
+        return self.db.scalar(stmt)
+
+    def create(self, subniche: Subniche) -> Subniche:
+        self.db.add(subniche)
+        self.db.commit()
+        self.db.refresh(subniche)
+        return subniche
+
+    def update(self, subniche: Subniche) -> Subniche:
+        self.db.commit()
+        self.db.refresh(subniche)
+        return subniche
+
+    def delete(self, subniche: Subniche) -> None:
+        self.db.delete(subniche)
+        self.db.commit()
+
+
+class NicheScoreRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_latest_by_niche_id(self, niche_id: int) -> NicheScore | None:
+        stmt = (
+            select(NicheScore)
+            .where(NicheScore.niche_id == niche_id)
+            .order_by(desc(NicheScore.calculated_at))
+            .limit(1)
+        )
+        return self.db.scalar(stmt)
+
+    def get_all_latest(self) -> List[NicheScore]:
+        # Get latest score for each niche
+        stmt = (
+            select(NicheScore)
+            .distinct(NicheScore.niche_id)
+            .order_by(NicheScore.niche_id, desc(NicheScore.calculated_at))
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def create(self, score: NicheScore) -> NicheScore:
+        self.db.add(score)
+        self.db.commit()
+        self.db.refresh(score)
+        return score
+
+    def get_top_niches(self, limit: int = 10) -> List[NicheScore]:
+        stmt = (
+            select(NicheScore)
+            .distinct(NicheScore.niche_id)
+            .order_by(NicheScore.niche_id, desc(NicheScore.calculated_at))
+            .limit(limit * 2)  # Get more to filter latest per niche
+        )
+        scores = list(self.db.scalars(stmt).all())
+        
+        # Group by niche and keep only latest
+        latest_scores = {}
+        for score in scores:
+            if score.niche_id not in latest_scores or score.calculated_at > latest_scores[score.niche_id].calculated_at:
+                latest_scores[score.niche_id] = score
+        
+        # Sort by score and return top N
+        return sorted(latest_scores.values(), key=lambda x: x.score, reverse=True)[:limit]
+
+
+class SubnicheScoreRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_latest_by_subniche_id(self, subniche_id: int) -> SubnicheScore | None:
+        stmt = (
+            select(SubnicheScore)
+            .where(SubnicheScore.subniche_id == subniche_id)
+            .order_by(desc(SubnicheScore.calculated_at))
+            .limit(1)
+        )
+        return self.db.scalar(stmt)
+
+    def get_latest_by_niche_id(self, niche_id: int) -> List[SubnicheScore]:
+        stmt = (
+            select(SubnicheScore)
+            .join(Subniche)
+            .where(Subniche.niche_id == niche_id)
+            .distinct(SubnicheScore.subniche_id)
+            .order_by(SubnicheScore.subniche_id, desc(SubnicheScore.calculated_at))
+        )
+        scores = list(self.db.scalars(stmt).all())
+        
+        # Group by subniche and keep only latest
+        latest_scores = {}
+        for score in scores:
+            if score.subniche_id not in latest_scores or score.calculated_at > latest_scores[score.subniche_id].calculated_at:
+                latest_scores[score.subniche_id] = score
+        
+        return list(latest_scores.values())
+
+    def create(self, score: SubnicheScore) -> SubnicheScore:
+        self.db.add(score)
+        self.db.commit()
+        self.db.refresh(score)
+        return score
+
+    def get_top_subniches(self, limit: int = 10, niche_id: Optional[int] = None) -> List[SubnicheScore]:
+        stmt = (
+            select(SubnicheScore)
+            .join(Subniche)
+        )
+        
+        if niche_id:
+            stmt = stmt.where(Subniche.niche_id == niche_id)
+        
+        stmt = (
+            stmt.distinct(SubnicheScore.subniche_id)
+            .order_by(SubnicheScore.subniche_id, desc(SubnicheScore.calculated_at))
+            .limit(limit * 2)  # Get more to filter latest per subniche
+        )
+        
+        scores = list(self.db.scalars(stmt).all())
+        
+        # Group by subniche and keep only latest
+        latest_scores = {}
+        for score in scores:
+            if score.subniche_id not in latest_scores or score.calculated_at > latest_scores[score.subniche_id].calculated_at:
+                latest_scores[score.subniche_id] = score
+        
+        # Sort by score and return top N
+        return sorted(latest_scores.values(), key=lambda x: x.score, reverse=True)[:limit]
+
+
+class VideoFormatRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_id(self, format_id: int) -> VideoFormat | None:
+        stmt = select(VideoFormat).where(VideoFormat.id == format_id)
+        return self.db.scalar(stmt)
+
+    def get_by_subniche_id(self, subniche_id: int) -> List[VideoFormat]:
+        stmt = select(VideoFormat).where(VideoFormat.subniche_id == subniche_id).order_by(VideoFormat.name)
+        return list(self.db.scalars(stmt).all())
+
+    def get_by_niche_id(self, niche_id: int) -> List[VideoFormat]:
+        stmt = select(VideoFormat).where(VideoFormat.niche_id == niche_id).order_by(VideoFormat.name)
+        return list(self.db.scalars(stmt).all())
+
+    def create(self, video_format: VideoFormat) -> VideoFormat:
+        self.db.add(video_format)
+        self.db.commit()
+        self.db.refresh(video_format)
+        return video_format
+
+    def update(self, video_format: VideoFormat) -> VideoFormat:
+        self.db.commit()
+        self.db.refresh(video_format)
+        return video_format
+
+    def delete(self, video_format: VideoFormat) -> None:
+        self.db.delete(video_format)
+        self.db.commit()
+
+
+class ContentPlanRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_id(self, plan_id: str) -> ContentPlan | None:
+        stmt = select(ContentPlan).where(ContentPlan.id == plan_id)
+        return self.db.scalar(stmt)
+
+    def get_by_user_id(self, user_id: str) -> List[ContentPlan]:
+        stmt = (
+            select(ContentPlan)
+            .where(ContentPlan.user_id == user_id)
+            .order_by(desc(ContentPlan.created_at))
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def create(self, content_plan: ContentPlan) -> ContentPlan:
+        self.db.add(content_plan)
+        self.db.commit()
+        self.db.refresh(content_plan)
+        return content_plan
+
+    def update(self, content_plan: ContentPlan) -> ContentPlan:
+        self.db.commit()
+        self.db.refresh(content_plan)
+        return content_plan
+
+    def delete(self, content_plan: ContentPlan) -> None:
+        self.db.delete(content_plan)
+        self.db.commit()
+
+
+class UserProgressRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_user_and_plan(self, user_id: str, plan_id: str) -> List[UserProgress]:
+        stmt = (
+            select(UserProgress)
+            .where(and_(UserProgress.user_id == user_id, UserProgress.plan_id == plan_id))
+            .order_by(UserProgress.step)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_by_user_plan_step(self, user_id: str, plan_id: str, step: str) -> UserProgress | None:
+        stmt = (
+            select(UserProgress)
+            .where(
+                and_(
+                    UserProgress.user_id == user_id,
+                    UserProgress.plan_id == plan_id,
+                    UserProgress.step == step
+                )
+            )
+        )
+        return self.db.scalar(stmt)
+
+    def create_or_update(self, progress: UserProgress) -> UserProgress:
+        existing = self.get_by_user_plan_step(
+            progress.user_id, progress.plan_id, progress.step
+        )
+        
+        if existing:
+            existing.status = progress.status
+            existing.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(existing)
+            return existing
+        else:
+            self.db.add(progress)
+            self.db.commit()
+            self.db.refresh(progress)
+            return progress
+
+    def get_completion_rate(self, user_id: str, plan_id: str) -> float:
+        stmt = select(UserProgress).where(
+            and_(UserProgress.user_id == user_id, UserProgress.plan_id == plan_id)
+        )
+        all_progress = list(self.db.scalars(stmt).all())
+        
+        if not all_progress:
+            return 0.0
+        
+        completed = sum(1 for p in all_progress if p.status == "completed")
+        return (completed / len(all_progress)) * 100

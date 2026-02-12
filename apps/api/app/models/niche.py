@@ -1,0 +1,142 @@
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, BigInteger, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+
+from app.core.database import Base
+from app.core.db_compat import CompatUUID
+
+
+class Niche(Base):
+    """Nichos de conteúdo para o Starter AI."""
+
+    __tablename__ = "niches"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    name = Column(String(255), nullable=False, unique=True)
+    category = Column(String(100), nullable=True)
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relationships
+    subniches = relationship("Subniche", back_populates="niche", cascade="all, delete-orphan")
+    niche_scores = relationship("NicheScore", back_populates="niche", cascade="all, delete-orphan")
+    video_formats = relationship("VideoFormat", back_populates="niche", cascade="all, delete-orphan")
+    content_plans = relationship("ContentPlan", back_populates="niche", cascade="all, delete-orphan")
+
+
+class Subniche(Base):
+    """Subnichos específicos dentro de um nicho."""
+
+    __tablename__ = "subniches"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relationships
+    niche = relationship("Niche", back_populates="subniches")
+    subniche_scores = relationship("SubnicheScore", back_populates="subniche", cascade="all, delete-orphan")
+    video_formats = relationship("VideoFormat", back_populates="subniche", cascade="all, delete-orphan")
+    content_plans = relationship("ContentPlan", back_populates="subniche", cascade="all, delete-orphan")
+
+    __table_args__ = (UniqueConstraint("niche_id", "name", name="uq_niche_subniche_name"),)
+
+
+class NicheScore(Base):
+    """Scores de oportunidade para nichos (calculados periodicamente)."""
+
+    __tablename__ = "niche_scores"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="CASCADE"), nullable=False, index=True)
+    score = Column(Float, nullable=False)  # 0-100
+    competition_score = Column(Float, nullable=False)  # 0-100 (invertido: menor = melhor)
+    growth_score = Column(Float, nullable=False)  # 0-100
+    monetization_score = Column(Float, nullable=False)  # 0-100
+    outlier_rate = Column(Float, nullable=False, default=0.0)  # percentual de outliers
+    avg_vph = Column(Float, nullable=False, default=0.0)  # views por hora média
+    calculated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relationships
+    niche = relationship("Niche", back_populates="niche_scores")
+
+
+class SubnicheScore(Base):
+    """Scores de oportunidade para subnichos (calculados periodicamente)."""
+
+    __tablename__ = "subniche_scores"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="CASCADE"), nullable=False, index=True)
+    score = Column(Float, nullable=False)  # 0-100
+    competition_score = Column(Float, nullable=False)  # 0-100 (invertido: menor = melhor)
+    growth_score = Column(Float, nullable=False)  # 0-100
+    monetization_score = Column(Float, nullable=False)  # 0-100
+    outlier_rate = Column(Float, nullable=False, default=0.0)  # percentual de outliers
+    avg_vph = Column(Float, nullable=False, default=0.0)  # views por hora média
+    calculated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relationships
+    subniche = relationship("Subniche", back_populates="subniche_scores")
+
+
+class VideoFormat(Base):
+    """Templates de formatos de vídeo para subnichos."""
+
+    __tablename__ = "video_formats"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="CASCADE"), nullable=True, index=True)
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(255), nullable=False)
+    hook_template = Column(Text, nullable=True)
+    structure_json = Column(Text, nullable=True)  # JSON com estrutura do vídeo
+    recommended_duration_seconds = Column(BigInteger, nullable=True)
+    thumbnail_rules = Column(Text, nullable=True)  # JSON com regras de thumbnail
+    cta_template = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relationships
+    niche = relationship("Niche", back_populates="video_formats")
+    subniche = relationship("Subniche", back_populates="video_formats")
+
+
+class ContentPlan(Base):
+    """Planos de conteúdo gerados para usuários."""
+
+    __tablename__ = "content_plans"
+
+    id = Column(CompatUUID(), primary_key=True, default=func.uuid_generate_v4())
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="CASCADE"), nullable=False, index=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="CASCADE"), nullable=True, index=True)
+    period_days = Column(BigInteger, nullable=False, default=7)
+    plan_json = Column(Text, nullable=True)  # JSON com o plano detalhado
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    # Relationships
+    user = relationship("User", back_populates="content_plans")
+    niche = relationship("Niche", back_populates="content_plans")
+    subniche = relationship("Subniche", back_populates="content_plans")
+    user_progress = relationship("UserProgress", back_populates="content_plan", cascade="all, delete-orphan")
+
+
+class UserProgress(Base):
+    """Progresso do usuário em um plano de conteúdo."""
+
+    __tablename__ = "user_progress"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    step = Column(String(255), nullable=False)
+    status = Column(String(50), nullable=False, default="pending")  # pending, completed, skipped
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    user = relationship("User")
+    content_plan = relationship("ContentPlan", back_populates="user_progress")
+
+    __table_args__ = (UniqueConstraint("user_id", "plan_id", "step", name="uq_user_plan_step"),)
