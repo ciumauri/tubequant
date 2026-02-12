@@ -29,7 +29,8 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
 
-    # CORS (frontend pode rodar em 3000 ou 3001)
+    # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
+    # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
 
     # Token para endpoints de jobs agendados (cron, etc)
