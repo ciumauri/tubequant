@@ -20,7 +20,7 @@ const RadioGroupContext = React.createContext<{
   onValueChange?: (value: string) => void
 }>({})
 
-const RadioGroup = React.forwardRef<HTMLDivElement, RadioGroupProps>(
+export const RadioGroup = React.forwardRef<HTMLDivElement, RadioGroupProps>(
   ({ className, value, onValueChange, children, ...props }, ref) => (
     <RadioGroupContext.Provider value={{ value, onValueChange }}>
       <div
@@ -35,13 +35,13 @@ const RadioGroup = React.forwardRef<HTMLDivElement, RadioGroupProps>(
 )
 RadioGroup.displayName = "RadioGroup"
 
-const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
-  ({ className, value, checked, children, ...props }, ref) => {
+export const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
+  ({ className, value, checked, ...props }, ref) => {
     const context = React.useContext(RadioGroupContext)
     const isChecked = checked !== undefined ? checked : context.value === value
     
     return (
-      <div className="flex items-start space-x-3">
+      <>
         <input
           ref={ref}
           type="radio"
@@ -63,11 +63,8 @@ const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
             <Circle className="h-2.5 w-2.5 fill-current text-current" />
           </div>
         )}
-        <div className="flex-1">{children}</div>
-      </div>
+      </>
     )
   }
 )
 RadioGroupItem.displayName = "RadioGroupItem"
-
-export { RadioGroup, RadioGroupItem }

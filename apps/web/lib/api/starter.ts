@@ -1,6 +1,6 @@
 'use client'
 
-import { apiClient } from './client'
+import { API_BASE_URL, getApiBaseUrl } from './config'
 
 // Types para o Starter AI
 export interface Niche {
@@ -146,13 +146,15 @@ export async function getNiches(params?: {
   if (params?.category) searchParams.set('category', params.category)
   if (params?.min_score) searchParams.set('min_score', params.min_score.toString())
 
-  const response = await apiClient.get(`/api/starter/niches?${searchParams.toString()}`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/niches?${searchParams.toString()}`)
+  if (!response.ok) throw new Error('Failed to fetch niches')
+  return response.json()
 }
 
 export async function getNicheById(id: number): Promise<NicheWithScore> {
-  const response = await apiClient.get(`/api/starter/niches/${id}`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/niches/${id}`)
+  if (!response.ok) throw new Error('Failed to fetch niche')
+  return response.json()
 }
 
 export async function getSubnichesByNicheId(
@@ -164,8 +166,9 @@ export async function getSubnichesByNicheId(
   if (params?.limit) searchParams.set('limit', params.limit.toString())
   if (params?.offset) searchParams.set('offset', params.offset.toString())
 
-  const response = await apiClient.get(`/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`)
+  if (!response.ok) throw new Error('Failed to fetch subniches')
+  return response.json()
 }
 
 export async function getVideoFormatsBySubnicheId(
@@ -177,22 +180,33 @@ export async function getVideoFormatsBySubnicheId(
   if (params?.limit) searchParams.set('limit', params.limit.toString())
   if (params?.offset) searchParams.set('offset', params.offset.toString())
 
-  const response = await apiClient.get(`/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`)
+  if (!response.ok) throw new Error('Failed to fetch video formats')
+  return response.json()
 }
 
 export async function getRecommendations(
   request: RecommendationRequest
 ): Promise<RecommendationResponse> {
-  const response = await apiClient.post('/api/starter/recommendations', request)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/recommendations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Failed to get recommendations')
+  return response.json()
 }
 
 export async function generateContentPlan(
   request: ContentPlanGenerationRequest
 ): Promise<ContentPlanGenerationResponse> {
-  const response = await apiClient.post('/api/starter/content-plan', request)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Failed to generate content plan')
+  return response.json()
 }
 
 export async function getContentPlans(
@@ -205,26 +219,34 @@ export async function getContentPlans(
   if (params?.offset) searchParams.set('offset', params.offset.toString())
   if (params?.status) searchParams.set('status', params.status)
 
-  const response = await apiClient.get(`/api/starter/content-plans?${searchParams.toString()}`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plans?${searchParams.toString()}`)
+  if (!response.ok) throw new Error('Failed to fetch content plans')
+  return response.json()
 }
 
 export async function getContentPlanById(id: number): Promise<ContentPlan> {
-  const response = await apiClient.get(`/api/starter/content-plan/${id}`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${id}`)
+  if (!response.ok) throw new Error('Failed to fetch content plan')
+  return response.json()
 }
 
 export async function updateContentPlanProgress(
   planId: number,
   request: ProgressUpdateRequest
 ): Promise<ProgressUpdateResponse> {
-  const response = await apiClient.patch(`/api/starter/content-plan/${planId}/progress`, request)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Failed to update progress')
+  return response.json()
 }
 
 export async function getContentPlanProgress(
   planId: number
 ): Promise<{ progress: UserProgress[]; completion_percentage: number }> {
-  const response = await apiClient.get(`/api/starter/content-plan/${planId}/progress`)
-  return response.data
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`)
+  if (!response.ok) throw new Error('Failed to fetch progress')
+  return response.json()
 }

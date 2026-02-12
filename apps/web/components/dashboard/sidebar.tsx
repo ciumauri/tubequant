@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+
 import {
   LayoutDashboard,
   Compass,
@@ -7,6 +9,8 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Zap,
   X,
   Search,
@@ -25,22 +29,42 @@ import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
 import type { PageId } from './navigation-context'
 
-const navItems: { label: string; icon: typeof LayoutDashboard; page: PageId }[] = [
-  { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' },
-  { label: 'Starter AI', icon: Zap, page: 'starter-wizard' },
-  { label: 'Explorador de Nichos', icon: Compass, page: 'niches' },
-  { label: 'Planos de Conteúdo', icon: Target, page: 'content-plans' },
-  { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' },
-  { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' },
-  { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' },
-  { label: 'Descoberta de Canais', icon: Search, page: 'channel-discovery' },
-  { label: 'Ranking', icon: Trophy, page: 'ranking' },
-  { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' },
-  { label: 'Insights', icon: BarChart3, page: 'insights' },
-  { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' },
-  { label: 'Hybrid Data Config', icon: Database, page: 'hybrid-data-config' },
-  { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' },
-  { label: 'Configurações', icon: Settings, page: 'configuracoes' },
+const navGroups = [
+  {
+    label: 'Geral',
+    items: [
+      { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
+    ]
+  },
+  {
+    label: 'TubeQuant Starter',
+    items: [
+      { label: 'Starter AI', icon: Zap, page: 'starter-wizard' as const },
+      { label: 'Explorador de Nichos', icon: Compass, page: 'niches' as const },
+      { label: 'Planos de Conteúdo', icon: Target, page: 'content-plans' as const },
+    ]
+  },
+  {
+    label: 'TubeQuant Pro',
+    items: [
+      { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' as const },
+      { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' as const },
+      { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' as const },
+      { label: 'Descoberta de Canais', icon: Search, page: 'channel-discovery' as const },
+      { label: 'Ranking', icon: Trophy, page: 'ranking' as const },
+      { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' as const },
+      { label: 'Insights', icon: BarChart3, page: 'insights' as const },
+      { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' as const },
+      { label: 'Hybrid Data Config', icon: Database, page: 'hybrid-data-config' as const },
+    ]
+  },
+  {
+    label: 'Suporte',
+    items: [
+      { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
+      { label: 'Configurações', icon: Settings, page: 'configuracoes' as const },
+    ]
+  }
 ]
 
 export function Sidebar() {
@@ -84,6 +108,9 @@ export function Sidebar() {
 
 const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
+  'starter-wizard': '/dashboard/starter-wizard',
+  niches: '/dashboard/niches',
+  'content-plans': '/dashboard/content-plans',
   'explorar-nichos': '/dashboard/explorar-nichos',
   'rastreador-canais': '/dashboard/rastreador-canais',
   'banco-titulos': '/dashboard/banco-titulos',
@@ -111,6 +138,17 @@ function SidebarContent({
   const pathname = usePathname()
   const { closeMobile } = useSidebar()
   const isOnChannelPage = pathname?.startsWith('/dashboard/channel/')
+  
+  // Estado para controlar quais grupos estão expandidos
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(['TubeQuant Starter', 'TubeQuant Pro'])
+  
+  const toggleGroup = (groupLabel: string) => {
+    setExpandedGroups(prev => 
+      prev.includes(groupLabel) 
+        ? prev.filter(g => g !== groupLabel)
+        : [...prev, groupLabel]
+    )
+  }
 
   return (
     <>
@@ -137,37 +175,80 @@ function SidebarContent({
         )}
       </div>
 
-      <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-1 px-3 py-4">
-        {navItems.map((item) => {
-          const route = PAGE_ROUTES[item.page]
-          const isActive = isOnChannelPage
-            ? item.page === 'channel-stats'
-            : pathname === route
+      <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-1 px-3 py-4 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-500">
+        {navGroups.map((group) => {
+          const isExpanded = expandedGroups.includes(group.label)
+          
           return (
-            <Link
-              key={item.page}
-              href={route}
-              data-slot="sidebar-nav-item"
-              data-active={isActive ? '' : undefined}
-              onClick={() => closeMobile()}
-              className={cn(
-                'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 text-left',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                'hover:translate-x-0.5',
-                isActive
-                  ? 'bg-accent text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            <div key={group.label} className="space-y-1">
+              {/* Header do grupo - só mostra se não estiver colapsado */}
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.label)}
+                  className={cn(
+                    'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                    'hover:bg-accent hover:text-foreground',
+                    'text-muted-foreground'
+                  )}
+                >
+                  <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
+                    {group.label}
+                  </span>
+                  {isExpanded ? (
+                    <ChevronUp className="size-4" />
+                  ) : (
+                    <ChevronDown className="size-4" />
+                  )}
+                </button>
               )}
-              aria-current={isActive ? 'page' : undefined}
-            >
-              <item.icon
-                className={cn(
-                  'size-[18px] shrink-0 transition-colors',
-                  isActive ? 'text-brand' : 'text-muted-foreground group-hover:text-foreground'
-                )}
-              />
-              {!collapsed && <span>{item.label}</span>}
-            </Link>
+              
+              {/* Items do grupo */}
+              <div className={cn(
+                'space-y-1',
+                !collapsed && isExpanded && 'px-2'
+              )}>
+                {group.items.map((item) => {
+                  const route = PAGE_ROUTES[item.page]
+                  const isActive = isOnChannelPage
+                    ? item.page === 'channel-stats'
+                    : pathname === route
+                  
+                  // Se não estiver colapsado e o grupo não estiver expandido, não mostra os itens
+                  if (!collapsed && !isExpanded) return null
+                  
+                  return (
+                    <Link
+                      key={item.page}
+                      href={route}
+                      data-slot="sidebar-nav-item"
+                      data-active={isActive ? '' : undefined}
+                      onClick={() => closeMobile()}
+                      className={cn(
+                        'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 text-left',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                        'hover:translate-x-0.5',
+                        isActive
+                          ? 'bg-accent text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                        collapsed && 'justify-center px-2'
+                      )}
+                      aria-current={isActive ? 'page' : undefined}
+                      title={collapsed ? item.label : undefined}
+                    >
+                      <item.icon
+                        className={cn(
+                          'size-[18px] shrink-0 transition-colors',
+                          isActive ? 'text-brand' : 'text-muted-foreground group-hover:text-foreground'
+                        )}
+                      />
+                      {!collapsed && <span>{item.label}</span>}
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
           )
         })}
       </nav>

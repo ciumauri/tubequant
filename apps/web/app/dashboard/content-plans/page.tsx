@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 import { ContentPlans } from '@/components/dashboard/content-plans'
@@ -8,6 +9,12 @@ import { ContentPlans } from '@/components/dashboard/content-plans'
 export default function ContentPlansPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
+
+  useEffect(() => {
+    if (!isLoading && !user) {
+      router.replace('/login')
+    }
+  }, [user, isLoading, router])
 
   if (isLoading) {
     return (
@@ -18,7 +25,6 @@ export default function ContentPlansPage() {
   }
 
   if (!user) {
-    router.replace('/login')
     return null
   }
 

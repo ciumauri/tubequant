@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 import { StarterWizard } from '@/components/dashboard/starter-wizard'
@@ -8,6 +9,12 @@ import { StarterWizard } from '@/components/dashboard/starter-wizard'
 export default function StarterWizardPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
+
+  useEffect(() => {
+    if (!isLoading && !user) {
+      router.replace('/login')
+    }
+  }, [user, isLoading, router])
 
   if (isLoading) {
     return (
@@ -18,7 +25,6 @@ export default function StarterWizardPage() {
   }
 
   if (!user) {
-    router.replace('/login')
     return null
   }
 
