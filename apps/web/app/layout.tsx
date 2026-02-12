@@ -14,9 +14,14 @@ export const metadata: Metadata = {
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const apiUrl = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_SERVER_URL || '').trim().replace(/\/$/, '');
+  const scriptContent = apiUrl
+    ? `window.__TUBEQUANT_API_URL__=${JSON.stringify(apiUrl)};`
+    : '';
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <body className="font-sans antialiased">
+        {scriptContent ? <script dangerouslySetInnerHTML={{ __html: scriptContent }} /> : null}
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
