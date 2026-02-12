@@ -83,9 +83,10 @@ jobs:
                 "DEBUG=false" \
                 "API_PORT=8002" \
                 "CORS_ORIGINS=https://tubequant.vercel.app" \
+                "YOUTUBE_API_KEY=" \
                 "JOBS_TOKEN=" \
                 > .env
-              echo "⚠️  Configure o .env no servidor (CORS com URL do Vercel)."
+              echo "⚠️  Configure o .env no servidor (CORS, YOUTUBE_API_KEY)."
             fi
 
             echo "🛑 Parando containers existentes..."

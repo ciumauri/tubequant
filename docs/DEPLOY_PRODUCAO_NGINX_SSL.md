@@ -150,13 +150,17 @@ Importante: **não** usar `https://64.23.143.175:8002` — a porta 8002 é só H
 
 ### 3.7 CORS na API (backend)
 
-No servidor, no `.env` do TubeQuant (ex.: `/opt/repositories/tubequant/.env`), inclua as origens do frontend e, se quiser, a própria API:
+No servidor, no `.env` do TubeQuant (ex.: `/opt/repositories/tubequant/.env`), inclua as origens do frontend e a **chave da YouTube Data API v3** (obrigatória para resolução de handles, busca e scrapers):
 
 ```env
 CORS_ORIGINS=https://tubequant.vercel.app,https://64.23.143.175
+YOUTUBE_API_KEY=sua_chave_aqui
 ```
 
-Ajuste o domínio do Vercel se for outro. Depois:
+- **YOUTUBE_API_KEY:** crie em [Google Cloud Console](https://console.cloud.google.com/) → APIs e Serviços → Credenciais → Criar credenciais → Chave de API; habilite a **YouTube Data API v3**. Sem essa chave, a API retorna "Resolução de handle não disponível (YOUTUBE_API_KEY não configurada)".
+- Ajuste o domínio do Vercel em `CORS_ORIGINS` se for outro.
+
+Depois:
 
 ```bash
 docker compose -f docker-compose.tubequant.yml restart api
