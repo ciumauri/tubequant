@@ -3,12 +3,11 @@ import sys
 import os
 
 # Add app directory to Python path
-current_dir = os.path.dirname(os.path.abspath(__file__))
-parent_dir = os.path.dirname(current_dir)
-sys.path.insert(0, parent_dir)
+sys.path.insert(0, '/app')
 
-from sqlalchemy.orm import Session
-from app.core.database import get_db
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import create_engine
+from app.core.database import get_db, Base
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat
 from app.repositories.niche_repository import NicheRepository, SubnicheRepository, NicheScoreRepository, SubnicheScoreRepository, VideoFormatRepository
 from app.services.starter_service import ScoringEngine
@@ -229,8 +228,11 @@ def main():
     """Função principal para executar o seed."""
     print("🌱 Starting Starter AI data seeding...")
     
-    # Get database session
-    db = next(get_db())
+    # Criar sessão direta do banco
+    from app.core.config import settings
+    engine = create_engine(settings.database_url)
+    Session = sessionmaker(bind=engine)
+    db = Session()
     
     try:
         print("\n📁 Seeding niches and subniches...")
@@ -243,7 +245,7 @@ def main():
         seed_video_formats(db)
         
         print("\n✅ Starter AI data seeding completed successfully!")
-        print("\n🚀 You can now test the endpoints:")
+        print("\n🚀 You can now test endpoints:")
         print("   GET /api/starter/niches")
         print("   GET /api/starter/recommendations?goal=income")
         print("   POST /api/starter/content-plan")

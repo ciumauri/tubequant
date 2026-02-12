@@ -61,3 +61,8 @@ class UserChannelRepository:
 
     def exists(self, user_id: UUID, channel_id: str) -> bool:
         return self.get(user_id, channel_id) is not None
+
+    def get_all_with_categories(self) -> list[UserChannel]:
+        """Lista todos os vínculos usuário-canal com categorias."""
+        stmt = select(UserChannel).where(UserChannel.category.isnot(None))
+        return list(self.db.scalars(stmt).all())
