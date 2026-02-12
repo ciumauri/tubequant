@@ -34,10 +34,11 @@ jobs:
 
       - name: Preparar e enviar arquivos para servidor
         run: |
-          # Criar diretório no servidor
-          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "mkdir -p /opt/repositories/tubequant"
+          # Criar diretório no servidor (inclui nginx/certbot para volumes do container)
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "mkdir -p /opt/repositories/tubequant /opt/repositories/tubequant/nginx/certbot/conf /opt/repositories/tubequant/nginx/certbot/www"
 
           # Enviar repositório (API + workers; front fica no Vercel)
+          # Exclui nginx/certbot: no servidor essas pastas podem ter permissão root (Docker) e o rsync falharia
           echo "📤 Enviando código..."
           rsync -avz --delete \
             -e "ssh -o StrictHostKeyChecking=accept-new" \
@@ -50,6 +51,7 @@ jobs:
             --exclude='*.pyc' \
             --exclude='.coverage' \
             --exclude='.env' \
+            --exclude='nginx/certbot' \
             ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:/opt/repositories/tubequant/
 
           echo "✅ Arquivos enviados com sucesso"
