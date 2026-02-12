@@ -39,6 +39,21 @@ Para ver o log em tempo real:
 tail -f tunnel.log
 ```
 
+**Como saber a URL atual do túnel** (útil depois de reiniciar o túnel):
+
+```bash
+# No servidor
+cd /opt/repositories/tubequant && ./scripts/tunnel-url.sh
+```
+
+Ou da sua máquina:
+
+```bash
+ssh deploy@64.23.143.175 "cd /opt/repositories/tubequant && ./scripts/tunnel-url.sh"
+```
+
+O script lê a URL em `tunnel.log` e imprime só o endereço (ex.: `https://xxx.trycloudflare.com`). Use essa URL em `NEXT_PUBLIC_API_URL` na Vercel.
+
 ## Frontend (Vercel)
 
 Depois de obter a URL do túnel (ex.: `https://abc123.trycloudflare.com`):
