@@ -1,6 +1,7 @@
 /**
  * Configuração da API TubeQuant
- * Base URL vem de NEXT_PUBLIC_API_URL ou NEXT_PUBLIC_SERVER_URL (ex.: URL do Cloudflare Tunnel).
+ * Base URL vem somente de NEXT_PUBLIC_API_URL ou NEXT_PUBLIC_SERVER_URL.
+ * Em produção (Vercel, etc.) defina uma das variáveis; sem isso as chamadas à API falham.
  */
 
 export function getApiBaseUrlFromEnv(
@@ -11,19 +12,19 @@ export function getApiBaseUrlFromEnv(
 
   if (envUrl && envUrl.includes('backend:8001')) return 'http://localhost:8001';
   if (envUrl && envUrl.includes('backend:8000')) return 'http://localhost:8000';
-  if (envUrl) return envUrl.replace(/\/$/, ''); // sem barra no final
+  if (envUrl) return envUrl.replace(/\/$/, '');
 
+  // Sem variável definida: só localhost para dev; em produção é obrigatório definir NEXT_PUBLIC_API_URL
   if (typeof win !== 'undefined') {
     const hostname = win.location.hostname;
-    if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
-      return 'https://64.23.143.175';
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:8001';
     }
+  }
+  if (env.NODE_ENV === 'development') {
     return 'http://localhost:8001';
   }
-  if (env.NODE_ENV === 'production') {
-    return 'https://64.23.143.175';
-  }
-  return 'http://localhost:8001';
+  return '';
 }
 
 export const getApiBaseUrl = () =>
