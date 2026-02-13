@@ -23,6 +23,7 @@ import {
   HelpCircle,
   Target,
   RefreshCw,
+  Flame,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -33,22 +34,18 @@ import type { PageId } from './navigation-context'
 
 const navGroups = [
   {
-    label: 'Geral',
-    items: [
-      { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
-    ]
-  },
-  {
     label: 'TubeQuant Starter',
     items: [
       { label: 'Starter AI', icon: Zap, page: 'starter-wizard' as const },
       { label: 'Explorador de Nichos', icon: Compass, page: 'niches' as const },
+      { label: 'Vídeos em alta', icon: Flame, page: 'videos' as const },
       { label: 'Planos de Conteúdo', icon: Target, page: 'content-plans' as const },
     ]
   },
   {
     label: 'TubeQuant Pro',
     items: [
+      { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
       { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' as const },
       { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' as const },
       { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' as const },
@@ -120,6 +117,7 @@ export function Sidebar() {
 
 const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
+  videos: '/dashboard/videos',
   'starter-wizard': '/dashboard/starter-wizard',
   niches: '/dashboard/niches',
   'content-plans': '/dashboard/content-plans',

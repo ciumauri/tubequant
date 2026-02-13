@@ -554,9 +554,6 @@ export function StarterWizard() {
         </p>
       </div>
 
-      {/* Vídeos em alta — sucessos por nicho para leigos */}
-      <VideosEmAlta />
-
       {/* Progress */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-sm">
