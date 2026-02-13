@@ -20,6 +20,9 @@ USER_AGENT = (
 )
 SEARCH_URL = "https://www.youtube.com/results"
 MAX_VIDEOS_DEFAULT = 50
+MAX_PER_QUERY = 40
+TRENDING_QUERY = "trending videos hoje"
+DELAY_BETWEEN_REQUESTS_SEC = 1.2
 
 
 def _extract_yt_initial_data(html: str) -> dict | None:
@@ -111,14 +114,49 @@ def scrape_youtube_search(query: str, max_videos: int = MAX_VIDEOS_DEFAULT) -> l
 
 def run_youtube_trending_scrape(db: "Session") -> int:
     """
-    Raspa vídeos do YouTube (página de busca "trending"), salva na tabela
-    scraped_youtube_videos e retorna a quantidade inserida.
-    Usado pelo scheduler/run-now; não usa API oficial.
+    Raspa vídeos do YouTube por nichos + trending: várias buscas (trending e um termo
+    por nicho do banco), deduplica por video_id, salva em scraped_youtube_videos.
+    Retorna o total de itens inseridos. Sem API oficial.
     """
+    import time
     from app.repositories.scraped_youtube_repository import ScrapedYouTubeRepository
+    from app.repositories.niche_repository import NicheRepository
 
-    videos = scrape_youtube_search("trending videos hoje", max_videos=50)
-    if not videos:
-        return 0
     repo = ScrapedYouTubeRepository(db)
-    return repo.add_many(videos, source="search_trending")
+    niche_repo = NicheRepository(db)
+    niches = niche_repo.get_all()
+    seen_ids: set[str] = set()
+    total = 0
+
+    # 1) Trending geral
+    trending_list = []
+    for v in scrape_youtube_search(TRENDING_QUERY, max_videos=MAX_PER_QUERY):
+        vid = (v.get("video_id") or "").strip()
+        if vid and vid not in seen_ids:
+            seen_ids.add(vid)
+            trending_list.append(v)
+    if trending_list:
+        total += repo.add_many(trending_list, source="trending")
+    time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+
+    # 2) Uma busca por nicho (vídeos em alta por nicho)
+    for niche in niches[:12]:
+        name = (niche.name or "").strip()
+        if not name:
+            continue
+        query = f"{name} trending"
+        try:
+            items = scrape_youtube_search(query, max_videos=MAX_PER_QUERY)
+            batch = []
+            for v in items:
+                vid = (v.get("video_id") or "").strip()
+                if vid and vid not in seen_ids:
+                    seen_ids.add(vid)
+                    batch.append(v)
+            if batch:
+                total += repo.add_many(batch, source=name)
+        except Exception:
+            continue
+        time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+
+    return total

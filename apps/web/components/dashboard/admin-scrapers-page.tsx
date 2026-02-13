@@ -35,11 +35,25 @@ export function AdminScrapersPage() {
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<{ name: string; status: string; items: number; message: string } | null>(null)
+  const [cooldownUntil, setCooldownUntil] = useState<number>(0)
+  const [cooldownTick, setCooldownTick] = useState(0)
   const runningRef = useRef<string | null>(null)
   const lastResultRef = useRef<{ name: string; status: string } | null>(null)
   useEffect(() => {
     lastResultRef.current = lastResult ? { name: lastResult.name, status: lastResult.status } : null
   }, [lastResult])
+  const now = Date.now()
+  const isCooldown = cooldownUntil > now
+  const cooldownSecondsLeft = isCooldown ? Math.ceil((cooldownUntil - now) / 1000) : 0
+  useEffect(() => {
+    if (!isCooldown) return
+    const t = setInterval(() => {
+      const now = Date.now()
+      if (now >= cooldownUntil) setCooldownUntil(0)
+      else setCooldownTick((c) => c + 1)
+    }, 1000)
+    return () => clearInterval(t)
+  }, [cooldownUntil, isCooldown])
 
   const loadStatus = async () => {
     LOG('loadStatus called')
@@ -120,6 +134,7 @@ export function AdminScrapersPage() {
         message: result.message || (result.executed ? 'Execução concluída.' : ''),
       })
       if (result.executed) {
+        if (result.status === 'success') setCooldownUntil(Date.now() + 4000)
         toast.success('Scraper executado', {
           description: `Status: ${result.status}. Itens coletados: ${result.items_collected}. ${result.status === 'success' && result.items_collected === 0 ? '(Scraper em modo stub — implementação real ainda não coleta dados.)' : ''}`,
         })
@@ -163,11 +178,13 @@ export function AdminScrapersPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {statusList.map((s) => {
+          const inCooldown = s.name === lastResult?.name && isCooldown
           const disabled =
             !s.enabled ||
             running !== null ||
             s.is_running ||
-            (lastResult?.name === s.name && lastResult?.status === 'already_running')
+            (lastResult?.name === s.name && lastResult?.status === 'already_running') ||
+            inCooldown
           LOG('render button', {
             scraper: s.name,
             disabled,
@@ -212,6 +229,7 @@ export function AdminScrapersPage() {
                   handleRunNow(s.name)
                 }}
                 disabled={disabled}
+                title={inCooldown ? `Aguarde ${cooldownSecondsLeft}s` : undefined}
                 title={
                   s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running')
                     ? 'Scraper em execução — aguarde terminar'
@@ -223,6 +241,8 @@ export function AdminScrapersPage() {
                     <Loader2 className="mr-2 size-4 animate-spin" />
                     Executando…
                   </>
+                ) : inCooldown ? (
+                  <>Aguarde {cooldownSecondsLeft}s</>
                 ) : s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running') ? (
                   <>Em execução…</>
                 ) : (

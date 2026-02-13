@@ -36,6 +36,16 @@ class OutlierVideoItem(BaseModel):
         from_attributes = True
 
 
+class ScrapedVideoItem(BaseModel):
+    """Vídeo raspado do YouTube (exibido no dashboard para leigos)."""
+    video_id: str
+    title: str | None
+    view_count_text: str | None
+    channel_title: str | None
+    source: str
+    scraped_at: datetime | None
+
+
 class OutlierTitleItem(BaseModel):
     """Item de título outlier para o banco de títulos."""
     id: str

@@ -30,6 +30,7 @@ import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
+import { VideosEmAlta } from '@/components/dashboard/videos-em-alta'
 
 function PageContent() {
   const pathname = usePathname()
@@ -79,6 +80,7 @@ function PageContent() {
             </button>
           </div>
           <SummaryCards refreshTrigger={refreshTrigger} />
+          <VideosEmAlta />
         </div>
       )
     case 'starter-wizard':

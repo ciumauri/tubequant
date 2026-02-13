@@ -11,13 +11,40 @@ from app.models.video import Video
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
-from app.schemas.dashboard import DashboardSummary, OutlierVideoItem, DashboardRefreshResponse, OutlierTitleItem
+from app.repositories.scraped_youtube_repository import ScrapedYouTubeRepository
+from app.schemas.dashboard import DashboardSummary, OutlierVideoItem, DashboardRefreshResponse, OutlierTitleItem, ScrapedVideoItem
 from app.services.jobs_service import JobsService
 from app.core.database import get_db
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+
+
+@router.get("/scraped-videos", response_model=list[ScrapedVideoItem])
+def get_scraped_videos(
+    limit: int = 80,
+    niche: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Vídeos raspados do YouTube (por nicho/trending) para exibir no dashboard.
+    Leigos veem sucessos em alta por nicho.
+    """
+    repo = ScrapedYouTubeRepository(db)
+    rows = repo.list_recent(limit=limit, niche=niche)
+    return [
+        ScrapedVideoItem(
+            video_id=r.video_id,
+            title=r.title,
+            view_count_text=r.view_count_text,
+            channel_title=r.channel_title,
+            source=r.source or "",
+            scraped_at=r.scraped_at,
+        )
+        for r in rows
+    ]
 
 
 @router.get("/summary", response_model=DashboardSummary)

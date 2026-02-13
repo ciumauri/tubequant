@@ -35,6 +35,7 @@ import {
   type SubnicheWithScore,
   type VideoFormat
 } from '@/lib/api/starter'
+import { VideosEmAlta } from '@/components/dashboard/videos-em-alta'
 import { toast } from '@/lib/utils/toast'
 
 const SCORE_COLORS = {
@@ -214,6 +215,9 @@ export function NicheExplorer() {
           Starter AI
         </Button>
       </div>
+
+      {/* Vídeos em alta por nicho — sucessos para leigos */}
+      <VideosEmAlta />
 
       {/* Filters */}
       <Card>

@@ -34,6 +34,7 @@ import {
   type ContentPlanGenerationResponse,
   type VideoFormat,
 } from '@/lib/api/starter'
+import { VideosEmAlta } from '@/components/dashboard/videos-em-alta'
 import { toast } from '@/lib/utils/toast'
 
 interface WizardStep {
@@ -552,6 +553,9 @@ export function StarterWizard() {
           Deixe nossa IA encontrar o nicho perfeito para você começar no YouTube
         </p>
       </div>
+
+      {/* Vídeos em alta — sucessos por nicho para leigos */}
+      <VideosEmAlta />
 
       {/* Progress */}
       <div className="space-y-2">

@@ -1,4 +1,5 @@
 """Repository para vídeos raspados do YouTube."""
+from sqlalchemy import select, desc
 from sqlalchemy.orm import Session
 
 from app.models.scraped_youtube_video import ScrapedYouTubeVideo
@@ -31,3 +32,11 @@ class ScrapedYouTubeRepository:
         if count:
             self.db.commit()
         return count
+
+    def list_recent(self, limit: int = 80, niche: str | None = None) -> list[ScrapedYouTubeVideo]:
+        """Lista vídeos raspados mais recentes, opcionalmente filtrados por source (nicho)."""
+        stmt = select(ScrapedYouTubeVideo).order_by(desc(ScrapedYouTubeVideo.scraped_at))
+        if niche and niche.strip():
+            stmt = stmt.where(ScrapedYouTubeVideo.source == niche.strip())
+        stmt = stmt.limit(limit)
+        return list(self.db.scalars(stmt).all())

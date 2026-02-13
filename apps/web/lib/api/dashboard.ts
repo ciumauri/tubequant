@@ -32,6 +32,16 @@ export interface OutlierTitleItem {
   is_short: boolean;
 }
 
+/** Vídeo raspado do YouTube (trending/nichos) para o dashboard. */
+export interface ScrapedVideoItem {
+  video_id: string;
+  title: string | null;
+  view_count_text: string | null;
+  channel_title: string | null;
+  source: string;
+  scraped_at: string | null;
+}
+
 // Interface de filtros avançados
 export interface OutlierFilters {
   channel_id?: string;
@@ -76,6 +86,16 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     const err = await res.json().catch(() => ({}));
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar resumo');
   }
+  return res.json();
+}
+
+export async function getScrapedVideos(limit = 80, niche?: string): Promise<ScrapedVideoItem[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (niche) params.append('niche', niche);
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos?${params}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Erro ao carregar vídeos em alta');
   return res.json();
 }
 
