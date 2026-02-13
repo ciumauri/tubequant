@@ -73,3 +73,8 @@ class ScraperRunsRepository:
             .limit(limit)
         )
         return list(self.db.scalars(stmt).all())
+
+    def has_running_run(self, scraper_name: str) -> bool:
+        """True se a run mais recente do scraper está com status 'running'."""
+        runs = self.get_recent_runs(scraper_name, limit=1)
+        return bool(runs and runs[0].status == "running")

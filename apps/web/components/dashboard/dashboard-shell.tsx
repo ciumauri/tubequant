@@ -1,10 +1,11 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { usePathname } from 'next/navigation'
 import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
-import { NavigationProvider, useNavigation } from '@/components/dashboard/navigation-context'
+import { NavigationProvider, useNavigation, PATH_TO_PAGE, type PageId } from '@/components/dashboard/navigation-context'
 import { NotificationProvider } from '@/components/dashboard/notification-context'
 import { useOutlierNotifications } from '@/components/dashboard/use-outlier-notifications'
 import { Sidebar } from '@/components/dashboard/sidebar'
@@ -28,11 +29,20 @@ import { AjudaPage } from '@/components/dashboard/ajuda-page'
 import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
+import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 
 function PageContent() {
-  const { currentPage } = useNavigation()
+  const pathname = usePathname()
+  const { currentPage, navigateTo } = useNavigation()
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
+
+  const pageFromUrl = pathname && (PATH_TO_PAGE[pathname] as PageId | undefined)
+  const effectivePage = pageFromUrl || currentPage
+
+  useEffect(() => {
+    if (pageFromUrl && pageFromUrl !== currentPage) navigateTo(pageFromUrl)
+  }, [pathname, pageFromUrl, currentPage, navigateTo])
 
   // Enable outlier notifications
   useOutlierNotifications({ checkInterval: 60000, enabled: true })
@@ -52,7 +62,7 @@ function PageContent() {
     }
   }
 
-  switch (currentPage) {
+  switch (effectivePage) {
     case 'dashboard':
       return (
         <div data-slot="dashboard-page" className="flex flex-col gap-6">
@@ -99,6 +109,8 @@ function PageContent() {
       return <AjudaPage />
     case 'configuracoes':
       return <Configuracoes />
+    case 'admin-scrapers':
+      return <AdminScrapersPage />
     default:
       return null
   }

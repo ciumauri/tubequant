@@ -33,12 +33,12 @@ def get_scrapers_status(
     current_user: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ):
-    """Lista scrapers com interval_days, last_run_at, enabled, next_run_at."""
-    repo = ScraperSettingsRepository(db)
-    # Garante que o scraper padrão exista para aparecer na lista
-    repo.create_default_if_missing(YOUTUBE_TRENDING_SCRAPER_NAME)
+    """Lista scrapers com interval_days, last_run_at, enabled, next_run_at, is_running."""
+    settings_repo = ScraperSettingsRepository(db)
+    runs_repo = ScraperRunsRepository(db)
+    settings_repo.create_default_if_missing(YOUTUBE_TRENDING_SCRAPER_NAME)
     items = []
-    for row in repo.list_all():
+    for row in settings_repo.list_all():
         next_run = None
         if row.last_run_at:
             next_run = row.last_run_at + timedelta(days=row.run_interval_days)
@@ -51,6 +51,7 @@ def get_scrapers_status(
                 last_run_at=row.last_run_at,
                 enabled=row.is_enabled,
                 next_run_at=next_run,
+                is_running=runs_repo.has_running_run(row.scraper_name),
             )
         )
     return items

@@ -20,6 +20,7 @@ class ScraperStatusItem(BaseModel):
     last_run_at: datetime | None
     enabled: bool
     next_run_at: datetime | None
+    is_running: bool = False
 
 
 class ScraperRunItem(BaseModel):

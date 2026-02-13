@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'starter-wizard' | 'niches' | 'content-plans' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'hybrid-data-config' | 'ajuda' | 'configuracoes'
+export type PageId = 'dashboard' | 'starter-wizard' | 'niches' | 'content-plans' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'hybrid-data-config' | 'admin-scrapers' | 'ajuda' | 'configuracoes'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
@@ -19,6 +19,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/insights': 'insights',
   '/dashboard/earnings-estimator': 'earnings-estimator',
   '/dashboard/hybrid-data-config': 'hybrid-data-config',
+  '/dashboard/admin-scrapers': 'admin-scrapers',
   '/dashboard/ajuda': 'ajuda',
   '/dashboard/configuracoes': 'configuracoes',
 }
@@ -37,6 +38,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
   'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
   'hybrid-data-config': { title: 'Configuração de Dados Híbridos', subtitle: 'Gerencie fontes de dados e configurações de scraping' },
+  'admin-scrapers': { title: 'Admin – Scrapers', subtitle: 'Status e execução manual dos scrapers' },
   ajuda: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
   configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
 }
