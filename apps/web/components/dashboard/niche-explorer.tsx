@@ -168,17 +168,18 @@ export function NicheExplorer() {
   }
 
   const sortedNiches = [...niches].sort((a, b) => {
-    if (!a.latest_score || !b.latest_score) return 0
-    
+    const sa = a.score ?? 0
+    const sb = b.score ?? 0
+    if (a.score == null && b.score == null) return 0
     switch (sortBy) {
       case 'score':
-        return b.latest_score.score - a.latest_score.score
+        return sb - sa
       case 'growth':
-        return b.latest_score.growth_score - a.latest_score.growth_score
+        return (b.growth_score ?? 0) - (a.growth_score ?? 0)
       case 'competition':
-        return a.latest_score.competition_score - b.latest_score.competition_score
+        return (a.competition_score ?? 0) - (b.competition_score ?? 0)
       case 'monetization':
-        return b.latest_score.monetization_score - a.latest_score.monetization_score
+        return (b.monetization_score ?? 0) - (a.monetization_score ?? 0)
       default:
         return 0
     }
@@ -321,9 +322,9 @@ export function NicheExplorer() {
                     <div className="flex-1">
                       <div className="flex items-center gap-2 mb-2">
                         <h3 className="font-semibold text-lg">{niche.name}</h3>
-                        {niche.latest_score && (
-                          <Badge className={getScoreColor(niche.latest_score.score)}>
-                            {niche.latest_score.score.toFixed(1)} - {getScoreLabel(niche.latest_score.score)}
+                        {niche.score != null && (
+                          <Badge className={getScoreColor(niche.score)}>
+                            {niche.score.toFixed(1)} - {getScoreLabel(niche.score)}
                           </Badge>
                         )}
                       </div>
@@ -332,29 +333,29 @@ export function NicheExplorer() {
                         <p className="text-muted-foreground mb-4">{niche.description}</p>
                       )}
 
-                      {niche.latest_score && (
+                      {niche.score != null && (
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                           <div className="text-center">
                             <div className="text-2xl font-bold text-green-600">
-                              {niche.latest_score.score.toFixed(1)}
+                              {niche.score.toFixed(1)}
                             </div>
                             <div className="text-xs text-muted-foreground">Score Geral</div>
                           </div>
                           <div className="text-center">
                             <div className="text-2xl font-bold text-blue-600">
-                              {niche.latest_score.growth_score.toFixed(1)}
+                              {(niche.growth_score ?? 0).toFixed(1)}
                             </div>
                             <div className="text-xs text-muted-foreground">Crescimento</div>
                           </div>
                           <div className="text-center">
                             <div className="text-2xl font-bold text-purple-600">
-                              {niche.latest_score.monetization_score.toFixed(1)}
+                              {(niche.monetization_score ?? 0).toFixed(1)}
                             </div>
                             <div className="text-xs text-muted-foreground">Monetização</div>
                           </div>
                           <div className="text-center">
                             <div className="text-2xl font-bold text-orange-600">
-                              {niche.latest_score.competition_score.toFixed(1)}
+                              {(niche.competition_score ?? 0).toFixed(1)}
                             </div>
                             <div className="text-xs text-muted-foreground">Competição</div>
                           </div>
@@ -394,29 +395,29 @@ export function NicheExplorer() {
                             <CardContent className="p-4">
                               <div className="flex items-start justify-between mb-2">
                                 <h5 className="font-medium">{subniche.name}</h5>
-                                {subniche.latest_score && (
+                                {subniche.score != null && (
                                   <Badge variant="secondary" className="text-xs">
-                                    {subniche.latest_score.score.toFixed(1)}
+                                    {subniche.score.toFixed(1)}
                                   </Badge>
                                 )}
                               </div>
                               
-                              {subniche.latest_score && (
+                              {subniche.score != null && (
                                 <div className="space-y-1">
                                   <div className="flex items-center justify-between text-xs">
                                     <span className="text-muted-foreground">Crescimento</span>
                                     <span className="font-medium">
-                                      {subniche.latest_score.growth_score.toFixed(1)}
+                                      {(subniche.growth_score ?? 0).toFixed(1)}
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between text-xs">
                                     <span className="text-muted-foreground">Monetização</span>
                                     <span className="font-medium">
-                                      {subniche.latest_score.monetization_score.toFixed(1)}
+                                      {(subniche.monetization_score ?? 0).toFixed(1)}
                                     </span>
                                   </div>
                                   <Progress
-                                    value={subniche.latest_score.score}
+                                    value={subniche.score}
                                     className="h-1 mt-2"
                                   />
                                 </div>
@@ -444,27 +445,31 @@ export function NicheExplorer() {
                           <Card key={format.id}>
                             <CardContent className="p-4">
                               <h5 className="font-medium mb-2">{format.name}</h5>
-                              <p className="text-sm text-muted-foreground mb-3">
-                                {format.description}
-                              </p>
-                              
+                              {format.hook_template && (
+                                <p className="text-sm text-muted-foreground mb-3">
+                                  {format.hook_template}
+                                </p>
+                              )}
                               <div className="space-y-2">
-                                <div>
-                                  <span className="text-xs font-medium text-muted-foreground">Estrutura:</span>
-                                  <p className="text-sm mt-1">{format.structure}</p>
-                                </div>
-                                
-                                {format.example_titles.length > 0 && (
+                                {format.recommended_duration_seconds != null && (
+                                  <div className="text-xs text-muted-foreground">
+                                    Duração sugerida: {Math.round(format.recommended_duration_seconds / 60)} min
+                                  </div>
+                                )}
+                                {format.structure_json && Object.keys(format.structure_json).length > 0 && (
                                   <div>
-                                    <span className="text-xs font-medium text-muted-foreground">Exemplos:</span>
-                                    <ul className="text-sm mt-1 space-y-1">
-                                      {format.example_titles.slice(0, 3).map((title, index) => (
-                                        <li key={index} className="flex items-center gap-1">
-                                          <ExternalLink className="h-3 w-3" />
-                                          {title}
-                                        </li>
-                                      ))}
-                                    </ul>
+                                    <span className="text-xs font-medium text-muted-foreground">Estrutura:</span>
+                                    <p className="text-sm mt-1">
+                                      {typeof format.structure_json === 'object'
+                                        ? JSON.stringify(format.structure_json)
+                                        : String(format.structure_json)}
+                                    </p>
+                                  </div>
+                                )}
+                                {format.cta_template && (
+                                  <div>
+                                    <span className="text-xs font-medium text-muted-foreground">CTA:</span>
+                                    <p className="text-sm mt-1">{format.cta_template}</p>
                                   </div>
                                 )}
                               </div>
