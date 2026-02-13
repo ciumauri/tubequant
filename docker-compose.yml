@@ -38,6 +38,8 @@ services:
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
+      - REDIS_URL=${REDIS_URL:-}
+      - ENABLE_REDIS=${ENABLE_REDIS:-false}
     ports:
       - "${API_PORT:-8001}:8000"
     depends_on:
@@ -130,7 +132,8 @@ services:
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - REDIS_URL=${REDIS_URL:-}
-      - ENABLE_REDIS=${ENABLE_REDIS:-true}
+      # Sem Redis no compose: usa lock Postgres para o scraper rodar. Se tiver Redis, defina ENABLE_REDIS=true e REDIS_URL.
+      - ENABLE_REDIS=${ENABLE_REDIS:-false}
     volumes:
       - .:/workspace
     working_dir: /workspace

@@ -16,24 +16,19 @@ if _API_PATH not in sys.path:
 
 from app.core.database import SessionLocal
 from app.services.scraper_scheduler_service import ScraperSchedulerService
+from app.services.youtube_scraper import run_youtube_trending_scrape
 
 YOUTUBE_TRENDING_SCRAPER_NAME = "youtube_trending_scraper"
-
-
-def youtube_trending_runner() -> int:
-    """
-    Runner do scraper de trending. Por enquanto stub que retorna 0.
-    Futuro: chamar scraper que popula youtube_videos / youtube_topics para Starter AI.
-    """
-    # TODO: implementar YouTubeTrendingScraper.collect_trending() quando existir
-    return 0
 
 
 def main():
     db = SessionLocal()
     try:
         scheduler = ScraperSchedulerService(db)
-        result = scheduler.run_scraper_if_needed(YOUTUBE_TRENDING_SCRAPER_NAME, youtube_trending_runner)
+        result = scheduler.run_scraper_if_needed(
+            YOUTUBE_TRENDING_SCRAPER_NAME,
+            lambda: run_youtube_trending_scrape(db),
+        )
         print(f"[daily_scheduler] {result.scraper_name}: status={result.status}, executed={result.executed}, items={result.items_collected}")
     finally:
         db.close()

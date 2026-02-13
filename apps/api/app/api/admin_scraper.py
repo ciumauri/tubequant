@@ -16,16 +16,12 @@ from app.schemas.scraper_scheduler import (
     UpdateIntervalBody,
 )
 from app.services.scraper_scheduler_service import ScraperSchedulerService
+from app.services.youtube_scraper import run_youtube_trending_scrape
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/admin/scrapers", tags=["admin-scrapers"])
 
 YOUTUBE_TRENDING_SCRAPER_NAME = "youtube_trending_scraper"
-
-
-def _youtube_trending_runner() -> int:
-    """Stub: retorna 0. Futuro: scraper real."""
-    return 0
 
 
 @router.get("/status", response_model=list[ScraperStatusItem])
@@ -123,4 +119,4 @@ def run_scraper_now(
     if scraper_name != YOUTUBE_TRENDING_SCRAPER_NAME:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scraper not found")
     scheduler = ScraperSchedulerService(db)
-    return scheduler.run_now(scraper_name, _youtube_trending_runner)
+    return scheduler.run_now(scraper_name, lambda: run_youtube_trending_scrape(db))

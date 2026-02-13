@@ -8,10 +8,11 @@ from app.models.niche import (
 )
 from app.models.scraper_settings import ScraperSettings
 from app.models.scraper_runs import ScraperRun
+from app.models.scraped_youtube_video import ScrapedYouTubeVideo
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
     "Video", "MetricsHistory", "YouTubeCache", "Niche", "Subniche", "NicheScore",
     "SubnicheScore", "VideoFormat", "ContentPlan", "UserProgress",
-    "ScraperSettings", "ScraperRun",
+    "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo",
 ]
