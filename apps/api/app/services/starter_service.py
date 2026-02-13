@@ -500,29 +500,47 @@ class StarterService:
 
     def update_progress(self, user_id: UUID, plan_id: str, step: str, status: str) -> float:
         """Atualiza progresso do usuário e retorna taxa de conclusão."""
-        from app.schemas.starter import UserProgress
-        
-        progress = UserProgress(
-            user_id=str(user_id),
-            plan_id=plan_id,
+        from app.models.niche import UserProgress as UserProgressORM
+        plan_uuid = UUID(plan_id) if isinstance(plan_id, str) else plan_id
+        progress = UserProgressORM(
+            user_id=user_id,
+            plan_id=plan_uuid,
             step=step,
-            status=status
+            status=status,
         )
-        
-        updated_progress = self.progress_repo.create_or_update(progress)
+        self.progress_repo.create_or_update(progress)
         completion_rate = self.progress_repo.get_completion_rate(str(user_id), plan_id)
-        
         return completion_rate
 
     def get_user_plans(self, user_id: UUID) -> List[ContentPlanSchema]:
         """Retorna todos os planos de conteúdo do usuário."""
         plans = self.content_plan_repo.get_by_user_id(str(user_id))
-        return [ContentPlanSchema.model_validate(p) for p in plans]
+        result = []
+        for p in plans:
+            result.append(ContentPlanSchema(
+                id=str(p.id),
+                user_id=str(p.user_id),
+                niche_id=int(p.niche_id),
+                subniche_id=int(p.subniche_id) if p.subniche_id is not None else None,
+                period_days=int(p.period_days),
+                plan_json=p.plan_json,
+                created_at=p.created_at,
+            ))
+        return result
 
     def get_plan_progress(self, user_id: UUID, plan_id: str) -> Tuple[List[UserProgress], float]:
         """Retorna progresso detalhado de um plano."""
+        from app.schemas.starter import UserProgress as UserProgressSchema
         progress_list = self.progress_repo.get_by_user_and_plan(str(user_id), plan_id)
         completion_rate = self.progress_repo.get_completion_rate(str(user_id), plan_id)
-        
-        progress_models = [UserProgress.model_validate(p) for p in progress_list]
-        return progress_models, completion_rate
+        result = []
+        for p in progress_list:
+            result.append(UserProgressSchema(
+                id=p.id,
+                user_id=str(p.user_id),
+                plan_id=str(p.plan_id),
+                step=p.step,
+                status=p.status,
+                updated_at=p.updated_at,
+            ))
+        return result, completion_rate

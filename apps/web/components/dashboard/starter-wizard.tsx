@@ -137,12 +137,12 @@ export function StarterWizard() {
     }
   }, [currentStep, selectedSubniche])
 
-  // Form data
-  const [goal, setGoal] = useState<string>('growth')
-  const [timeAvailable, setTimeAvailable] = useState<string>('medium')
-  const [country, setCountry] = useState<string>('BR')
-  const [language, setLanguage] = useState<string>('pt-BR')
-  const [experienceLevel, setExperienceLevel] = useState<string>('beginner')
+  // Form data — sem valor inicial para obrigar conclusão de cada passo
+  const [goal, setGoal] = useState<string>('')
+  const [timeAvailable, setTimeAvailable] = useState<string>('')
+  const [country, setCountry] = useState<string>('')
+  const [language, setLanguage] = useState<string>('')
+  const [experienceLevel, setExperienceLevel] = useState<string>('')
 
   const canProceed = () => {
     switch (currentStep) {
@@ -157,7 +157,7 @@ export function StarterWizard() {
       case 5:
         return selectedSubniche !== null
       case 6:
-        return true // Formatos sempre avançam
+        return true
       case 7:
         return contentPlan !== null
       default:
@@ -222,7 +222,7 @@ export function StarterWizard() {
         time_available: timeAvailable as any,
         country,
         language,
-        experience_level: experienceLevel as any,
+        experience_level: (experienceLevel || 'beginner') as any,
       }
       
       const response = await getRecommendations(request)
@@ -288,7 +288,7 @@ export function StarterWizard() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <Label htmlFor="country">País</Label>
-                <Select value={country} onValueChange={setCountry}>
+                <Select value={country || undefined} onValueChange={(v) => setCountry(v ?? '')}>
                   <SelectTrigger id="country">
                     <SelectValue placeholder="Selecione seu país" />
                   </SelectTrigger>
@@ -304,7 +304,7 @@ export function StarterWizard() {
 
               <div className="space-y-2">
                 <Label htmlFor="language">Idioma principal</Label>
-                <Select value={language} onValueChange={setLanguage}>
+                <Select value={language || undefined} onValueChange={(v) => setLanguage(v ?? '')}>
                   <SelectTrigger id="language">
                     <SelectValue placeholder="Selecione o idioma" />
                   </SelectTrigger>
@@ -321,7 +321,7 @@ export function StarterWizard() {
 
             <div className="space-y-2">
               <Label htmlFor="experience">Nível de experiência</Label>
-              <Select value={experienceLevel} onValueChange={setExperienceLevel}>
+              <Select value={experienceLevel || undefined} onValueChange={(v) => setExperienceLevel(v ?? '')}>
                 <SelectTrigger id="experience">
                   <SelectValue placeholder="Selecione seu nível" />
                 </SelectTrigger>
@@ -580,21 +580,27 @@ export function StarterWizard() {
       </Card>
 
       {/* Navigation Buttons */}
-      <div className="flex items-center justify-between">
-        <Button
-          variant="outline"
-          onClick={prevStep}
-          disabled={currentStep === 1 || isGenerating}
-        >
-          <ChevronLeft className="h-4 w-4 mr-2" />
-          Anterior
-        </Button>
+      <div className="flex flex-col gap-2">
+        {!canProceed() && !isGenerating && currentStep < 7 && (
+          <p className="text-center text-sm text-muted-foreground">
+            Conclua este passo para avançar.
+          </p>
+        )}
+        <div className="flex items-center justify-between">
+          <Button
+            variant="outline"
+            onClick={prevStep}
+            disabled={currentStep === 1 || isGenerating}
+          >
+            <ChevronLeft className="h-4 w-4 mr-2" />
+            Anterior
+          </Button>
 
-        <Button
-          onClick={nextStep}
-          disabled={!canProceed() || isGenerating}
-          className="min-w-[120px]"
-        >
+          <Button
+            onClick={nextStep}
+            disabled={!canProceed() || isGenerating}
+            className="min-w-[120px]"
+          >
           {isGenerating ? (
             <>
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -632,6 +638,7 @@ export function StarterWizard() {
             </>
           )}
         </Button>
+        </div>
       </div>
     </div>
   )
