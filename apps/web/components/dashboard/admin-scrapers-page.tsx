@@ -229,11 +229,12 @@ export function AdminScrapersPage() {
                   handleRunNow(s.name)
                 }}
                 disabled={disabled}
-                title={inCooldown ? `Aguarde ${cooldownSecondsLeft}s` : undefined}
                 title={
-                  s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running')
-                    ? 'Scraper em execução — aguarde terminar'
-                    : undefined
+                  inCooldown 
+                    ? `Aguarde ${cooldownSecondsLeft}s`
+                    : s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running')
+                      ? 'Scraper em execução — aguarde terminar'
+                      : undefined
                 }
               >
                 {running === s.name ? (
