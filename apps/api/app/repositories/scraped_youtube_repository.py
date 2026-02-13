@@ -93,3 +93,17 @@ class ScrapedYouTubeRepository:
             .order_by(ScrapedYouTubeVideo.source)
         )
         return [r for r in self.db.scalars(stmt).all() if r]
+
+    def list_sources_with_counts(self) -> list[tuple[str, int]]:
+        """Lista sources (nichos) extraídos do scraper com contagem de vídeos. (source, count)."""
+        from sqlalchemy import func
+        stmt = (
+            select(ScrapedYouTubeVideo.source, func.count(ScrapedYouTubeVideo.id).label("cnt"))
+            .where(
+                ScrapedYouTubeVideo.source.isnot(None),
+                ScrapedYouTubeVideo.source != "",
+            )
+            .group_by(ScrapedYouTubeVideo.source)
+            .order_by(func.count(ScrapedYouTubeVideo.id).desc())
+        )
+        return [(row.source, row.cnt) for row in self.db.execute(stmt).all()]

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Flame, Globe, Search, ArrowUpDown } from 'lucide-react'
 import { getScrapedVideos, getScrapedVideosFilters, type ScrapedVideoItem } from '@/lib/api/dashboard'
 
@@ -59,15 +60,22 @@ function VideoCard({ v }: { v: ScrapedVideoItem }) {
 const LIMIT = 80
 
 export function VideosEmAlta() {
+  const searchParams = useSearchParams()
+  const nicheFromUrl = searchParams.get('niche') ?? ''
+
   const [videos, setVideos] = useState<ScrapedVideoItem[]>([])
   const [filters, setFilters] = useState<{ countries: string[]; sources: string[] }>({ countries: [], sources: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState<string>('')
-  const [niche, setNiche] = useState<string>('')
+  const [niche, setNiche] = useState<string>(nicheFromUrl)
   const [searchInput, setSearchInput] = useState<string>('')
   const [appliedSearch, setAppliedSearch] = useState<string>('')
   const [sort, setSort] = useState<'recent' | 'title'>('recent')
+
+  useEffect(() => {
+    if (nicheFromUrl) setNiche(nicheFromUrl)
+  }, [nicheFromUrl])
 
   useEffect(() => {
     getScrapedVideosFilters()

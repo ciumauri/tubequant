@@ -60,6 +60,13 @@ class ScrapedVideosFilters(BaseModel):
     sources: list[str] = []
 
 
+class ScrapedNicheItem(BaseModel):
+    """Nicho extraído do scraper (source + contagem de vídeos)."""
+
+    source: str
+    video_count: int
+
+
 class OutlierTitleItem(BaseModel):
     """Item de título outlier para o banco de títulos."""
 

@@ -20,6 +20,7 @@ from app.schemas.dashboard import (
     OutlierTitleItem,
     ScrapedVideoItem,
     ScrapedVideosFilters,
+    ScrapedNicheItem,
 )
 from app.services.jobs_service import JobsService
 from app.core.database import get_db
@@ -87,6 +88,17 @@ def get_scraped_videos_filters(
         countries=repo.list_distinct_countries(),
         sources=repo.list_distinct_sources(),
     )
+
+
+@router.get("/scraped-videos/niches", response_model=list[ScrapedNicheItem])
+def get_scraped_niches(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Nichos extraídos do scraper (sources dos vídeos raspados) com contagem de vídeos."""
+    repo = ScrapedYouTubeRepository(db)
+    rows = repo.list_sources_with_counts()
+    return [ScrapedNicheItem(source=source, video_count=count) for source, count in rows]
 
 
 @router.get("/summary", response_model=DashboardSummary)

@@ -50,6 +50,12 @@ export interface ScrapedVideosFilters {
   sources: string[];
 }
 
+/** Nicho extraído do scraper (source + contagem de vídeos). */
+export interface ScrapedNicheItem {
+  source: string;
+  video_count: number;
+}
+
 // Interface de filtros avançados
 export interface OutlierFilters {
   channel_id?: string;
@@ -125,6 +131,15 @@ export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error('Erro ao carregar filtros');
+  return res.json();
+}
+
+/** Nichos extraídos do scraper (sources dos vídeos raspados) com contagem. */
+export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Erro ao carregar nichos do scraper');
   return res.json();
 }
 
