@@ -289,14 +289,20 @@ def get_user_content_plans(
     """
     Lista todos os planos de conteúdo do usuário.
     """
-    service = StarterService(db)
-    
-    plans = service.get_user_plans(current_user.id)
-    
-    return ContentPlansResponse(
-        plans=plans[:limit],
-        total=len(plans)
-    )
+    try:
+        service = StarterService(db)
+        plans = service.get_user_plans(current_user.id)
+        return ContentPlansResponse(
+            plans=plans[:limit],
+            total=len(plans)
+        )
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).exception("get_user_content_plans failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao listar planos: {str(e)}",
+        )
 
 
 @router.get("/content-plan/{plan_id}")
@@ -318,7 +324,7 @@ def get_content_plan(
             detail="Content plan not found"
         )
     
-    if plan.user_id != str(current_user.id):
+    if str(plan.user_id) != str(current_user.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
@@ -357,7 +363,7 @@ def update_plan_progress(
             detail="Content plan not found"
         )
     
-    if plan.user_id != str(current_user.id):
+    if str(plan.user_id) != str(current_user.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
@@ -415,7 +421,7 @@ def get_plan_progress(
             detail="Content plan not found"
         )
     
-    if plan.user_id != str(current_user.id):
+    if str(plan.user_id) != str(current_user.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
@@ -431,3 +437,28 @@ def get_plan_progress(
         "pending_steps": len([p for p in progress_list if p.status == "pending"]),
         "skipped_steps": len([p for p in progress_list if p.status == "skipped"])
     }
+
+
+@router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_content_plan(
+    plan_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Exclui um plano de conteúdo. Só o dono pode excluir.
+    """
+    service = StarterService(db)
+    plan = service.content_plan_repo.get_by_id(plan_id)
+    if not plan:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Content plan not found"
+        )
+    if str(plan.user_id) != str(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this content plan"
+        )
+    service.content_plan_repo.delete(plan)
+    return None

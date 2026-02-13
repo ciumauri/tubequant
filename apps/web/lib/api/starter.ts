@@ -333,3 +333,13 @@ export async function getContentPlanProgress(
   if (!response.ok) throw new Error('Failed to fetch progress')
   return response.json()
 }
+
+export async function deleteContentPlan(planId: string): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao excluir plano')
+}

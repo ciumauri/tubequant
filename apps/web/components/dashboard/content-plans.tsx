@@ -19,19 +19,23 @@ import {
   ChevronRight,
   FileText,
   Zap,
+  X,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { 
   getContentPlans,
   getContentPlanById,
   updateContentPlanProgress,
   getContentPlanProgress,
   generateContentPlan,
+  deleteContentPlan,
   type ContentPlan,
   type UserProgress,
   type ContentPlanGenerationRequest,
@@ -59,6 +63,7 @@ function planDescription(plan: ContentPlan): string {
 }
 
 export function ContentPlans() {
+  const router = useRouter()
   const [plans, setPlans] = useState<ContentPlan[]>([])
   const [selectedPlan, setSelectedPlan] = useState<ContentPlan | null>(null)
   const [progress, setProgress] = useState<UserProgress[]>([])
@@ -67,13 +72,22 @@ export function ContentPlans() {
   const [loading, setLoading] = useState(true)
   const [loadingProgress, setLoadingProgress] = useState(false)
   const [generating, setGenerating] = useState(false)
-  
-  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
     loadPlans()
   }, [])
+
+  useEffect(() => {
+    if (!deleteDialogOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleting) setDeleteDialogOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [deleteDialogOpen, deleting])
 
   const loadPlans = async () => {
     setLoading(true)
@@ -110,6 +124,12 @@ export function ContentPlans() {
     await loadPlanProgress(plan.id)
   }
 
+  const stepLabel = (step: string) => {
+    if (step.startsWith('day_')) return step.replace('day_', 'Dia ')
+    if (step.startsWith('milestone_')) return step.replace('milestone_', 'Marco ')
+    return step
+  }
+
   const handleProgressUpdate = async (step: string, newStatus: 'completed' | 'pending' | 'skipped') => {
     if (!selectedPlan) return
     try {
@@ -117,7 +137,7 @@ export function ContentPlans() {
       setCompletionPercentage(response.completion_rate)
       setProgress(prev => prev.map(p => p.step === step ? { ...p, status: newStatus } : p))
       toast.success('Progresso atualizado', {
-        description: `Passo "${step}" marcado como ${newStatus === 'completed' ? 'concluído' : newStatus}.`,
+        description: `Passo "${stepLabel(step)}" marcado como ${newStatus === 'completed' ? 'concluído' : newStatus}.`,
       })
     } catch (error) {
       toast.error('Erro ao atualizar progresso', {
@@ -133,7 +153,6 @@ export function ContentPlans() {
       toast.success('Plano criado!', {
         description: 'Seu plano de conteúdo foi gerado com sucesso.',
       })
-      setShowCreateModal(false)
       await loadPlans()
     } catch (error) {
       toast.error('Erro ao gerar plano', {
@@ -171,6 +190,76 @@ export function ContentPlans() {
 
   return (
     <div className="space-y-6">
+      {/* Modal Confirmar Exclusão */}
+      {deleteDialogOpen && selectedPlan && (
+        <div
+          data-slot="modal-overlay"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => !deleting && setDeleteDialogOpen(false)}
+          onKeyDown={(e) => e.key === 'Escape' && !deleting && setDeleteDialogOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-plan-title"
+        >
+          <div
+            data-slot="modal-content"
+            className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="delete-plan-title" className="text-lg font-semibold text-foreground">
+                Excluir plano
+              </h2>
+              <button
+                type="button"
+                onClick={() => !deleting && setDeleteDialogOpen(false)}
+                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
+                aria-label="Fechar"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-foreground-subtle">
+              Excluir este plano? Esta ação não pode ser desfeita.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => !deleting && setDeleteDialogOpen(false)}
+                disabled={deleting}
+                className="rounded-lg border-border"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  if (!selectedPlan) return
+                  setDeleting(true)
+                  try {
+                    await deleteContentPlan(selectedPlan.id)
+                    toast.success('Plano excluído.')
+                    setDeleteDialogOpen(false)
+                    setSelectedPlan(null)
+                    await loadPlans()
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : 'Falha ao excluir plano.')
+                  } finally {
+                    setDeleting(false)
+                  }
+                }}
+                className="rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                Excluir
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -179,7 +268,7 @@ export function ContentPlans() {
             Gerencie seus planos de conteúdo e acompanhe o progresso
           </p>
         </div>
-        <Button onClick={() => setShowCreateModal(true)} className="gap-2">
+        <Button onClick={() => router.push('/dashboard/starter-wizard')} className="gap-2">
           <Plus className="h-4 w-4" />
           Novo Plano
         </Button>
@@ -194,7 +283,7 @@ export function ContentPlans() {
             <p className="text-muted-foreground mb-4">
               Comece criando seu primeiro plano de conteúdo personalizado
             </p>
-            <Button onClick={() => setShowCreateModal(true)} className="gap-2">
+            <Button onClick={() => router.push('/dashboard/starter-wizard')} className="gap-2">
               <Zap className="h-4 w-4" />
               Criar Plano com IA
             </Button>
@@ -259,14 +348,41 @@ export function ContentPlans() {
                 </CardTitle>
                 <CardDescription>{planDescription(selectedPlan)}</CardDescription>
               </div>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm">
-                  <Edit className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="sm">
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
+              <div
+                  className="flex items-center gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                  role="group"
+                  aria-label="Ações do plano"
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    title="Criar novo plano (edição em breve)"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      toast.info('Redirecionando para criar novo plano...')
+                      router.push('/dashboard/starter-wizard')
+                    }}
+                  >
+                    <Edit className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={deleting}
+                    title="Excluir plano"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (selectedPlan) setDeleteDialogOpen(true)
+                    }}
+                  >
+                    {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                  </Button>
+                </div>
             </div>
           </CardHeader>
           
@@ -295,42 +411,71 @@ export function ContentPlans() {
                     <Calendar className="h-4 w-4" />
                     Passos do plano
                   </h4>
+                  <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200 dark:bg-amber-500/20">
+                    <AlertDescription>
+                      Conclua os passos na ordem: marque o passo anterior como concluído para desbloquear o próximo.
+                    </AlertDescription>
+                  </Alert>
                   <div className="grid gap-2 max-h-60 overflow-y-auto">
-                    {progress.map((p) => {
-                      const isCompleted = p.status === 'completed'
-                      const isSkipped = p.status === 'skipped'
-                      return (
-                        <div
-                          key={p.step}
-                          className={cn(
-                            "flex items-center justify-between p-3 rounded-lg border transition-colors",
-                            isCompleted && "bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800",
-                            isSkipped && "bg-muted border-muted opacity-70",
-                            !isCompleted && !isSkipped && "bg-muted/30 border-muted"
-                          )}
-                        >
-                          <div className="flex items-center gap-3">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')}
-                              className="h-8 w-8 p-0"
-                            >
-                              {isCompleted ? (
-                                <CheckCircle2 className="h-4 w-4 text-green-600" />
-                              ) : (
-                                <Circle className="h-4 w-4 text-muted-foreground" />
-                              )}
-                            </Button>
-                            <div>
-                              <div className="font-medium">{p.step.replace(/^day_/, 'Dia ').replace(/^milestone_/, 'Marco ')}</div>
-                              <div className="text-xs text-muted-foreground capitalize">{p.status}</div>
+                    {(() => {
+                      const sortOrder = (step: string) => {
+                        const d = step.match(/^day_(\d+)$/)
+                        const m = step.match(/^milestone_(\d+)$/)
+                        if (d) return [0, parseInt(d[1], 10)]
+                        if (m) return [1, parseInt(m[1], 10)]
+                        return [2, 0]
+                      }
+                      const sorted = [...progress].sort((a, b) => {
+                        const [ta, na] = sortOrder(a.step)
+                        const [tb, nb] = sortOrder(b.step)
+                        return ta !== tb ? ta - tb : na - nb
+                      })
+                      return sorted.map((p, index) => {
+                        const isCompleted = p.status === 'completed'
+                        const isSkipped = p.status === 'skipped'
+                        const previousCompleted = index === 0 || sorted[index - 1].status === 'completed'
+                        const canToggle = previousCompleted
+                        return (
+                          <div
+                            key={p.step}
+                            className={cn(
+                              "flex items-center justify-between p-3 rounded-lg border transition-colors",
+                              isCompleted && "bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800",
+                              isSkipped && "bg-muted border-muted opacity-70",
+                              !isCompleted && !isSkipped && "bg-muted/30 border-muted",
+                              !canToggle && !isCompleted && "opacity-70"
+                            )}
+                          >
+                            <div className="flex items-center gap-3 flex-1 min-w-0">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={!canToggle}
+                                onClick={() => canToggle && handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')}
+                                className="h-8 w-8 p-0 shrink-0"
+                                title={!canToggle ? 'Conclua o passo anterior primeiro' : undefined}
+                              >
+                                {isCompleted ? (
+                                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                                ) : (
+                                  <Circle className="h-4 w-4 text-muted-foreground" />
+                                )}
+                              </Button>
+                              <div className="min-w-0">
+                                <div className="font-medium">{stepLabel(p.step)}</div>
+                                <div className="text-xs text-muted-foreground capitalize">{p.status}</div>
+                                {!canToggle && !isCompleted && (
+                                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                                    Conclua o passo anterior primeiro para desbloquear.
+                                  </p>
+                                )}
+                              </div>
                             </div>
+                            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                           </div>
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                        </div>
-                      )
-                    })}
+                        )
+                      })
+                    })()}
                   </div>
                 </div>
               </>
