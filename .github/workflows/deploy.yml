@@ -77,8 +77,11 @@ jobs:
               echo "⚠️  Configure o .env no servidor (CORS com URL do Vercel)."
             fi
 
-            echo "🛑 Parando containers existentes..."
-            $DCOMPOSE -f docker-compose.tubequant.yml down 2>/dev/null || true
+            echo "🛑 Parando containers existentes e removendo órfãos..."
+            $DCOMPOSE -f docker-compose.tubequant.yml down --remove-orphans -t 30 2>/dev/null || true
+            docker stop tubequant-api 2>/dev/null || true
+            docker rm tubequant-api 2>/dev/null || true
+            sleep 3
 
             echo "🔨 Fazendo build e iniciando containers..."
             $DCOMPOSE -f docker-compose.tubequant.yml up -d --build

@@ -3,9 +3,9 @@
 # Uso: docker compose -f docker-compose.tubequant.yml up -d --build
 #
 # Mesmo padrão do photo-events-platform: compose próprio (-f) e nomes prefixados
-# para não afetar outros sistemas no servidor. Neste servidor o photo-events usa
-# 8001 (nginx), então a API do TubeQuant usa 8002 por padrão. Altere API_PORT no
-# .env se precisar de outra porta.
+# para não afetar outros sistemas no servidor. API_PORT no .env (padrão 8002).
+# Se der "port is already allocated": pare containers antigos (down --remove-orphans)
+# ou defina API_PORT para outra porta livre no .env do servidor.
 
 services:
   postgres:
