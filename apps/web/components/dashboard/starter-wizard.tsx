@@ -14,6 +14,9 @@ import {
   TrendingUp,
   DollarSign,
   Users,
+  Search,
+  ArrowUpRight,
+  TrendingDown,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -26,14 +29,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import {
-  getRecommendations,
   generateContentPlan,
   getVideoFormatsBySubnicheId,
+  getNiches,
   type RecommendationRequest,
   type RecommendationResponse,
   type ContentPlanGenerationResponse,
   type VideoFormat,
+  type NicheWithScore,
 } from '@/lib/api/starter'
+import { getScrapedNiches, type ScrapedNicheItem } from '@/lib/api/dashboard'
 import { VideosEmAlta } from '@/components/dashboard/videos-em-alta'
 import { toast } from '@/lib/utils/toast'
 
@@ -120,15 +125,27 @@ const experienceLevels = [
   { value: 'advanced', label: 'Avançado', description: 'Criador experiente' },
 ]
 
+const saturationLabels: Record<string, { label: string; className: string }> = {
+  low: { label: 'Baixa', className: 'text-success bg-success/10' },
+  medium: { label: 'Média', className: 'text-warning bg-warning/10' },
+  high: { label: 'Alta', className: 'text-destructive bg-destructive/10' },
+}
+
 export function StarterWizard() {
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null)
-  const [selectedNiche, setSelectedNiche] = useState<number | null>(null)
+  const [selectedNiche, setSelectedNiche] = useState<string | null>(null)
+  const [selectedNicheId, setSelectedNicheId] = useState<number | null>(null)
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
+  const [nichesExplore, setNichesExplore] = useState<ScrapedNicheItem[]>([])
+  const [starterNiches, setStarterNiches] = useState<NicheWithScore[]>([])
+  const [loadingNiches, setLoadingNiches] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState<'video_count'>('video_count')
 
   useEffect(() => {
     if (currentStep === 6 && selectedSubniche !== null) {
@@ -137,6 +154,35 @@ export function StarterWizard() {
         .catch(() => setFormats([]))
     }
   }, [currentStep, selectedSubniche])
+
+  // Carregar nichos do sistema
+  useEffect(() => {
+    const loadNiches = async () => {
+      try {
+        setLoadingNiches(true)
+        
+        // Carrega nichos do scraper
+        const scrapedData = await getScrapedNiches()
+        setNichesExplore(scrapedData)
+        
+        // Carrega nichos do starter para mapear IDs
+        const starterData = await getNiches()
+        setStarterNiches(starterData.niches)
+        
+        console.log('DEBUG: Nichos scraper:', scrapedData)
+        console.log('DEBUG: Niches starter:', starterData.niches)
+      } catch (error) {
+        console.error('Erro ao carregar nichos:', error)
+        toast.error('Erro ao carregar nichos do sistema', {
+          description: 'Usando dados de recomendação alternativos'
+        })
+      } finally {
+        setLoadingNiches(false)
+      }
+    }
+    
+    loadNiches()
+  }, [])
 
   // Form data — sem valor inicial para obrigar conclusão de cada passo
   const [goal, setGoal] = useState<string>('')
@@ -167,11 +213,12 @@ export function StarterWizard() {
   }
 
   const nextStep = async () => {
-    if (currentStep === 3 && !recommendations) {
-      await generateRecommendations()
+    if (currentStep === 3) {
+      // Não precisa mais gerar recomendações, já temos os nichos do sistema
+      setCurrentStep(4)
       return
     }
-    if (currentStep === 6 && selectedNiche !== null) {
+    if (currentStep === 6 && selectedNicheId !== null) {
       await createContentPlan()
       return
     }
@@ -186,14 +233,14 @@ export function StarterWizard() {
   }
 
   const createContentPlan = async () => {
-    if (selectedNiche === null) return
+    if (selectedNicheId === null) return
     setIsGenerating(true)
     try {
       const timeMap = { low: 5, medium: 15, high: 30 }
       const effortMap = { low: '15min' as const, medium: '30min' as const, high: '1h' as const }
       const res = await generateContentPlan({
-        niche_id: selectedNiche,
-        subniche_id: selectedSubniche ?? undefined,
+        niche_id: selectedNicheId,
+        subniche_id: selectedSubniche && selectedSubniche !== 0 ? selectedSubniche : undefined,
         period_days: 7,
         goal: goal === 'income' ? 'income' : goal === 'engagement' ? 'personal' : 'business',
         time_available_hours: timeMap[timeAvailable as keyof typeof timeMap] ?? 15,
@@ -218,39 +265,29 @@ export function StarterWizard() {
     }
   }
 
-  const generateRecommendations = async () => {
-    setIsGenerating(true)
-    try {
-      const request: RecommendationRequest = {
-        goal: goal as any,
-        time_available: timeAvailable as any,
-        country,
-        language,
-        experience_level: (experienceLevel || 'beginner') as any,
-      }
-      
-      const response = await getRecommendations(request)
-      setRecommendations(response)
-      setCurrentStep(4)
-
-      if (response.niches.length === 0) {
-        toast.warning('Nenhum nicho disponível', {
-          description: 'Os nichos ainda não foram configurados. Vá em Planos de Conteúdo para criar um plano rápido ou tente mais tarde.',
-        })
-      } else {
-        toast.success('Recomendações geradas!', {
-          description: `Encontramos ${response.niches.length} nichos para você.`,
-        })
-      }
-    } catch (error) {
-      toast.error('Erro ao gerar recomendações', {
-        description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
-      })
-    } finally {
-      setIsGenerating(false)
-    }
+  // Mapear nome do nicho para ID do starter
+  const getNicheIdByName = (nicheName: string): number | null => {
+    const niche = starterNiches.find(n => 
+      n.name.toLowerCase() === nicheName.toLowerCase() ||
+      n.category?.toLowerCase() === nicheName.toLowerCase()
+    )
+    return niche ? niche.id : null
   }
 
+  // Filtrar e ordenar nichos
+  const getFilteredNiches = () => {
+    const filtered = nichesExplore.filter(
+      (n) =>
+        n.source.toLowerCase().includes(searchQuery.toLowerCase())
+    )
+    
+    return filtered.sort((a, b) => {
+      if (sortBy === 'video_count') return b.video_count - a.video_count
+      return b.video_count - a.video_count  // Default: ordenar por número de vídeos
+    })
+  }
+
+  
   const renderStepContent = () => {
     switch (currentStep) {
       case 1:
@@ -348,79 +385,165 @@ export function StarterWizard() {
         )
 
       case 4:
-        const hasNiches = recommendations && recommendations.niches.length > 0
+        const filteredNiches = getFilteredNiches()
+        const hasNiches = nichesExplore.length > 0
         return (
           <div className="space-y-6">
-            {recommendations && (
+            {hasNiches ? (
               <>
-                {hasNiches ? (
-                  <>
-                    <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
-                      <h3 className="font-semibold text-lg mb-2">
-                        {recommendations.niches.length} nichos encontrados para você!
-                      </h3>
-                      <p className="text-muted-foreground">
-                        Baseado nos seus filtros: {Object.values(recommendations.filters_applied || {}).filter(Boolean).join(', ') || 'geral'}
-                      </p>
-                    </div>
+                <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
+                  <h3 className="font-semibold text-lg mb-2">
+                    {nichesExplore.length} nichos encontrados no sistema!
+                  </h3>
+                  <p className="text-muted-foreground">
+                    Nichos reais extraídos dos vídeos do YouTube
+                  </p>
+                </div>
 
-                    <div className="grid gap-4">
-                      <h4 className="font-medium">Escolha um Nicho</h4>
-                      {recommendations.niches.slice(0, 3).map((niche) => (
-                        <Card 
-                          key={niche.id} 
-                          className={`p-4 cursor-pointer transition-all ${
-                            selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                          }`}
-                          onClick={() => setSelectedNiche(niche.id)}
-                        >
-                          <div className="flex items-start justify-between">
-                            <div className="flex-1">
-                              <h5 className="font-medium">{niche.name}</h5>
-                              {niche.score != null && (
-                                <div className="flex items-center gap-2 mt-2">
-                                  <Badge variant="secondary">
-                                    Score: {niche.score.toFixed(1)}
-                                  </Badge>
-                                  <Badge variant="outline">
-                                    Crescimento: {niche.growth_score?.toFixed(1) ?? 'N/A'}
-                                  </Badge>
-                                </div>
-                              )}
-                            </div>
-                            {selectedNiche === niche.id && (
-                              <Check className="h-5 w-5 text-brand" />
-                            )}
-                          </div>
-                        </Card>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <div className="rounded-lg border border-border bg-muted/30 p-6 text-center space-y-4">
-                    <p className="font-medium text-foreground">
-                      Nenhum nicho disponível no momento
-                    </p>
-                    <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                      Os nichos ainda não foram configurados no sistema. Você pode ir em <strong>Planos de Conteúdo</strong> e criar um plano rápido se já tiver um plano anterior, ou tente novamente mais tarde.
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => router.push('/dashboard/content-plans')}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="relative max-w-sm flex-1">
+                    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
+                    <input
+                      type="text"
+                      placeholder="Buscar nichos..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-surface-raised py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-foreground-subtle">Ordenar:</span>
+                    {(['video_count'] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setSortBy(option)}
+                        className={cn(
+                          'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          sortBy === option
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-surface-raised text-foreground-subtle hover:text-foreground'
+                        )}
+                      >
+                        {option === 'video_count' ? 'Vídeos' : 'Vídeos'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid gap-4">
+                  <h4 className="font-medium">Escolha um Nicho</h4>
+                  {filteredNiches.map((niche) => (
+                    <Card 
+                      key={niche.source} 
+                      className={`p-4 cursor-pointer transition-all ${
+                        selectedNiche === niche.source ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                      }`}
+                      onClick={() => {
+                        const nicheId = getNicheIdByName(niche.source)
+                        setSelectedNiche(niche.source)
+                        setSelectedNicheId(nicheId)
+                      }}
                     >
-                      Ir para Planos de Conteúdo
-                    </Button>
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <h5 className="font-medium">{niche.source}</h5>
+                          </div>
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                            <span>{niche.video_count} vídeos encontrados</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="secondary">
+                              {niche.video_count.toLocaleString('pt-BR')} vídeos
+                            </Badge>
+                            <Badge variant="outline">
+                              Nicho do scraper
+                            </Badge>
+                          </div>
+                        </div>
+                        {selectedNiche === niche.source && (
+                          <Check className="h-5 w-5 text-brand" />
+                        )}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+
+                {filteredNiches.length === 0 && searchQuery && (
+                  <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface-raised py-12">
+                    <Search className="size-8 text-foreground-subtle" />
+                    <p className="text-sm text-foreground-subtle text-center">
+                      Nenhum nicho encontrado com essa busca.
+                    </p>
                   </div>
                 )}
               </>
+            ) : loadingNiches ? (
+              <div className="flex flex-col items-center justify-center py-12 space-y-4">
+                <Loader2 className="h-8 w-8 animate-spin text-brand" />
+                <p className="text-muted-foreground">Carregando nichos do sistema...</p>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-border bg-muted/30 p-6 text-center space-y-4">
+                <p className="font-medium text-foreground">
+                  Nenhum nicho disponível no momento
+                </p>
+                <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                  Os nichos ainda não foram configurados no sistema. Você pode ir em <strong>Planos de Conteúdo</strong> e criar um plano rápido se já tiver um plano anterior, ou tente novamente mais tarde.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => router.push('/dashboard/content-plans')}
+                >
+                  Ir para Planos de Conteúdo
+                </Button>
+              </div>
             )}
           </div>
         )
 
       case 5:
-        const subnichesForNiche = recommendations?.subniches.filter(s => s.niche_id === selectedNiche) ?? []
-        const subnichesToShow = subnichesForNiche.length > 0 ? subnichesForNiche.slice(0, 5) : recommendations?.subniches.slice(0, 3) ?? []
+        // Tentar usar subnichos da API starter, mas se não houver, mostrar mensagem
+        const subnichesForNiche = recommendations?.subniches.filter(s => s.niche_id === parseInt(selectedNiche || '0')) ?? []
+        const subnichesToShow = subnichesForNiche.length > 0 ? subnichesForNiche.slice(0, 5) : []
+        
+        // Se não há subnichos na API starter, mostrar opção de continuar sem subnicho
+        if (subnichesToShow.length === 0) {
+          return (
+            <div className="space-y-6">
+              <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
+                <h3 className="font-semibold text-lg mb-2">
+                  Subnichos não disponíveis
+                </h3>
+                <p className="text-muted-foreground">
+                  Este nicho não possui subnichos cadastrados no sistema. Você pode continuar com o nicho principal.
+                </p>
+              </div>
+              
+              <Card 
+                className={`p-4 cursor-pointer transition-all ${
+                  selectedSubniche === 0 ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                }`}
+                onClick={() => setSelectedSubniche(0)}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <h5 className="font-medium">Continuar sem subnicho</h5>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Use o nicho principal "{nichesExplore.find(n => n.source === selectedNiche)?.source}" para seu plano
+                    </p>
+                  </div>
+                  {selectedSubniche === 0 && (
+                    <Check className="h-5 w-5 text-brand" />
+                  )}
+                </div>
+              </Card>
+            </div>
+          )
+        }
+        
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
@@ -505,7 +628,7 @@ export function StarterWizard() {
                   <div className="text-4xl mb-2">🎯</div>
                   <h4 className="text-xl font-semibold">Plano de 7 Dias Criado!</h4>
                   <p className="text-muted-foreground">
-                    {planData?.niche ? `Baseado em: ${planData.niche}` : recommendations?.niches.find(n => n.id === selectedNiche)?.name}
+                    {planData?.niche ? `Baseado em: ${planData.niche}` : nichesExplore.find(n => n.source === selectedNiche)?.source}
                   </p>
                   {contentPlan && (
                     <div className="flex flex-wrap justify-center gap-2 mt-2">
@@ -639,8 +762,8 @@ export function StarterWizard() {
             </>
           ) : currentStep === 3 ? (
             <>
-              <Lightbulb className="h-4 w-4 mr-2" />
-              Ver Recomendações
+              <Target className="h-4 w-4 mr-2" />
+              Ver Nichos
             </>
           ) : currentStep === 4 ? (
             <>
