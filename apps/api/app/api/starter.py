@@ -9,10 +9,12 @@ from app.schemas.starter import (
     RecommendationRequest, RecommendationResponse,
     ContentPlanGenerationRequest, ContentPlanGenerationResponse,
     ProgressUpdateRequest, ProgressUpdateResponse,
-    NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse
+    NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
+    NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
 )
 from app.services.starter_service import StarterService
 from app.core.database import get_db
+from app.repositories.video_repository import VideoRepository
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
@@ -74,6 +76,60 @@ def get_niches(
     )
 
 
+@router.get("/niches/{niche_id}", response_model=NicheWithScore)
+def get_niche_by_id(
+    niche_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna um nicho pelo ID com seu score mais recente."""
+    service = StarterService(db)
+    niche = service.niche_repo.get_by_id(niche_id)
+    if not niche:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found")
+    score = service.niche_score_repo.get_latest_by_niche_id(niche_id)
+    return NicheWithScore(
+        id=niche.id,
+        name=niche.name,
+        category=niche.category,
+        description=niche.description,
+        created_at=niche.created_at,
+        score=score.score if score else None,
+        competition_score=score.competition_score if score else None,
+        growth_score=score.growth_score if score else None,
+        monetization_score=score.monetization_score if score else None,
+        outlier_rate=score.outlier_rate if score else None,
+        avg_vph=score.avg_vph if score else None,
+        score_calculated_at=score.calculated_at if score else None,
+    )
+
+
+@router.get("/niches/{niche_id}/score", response_model=NicheScoreResponse)
+def get_niche_score(
+    niche_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna o score de oportunidade mais recente de um nicho."""
+    service = StarterService(db)
+    niche = service.niche_repo.get_by_id(niche_id)
+    if not niche:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found")
+    score = service.niche_score_repo.get_latest_by_niche_id(niche_id)
+    if not score:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No score calculated for this niche yet")
+    return NicheScoreResponse(
+        niche_id=score.niche_id,
+        score=score.score,
+        competition_score=score.competition_score,
+        growth_score=score.growth_score,
+        monetization_score=score.monetization_score,
+        outlier_rate=score.outlier_rate,
+        avg_vph=score.avg_vph,
+        calculated_at=score.calculated_at,
+    )
+
+
 @router.get("/niches/{niche_id}/subniches", response_model=SubnichesResponse)
 def get_niche_subniches(
     niche_id: int,
@@ -112,21 +168,44 @@ def get_subniche_formats(
     Lista formatos de vídeo recomendados para um subnicho.
     """
     service = StarterService(db)
-    
-    # Verificar se o subnicho existe
     subniche = service.subniche_repo.get_by_id(subniche_id)
     if not subniche:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Subniche with id {subniche_id} not found"
-        )
-    
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
     formats = service.get_subniche_formats(subniche_id)
-    
-    return VideoFormatsResponse(
-        formats=formats,
-        total=len(formats)
-    )
+    return VideoFormatsResponse(formats=formats, total=len(formats))
+
+
+@router.get("/subniches/{subniche_id}/top-outliers", response_model=TopOutliersResponse)
+def get_subniche_top_outliers(
+    subniche_id: int,
+    limit: int = Query(20, ge=1, le=50),
+    days: int = Query(30, ge=7, le=90),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna vídeos outlier recentes como exemplos de sucesso.
+    (Por enquanto lista outliers globais; filtro por subnicho virá com classificação de vídeos.)
+    """
+    service = StarterService(db)
+    subniche = service.subniche_repo.get_by_id(subniche_id)
+    if not subniche:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
+    video_repo = VideoRepository(db)
+    videos = video_repo.get_recent_outliers(limit=limit, days=days)
+    outliers = [
+        TopOutlierVideo(
+            id=v.id,
+            title=v.title,
+            channel_id=v.channel_id,
+            last_vph=v.last_vph,
+            total_views=v.total_views,
+            published_at=v.published_at,
+            thumbnail_url=v.thumbnail_url,
+        )
+        for v in videos
+    ]
+    return TopOutliersResponse(outliers=outliers, total=len(outliers))
 
 
 @router.get("/recommendations", response_model=RecommendationResponse)

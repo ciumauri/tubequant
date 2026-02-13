@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,7 +25,15 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
-import { getRecommendations, type RecommendationRequest, type RecommendationResponse } from '@/lib/api/starter'
+import {
+  getRecommendations,
+  generateContentPlan,
+  getVideoFormatsBySubnicheId,
+  type RecommendationRequest,
+  type RecommendationResponse,
+  type ContentPlanGenerationResponse,
+  type VideoFormat,
+} from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 interface WizardStep {
@@ -58,6 +67,24 @@ const wizardSteps: WizardStep[] = [
     title: 'Recomendações',
     description: 'Nichos perfeitos para você',
     icon: Lightbulb,
+  },
+  {
+    id: 5,
+    title: 'Escolher Subnicho',
+    description: 'Refine sua escolha para melhor resultado',
+    icon: Target,
+  },
+  {
+    id: 6,
+    title: 'Formatos de Vídeo',
+    description: 'Templates e exemplos para começar',
+    icon: Play,
+  },
+  {
+    id: 7,
+    title: 'Plano de Conteúdo',
+    description: 'Seu plano personalizado de 7 dias',
+    icon: TrendingUp,
   },
 ]
 
@@ -93,10 +120,23 @@ const experienceLevels = [
 ]
 
 export function StarterWizard() {
+  const router = useRouter()
   const [currentStep, setCurrentStep] = useState(1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null)
-  
+  const [selectedNiche, setSelectedNiche] = useState<number | null>(null)
+  const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
+  const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
+  const [formats, setFormats] = useState<VideoFormat[]>([])
+
+  useEffect(() => {
+    if (currentStep === 6 && selectedSubniche !== null) {
+      getVideoFormatsBySubnicheId(selectedSubniche)
+        .then((r) => setFormats(r.formats ?? []))
+        .catch(() => setFormats([]))
+    }
+  }, [currentStep, selectedSubniche])
+
   // Form data
   const [goal, setGoal] = useState<string>('growth')
   const [timeAvailable, setTimeAvailable] = useState<string>('medium')
@@ -113,7 +153,13 @@ export function StarterWizard() {
       case 3:
         return country !== '' && language !== ''
       case 4:
-        return recommendations !== null
+        return selectedNiche !== null
+      case 5:
+        return selectedSubniche !== null
+      case 6:
+        return true // Formatos sempre avançam
+      case 7:
+        return contentPlan !== null
       default:
         return false
     }
@@ -122,8 +168,43 @@ export function StarterWizard() {
   const nextStep = async () => {
     if (currentStep === 3 && !recommendations) {
       await generateRecommendations()
-    } else if (currentStep < 4) {
-      setCurrentStep(currentStep + 1)
+      return
+    }
+    if (currentStep === 6 && selectedNiche !== null) {
+      await createContentPlan()
+      return
+    }
+    if (currentStep === 7) {
+      toast.success('Plano criado com sucesso!', {
+        description: 'Você será redirecionado para seus planos de conteúdo.',
+      })
+      router.push('/dashboard/content-plans')
+      return
+    }
+    setCurrentStep(currentStep + 1)
+  }
+
+  const createContentPlan = async () => {
+    if (selectedNiche === null) return
+    setIsGenerating(true)
+    try {
+      const timeMap = { low: 5, medium: 15, high: 30 }
+      const res = await generateContentPlan({
+        niche_id: selectedNiche,
+        subniche_id: selectedSubniche ?? undefined,
+        period_days: 7,
+        goal: goal === 'income' ? 'income' : goal === 'engagement' ? 'personal' : 'business',
+        time_available_hours: timeMap[timeAvailable as keyof typeof timeMap] ?? 15,
+      })
+      setContentPlan(res)
+      setCurrentStep(7)
+      toast.success('Plano gerado!', { description: 'Seu plano de 7 dias foi criado.' })
+    } catch (err) {
+      toast.error('Erro ao gerar plano', {
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+      })
+    } finally {
+      setIsGenerating(false)
     }
   }
 
@@ -271,9 +352,15 @@ export function StarterWizard() {
                 </div>
 
                 <div className="grid gap-4">
-                  <h4 className="font-medium">Nichos Recomendados</h4>
+                  <h4 className="font-medium">Escolha um Nicho</h4>
                   {recommendations.niches.slice(0, 3).map((niche) => (
-                    <Card key={niche.id} className="p-4">
+                    <Card 
+                      key={niche.id} 
+                      className={`p-4 cursor-pointer transition-all ${
+                        selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                      }`}
+                      onClick={() => setSelectedNiche(niche.id)}
+                    >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
                           <h5 className="font-medium">{niche.name}</h5>
@@ -288,39 +375,130 @@ export function StarterWizard() {
                             </div>
                           )}
                         </div>
-                        <TrendingUp className="h-5 w-5 text-green-500" />
+                        {selectedNiche === niche.id && (
+                          <Check className="h-5 w-5 text-brand" />
+                        )}
                       </div>
                     </Card>
                   ))}
                 </div>
-
-                {recommendations.subniches.length > 0 && (
-                  <div className="grid gap-4">
-                    <h4 className="font-medium">Subnichos Recomendados</h4>
-                    {recommendations.subniches.slice(0, 3).map((subniche) => (
-                      <Card key={subniche.id} className="p-4">
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
-                            <h5 className="font-medium">{subniche.name}</h5>
-                            {subniche.score && (
-                              <div className="flex items-center gap-2 mt-2">
-                                <Badge variant="secondary">
-                                  Score: {subniche.score.toFixed(1)}
-                                </Badge>
-                                <Badge variant="outline">
-                                  Crescimento: {subniche.growth_score?.toFixed(1) || 'N/A'}
-                                </Badge>
-                              </div>
-                            )}
-                          </div>
-                          <TrendingUp className="h-5 w-5 text-green-500" />
-                        </div>
-                      </Card>
-                    ))}
-                  </div>
-                )}
               </>
             )}
+          </div>
+        )
+
+      case 5:
+        const subnichesForNiche = recommendations?.subniches.filter(s => s.niche_id === selectedNiche) ?? []
+        const subnichesToShow = subnichesForNiche.length > 0 ? subnichesForNiche.slice(0, 5) : recommendations?.subniches.slice(0, 3) ?? []
+        return (
+          <div className="space-y-6">
+            <h3 className="font-medium">Escolha um Subnicho</h3>
+            {subnichesToShow.map((subniche) => (
+              <Card 
+                key={subniche.id} 
+                className={`p-4 cursor-pointer transition-all ${
+                  selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                }`}
+                onClick={() => setSelectedSubniche(subniche.id)}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <h5 className="font-medium">{subniche.name}</h5>
+                    {subniche.score && (
+                      <div className="flex items-center gap-2 mt-2">
+                        <Badge variant="secondary">
+                          Score: {subniche.score.toFixed(1)}
+                        </Badge>
+                      </div>
+                    )}
+                  </div>
+                  {selectedSubniche === subniche.id && (
+                    <Check className="h-5 w-5 text-brand" />
+                  )}
+                </div>
+              </Card>
+            ))}
+          </div>
+        )
+
+      case 6:
+        const formatList = formats.length > 0
+          ? formats.map((f, idx) => (
+              <Card key={f.id ?? idx} className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className="text-2xl">🎬</div>
+                  <div>
+                    <h4 className="font-medium">{f.name}</h4>
+                    <p className="text-sm text-muted-foreground">
+                      {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            ))
+          : [
+              { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
+              { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
+              { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
+            ].map((format, idx) => (
+              <Card key={idx} className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className="text-2xl">{format.icon}</div>
+                  <div>
+                    <h4 className="font-medium">{format.title}</h4>
+                    <p className="text-sm text-muted-foreground">{format.desc}</p>
+                  </div>
+                </div>
+              </Card>
+            ))
+        return (
+          <div className="space-y-6">
+            <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
+            <div className="grid gap-4">{formatList}</div>
+          </div>
+        )
+
+      case 7:
+        const planData = contentPlan?.plan?.plan_json
+          ? (() => { try { return JSON.parse(contentPlan.plan.plan_json) } catch { return null } })()
+          : null
+        const dailyTasks = planData?.daily_tasks ?? [
+          'Pesquisar tópicos populares', 'Escrever roteiro', 'Gravar vídeo', 'Editar e publicar', 'Promover nas redes sociais'
+        ]
+        return (
+          <div className="space-y-6">
+            <h3 className="font-medium">Seu Plano de Conteúdo</h3>
+            <Card className="p-6">
+              <div className="space-y-4">
+                <div className="text-center">
+                  <div className="text-4xl mb-2">🎯</div>
+                  <h4 className="text-xl font-semibold">Plano de 7 Dias Criado!</h4>
+                  <p className="text-muted-foreground">
+                    {planData?.niche ? `Baseado em: ${planData.niche}` : recommendations?.niches.find(n => n.id === selectedNiche)?.name}
+                  </p>
+                  {contentPlan && (
+                    <div className="flex flex-wrap justify-center gap-2 mt-2">
+                      <Badge variant="secondary">~{contentPlan.estimated_videos} vídeos</Badge>
+                      <Badge variant="outline">{contentPlan.difficulty_level}</Badge>
+                      <Badge variant="outline">{contentPlan.success_probability.toFixed(0)}% sucesso</Badge>
+                    </div>
+                  )}
+                </div>
+                <div className="border-t pt-4">
+                  <h5 className="font-medium mb-3">Próximos passos:</h5>
+                  <div className="space-y-2">
+                    {dailyTasks.map((task: string, idx: number) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full bg-brand/10 flex items-center justify-center text-xs font-medium text-brand">
+                          {idx + 1}
+                        </div>
+                        <span className="text-sm">{task}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Card>
           </div>
         )
 
@@ -429,8 +607,23 @@ export function StarterWizard() {
             </>
           ) : currentStep === 4 ? (
             <>
+              <Target className="h-4 w-4 mr-2" />
+              Escolher Nicho
+            </>
+          ) : currentStep === 5 ? (
+            <>
+              <Target className="h-4 w-4 mr-2" />
+              Escolher Subnicho
+            </>
+          ) : currentStep === 6 ? (
+            <>
               <Play className="h-4 w-4 mr-2" />
-              Começar
+              Ver Formatos
+            </>
+          ) : currentStep === 7 ? (
+            <>
+              <TrendingUp className="h-4 w-4 mr-2" />
+              Concluir Plano
             </>
           ) : (
             <>

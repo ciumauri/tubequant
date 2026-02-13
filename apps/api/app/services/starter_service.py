@@ -14,9 +14,14 @@ from app.repositories.niche_repository import (
 )
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
+from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
 from app.schemas.starter import (
-    NicheWithScore, SubnicheWithScore, ContentPlanGenerationRequest,
-    ContentPlanGenerationResponse, ContentPlan, UserProgress
+    NicheWithScore, SubnicheWithScore, VideoFormat,
+    RecommendationRequest, RecommendationResponse,
+    ContentPlanGenerationRequest, ContentPlanGenerationResponse,
+    ProgressUpdateRequest, ProgressUpdateResponse,
+    NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
+    ContentPlan as ContentPlanSchema,
 )
 
 logger = logging.getLogger(__name__)
@@ -248,18 +253,31 @@ class StarterService:
         niche_score = self.niche_score_repo.get_latest_by_niche_id(request.niche_id)
         subniche_score = None
         if request.subniche_id:
-            subniche_score = self.subniche_score_repo.get_latest_by_niche_id(request.subniche_id)
+            subniche_score = self.subniche_score_repo.get_latest_by_subniche_id(request.subniche_id)
         
         # Calcular métricas do plano
         estimated_videos = self._calculate_estimated_videos(request.period_days, request.time_available_hours)
         difficulty_level = self._calculate_difficulty_level(niche_score, subniche_score)
         success_probability = self._calculate_success_probability(niche_score, subniche_score, request.goal)
         
-        # Gerar estrutura do plano
-        plan_json = self._generate_plan_structure(
-            niche, subniche, request.period_days, 
-            request.time_available_hours, request.goal
-        )
+        # Gerar estrutura completa do plano (com milestones para progress tracking)
+        milestones = self._generate_milestones(request.period_days)
+        plan_data = {
+            "niche": niche.name,
+            "subniche": subniche.name if subniche else None,
+            "period_days": request.period_days,
+            "daily_tasks": [
+                "Pesquisar tópicos populares",
+                "Escrever roteiro",
+                "Gravar vídeo",
+                "Editar e publicar",
+                "Promover nas redes sociais"
+            ],
+            "estimated_videos": estimated_videos,
+            "difficulty_level": difficulty_level,
+            "milestones": milestones,
+        }
+        plan_json = json.dumps(plan_data, ensure_ascii=False)
         
         # Criar o plano no banco
         content_plan = ContentPlan(
@@ -275,8 +293,19 @@ class StarterService:
         # Criar progress tracking inicial
         self._create_initial_progress(created_plan, user_id)
         
+        # Converter para schema Pydantic para a resposta
+        plan_pydantic = ContentPlanSchema(
+            id=str(created_plan.id),
+            user_id=str(created_plan.user_id),
+            niche_id=created_plan.niche_id,
+            subniche_id=created_plan.subniche_id,
+            period_days=created_plan.period_days,
+            plan_json=created_plan.plan_json,
+            created_at=created_plan.created_at
+        )
+        
         return ContentPlanGenerationResponse(
-            plan=created_plan,
+            plan=plan_pydantic,
             estimated_videos=estimated_videos,
             difficulty_level=difficulty_level,
             success_probability=success_probability
@@ -294,7 +323,11 @@ class StarterService:
 
     def _calculate_difficulty_level(self, niche_score, subniche_score) -> str:
         """Calcula nível de dificuldade baseado nos scores."""
-        score = subniche_score.score if subniche_score else niche_score.score if niche_score else 50
+        score = 50.0
+        if subniche_score is not None:
+            score = subniche_score.score
+        elif niche_score is not None:
+            score = niche_score.score
         
         if score >= 80:
             return "easy"
@@ -307,19 +340,25 @@ class StarterService:
 
     def _calculate_success_probability(self, niche_score, subniche_score, goal: Optional[str]) -> float:
         """Calcula probabilidade de sucesso baseado nos scores e objetivo."""
-        base_score = subniche_score.score if subniche_score else niche_score.score if niche_score else 50
-        
-        # Ajustar baseado no objetivo
+        base_score = 50.0
+        monetization = 50.0
+        competition = 50.0
+        if subniche_score is not None:
+            base_score = subniche_score.score
+            monetization = subniche_score.monetization_score
+            competition = subniche_score.competition_score
+        elif niche_score is not None:
+            base_score = niche_score.score
+            monetization = niche_score.monetization_score
+            competition = niche_score.competition_score
+
         if goal == "income":
-            # Foco em monetização
-            monetization_factor = (subniche_score.monetization_score if subniche_score else niche_score.monetization_score if niche_score else 50) / 100
+            monetization_factor = monetization / 100
             return min(95, base_score * 0.7 + monetization_factor * 30)
         elif goal == "personal":
-            # Foco em baixa competição
-            competition_factor = 1 - ((subniche_score.competition_score if subniche_score else niche_score.competition_score if niche_score else 50) / 100)
+            competition_factor = 1 - (competition / 100)
             return min(95, base_score * 0.6 + competition_factor * 40)
         else:
-            # Balanceado
             return min(95, base_score * 0.8 + 10)
 
     def _generate_plan_structure(self, niche, subniche, period_days: int, 
@@ -437,15 +476,24 @@ class StarterService:
 
     def _create_initial_progress(self, content_plan: ContentPlan, user_id: UUID):
         """Cria entradas iniciais de progresso para o plano."""
-        # Criar progress para os primeiros marcos
-        plan_data = json.loads(content_plan.plan_json)
+        plan_data = json.loads(content_plan.plan_json) if content_plan.plan_json else {}
         milestones = plan_data.get("milestones", [])
-        
-        for milestone in milestones[:3]:  # Primeiros 3 marcos
+        daily_tasks = plan_data.get("daily_tasks", [])
+
+        for milestone in milestones[:5]:
             progress = UserProgress(
                 user_id=str(user_id),
-                plan_id=content_plan.id,
+                plan_id=str(content_plan.id),
                 step=f"milestone_{milestone['day']}",
+                status="pending"
+            )
+            self.progress_repo.create_or_update(progress)
+
+        for i, _ in enumerate(daily_tasks[:7], start=1):
+            progress = UserProgress(
+                user_id=str(user_id),
+                plan_id=str(content_plan.id),
+                step=f"day_{i}",
                 status="pending"
             )
             self.progress_repo.create_or_update(progress)
@@ -466,10 +514,10 @@ class StarterService:
         
         return completion_rate
 
-    def get_user_plans(self, user_id: UUID) -> List[ContentPlan]:
+    def get_user_plans(self, user_id: UUID) -> List[ContentPlanSchema]:
         """Retorna todos os planos de conteúdo do usuário."""
         plans = self.content_plan_repo.get_by_user_id(str(user_id))
-        return [ContentPlan.model_validate(p) for p in plans]
+        return [ContentPlanSchema.model_validate(p) for p in plans]
 
     def get_plan_progress(self, user_id: UUID, plan_id: str) -> Tuple[List[UserProgress], float]:
         """Retorna progresso detalhado de um plano."""

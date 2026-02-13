@@ -118,7 +118,7 @@ class VideoFormat(VideoFormatBase):
 # Content Plan schemas
 class ContentPlanBase(BaseModel):
     period_days: int = Field(..., gt=0, le=365)
-    plan_json: Optional[Dict[str, Any]] = None
+    plan_json: Optional[str] = None  # JSON string, not dict
 
 
 class ContentPlanCreate(ContentPlanBase):
@@ -217,4 +217,35 @@ class VideoFormatsResponse(BaseModel):
 
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
+    total: int
+
+
+class NicheScoreResponse(BaseModel):
+    """Score de oportunidade de um nicho (último cálculo)."""
+    niche_id: int
+    score: float
+    competition_score: float
+    growth_score: float
+    monetization_score: float
+    outlier_rate: float
+    avg_vph: float
+    calculated_at: datetime
+
+
+class TopOutlierVideo(BaseModel):
+    """Resumo de vídeo outlier para exemplos no Starter."""
+    id: str
+    title: Optional[str] = None
+    channel_id: str
+    last_vph: Optional[float] = None
+    total_views: Optional[int] = None
+    published_at: Optional[datetime] = None
+    thumbnail_url: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class TopOutliersResponse(BaseModel):
+    outliers: List[TopOutlierVideo]
     total: int

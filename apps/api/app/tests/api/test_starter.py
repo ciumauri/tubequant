@@ -7,12 +7,23 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore
 from app.core.database import get_db
+from app.api.dependencies import get_current_user
 
 
 client = TestClient(app)
+
+
+@pytest.fixture
+def auth_client(client, db_session, test_user):
+    """Client com get_current_user mockado para retornar test_user."""
+    def override_get_current_user():
+        return test_user
+    app.dependency_overrides[get_current_user] = override_get_current_user
+    yield client
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 @pytest.fixture
@@ -20,7 +31,7 @@ def test_user(db_session: Session):
     """Create a test user."""
     user = User(
         email="test@example.com",
-        role="USER"
+        role=UserRole.USER
     )
     db_session.add(user)
     db_session.commit()
@@ -92,21 +103,12 @@ def test_subniche_score(db_session: Session, test_subniche: Subniche):
     return score
 
 
-def get_auth_headers(user: User):
-    """Get auth headers for test user."""
-    # In a real implementation, you would generate a JWT token
-    # For testing purposes, we'll mock the authentication
-    return {"X-User-Id": str(user.id)}
-
-
 class TestStarterEndpoints:
     """Test class for Starter AI endpoints."""
 
-    def test_get_niches_success(self, test_user: User, test_niche: Niche, test_niche_score: NicheScore):
+    def test_get_niches_success(self, auth_client, test_user: User, test_niche: Niche, test_niche_score: NicheScore):
         """Test getting niches with scores."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get("/api/starter/niches", headers=headers)
+        response = auth_client.get("/api/starter/niches")
         
         assert response.status_code == 200
         data = response.json()
@@ -124,23 +126,16 @@ class TestStarterEndpoints:
         assert "growth_score" in niche
         assert "monetization_score" in niche
 
-    def test_get_niches_with_sorting(self, test_user: User, test_niche: Niche, test_niche_score: NicheScore):
+    def test_get_niches_with_sorting(self, auth_client, test_user: User, test_niche: Niche, test_niche_score: NicheScore):
         """Test getting niches with sorting parameters."""
-        headers = get_auth_headers(test_user)
-        
-        # Test sorting by score
-        response = client.get("/api/starter/niches?sort_by=score&order=desc", headers=headers)
+        response = auth_client.get("/api/starter/niches?sort_by=score&order=desc")
         assert response.status_code == 200
-        
-        # Test sorting by growth
-        response = client.get("/api/starter/niches?sort_by=growth&order=asc", headers=headers)
+        response = auth_client.get("/api/starter/niches?sort_by=growth&order=asc")
         assert response.status_code == 200
 
-    def test_get_niche_subniches_success(self, test_user: User, test_niche: Niche, test_subniche: Subniche, test_subniche_score: SubnicheScore):
+    def test_get_niche_subniches_success(self, auth_client, test_user: User, test_niche: Niche, test_subniche: Subniche, test_subniche_score: SubnicheScore):
         """Test getting subniches for a specific niche."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get(f"/api/starter/niches/{test_niche.id}/subniches", headers=headers)
+        response = auth_client.get(f"/api/starter/niches/{test_niche.id}/subniches")
         
         assert response.status_code == 200
         data = response.json()
@@ -156,20 +151,15 @@ class TestStarterEndpoints:
         assert "niche_id" in subniche
         assert "score" in subniche
 
-    def test_get_niche_subniches_not_found(self, test_user: User):
+    def test_get_niche_subniches_not_found(self, auth_client, test_user: User):
         """Test getting subniches for non-existent niche."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get("/api/starter/niches/999/subniches", headers=headers)
-        
+        response = auth_client.get("/api/starter/niches/999/subniches")
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
 
-    def test_get_subniche_formats_empty(self, test_user: User, test_subniche: Subniche):
+    def test_get_subniche_formats_empty(self, auth_client, test_user: User, test_subniche: Subniche):
         """Test getting formats for subniche with no formats."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get(f"/api/starter/subniches/{test_subniche.id}/formats", headers=headers)
+        response = auth_client.get(f"/api/starter/subniches/{test_subniche.id}/formats")
         
         assert response.status_code == 200
         data = response.json()
@@ -179,20 +169,15 @@ class TestStarterEndpoints:
         assert data["total"] == 0
         assert len(data["formats"]) == 0
 
-    def test_get_subniche_formats_not_found(self, test_user: User):
+    def test_get_subniche_formats_not_found(self, auth_client, test_user: User):
         """Test getting formats for non-existent subniche."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get("/api/starter/subniches/999/formats", headers=headers)
-        
+        response = auth_client.get("/api/starter/subniches/999/formats")
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
 
-    def test_get_recommendations_success(self, test_user: User, test_niche: Niche, test_niche_score: NicheScore):
+    def test_get_recommendations_success(self, auth_client, test_user: User, test_niche: Niche, test_niche_score: NicheScore):
         """Test getting recommendations with filters."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get("/api/starter/recommendations?goal=income&country=BR&time_available_hours=10", headers=headers)
+        response = auth_client.get("/api/starter/recommendations?goal=income&country=BR&time_available_hours=10")
         
         assert response.status_code == 200
         data = response.json()
@@ -208,28 +193,21 @@ class TestStarterEndpoints:
         assert filters["country"] == "BR"
         assert filters["time_available_hours"] == 10
 
-    def test_get_recommendations_invalid_goal(self, test_user: User):
+    def test_get_recommendations_invalid_goal(self, auth_client, test_user: User):
         """Test getting recommendations with invalid goal."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get("/api/starter/recommendations?goal=invalid", headers=headers)
-        
+        response = auth_client.get("/api/starter/recommendations?goal=invalid")
         assert response.status_code == 422  # Validation error
 
-    def test_generate_content_plan_success(self, test_user: User, test_niche: Niche):
+    def test_generate_content_plan_success(self, auth_client, test_user: User, test_niche: Niche):
         """Test generating a content plan."""
-        headers = get_auth_headers(test_user)
-        
         plan_data = {
             "niche_id": test_niche.id,
             "period_days": 7,
             "goal": "income",
             "time_available_hours": 5
         }
-        
-        response = client.post("/api/starter/content-plan", json=plan_data, headers=headers)
-        
-        assert response.status_code == 200
+        response = auth_client.post("/api/starter/content-plan", json=plan_data)
+        assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.json()}"
         data = response.json()
         
         assert "plan" in data
@@ -246,25 +224,16 @@ class TestStarterEndpoints:
         assert "period_days" in plan
         assert plan["period_days"] == 7
 
-    def test_generate_content_plan_invalid_niche(self, test_user: User):
+    def test_generate_content_plan_invalid_niche(self, auth_client, test_user: User):
         """Test generating content plan with invalid niche."""
-        headers = get_auth_headers(test_user)
-        
-        plan_data = {
-            "niche_id": 999,
-            "period_days": 7
-        }
-        
-        response = client.post("/api/starter/content-plan", json=plan_data, headers=headers)
-        
+        plan_data = {"niche_id": 999, "period_days": 7}
+        response = auth_client.post("/api/starter/content-plan", json=plan_data)
         assert response.status_code == 400
         assert "not found" in response.json()["detail"].lower()
 
-    def test_get_user_content_plans_empty(self, test_user: User):
+    def test_get_user_content_plans_empty(self, auth_client, test_user: User):
         """Test getting user content plans when none exist."""
-        headers = get_auth_headers(test_user)
-        
-        response = client.get("/api/starter/content-plan", headers=headers)
+        response = auth_client.get("/api/starter/content-plan")
         
         assert response.status_code == 200
         data = response.json()

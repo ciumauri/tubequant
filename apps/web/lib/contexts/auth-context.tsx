@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
+    // Debug mode DESATIVADO - usar auth real
     const stored = getStoredUser();
     if (stored && isAuthenticated()) {
       setUser(stored);

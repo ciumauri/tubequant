@@ -143,6 +143,19 @@ class VideoRepository:
         val = self.db.scalar(stmt)
         return float(val) if val is not None else None
 
+    def get_recent_outliers(self, limit: int = 20, days: int = 30):
+        """Retorna vídeos outlier recentes (para Starter: exemplos de sucesso)."""
+        from datetime import timedelta, timezone
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        stmt = (
+            select(Video)
+            .where(Video.is_outlier == True)
+            .where(Video.published_at >= since)
+            .order_by(desc(Video.last_vph).nullslast(), desc(Video.published_at))
+            .limit(limit)
+        )
+        return list(self.db.scalars(stmt).all())
+
     def get_by_id(self, video_id: str) -> Video | None:
         """Retorna um vídeo pelo ID."""
         return self.db.get(Video, video_id)

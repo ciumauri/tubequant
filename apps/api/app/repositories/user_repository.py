@@ -19,6 +19,11 @@ class UserRepository:
         stmt = select(User).where(User.email == email).where(User.deleted_at.is_(None))
         return self.db.scalar(stmt)
 
+    def get_all_users(self) -> list:
+        """Retorna todos os usuários ativos (não deletados). Usado por workers."""
+        stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.created_at)
+        return list(self.db.scalars(stmt).all())
+
     def create(self, user: User) -> User:
         self.db.add(user)
         self.db.commit()

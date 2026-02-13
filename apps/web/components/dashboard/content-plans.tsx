@@ -39,16 +39,23 @@ import {
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
-const statusColors = {
-  active: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
-  completed: 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300',
-  paused: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300',
+function planTitle(plan: ContentPlan): string {
+  try {
+    const data = JSON.parse(plan.plan_json)
+    return data.niche ? `Plano: ${data.niche}` : `Plano ${plan.period_days} dias`
+  } catch {
+    return `Plano ${plan.period_days} dias`
+  }
 }
 
-const statusLabels = {
-  active: 'Ativo',
-  completed: 'Concluído',
-  paused: 'Pausado',
+function planDescription(plan: ContentPlan): string {
+  try {
+    const data = JSON.parse(plan.plan_json)
+    const sub = data.subniche ? ` · ${data.subniche}` : ''
+    return `${plan.period_days} dias${sub}`
+  } catch {
+    return `${plan.period_days} dias`
+  }
 }
 
 export function ContentPlans() {
@@ -71,9 +78,7 @@ export function ContentPlans() {
   const loadPlans = async () => {
     setLoading(true)
     try {
-      // TODO: Get user ID from auth context
-      const userId = 'user-id-placeholder'
-      const response = await getContentPlans(userId)
+      const response = await getContentPlans({ limit: 50 })
       setPlans(response.plans)
       setTotal(response.total)
     } catch (error) {
@@ -85,12 +90,12 @@ export function ContentPlans() {
     }
   }
 
-  const loadPlanProgress = async (planId: number) => {
+  const loadPlanProgress = async (planId: string) => {
     setLoadingProgress(true)
     try {
       const response = await getContentPlanProgress(planId)
       setProgress(response.progress)
-      setCompletionPercentage(response.completion_percentage)
+      setCompletionPercentage(response.completion_rate ?? 0)
     } catch (error) {
       toast.error('Erro ao carregar progresso', {
         description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
@@ -105,24 +110,14 @@ export function ContentPlans() {
     await loadPlanProgress(plan.id)
   }
 
-  const handleProgressUpdate = async (day: number, completed: boolean) => {
+  const handleProgressUpdate = async (step: string, newStatus: 'completed' | 'pending' | 'skipped') => {
     if (!selectedPlan) return
-    
     try {
-      await updateContentPlanProgress(selectedPlan.id, { day, completed })
-      
-      // Update local progress
-      setProgress(prev => 
-        prev.map(p => p.day === day ? { ...p, completed } : p)
-      )
-      
-      // Recalculate completion percentage
-      const completedDays = progress.filter(p => p.day === day ? completed : p.completed).length
-      const newPercentage = (completedDays / selectedPlan.duration_days) * 100
-      setCompletionPercentage(newPercentage)
-      
+      const response = await updateContentPlanProgress(selectedPlan.id, { step, status: newStatus })
+      setCompletionPercentage(response.completion_rate)
+      setProgress(prev => prev.map(p => p.step === step ? { ...p, status: newStatus } : p))
       toast.success('Progresso atualizado', {
-        description: `Dia ${day} marcado como ${completed ? 'concluído' : 'pendente'}.`,
+        description: `Passo "${step}" marcado como ${newStatus === 'completed' ? 'concluído' : newStatus}.`,
       })
     } catch (error) {
       toast.error('Erro ao atualizar progresso', {
@@ -134,12 +129,10 @@ export function ContentPlans() {
   const handleGeneratePlan = async (request: ContentPlanGenerationRequest) => {
     setGenerating(true)
     try {
-      const response: ContentPlanGenerationResponse = await generateContentPlan(request)
-      
+      await generateContentPlan({ ...request, period_days: request.period_days ?? 7 })
       toast.success('Plano criado!', {
         description: 'Seu plano de conteúdo foi gerado com sucesso.',
       })
-      
       setShowCreateModal(false)
       await loadPlans()
     } catch (error) {
@@ -222,23 +215,18 @@ export function ContentPlans() {
                   <CardHeader>
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
-                        <CardTitle className="text-lg">{plan.title}</CardTitle>
+                        <CardTitle className="text-lg">{planTitle(plan)}</CardTitle>
                         <CardDescription className="mt-1">
-                          {plan.description}
+                          {planDescription(plan)}
                         </CardDescription>
                       </div>
-                      <Badge className={statusColors[plan.status]}>
-                        {statusLabels[plan.status]}
-                      </Badge>
                     </div>
                   </CardHeader>
-                  
                   <CardContent className="space-y-4">
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">Duração</span>
-                      <span className="font-medium">{plan.duration_days} dias</span>
+                      <span className="font-medium">{plan.period_days} dias</span>
                     </div>
-                    
                     <div className="grid grid-cols-2 gap-4 text-sm">
                       <div className="text-center">
                         <Eye className="h-4 w-4 mx-auto mb-1 text-blue-500" />
@@ -251,16 +239,6 @@ export function ContentPlans() {
                         <div className="text-xs text-muted-foreground">Receita Est.</div>
                       </div>
                     </div>
-                    
-                    {plan.status === 'active' && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="text-muted-foreground">Progresso</span>
-                          <span className="font-medium">0%</span>
-                        </div>
-                        <Progress value={0} className="h-2" />
-                      </div>
-                    )}
                   </CardContent>
                 </Card>
               )
@@ -277,9 +255,9 @@ export function ContentPlans() {
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <Target className="h-5 w-5" />
-                  {selectedPlan.title}
+                  {planTitle(selectedPlan)}
                 </CardTitle>
-                <CardDescription>{selectedPlan.description}</CardDescription>
+                <CardDescription>{planDescription(selectedPlan)}</CardDescription>
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm">
@@ -307,37 +285,35 @@ export function ContentPlans() {
                   </div>
                   <Progress value={completionPercentage} className="h-3" />
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Dia {progress.filter(p => p.completed).length} de {selectedPlan.duration_days}</span>
-                    <span>{selectedPlan.duration_days - progress.filter(p => p.completed).length} dias restantes</span>
+                    <span>{progress.filter(p => p.status === 'completed').length} de {progress.length} passos</span>
                   </div>
                 </div>
 
-                {/* Daily Tasks */}
+                {/* Steps (milestones + daily) */}
                 <div className="space-y-3">
                   <h4 className="font-medium flex items-center gap-2">
                     <Calendar className="h-4 w-4" />
-                    Tarefas Diárias
+                    Passos do plano
                   </h4>
                   <div className="grid gap-2 max-h-60 overflow-y-auto">
-                    {Array.from({ length: selectedPlan.duration_days }, (_, i) => i + 1).map((day) => {
-                      const dayProgress = progress.find(p => p.day === day)
-                      const isCompleted = dayProgress?.completed || false
-                      
+                    {progress.map((p) => {
+                      const isCompleted = p.status === 'completed'
+                      const isSkipped = p.status === 'skipped'
                       return (
                         <div
-                          key={day}
+                          key={p.step}
                           className={cn(
                             "flex items-center justify-between p-3 rounded-lg border transition-colors",
-                            isCompleted 
-                              ? "bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800" 
-                              : "bg-muted/30 border-muted"
+                            isCompleted && "bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800",
+                            isSkipped && "bg-muted border-muted opacity-70",
+                            !isCompleted && !isSkipped && "bg-muted/30 border-muted"
                           )}
                         >
                           <div className="flex items-center gap-3">
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => handleProgressUpdate(day, !isCompleted)}
+                              onClick={() => handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')}
                               className="h-8 w-8 p-0"
                             >
                               {isCompleted ? (
@@ -347,15 +323,10 @@ export function ContentPlans() {
                               )}
                             </Button>
                             <div>
-                              <div className="font-medium">Dia {day}</div>
-                              {dayProgress?.notes && (
-                                <div className="text-sm text-muted-foreground">
-                                  {dayProgress.notes}
-                                </div>
-                              )}
+                              <div className="font-medium">{p.step.replace(/^day_/, 'Dia ').replace(/^milestone_/, 'Marco ')}</div>
+                              <div className="text-xs text-muted-foreground capitalize">{p.status}</div>
                             </div>
                           </div>
-                          
                           <ChevronRight className="h-4 w-4 text-muted-foreground" />
                         </div>
                       )

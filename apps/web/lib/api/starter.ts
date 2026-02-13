@@ -66,37 +66,33 @@ export interface SubnicheWithScore extends Subniche {
 
 export interface VideoFormat {
   id: number
-  niche_id: number
+  subniche_id?: number
+  niche_id?: number
   name: string
-  description: string
-  structure: string
-  cta_suggestions: string[]
-  example_titles: string[]
-  created_at: string
+  hook_template?: string
+  structure_json?: Record<string, unknown>
+  recommended_duration_seconds?: number
+  thumbnail_rules?: Record<string, unknown>
+  cta_template?: string
+  created_at?: string
 }
 
 export interface ContentPlan {
-  id: number
+  id: string
   user_id: string
   niche_id: number
   subniche_id?: number
-  title: string
-  description: string
-  duration_days: number
+  period_days: number
   plan_json: string
-  status: 'active' | 'completed' | 'paused'
   created_at: string
-  updated_at: string
 }
 
 export interface UserProgress {
   id: number
   user_id: string
-  content_plan_id: number
-  day: number
-  completed: boolean
-  notes?: string
-  created_at: string
+  plan_id: string
+  step: string
+  status: 'pending' | 'completed' | 'skipped'
   updated_at: string
 }
 
@@ -118,30 +114,27 @@ export interface RecommendationResponse {
 export interface ContentPlanGenerationRequest {
   niche_id: number
   subniche_id?: number
+  period_days?: number
   goal?: string
-  duration_days?: number
-  experience_level?: 'beginner' | 'intermediate' | 'advanced'
+  time_available_hours?: number
 }
 
 export interface ContentPlanGenerationResponse {
-  content_plan: ContentPlan
-  daily_tasks: string[]
-  video_formats: VideoFormat[]
-  success_metrics: string[]
-  tips: string[]
+  plan: ContentPlan
+  estimated_videos: number
+  difficulty_level: string
+  success_probability: number
 }
 
 export interface ProgressUpdateRequest {
-  day: number
-  completed: boolean
-  notes?: string
+  step: string
+  status: 'pending' | 'completed' | 'skipped'
 }
 
 export interface ProgressUpdateResponse {
   progress: UserProgress
-  completion_percentage: number
-  next_task: string
-  milestone_achieved?: string
+  completion_rate: number
+  next_step?: string
 }
 
 // API Client Functions
@@ -268,42 +261,42 @@ export async function generateContentPlan(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   
+  const body: Record<string, unknown> = {
+    niche_id: request.niche_id,
+    subniche_id: request.subniche_id ?? undefined,
+    period_days: request.period_days ?? 7,
+    goal: request.goal ?? undefined,
+    time_available_hours: request.time_available_hours ?? undefined,
+  }
   const response = await fetch(`${API_BASE_URL}/api/starter/content-plan`, {
     method: 'POST',
-    headers: { 
+    headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
     },
-    body: JSON.stringify(request)
+    body: JSON.stringify(body)
   })
   if (!response.ok) throw new Error('Failed to generate content plan')
   return response.json()
 }
 
 export async function getContentPlans(
-  userId: string,
-  params?: { limit?: number; offset?: number; status?: string }
+  params?: { limit?: number }
 ): Promise<{ plans: ContentPlan[]; total: number }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  
   const searchParams = new URLSearchParams()
-  
   if (params?.limit) searchParams.set('limit', params.limit.toString())
-  if (params?.offset) searchParams.set('offset', params.offset.toString())
-  if (params?.status) searchParams.set('status', params.status)
-
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plans?${searchParams.toString()}`, {
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch content plans')
   return response.json()
 }
 
-export async function getContentPlanById(id: number): Promise<ContentPlan> {
+export async function getContentPlanById(id: string): Promise<ContentPlan> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  
   const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${id}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
@@ -312,15 +305,14 @@ export async function getContentPlanById(id: number): Promise<ContentPlan> {
 }
 
 export async function updateContentPlanProgress(
-  planId: number,
+  planId: string,
   request: ProgressUpdateRequest
 ): Promise<ProgressUpdateResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  
   const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
     method: 'PATCH',
-    headers: { 
+    headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
     },
@@ -331,11 +323,10 @@ export async function updateContentPlanProgress(
 }
 
 export async function getContentPlanProgress(
-  planId: number
-): Promise<{ progress: UserProgress[]; completion_percentage: number }> {
+  planId: string
+): Promise<{ progress: UserProgress[]; completion_rate: number; total_steps?: number; completed_steps?: number; pending_steps?: number; skipped_steps?: number }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  
   const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
     headers: { Authorization: `Bearer ${token}` }
   })

@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     app_name: str = "TubeQuant"
     debug: bool = False
+    environment: str = "development"
 
     database_url: str = "postgresql://user:password@localhost:5432/tubequant"
 
@@ -38,6 +39,12 @@ class Settings(BaseSettings):
     # Quando a API está atrás de um proxy com prefixo (ex: nginx /api), defina ex: root_path="/api"
     # para /docs e /redoc carregarem o openapi.json no caminho correto
     root_path: str = ""
+
+    # Feature Flags para Starter AI
+    enable_starter_ai: bool = True
+    enable_llm_assist: bool = False
+    enable_redis_cache: bool = False
+    enable_trends_scraping: bool = True
 
     @property
     def cors_origins_list(self) -> list[str]:

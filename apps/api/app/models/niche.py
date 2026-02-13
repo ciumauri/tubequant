@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, BigInteger, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -108,7 +110,7 @@ class ContentPlan(Base):
 
     __tablename__ = "content_plans"
 
-    id = Column(CompatUUID(), primary_key=True, default=func.uuid_generate_v4())
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
     user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="CASCADE"), nullable=False, index=True)
     subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="CASCADE"), nullable=True, index=True)

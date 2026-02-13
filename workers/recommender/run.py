@@ -258,25 +258,15 @@ class RecommenderWorker:
         return updated_count
     
     def cleanup_old_scores(self, days_to_keep: int = 7):
-        """Remove scores antigos para manter apenas os mais recentes."""
+        """Remove scores antigos para manter apenas os mais recentes (opcional)."""
         try:
+            from sqlalchemy import select, func
+            from app.models.niche import NicheScore, SubnicheScore
             cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_to_keep)
-            
-            # Remover scores antigos de nichos
-            old_niche_scores = self.db.query(
-                self.niche_score_repo.db.query(self.niche_score_repo.db.query().column_descriptions[0]['name'])
-                .filter(self.niche_score_repo.db.query().column_descriptions[0]['name'] < cutoff_date)
-            ).all()
-            
-            # Remover scores antigos de subnichos  
-            old_subniche_scores = self.db.query(
-                self.subniche_score_repo.db.query(self.subniche_score_repo.db.query().column_descriptions[0]['name'])
-                .filter(self.subniche_score_repo.db.query().column_descriptions[0]['name'] < cutoff_date)
-            ).all()
-            
-            # Simplificado - apenas log, não deletamos para manter histórico
-            logger.info(f"Found {len(old_niche_scores)} old niche scores and {len(old_subniche_scores)} old subniche scores")
-            
+            # Contar apenas; não deletar para manter histórico (conforme doc)
+            n_niche = self.db.scalar(select(func.count()).select_from(NicheScore).where(NicheScore.calculated_at < cutoff_date)) or 0
+            n_sub = self.db.scalar(select(func.count()).select_from(SubnicheScore).where(SubnicheScore.calculated_at < cutoff_date)) or 0
+            logger.info(f"Old scores (before {cutoff_date.date()}): niche_scores={n_niche}, subniche_scores={n_sub} (kept for history)")
         except Exception as e:
             logger.error(f"Error cleaning up old scores: {e}")
     
