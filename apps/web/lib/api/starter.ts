@@ -111,12 +111,32 @@ export interface RecommendationResponse {
   filters_applied: Record<string, any>
 }
 
+export interface ContentPlanStatusResponse {
+  has_session: boolean
+  has_plan: boolean
+  session_id?: string
+  selected_niche?: string
+  selected_subniche?: string
+  last_plan_id?: string
+}
+
 export interface ContentPlanGenerationRequest {
   niche_id: number
   subniche_id?: number
   period_days?: number
   goal?: string
   time_available_hours?: number
+  format?: 'shorts' | 'long' | 'mixed'
+  effort?: '15min' | '30min' | '1h'
+  mode?: 'safe' | 'viral' | 'authority'
+}
+
+export interface DayVariationResponse {
+  dayNumber: number
+  newTitle: string
+  newHook: string
+  newScript: string[]
+  newCta: string
 }
 
 export interface ContentPlanGenerationResponse {
@@ -267,6 +287,9 @@ export async function generateContentPlan(
     period_days: request.period_days ?? 7,
     goal: request.goal ?? undefined,
     time_available_hours: request.time_available_hours ?? undefined,
+    format: request.format ?? 'shorts',
+    effort: request.effort ?? '30min',
+    mode: request.mode ?? 'viral',
   }
   const response = await fetch(`${API_BASE_URL}/api/starter/content-plan`, {
     method: 'POST',
@@ -277,6 +300,16 @@ export async function generateContentPlan(
     body: JSON.stringify(body)
   })
   if (!response.ok) throw new Error('Failed to generate content plan')
+  return response.json()
+}
+
+export async function getContentPlanStatus(): Promise<ContentPlanStatusResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/status`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch content plan status')
   return response.json()
 }
 
@@ -342,4 +375,18 @@ export async function deleteContentPlan(planId: string): Promise<void> {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Falha ao excluir plano')
+}
+
+export async function generateDayVariation(
+  planId: string,
+  dayNumber: number
+): Promise<DayVariationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/variation`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) throw new Error('Falha ao gerar variação')
+  return response.json()
 }

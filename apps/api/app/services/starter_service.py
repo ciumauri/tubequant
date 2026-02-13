@@ -260,19 +260,27 @@ class StarterService:
         difficulty_level = self._calculate_difficulty_level(niche_score, subniche_score)
         success_probability = self._calculate_success_probability(niche_score, subniche_score, request.goal)
         
-        # Gerar estrutura completa do plano (com milestones para progress tracking)
+        # Gerar os 7 (ou period_days) dias com tarefas prontas: topic, title, hook, script (array), CTA, etc.
+        format_type = request.format or "shorts"
+        effort_type = request.effort or "30min"
+        mode_type = request.mode or "viral"
+        days = self._generate_plan_days(
+            niche=niche,
+            subniche=subniche,
+            period_days=request.period_days,
+            format_type=format_type,
+            effort_type=effort_type,
+            mode_type=mode_type,
+        )
         milestones = self._generate_milestones(request.period_days)
         plan_data = {
             "niche": niche.name,
             "subniche": subniche.name if subniche else None,
             "period_days": request.period_days,
-            "daily_tasks": [
-                "Pesquisar tópicos populares",
-                "Escrever roteiro",
-                "Gravar vídeo",
-                "Editar e publicar",
-                "Promover nas redes sociais"
-            ],
+            "format": format_type,
+            "effort": effort_type,
+            "mode": mode_type,
+            "days": days,
             "estimated_videos": estimated_videos,
             "difficulty_level": difficulty_level,
             "milestones": milestones,
@@ -422,6 +430,71 @@ class StarterService:
         
         return calendar
 
+    def _generate_plan_days(
+        self,
+        niche,
+        subniche,
+        period_days: int,
+        format_type: str = "shorts",
+        effort_type: str = "30min",
+        mode_type: str = "viral",
+    ) -> List[Dict]:
+        """
+        Gera os dias do plano com tarefas prontas por dia: topic, title, hook, script (array), CTA, etc.
+        mode: safe (fácil) | viral (crescer rápido) | authority (sólido).
+        """
+        niche_name = niche.name if niche else "Seu nicho"
+        subniche_name = subniche.name if subniche else niche_name
+        days_list = []
+        topic_templates = [
+            f"Por que {subniche_name} importa?",
+            f"O maior erro em {subniche_name} (e como evitar)",
+            f"3 dicas rápidas sobre {niche_name}",
+            f"O que ninguém te conta sobre {subniche_name}",
+            f"Como começar em {subniche_name} hoje",
+            f"Resultados reais em {niche_name}",
+            f"Próximos passos em {subniche_name}",
+        ]
+        duration = "45-60s" if format_type == "shorts" else "8-12 min" if format_type == "long" else "45s ou 8 min"
+        publishing_default = "18:00" if effort_type == "15min" else "19:00" if effort_type == "30min" else "20:00"
+        estimated_sec = 45 if format_type == "shorts" else 600
+
+        for day_num in range(1, min(period_days + 1, 31)):
+            topic = topic_templates[(day_num - 1) % len(topic_templates)]
+            title = f"Isso aqui vai mudar como você vê {subniche_name} (Dia {day_num})"
+            hook = f"Você tá cometendo esse erro em {niche_name} e nem percebe. Nesse vídeo você descobre."
+            # script como array de blocos (spec)
+            script_blocks = [
+                hook,
+                f"Hoje a gente fala de {topic.lower()}.",
+                f"O que a maioria não sabe sobre {subniche_name}: vale a pena focar no básico antes de avançar.",
+                "Se inscreve, ativa o sininho e comenta qual sua maior dúvida sobre o assunto.",
+            ]
+            cta = "Se inscreve e ativa o sininho para não perder os próximos vídeos."
+            hashtags = [f"#{niche_name.replace(' ', '')}", f"#{subniche_name.replace(' ', '')}", "#shorts", "#dica"]
+            if format_type == "long":
+                hashtags = [h for h in hashtags if h != "#shorts"] + ["#youtube"]
+            retention_tip = "Comece forte nos primeiros 3 segundos. Mantenha o ritmo e recapitule o gancho no final."
+            difficulty = "easy" if mode_type == "safe" else "medium" if mode_type == "authority" else "easy"
+            days_list.append({
+                "day": day_num,
+                "topic": topic,
+                "title": title,
+                "hook": hook,
+                "script": script_blocks,
+                "cta": cta,
+                "hashtags": hashtags,
+                "duration": duration,
+                "publishing_time": publishing_default,
+                "estimatedDurationSec": estimated_sec,
+                "bestPostingTime": publishing_default,
+                "difficulty": difficulty,
+                "retention_tip": retention_tip,
+                "thumbnail_prompt": f"Thumbnail sobre {topic}: rosto expressivo, texto de impacto.",
+                "retention_tips": [retention_tip],
+            })
+        return days_list
+
     def _generate_milestones(self, period_days: int) -> List[Dict]:
         """Gera marcos de progresso para o plano."""
         milestones = []
@@ -451,7 +524,7 @@ class StarterService:
     def _generate_tips(self, niche, subniche, goal: Optional[str]) -> List[str]:
         """Gera dicas personalizadas baseadas no nicho e objetivo."""
         tips = [
-            f"Foque em conteúdo sobre {niche.name.lower()} para建立 autoridade",
+            f"Foque em conteúdo sobre {niche.name.lower()} para estabelecer autoridade",
             "Mantenha uma frequência consistente de uploads",
             "Interaja com seu público nos comentários"
         ]
@@ -475,25 +548,16 @@ class StarterService:
         return tips
 
     def _create_initial_progress(self, content_plan: ContentPlan, user_id: UUID):
-        """Cria entradas iniciais de progresso para o plano."""
+        """Cria entradas iniciais de progresso apenas para os dias (Dia 1..N). Marcos não entram na checklist principal."""
         plan_data = json.loads(content_plan.plan_json) if content_plan.plan_json else {}
-        milestones = plan_data.get("milestones", [])
-        daily_tasks = plan_data.get("daily_tasks", [])
+        days = plan_data.get("days", [])
 
-        for milestone in milestones[:5]:
+        for day_entry in days[:30]:
+            day_num = day_entry.get("day", len(days) + 1)
             progress = UserProgress(
                 user_id=str(user_id),
                 plan_id=str(content_plan.id),
-                step=f"milestone_{milestone['day']}",
-                status="pending"
-            )
-            self.progress_repo.create_or_update(progress)
-
-        for i, _ in enumerate(daily_tasks[:7], start=1):
-            progress = UserProgress(
-                user_id=str(user_id),
-                plan_id=str(content_plan.id),
-                step=f"day_{i}",
+                step=f"day_{day_num}",
                 status="pending"
             )
             self.progress_repo.create_or_update(progress)
@@ -512,6 +576,33 @@ class StarterService:
         completion_rate = self.progress_repo.get_completion_rate(str(user_id), plan_id)
         return completion_rate
 
+    def get_content_plan_status(self, user_id: UUID) -> Dict:
+        """
+        Status para fluxo Caso A/B/C: has_session (tem nicho), has_plan, selected_niche, etc.
+        Como não temos starter_sessions, derivamos do último plano do usuário.
+        """
+        plans = self.content_plan_repo.get_by_user_id(str(user_id))
+        has_plan = len(plans) > 0
+        if not plans:
+            return {
+                "has_session": False,
+                "has_plan": False,
+                "session_id": None,
+                "selected_niche": None,
+                "selected_subniche": None,
+                "last_plan_id": None,
+            }
+        last = plans[0]
+        plan_data = json.loads(last.plan_json) if last.plan_json else {}
+        return {
+            "has_session": True,
+            "has_plan": True,
+            "session_id": str(last.id),
+            "selected_niche": plan_data.get("niche"),
+            "selected_subniche": plan_data.get("subniche"),
+            "last_plan_id": str(last.id),
+        }
+
     def get_user_plans(self, user_id: UUID) -> List[ContentPlanSchema]:
         """Retorna todos os planos de conteúdo do usuário."""
         plans = self.content_plan_repo.get_by_user_id(str(user_id))
@@ -527,6 +618,39 @@ class StarterService:
                 created_at=p.created_at,
             ))
         return result
+
+    def generate_day_variation(self, user_id: UUID, plan_id: str, day_number: int) -> Optional[Dict]:
+        """
+        Gera uma nova versão (título, hook, script, CTA) para um dia do plano.
+        Retorna o conteúdo novo; não persiste (front pode copiar ou aplicar depois).
+        """
+        plan = self.content_plan_repo.get_by_id(plan_id)
+        if not plan or str(plan.user_id) != str(user_id):
+            return None
+        plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
+        days = plan_data.get("days", [])
+        day_entry = next((d for d in days if d.get("day") == day_number), None)
+        if not day_entry:
+            return None
+        niche_name = plan_data.get("niche", "Nicho")
+        subniche_name = plan_data.get("subniche", niche_name)
+        # Variação simples (template alternativo)
+        title = f"Outra versão: {day_entry.get('topic', '')} — Dia {day_number}"
+        hook = f"A maioria erra isso em {niche_name}. No vídeo de hoje você acerta."
+        script = [
+            hook,
+            day_entry.get("topic", ""),
+            f"Dica prática para {subniche_name}: foque em um ponto por vídeo.",
+            "Se inscreve e ativa o sininho para não perder os próximos.",
+        ]
+        cta = "Comenta aqui qual sua dúvida que a gente responde nos próximos vídeos."
+        return {
+            "dayNumber": day_number,
+            "newTitle": title,
+            "newHook": hook,
+            "newScript": script,
+            "newCta": cta,
+        }
 
     def get_plan_progress(self, user_id: UUID, plan_id: str) -> Tuple[List[UserProgress], float]:
         """Retorna progresso detalhado de um plano."""

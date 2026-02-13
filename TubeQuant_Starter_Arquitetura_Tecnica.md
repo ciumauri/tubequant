@@ -518,7 +518,63 @@ Checklist para o Cursor/Windsurf:
 
 ---
 
-## 20. Conclusão
+## 20. Planos de Conteúdo — Visão UX (modo missão, persona leiga)
+
+Objetivo da página: transformar o nicho escolhido em um plano simples do tipo *“Durante 7 dias você posta isso aqui, desse jeito, com esse roteiro e título”*, sem o usuário precisar entender algoritmo, SEO ou copy.
+
+### 20.1 Fluxo da tela
+
+- **Rota:** `/dashboard/content-plans` (ou `/starter-ai/content-plans`).
+- Se **não** existir plano ativo / nicho definido → mensagem “Você ainda não escolheu seu nicho” + CTA para o Starter Wizard.
+- Se **existir** plano:
+  1. **Seleção do tipo:** 7 dias (default) / 30 dias (futuro: 14, 90).
+  2. **Plano de 7 dias:**
+     - Passo 1 — Formato: Shorts (default) / Longos / Shorts + Longos.
+     - Passo 2 — Esforço: 15 min / 30 min / 1 h por dia.
+     - Passo 3 — Botão: **Gerar meu plano de 7 dias** → IA gera e persiste o plano.
+
+### 20.2 Resultado na tela (por dia/marco)
+
+Ao **clicar no card do dia ou marco**, deve abrir/expandir o detalhe com as tarefas e conteúdo daquele passo:
+
+- **Dia N (ex.: Dia 1):**
+  - Tema (ex.: “Por que X acontece?”)
+  - Título sugerido
+  - Gancho (hook)
+  - Roteiro pronto (blocos)
+  - CTA pronto
+  - (Opcional) Prompt de thumbnail, tags, duração, horário de postagem
+  - Ações: **Marcar como feito**, **Copiar roteiro**, (futuro) Gerar variação, Gerar thumbnail prompt
+- **Marco:** título do marco + descrição + mesmo padrão de “expandir ao clicar”.
+
+Modo guiado sugerido (3 blocos):
+
+1. **Próxima ação:** “Hoje você precisa postar o vídeo do Dia 1” + botão **Ver roteiro completo**.
+2. **Calendário:** lista dos 7 dias (cards clicáveis para expandir tarefas).
+3. **Progresso e motivação:** ex.: “1/7 concluído”, “Se completar 7 dias, você já terá chance de viralizar”.
+
+### 20.3 Backend (geração do plano)
+
+- **Endpoint:** `POST /api/starter/content-plan` (ou futuro `POST /api/starter/content-plan/generate`).
+- **Body (exemplo):** `days: 7`, `format: "shorts"`, `effort: "30min"`, `sessionId`/contexto do usuário.
+- **Fluxo:** buscar nicho/subnicho do usuário → montar prompt (nicho, país, idioma, formato) → IA retorna JSON com 7 dias → validar → salvar em `content_plans.plan_json` e criar steps de progresso.
+- **Estrutura JSON por dia (alvo):** `topic`, `title`, `hook`, `script`, `cta`, `hashtags`, `duration`, `publishing_time`, `thumbnail_prompt`, `retention_tips`. Hoje o plano já pode ter `daily_tasks` e `milestones`; evoluir para incluir esses campos por dia quando a IA gerar roteiro completo.
+
+### 20.4 Gamificação (recomendado)
+
+- Medalha “1º vídeo postado”, streak de dias consecutivos, “faltam X dias para completar seu primeiro ciclo”, mensagens de incentivo.
+
+### 20.5 Modos de plano (recomendação futura)
+
+- **Seguro:** conteúdo fácil e amplo.
+- **Viral:** mais agressivo (curiosidade, polêmica, choque).
+- **Autoridade:** educativo, longo prazo.
+
+Escolha simples na UI: “Quer crescer rápido ou construir autoridade?”.
+
+---
+
+## 21. Conclusão
 
 O Starter AI é a evolução natural do TubeQuant para o mercado leigo, criando um produto que não só monitora, mas ensina e guia.
 

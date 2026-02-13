@@ -8,6 +8,7 @@ from app.schemas.starter import (
     NicheWithScore, SubnicheWithScore, VideoFormat,
     RecommendationRequest, RecommendationResponse,
     ContentPlanGenerationRequest, ContentPlanGenerationResponse,
+    ContentPlanStatusResponse,
     ProgressUpdateRequest, ProgressUpdateResponse,
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
@@ -280,6 +281,20 @@ def generate_content_plan(
         )
 
 
+@router.get("/content-plan/status", response_model=ContentPlanStatusResponse)
+def get_content_plan_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Status para fluxo Caso A/B/C: usuário tem sessão (nicho)? tem plano?
+    Frontend usa para decidir: mostrar "Ir para Starter AI" ou formulário Gerar ou plano ativo.
+    """
+    service = StarterService(db)
+    status_data = service.get_content_plan_status(current_user.id)
+    return ContentPlanStatusResponse(**status_data)
+
+
 @router.get("/content-plan", response_model=ContentPlansResponse)
 def get_user_content_plans(
     limit: int = Query(10, ge=1, le=50),
@@ -437,6 +452,29 @@ def get_plan_progress(
         "pending_steps": len([p for p in progress_list if p.status == "pending"]),
         "skipped_steps": len([p for p in progress_list if p.status == "skipped"])
     }
+
+
+@router.post("/content-plan/{plan_id}/days/{day_number}/variation")
+def generate_day_variation(
+    plan_id: str,
+    day_number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera uma nova versão (título, hook, script, CTA) para o dia do plano.
+    Retorno: newTitle, newHook, newScript (array), newCta. Front pode copiar ou exibir.
+    """
+    if day_number < 1 or day_number > 30:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 1-30")
+    service = StarterService(db)
+    result = service.generate_day_variation(current_user.id, plan_id, day_number)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Plan or day not found"
+        )
+    return result
 
 
 @router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)

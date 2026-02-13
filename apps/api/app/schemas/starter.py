@@ -171,13 +171,26 @@ class RecommendationResponse(BaseModel):
     filters_applied: Dict[str, Any]
 
 
+# Content Plan status (para fluxo Caso A/B/C)
+class ContentPlanStatusResponse(BaseModel):
+    has_session: bool = False  # true se usuário já tem nicho (ex.: último plano)
+    has_plan: bool = False
+    session_id: Optional[str] = None
+    selected_niche: Optional[str] = None
+    selected_subniche: Optional[str] = None
+    last_plan_id: Optional[str] = None  # para redirect ou quick create
+
+
 # Content Plan generation
 class ContentPlanGenerationRequest(BaseModel):
     niche_id: int
     subniche_id: Optional[int] = None
-    period_days: int = Field(7, ge=7, le=90)
+    period_days: int = Field(7, ge=1, le=90)
     goal: Optional[str] = None
     time_available_hours: Optional[int] = None
+    format: Optional[str] = Field("shorts", pattern="^(shorts|long|mixed)$")  # shorts | long | mixed
+    effort: Optional[str] = Field("30min", pattern="^(15min|30min|1h)$")  # 15min | 30min | 1h
+    mode: Optional[str] = Field("viral", pattern="^(safe|viral|authority)$")  # Seguro | Viral | Autoridade
 
 
 class ContentPlanGenerationResponse(BaseModel):

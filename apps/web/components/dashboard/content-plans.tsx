@@ -17,9 +17,11 @@ import {
   DollarSign,
   Loader2,
   ChevronRight,
+  ChevronDown,
   FileText,
   Zap,
   X,
+  Copy,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -36,10 +38,11 @@ import {
   getContentPlanProgress,
   generateContentPlan,
   deleteContentPlan,
+  generateDayVariation,
   type ContentPlan,
   type UserProgress,
   type ContentPlanGenerationRequest,
-  type ContentPlanGenerationResponse
+  type DayVariationResponse
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
@@ -62,6 +65,36 @@ function planDescription(plan: ContentPlan): string {
   }
 }
 
+type PlanDay = {
+  day: number
+  topic?: string
+  title?: string
+  hook?: string
+  script?: string | string[]
+  cta?: string
+  hashtags?: string[]
+  duration?: string
+  publishing_time?: string
+  thumbnail_prompt?: string
+  retention_tips?: string[]
+  retention_tip?: string
+}
+
+type PlanData = {
+  daily_tasks?: string[]
+  days?: PlanDay[]
+  milestones?: { day: number; title: string; description: string }[]
+}
+
+function parsePlanJson(plan: ContentPlan | null): PlanData {
+  if (!plan?.plan_json) return {}
+  try {
+    return JSON.parse(plan.plan_json) as PlanData
+  } catch {
+    return {}
+  }
+}
+
 export function ContentPlans() {
   const router = useRouter()
   const [plans, setPlans] = useState<ContentPlan[]>([])
@@ -74,11 +107,26 @@ export function ContentPlans() {
   const [generating, setGenerating] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [expandedStep, setExpandedStep] = useState<string | null>(null)
   const [total, setTotal] = useState(0)
+  // Fluxo leigo: criar novo plano direto na página (7 dias, Shorts, tempo, Gerar)
+  const [showQuickCreate, setShowQuickCreate] = useState(false)
+  const [quickPeriod, setQuickPeriod] = useState<7 | 30>(7)
+  const [quickFormat, setQuickFormat] = useState<'shorts' | 'long' | 'mixed'>('shorts')
+  const [quickEffort, setQuickEffort] = useState<'15min' | '30min' | '1h'>('30min')
+  const [quickMode, setQuickMode] = useState<'safe' | 'viral' | 'authority'>('viral')
+  const [quickCreating, setQuickCreating] = useState(false)
+  const [variationLoading, setVariationLoading] = useState(false)
+  const [variationResult, setVariationResult] = useState<DayVariationResponse | null>(null)
 
   useEffect(() => {
     loadPlans()
   }, [])
+
+  useEffect(() => {
+    setExpandedStep(null)
+    setVariationResult(null)
+  }, [selectedPlan?.id])
 
   useEffect(() => {
     if (!deleteDialogOpen) return
@@ -146,20 +194,34 @@ export function ContentPlans() {
     }
   }
 
-  const handleGeneratePlan = async (request: ContentPlanGenerationRequest) => {
-    setGenerating(true)
+  const handleQuickCreatePlan = async () => {
+    if (plans.length === 0) return
+    const first = plans[0]
+    setQuickCreating(true)
     try {
-      await generateContentPlan({ ...request, period_days: request.period_days ?? 7 })
-      toast.success('Plano criado!', {
-        description: 'Seu plano de conteúdo foi gerado com sucesso.',
+      const res = await generateContentPlan({
+        niche_id: first.niche_id,
+        subniche_id: first.subniche_id ?? undefined,
+        period_days: quickPeriod,
+        format: quickFormat,
+        effort: quickEffort,
+        mode: quickMode,
       })
+      toast.success('Plano criado!', {
+        description: `Seu plano de ${quickPeriod} dias foi gerado. Título e roteiro em cada dia.`,
+      })
+      setShowQuickCreate(false)
       await loadPlans()
+      if (res?.plan) {
+        setSelectedPlan(res.plan)
+        await loadPlanProgress(res.plan.id)
+      }
     } catch (error) {
       toast.error('Erro ao gerar plano', {
         description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
       })
     } finally {
-      setGenerating(false)
+      setQuickCreating(false)
     }
   }
 
@@ -268,24 +330,136 @@ export function ContentPlans() {
             Gerencie seus planos de conteúdo e acompanhe o progresso
           </p>
         </div>
-        <Button onClick={() => router.push('/dashboard/starter-wizard')} className="gap-2">
+        <Button
+          onClick={() => (plans.length > 0 ? setShowQuickCreate((v) => !v) : router.push('/dashboard/starter-wizard'))}
+          className="gap-2"
+        >
           <Plus className="h-4 w-4" />
           Novo Plano
         </Button>
       </div>
+
+      {/* Fluxo leigo: escolhe 7 dias, Shorts, tempo, Gerar — tudo na mesma página */}
+      {showQuickCreate && plans.length > 0 && (
+        <Card className="border-brand/30 bg-brand/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Zap className="h-5 w-5" />
+              Novo plano rápido
+            </CardTitle>
+            <CardDescription>
+              Escolha o tipo de plano e o tempo por dia. Você recebe os 7 (ou 30) vídeos prontos com título e roteiro.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div>
+              <p className="text-sm font-medium mb-2">Quantos dias?</p>
+              <div className="flex gap-2">
+                {([7, 30] as const).map((d) => (
+                  <Button
+                    key={d}
+                    type="button"
+                    variant={quickPeriod === d ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setQuickPeriod(d)}
+                  >
+                    {d} dias
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-sm font-medium mb-2">Qual tipo de conteúdo?</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { value: 'shorts' as const, label: 'Shorts (mais fácil)' },
+                  { value: 'long' as const, label: 'Vídeos longos' },
+                  { value: 'mixed' as const, label: 'Shorts + Longos' },
+                ].map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant={quickFormat === value ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setQuickFormat(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-sm font-medium mb-2">Quanto tempo você tem por dia?</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { value: '15min' as const, label: '15 min' },
+                  { value: '30min' as const, label: '30 min' },
+                  { value: '1h' as const, label: '1 hora' },
+                ].map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant={quickEffort === value ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setQuickEffort(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-sm font-medium mb-2">Modo do plano</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { value: 'safe' as const, label: 'Seguro (mais fácil)' },
+                  { value: 'viral' as const, label: 'Viral (crescer rápido)' },
+                  { value: 'authority' as const, label: 'Autoridade (sólido)' },
+                ].map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant={quickMode === value ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setQuickMode(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <Button
+              size="lg"
+              className="w-full gap-2"
+              disabled={quickCreating}
+              onClick={handleQuickCreatePlan}
+            >
+              {quickCreating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Zap className="h-4 w-4" />
+              )}
+              Gerar meu plano de {quickPeriod} dias
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Usando o mesmo nicho do seu último plano. Para trocar de nicho, use Starter AI no menu.
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Plans Grid */}
       <div className="grid gap-6">
         {plans.length === 0 ? (
           <Card className="p-12 text-center">
             <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">Nenhum plano encontrado</h3>
+            <h3 className="text-lg font-semibold mb-2">Você ainda não escolheu seu nicho</h3>
             <p className="text-muted-foreground mb-4">
-              Comece criando seu primeiro plano de conteúdo personalizado
+              Clique aqui para começar. Depois você poderá gerar seu plano de 7 dias (título + roteiro por dia) direto nesta página.
             </p>
             <Button onClick={() => router.push('/dashboard/starter-wizard')} className="gap-2">
               <Zap className="h-4 w-4" />
-              Criar Plano com IA
+              Ir para Starter AI
             </Button>
           </Card>
         ) : (
@@ -393,19 +567,146 @@ export function ContentPlans() {
               </div>
             ) : (
               <>
-                {/* Progress Overview */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">Progresso Geral</span>
-                    <span className="text-sm font-bold">{completionPercentage.toFixed(1)}%</span>
-                  </div>
-                  <Progress value={completionPercentage} className="h-3" />
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{progress.filter(p => p.status === 'completed').length} de {progress.length} passos</span>
-                  </div>
-                </div>
+                {/* Bloco A: Dia Atual — poste isso hoje */}
+                {(() => {
+                  const planData = parsePlanJson(selectedPlan)
+                  const planDays = planData.days ?? []
+                  const completedDaySteps = new Set(
+                    progress.filter(p => p.step.startsWith('day_') && p.status === 'completed').map(p => {
+                      const m = p.step.match(/^day_(\d+)$/)
+                      return m ? parseInt(m[1], 10) : 0
+                    })
+                  )
+                  const currentDayNumber = planDays.find(d => !completedDaySteps.has(d.day))?.day ?? planDays[0]?.day ?? 1
+                  const currentDayInfo = planDays.find(d => d.day === currentDayNumber)
+                  const displayVariation = variationResult?.dayNumber === currentDayNumber ? variationResult : null
+                  const titleToShow = displayVariation?.newTitle ?? currentDayInfo?.title
+                  const hookToShow = displayVariation?.newHook ?? currentDayInfo?.hook
+                  const scriptToShow = displayVariation?.newScript ?? currentDayInfo?.script
+                  const ctaToShow = displayVariation?.newCta ?? currentDayInfo?.cta
+                  const scriptStr = typeof scriptToShow === 'string' ? scriptToShow : Array.isArray(scriptToShow) ? scriptToShow.join('\n') : ''
+                  if (!currentDayInfo) return null
+                  return (
+                    <Card className="border-brand/40 bg-brand/10">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-lg flex items-center gap-2">
+                          <Target className="h-5 w-5" />
+                          Dia {currentDayNumber} — Poste isso hoje
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        {titleToShow && (
+                          <p className="font-medium">{titleToShow}</p>
+                        )}
+                        {hookToShow && (
+                          <p className="text-sm text-muted-foreground">{hookToShow}</p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {titleToShow && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="gap-1.5"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(titleToShow!)
+                                toast.success('Título copiado.')
+                              }}
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              Copiar título
+                            </Button>
+                          )}
+                          {scriptStr && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="gap-1.5"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(scriptStr)
+                                toast.success('Roteiro copiado.')
+                              }}
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              Copiar roteiro
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => {
+                              const step = `day_${currentDayNumber}`
+                              const isDone = progress.find(p => p.step === step)?.status === 'completed'
+                              handleProgressUpdate(step, isDone ? 'pending' : 'completed')
+                            }}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Marcar como feito
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5"
+                            disabled={variationLoading}
+                            onClick={async () => {
+                              if (!selectedPlan) return
+                              setVariationLoading(true)
+                              setVariationResult(null)
+                              try {
+                                const res = await generateDayVariation(selectedPlan.id, currentDayNumber)
+                                setVariationResult(res)
+                                toast.success('Nova versão gerada. Copie o que preferir.')
+                              } catch {
+                                toast.error('Falha ao gerar variação.')
+                              } finally {
+                                setVariationLoading(false)
+                              }
+                            }}
+                          >
+                            {variationLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+                            Gerar outra versão
+                          </Button>
+                        </div>
+                        {displayVariation && (
+                          <p className="text-xs text-muted-foreground">
+                            Exibindo a versão alternativa. Use os botões acima para copiar.
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )
+                })()}
 
-                {/* Steps (milestones + daily) */}
+                {/* Progress Overview — só conta dias (Dia 1..N), não marcos */}
+                {(() => {
+                  const daySteps = progress.filter((p) => /^day_\d+$/.test(p.step))
+                  const completedDays = daySteps.filter((p) => p.status === 'completed').length
+                  const totalDays = daySteps.length || 1
+                  const dayPercentage = totalDays ? (completedDays / totalDays) * 100 : 0
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium">Progresso Geral</span>
+                        <span className="text-sm font-bold">{dayPercentage.toFixed(1)}%</span>
+                      </div>
+                      <Progress value={dayPercentage} className="h-3" />
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span>{completedDays} de {totalDays} dias</span>
+                      </div>
+                      {totalDays > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {dayPercentage >= 100
+                            ? 'Parabéns! Você completou este ciclo.'
+                            : dayPercentage >= 50
+                              ? 'Falta pouco para entrar no ritmo do algoritmo.'
+                              : 'Conclua os passos na ordem para desbloquear o próximo.'}
+                        </p>
+                      )}
+                    </div>
+                  )
+                })()}
+
+                {/* Steps — apenas Dias 1..N */}
                 <div className="space-y-3">
                   <h4 className="font-medium flex items-center gap-2">
                     <Calendar className="h-4 w-4" />
@@ -416,62 +717,206 @@ export function ContentPlans() {
                       Conclua os passos na ordem: marque o passo anterior como concluído para desbloquear o próximo.
                     </AlertDescription>
                   </Alert>
-                  <div className="grid gap-2 max-h-60 overflow-y-auto">
+                  <div className="grid gap-2 max-h-96 overflow-y-auto">
                     {(() => {
-                      const sortOrder = (step: string) => {
-                        const d = step.match(/^day_(\d+)$/)
-                        const m = step.match(/^milestone_(\d+)$/)
-                        if (d) return [0, parseInt(d[1], 10)]
-                        if (m) return [1, parseInt(m[1], 10)]
-                        return [2, 0]
-                      }
-                      const sorted = [...progress].sort((a, b) => {
-                        const [ta, na] = sortOrder(a.step)
-                        const [tb, nb] = sortOrder(b.step)
-                        return ta !== tb ? ta - tb : na - nb
+                      const planData = parsePlanJson(selectedPlan)
+                      const planDays = planData.days ?? []
+                      const milestones = planData.milestones ?? []
+                      // Só exibir passos "Dia N" na lista principal (marcos foram removidos do fluxo para não confundir)
+                      const dayOnlyProgress = progress.filter((p) => /^day_\d+$/.test(p.step))
+                      const sorted = [...dayOnlyProgress].sort((a, b) => {
+                        const na = parseInt(a.step.replace('day_', ''), 10)
+                        const nb = parseInt(b.step.replace('day_', ''), 10)
+                        return na - nb
                       })
                       return sorted.map((p, index) => {
                         const isCompleted = p.status === 'completed'
                         const isSkipped = p.status === 'skipped'
                         const previousCompleted = index === 0 || sorted[index - 1].status === 'completed'
                         const canToggle = previousCompleted
+                        const isExpanded = expandedStep === p.step
+                        const dayMatch = p.step.match(/^day_(\d+)$/)
+                        const milestoneMatch = p.step.match(/^milestone_(\d+)$/)
+                        const milestoneInfo = milestoneMatch
+                          ? milestones.find((m) => String(m.day) === milestoneMatch[1])
+                          : null
+                        const dayNum = dayMatch ? parseInt(dayMatch[1], 10) : 0
+                        const dayInfo = dayNum ? planDays.find((d) => d.day === dayNum) : null
+                        const scriptVal = dayInfo?.script
+                        const copyText = scriptVal
+                          ? (Array.isArray(scriptVal) ? scriptVal.join('\n') : scriptVal)
+                          : milestoneInfo
+                            ? `${milestoneInfo.title}\n${milestoneInfo.description}`
+                            : ''
                         return (
                           <div
                             key={p.step}
                             className={cn(
-                              "flex items-center justify-between p-3 rounded-lg border transition-colors",
+                              "rounded-lg border transition-colors",
                               isCompleted && "bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800",
                               isSkipped && "bg-muted border-muted opacity-70",
                               !isCompleted && !isSkipped && "bg-muted/30 border-muted",
                               !canToggle && !isCompleted && "opacity-70"
                             )}
                           >
-                            <div className="flex items-center gap-3 flex-1 min-w-0">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={!canToggle}
-                                onClick={() => canToggle && handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')}
-                                className="h-8 w-8 p-0 shrink-0"
-                                title={!canToggle ? 'Conclua o passo anterior primeiro' : undefined}
-                              >
-                                {isCompleted ? (
-                                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                            <div
+                              className={cn(
+                                "flex items-center justify-between p-3 cursor-pointer",
+                                !canToggle && !isCompleted && "cursor-not-allowed"
+                              )}
+                              onClick={() => {
+                                if (canToggle || isCompleted) setExpandedStep(isExpanded ? null : p.step)
+                              }}
+                            >
+                              <div className="flex items-center gap-3 flex-1 min-w-0">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={!canToggle}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    canToggle && handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')
+                                  }}
+                                  className="h-8 w-8 p-0 shrink-0"
+                                  title={!canToggle ? 'Conclua o passo anterior primeiro' : undefined}
+                                >
+                                  {isCompleted ? (
+                                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                                  ) : (
+                                    <Circle className="h-4 w-4 text-muted-foreground" />
+                                  )}
+                                </Button>
+                                <div className="min-w-0">
+                                  <div className="font-medium">{stepLabel(p.step)}</div>
+                                  <div className="text-xs text-muted-foreground capitalize">{p.status}</div>
+                                  {!canToggle && !isCompleted && (
+                                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                                      Conclua o passo anterior primeiro para desbloquear.
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              {isExpanded ? (
+                                <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                              )}
+                            </div>
+                            {isExpanded && (
+                              <div className="border-t border-border bg-background/50 px-3 py-3 pl-11 space-y-3">
+                                {dayMatch ? (
+                                  dayInfo ? (
+                                    <>
+                                      {dayInfo.topic && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Tema</p>
+                                          <p className="text-sm font-medium">{dayInfo.topic}</p>
+                                        </div>
+                                      )}
+                                      {dayInfo.title && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Título</p>
+                                          <p className="text-sm">{dayInfo.title}</p>
+                                        </div>
+                                      )}
+                                      {dayInfo.hook && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Gancho (Hook)</p>
+                                          <p className="text-sm">{dayInfo.hook}</p>
+                                        </div>
+                                      )}
+                                      {dayInfo.script && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Roteiro</p>
+                                          {Array.isArray(dayInfo.script) ? (
+                                            <ul className="list-decimal list-inside space-y-1 text-sm bg-muted/50 rounded p-2 max-h-40 overflow-y-auto">
+                                              {dayInfo.script.map((block, i) => (
+                                                <li key={i}>{block}</li>
+                                              ))}
+                                            </ul>
+                                          ) : (
+                                            <pre className="text-sm whitespace-pre-wrap font-sans bg-muted/50 rounded p-2 max-h-40 overflow-y-auto">{dayInfo.script}</pre>
+                                          )}
+                                        </div>
+                                      )}
+                                      {dayInfo.cta && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">CTA</p>
+                                          <p className="text-sm">{dayInfo.cta}</p>
+                                        </div>
+                                      )}
+                                      {dayInfo.hashtags && dayInfo.hashtags.length > 0 && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Tags sugeridas</p>
+                                          <p className="text-sm">{dayInfo.hashtags.join(' ')}</p>
+                                        </div>
+                                      )}
+                                      {(dayInfo.duration || dayInfo.publishing_time) && (
+                                        <div className="flex gap-4 text-xs text-muted-foreground">
+                                          {dayInfo.duration && <span>Duração: {dayInfo.duration}</span>}
+                                          {dayInfo.publishing_time && <span>Horário: {dayInfo.publishing_time}</span>}
+                                        </div>
+                                      )}
+                                      {dayInfo.thumbnail_prompt && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Prompt thumbnail</p>
+                                          <p className="text-sm">{dayInfo.thumbnail_prompt}</p>
+                                        </div>
+                                      )}
+                                      {dayInfo.retention_tips && dayInfo.retention_tips.length > 0 && (
+                                        <div>
+                                          <p className="text-xs font-medium text-muted-foreground">Dicas de retenção</p>
+                                          <ul className="list-disc list-inside text-sm">
+                                            {dayInfo.retention_tips.map((t, i) => (
+                                              <li key={i}>{t}</li>
+                                            ))}
+                                          </ul>
+                                        </div>
+                                      )}
+                                      {copyText && (
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          className="gap-1.5"
+                                          onClick={(e) => {
+                                            e.stopPropagation()
+                                            void navigator.clipboard.writeText(copyText)
+                                            toast.success('Roteiro copiado.')
+                                          }}
+                                        >
+                                          <Copy className="h-3.5 w-3.5" />
+                                          Copiar roteiro
+                                        </Button>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <p className="text-sm text-muted-foreground">Nenhum conteúdo para este dia.</p>
+                                  )
+                                ) : milestoneInfo ? (
+                                  <>
+                                    <p className="text-sm font-medium">{milestoneInfo.title}</p>
+                                    <p className="text-sm text-muted-foreground mt-1">{milestoneInfo.description}</p>
+                                    {copyText && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="mt-3 gap-1.5"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          void navigator.clipboard.writeText(copyText)
+                                          toast.success('Copiado.')
+                                        }}
+                                      >
+                                        <Copy className="h-3.5 w-3.5" />
+                                        Copiar
+                                      </Button>
+                                    )}
+                                  </>
                                 ) : (
-                                  <Circle className="h-4 w-4 text-muted-foreground" />
-                                )}
-                              </Button>
-                              <div className="min-w-0">
-                                <div className="font-medium">{stepLabel(p.step)}</div>
-                                <div className="text-xs text-muted-foreground capitalize">{p.status}</div>
-                                {!canToggle && !isCompleted && (
-                                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                                    Conclua o passo anterior primeiro para desbloquear.
-                                  </p>
+                                  <p className="text-sm text-muted-foreground">Nenhum detalhe adicional.</p>
                                 )}
                               </div>
-                            </div>
-                            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                            )}
                           </div>
                         )
                       })

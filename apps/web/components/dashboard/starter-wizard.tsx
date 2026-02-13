@@ -189,12 +189,15 @@ export function StarterWizard() {
     setIsGenerating(true)
     try {
       const timeMap = { low: 5, medium: 15, high: 30 }
+      const effortMap = { low: '15min' as const, medium: '30min' as const, high: '1h' as const }
       const res = await generateContentPlan({
         niche_id: selectedNiche,
         subniche_id: selectedSubniche ?? undefined,
         period_days: 7,
         goal: goal === 'income' ? 'income' : goal === 'engagement' ? 'personal' : 'business',
         time_available_hours: timeMap[timeAvailable as keyof typeof timeMap] ?? 15,
+        format: 'shorts',
+        effort: effortMap[timeAvailable as keyof typeof effortMap] ?? '30min',
       })
       setContentPlan(res)
       setCurrentStep(7)
