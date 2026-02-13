@@ -22,9 +22,11 @@ USER_AGENT = (
 SEARCH_URL = "https://www.youtube.com/results"
 TRENDING_URL = "https://www.youtube.com/feed/trending"
 MAX_VIDEOS_DEFAULT = 50
-MAX_PER_QUERY = 40
+MAX_PER_QUERY = 35
 TRENDING_QUERY = "trending videos hoje"
-DELAY_BETWEEN_REQUESTS_SEC = 1.2
+# Duas buscas por nicho para pegar mais vídeos (não só uma página)
+QUERY_SUFFIXES_PER_NICHE = ["trending", "viral"]
+DELAY_BETWEEN_REQUESTS_SEC = 1.0
 
 # Categorias/nichos do YouTube (fallback quando não conseguimos raspar a página de trending).
 # Refletem as categorias que o YouTube usa (Music, Gaming, etc.) + termos populares de busca.
@@ -168,28 +170,31 @@ def _dig_chip_labels(obj: Any, out: list[str], seen: set[str], max_labels: int =
             _dig_chip_labels(item, out, seen, max_labels)
 
 
-def scrape_trending_categories(country: str | None = None) -> list[str]:
+def get_categories_for_scrape(country: str | None = None) -> list[str]:
     """
-    Tenta raspar a página de trending do YouTube e extrair os rótulos das categorias (chips).
-    Se falhar, retorna YOUTUBE_CATEGORIES como fallback.
+    Retorna lista de categorias/nichos para buscar. Sempre usa YOUTUBE_CATEGORIES
+    (muitos nichos); opcionalmente tenta juntar chips da página de trending.
     """
-    params: dict[str, str] = {}
-    if country and len(country) >= 2:
-        params["gl"] = str(country).upper()[:2]
-    headers = {"User-Agent": USER_AGENT}
+    categories = list(YOUTUBE_CATEGORIES)
     try:
-        resp = requests.get(TRENDING_URL, params=params or None, headers=headers, timeout=15)
+        params: dict[str, str] = {}
+        if country and len(country) >= 2:
+            params["gl"] = str(country).upper()[:2]
+        resp = requests.get(TRENDING_URL, params=params or None, headers={"User-Agent": USER_AGENT}, timeout=12)
         resp.raise_for_status()
         data = _extract_yt_initial_data(resp.text)
-        if not data:
-            return list(YOUTUBE_CATEGORIES)
-        out: list[str] = []
-        _dig_chip_labels(data, out, set())
-        if out:
-            return out
+        if data:
+            out: list[str] = []
+            _dig_chip_labels(data, out, set())
+            if out:
+                seen = set(categories)
+                for label in out:
+                    if label and label not in seen and len(label) < 60:
+                        seen.add(label)
+                        categories.append(label)
     except Exception:
         pass
-    return list(YOUTUBE_CATEGORIES)
+    return categories
 
 
 def scrape_youtube_search(
@@ -226,9 +231,10 @@ def run_youtube_trending_scrape(
     country_codes: list[str] | None = None,
 ) -> int:
     """
-    Raspa vídeos do YouTube por país, categorias do YouTube e nichos do banco.
-    - Por país (gl): trending + categorias (raspadas da página ou fallback) + nichos/subnichos do DB.
-    - Nichos/sources vêm do próprio scraper (categorias YouTube) e do banco (niches/subniches).
+    Raspa vídeos do YouTube por país com MUITOS nichos e mais vídeos por busca.
+    - Por país (gl): 2 buscas trending + 28 categorias (lista fixa + chips da página) + nichos/subnichos do DB.
+    - Cada nicho/categoria: 2 buscas ("trending" e "viral") para não depender de uma só página.
+    - Sempre usa YOUTUBE_CATEGORIES (Music, Gaming, etc.) para garantir dezenas de sources.
     Retorna o total de itens inseridos.
     """
     import time
@@ -249,99 +255,105 @@ def run_youtube_trending_scrape(
     for country in countries:
         seen_ids = seen_per_country[country]
 
-        # 1) Categorias do YouTube (raspadas da página de trending ou fallback)
-        categories = scrape_trending_categories(country)
+        # 1) Categorias/nichos: sempre lista fixa + opcionalmente chips da página trending
+        categories = get_categories_for_scrape(country)
         time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
 
-        # 2) Trending no país
+        # 2) Trending no país (duas buscas para mais vídeos)
         trending_list = []
-        for v in scrape_youtube_search(TRENDING_QUERY, max_videos=MAX_PER_QUERY, country=country):
-            vid = (v.get("video_id") or "").strip()
-            if vid and vid not in seen_ids:
-                seen_ids.add(vid)
-                trending_list.append(v)
+        for q in [TRENDING_QUERY, "viral videos hoje"]:
+            try:
+                for v in scrape_youtube_search(q, max_videos=MAX_PER_QUERY, country=country):
+                    vid = (v.get("video_id") or "").strip()
+                    if vid and vid not in seen_ids:
+                        seen_ids.add(vid)
+                        trending_list.append(v)
+            except Exception:
+                pass
+            time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
         if trending_list:
             total += repo.add_many(trending_list, source="trending", country=country)
         time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
 
-        # 3) Uma busca por categoria do YouTube (nichos vindos do próprio YouTube)
-        for cat in categories[:25]:
+        # 3) Várias buscas por categoria (2 sufixos por categoria = mais vídeos por nicho)
+        for cat in categories[:28]:
             name = (cat or "").strip()
             if not name:
                 continue
-            query = f"{name} trending"
-            try:
-                items = scrape_youtube_search(query, max_videos=MAX_PER_QUERY, country=country)
-                batch = []
-                for v in items:
-                    vid = (v.get("video_id") or "").strip()
-                    if vid and vid not in seen_ids:
-                        seen_ids.add(vid)
-                        batch.append(v)
-                if batch:
-                    total += repo.add_many(
-                        batch,
-                        source=name,
-                        country=country,
-                        niche_id=None,
-                        subniche_id=None,
-                    )
-            except Exception:
-                continue
-            time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+            batch = []
+            for suffix in QUERY_SUFFIXES_PER_NICHE:
+                try:
+                    query = f"{name} {suffix}"
+                    items = scrape_youtube_search(query, max_videos=MAX_PER_QUERY, country=country)
+                    for v in items:
+                        vid = (v.get("video_id") or "").strip()
+                        if vid and vid not in seen_ids:
+                            seen_ids.add(vid)
+                            batch.append(v)
+                except Exception:
+                    pass
+                time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+            if batch:
+                total += repo.add_many(
+                    batch,
+                    source=name,
+                    country=country,
+                    niche_id=None,
+                    subniche_id=None,
+                )
 
-        # 4) Nichos do banco (Starter AI)
+        # 4) Nichos do banco (Starter AI) — 2 buscas por nicho
         for niche in db_niches[:15]:
             name = (niche.name or "").strip()
             if not name:
                 continue
-            query = f"{name} trending"
-            try:
-                items = scrape_youtube_search(query, max_videos=MAX_PER_QUERY, country=country)
-                batch = []
-                for v in items:
-                    vid = (v.get("video_id") or "").strip()
-                    if vid and vid not in seen_ids:
-                        seen_ids.add(vid)
-                        batch.append(v)
-                if batch:
-                    total += repo.add_many(
-                        batch,
-                        source=name,
-                        country=country,
-                        niche_id=niche.id,
-                        subniche_id=None,
-                    )
-            except Exception:
-                continue
-            time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+            batch = []
+            for suffix in QUERY_SUFFIXES_PER_NICHE:
+                try:
+                    items = scrape_youtube_search(f"{name} {suffix}", max_videos=MAX_PER_QUERY, country=country)
+                    for v in items:
+                        vid = (v.get("video_id") or "").strip()
+                        if vid and vid not in seen_ids:
+                            seen_ids.add(vid)
+                            batch.append(v)
+                except Exception:
+                    pass
+                time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+            if batch:
+                total += repo.add_many(
+                    batch,
+                    source=name,
+                    country=country,
+                    niche_id=niche.id,
+                    subniche_id=None,
+                )
 
-        # 5) Subnichos do banco
+        # 5) Subnichos do banco — 2 buscas por subnicho
         for niche in db_niches[:10]:
             subniches = subniche_repo.get_by_niche_id(niche.id)[:2]
             for sub in subniches:
                 sub_name = (sub.name or "").strip()
                 if not sub_name:
                     continue
-                query = f"{sub_name} trending"
-                try:
-                    items = scrape_youtube_search(query, max_videos=MAX_PER_QUERY, country=country)
-                    batch = []
-                    for v in items:
-                        vid = (v.get("video_id") or "").strip()
-                        if vid and vid not in seen_ids:
-                            seen_ids.add(vid)
-                            batch.append(v)
-                    if batch:
-                        total += repo.add_many(
-                            batch,
-                            source=f"{niche.name or ''} › {sub_name}".strip(" ›"),
-                            country=country,
-                            niche_id=niche.id,
-                            subniche_id=sub.id,
-                        )
-                except Exception:
-                    continue
-                time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+                batch = []
+                for suffix in QUERY_SUFFIXES_PER_NICHE:
+                    try:
+                        items = scrape_youtube_search(f"{sub_name} {suffix}", max_videos=MAX_PER_QUERY, country=country)
+                        for v in items:
+                            vid = (v.get("video_id") or "").strip()
+                            if vid and vid not in seen_ids:
+                                seen_ids.add(vid)
+                                batch.append(v)
+                    except Exception:
+                        pass
+                    time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+                if batch:
+                    total += repo.add_many(
+                        batch,
+                        source=f"{niche.name or ''} › {sub_name}".strip(" ›"),
+                        country=country,
+                        niche_id=niche.id,
+                        subniche_id=sub.id,
+                    )
 
     return total
