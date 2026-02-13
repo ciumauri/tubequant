@@ -30,8 +30,10 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
 
-    # CORS (frontend pode rodar em 3000 ou 3001)
+    # CORS: em produção defina CORS_ORIGINS com a URL do front (ex: https://tubequant.vercel.app)
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
+    # Opcional: uma única origem do front (é acrescentada à lista). Ex: FRONTEND_ORIGIN=https://tubequant.vercel.app
+    frontend_origin: str = ""
 
     # Token para endpoints de jobs agendados (cron, etc)
     jobs_token: str = ""
@@ -49,8 +51,13 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):
-            return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
-        return list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001"]
+            origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        else:
+            origins = list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001"]
+        extra = (self.frontend_origin or "").strip()
+        if extra and extra not in origins:
+            origins.append(extra)
+        return origins
 
     class Config:
         env_file = ".env"
