@@ -6,9 +6,12 @@ from app.models.niche import (
     Niche, Subniche, NicheScore, SubnicheScore,
     VideoFormat, ContentPlan, UserProgress
 )
+from app.models.scraper_settings import ScraperSettings
+from app.models.scraper_runs import ScraperRun
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
     "Video", "MetricsHistory", "YouTubeCache", "Niche", "Subniche", "NicheScore",
-    "SubnicheScore", "VideoFormat", "ContentPlan", "UserProgress"
+    "SubnicheScore", "VideoFormat", "ContentPlan", "UserProgress",
+    "ScraperSettings", "ScraperRun",
 ]

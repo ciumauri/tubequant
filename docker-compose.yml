@@ -45,18 +45,7 @@ services:
         condition: service_healthy
     volumes:
       - ./apps/api:/app
-    command: >
-      sh -c "
-      # Verificar se já está no head, se não, fazer upgrade
-      if ! alembic current | grep -q 'head'; then
-        # Se falhar por conflito, limpar e tentar novamente
-        alembic upgrade head 2>/dev/null || (
-          psql $DATABASE_URL -c 'DELETE FROM alembic_version WHERE version_num IN (SELECT version_num FROM alembic_version GROUP BY version_num HAVING COUNT(*) > 1) LIMIT 1;' 2>/dev/null || true &&
-          alembic upgrade head
-        )
-      fi &&
-      uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300
-      "
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
     healthcheck:
@@ -119,6 +108,41 @@ services:
           PYTHONPATH=/workspace/apps/api python workers/content_planner/run.py || true
           echo 'Próxima execução em 2h.'
           sleep 7200
+        done
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+
+  # Worker diário: executa scrapers agendados (ex: youtube_trending) 1x a cada X dias (configurável).
+  # Roda o loop todo dia; o scheduler só executa o scraping se passou run_interval_days desde last_run_at.
+  worker_daily_scheduler:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-worker-daily-scheduler
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=${REDIS_URL:-}
+      - ENABLE_REDIS=${ENABLE_REDIS:-true}
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: >
+      sh -c "
+        echo 'Daily scheduler: aguardando 60s...'
+        sleep 60
+        while true; do
+          echo '--- Daily scraper scheduler ---'
+          PYTHONPATH=/workspace/apps/api python workers/scrapers/daily_scheduler.py || true
+          echo 'Próxima execução em 24h.'
+          sleep 86400
         done
       "
     depends_on:

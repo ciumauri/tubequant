@@ -98,6 +98,20 @@ IP ou domínio do servidor (ex: `64.23.143.175`).
    ./deploy-to-production.sh
    ```
 
+## 🗃️ Migrations (sempre no container)
+
+**Não rode `alembic` localmente no host.** Rode sempre **dentro do container** da API.
+
+- **Na subida do container:** o comando do serviço `api` já executa `alembic upgrade head` antes do uvicorn.
+- **Para rodar migrations manualmente no container:**
+  ```bash
+  # Local (docker-compose.yml)
+  docker compose exec api alembic upgrade head
+
+  # Servidor (docker-compose.tubequant.yml)
+  docker compose -f docker-compose.tubequant.yml exec api alembic upgrade head
+  ```
+
 ## 📦 Subir um novo container / atualizar
 
 - **Pelo CI/CD:** faça push para `main` ou `master`; o workflow envia o código e roda `docker compose ... up -d --build`.

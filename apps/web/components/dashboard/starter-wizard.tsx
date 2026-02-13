@@ -231,10 +231,16 @@ export function StarterWizard() {
       const response = await getRecommendations(request)
       setRecommendations(response)
       setCurrentStep(4)
-      
-      toast.success('Recomendações geradas!', {
-        description: `Encontramos ${response.niches.length} nichos perfeitos para você.`,
-      })
+
+      if (response.niches.length === 0) {
+        toast.warning('Nenhum nicho disponível', {
+          description: 'Os nichos ainda não foram configurados. Vá em Planos de Conteúdo para criar um plano rápido ou tente mais tarde.',
+        })
+      } else {
+        toast.success('Recomendações geradas!', {
+          description: `Encontramos ${response.niches.length} nichos para você.`,
+        })
+      }
     } catch (error) {
       toast.error('Erro ao gerar recomendações', {
         description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
@@ -341,50 +347,71 @@ export function StarterWizard() {
         )
 
       case 4:
+        const hasNiches = recommendations && recommendations.niches.length > 0
         return (
           <div className="space-y-6">
             {recommendations && (
               <>
-                <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
-                  <h3 className="font-semibold text-lg mb-2">
-                    {recommendations.total_results} nichos encontrados para você!
-                  </h3>
-                  <p className="text-muted-foreground">
-                    Baseado nos seus filtros: {Object.values(recommendations.filters_applied).filter(Boolean).join(', ')}
-                  </p>
-                </div>
+                {hasNiches ? (
+                  <>
+                    <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
+                      <h3 className="font-semibold text-lg mb-2">
+                        {recommendations.niches.length} nichos encontrados para você!
+                      </h3>
+                      <p className="text-muted-foreground">
+                        Baseado nos seus filtros: {Object.values(recommendations.filters_applied || {}).filter(Boolean).join(', ') || 'geral'}
+                      </p>
+                    </div>
 
-                <div className="grid gap-4">
-                  <h4 className="font-medium">Escolha um Nicho</h4>
-                  {recommendations.niches.slice(0, 3).map((niche) => (
-                    <Card 
-                      key={niche.id} 
-                      className={`p-4 cursor-pointer transition-all ${
-                        selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                      }`}
-                      onClick={() => setSelectedNiche(niche.id)}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <h5 className="font-medium">{niche.name}</h5>
-                          {niche.score && (
-                            <div className="flex items-center gap-2 mt-2">
-                              <Badge variant="secondary">
-                                Score: {niche.score.toFixed(1)}
-                              </Badge>
-                              <Badge variant="outline">
-                                Crescimento: {niche.growth_score?.toFixed(1) || 'N/A'}
-                              </Badge>
+                    <div className="grid gap-4">
+                      <h4 className="font-medium">Escolha um Nicho</h4>
+                      {recommendations.niches.slice(0, 3).map((niche) => (
+                        <Card 
+                          key={niche.id} 
+                          className={`p-4 cursor-pointer transition-all ${
+                            selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                          }`}
+                          onClick={() => setSelectedNiche(niche.id)}
+                        >
+                          <div className="flex items-start justify-between">
+                            <div className="flex-1">
+                              <h5 className="font-medium">{niche.name}</h5>
+                              {niche.score != null && (
+                                <div className="flex items-center gap-2 mt-2">
+                                  <Badge variant="secondary">
+                                    Score: {niche.score.toFixed(1)}
+                                  </Badge>
+                                  <Badge variant="outline">
+                                    Crescimento: {niche.growth_score?.toFixed(1) ?? 'N/A'}
+                                  </Badge>
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                        {selectedNiche === niche.id && (
-                          <Check className="h-5 w-5 text-brand" />
-                        )}
-                      </div>
-                    </Card>
-                  ))}
-                </div>
+                            {selectedNiche === niche.id && (
+                              <Check className="h-5 w-5 text-brand" />
+                            )}
+                          </div>
+                        </Card>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-border bg-muted/30 p-6 text-center space-y-4">
+                    <p className="font-medium text-foreground">
+                      Nenhum nicho disponível no momento
+                    </p>
+                    <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                      Os nichos ainda não foram configurados no sistema. Você pode ir em <strong>Planos de Conteúdo</strong> e criar um plano rápido se já tiver um plano anterior, ou tente novamente mais tarde.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => router.push('/dashboard/content-plans')}
+                    >
+                      Ir para Planos de Conteúdo
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </div>

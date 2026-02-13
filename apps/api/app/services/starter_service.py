@@ -138,7 +138,7 @@ class StarterService:
         # Obter nichos com scores
         niche_scores = self.niche_score_repo.get_top_niches(limit=20)
         niches_with_score = []
-        
+
         for score in niche_scores:
             niche = self.niche_repo.get_by_id(score.niche_id)
             if niche:
@@ -157,11 +157,30 @@ class StarterService:
                     score_calculated_at=score.calculated_at
                 )
                 niches_with_score.append(niche_with_score)
-        
+
+        # Fallback para usuário leigo: se não há scores (seed não rodou), retorna nichos cadastrados sem score
+        if not niches_with_score:
+            all_niches = self.niche_repo.get_all()[:10]
+            for niche in all_niches:
+                niches_with_score.append(NicheWithScore(
+                    id=niche.id,
+                    name=niche.name,
+                    category=niche.category,
+                    description=niche.description,
+                    created_at=niche.created_at,
+                    score=None,
+                    competition_score=None,
+                    growth_score=None,
+                    monetization_score=None,
+                    outlier_rate=None,
+                    avg_vph=None,
+                    score_calculated_at=None
+                ))
+
         # Obter subnichos com scores
         subniche_scores = self.subniche_score_repo.get_top_subniches(limit=30)
         subniches_with_score = []
-        
+
         for score in subniche_scores:
             subniche = self.subniche_repo.get_by_id(score.subniche_id)
             if subniche:
@@ -180,7 +199,33 @@ class StarterService:
                     score_calculated_at=score.calculated_at
                 )
                 subniches_with_score.append(subniche_with_score)
-        
+
+        # Fallback: se não há subnichos com score, pega subnichos dos nichos retornados
+        if not subniches_with_score and niches_with_score:
+            seen = set()
+            for nws in niches_with_score:
+                for sub in self.subniche_repo.get_by_niche_id(nws.id):
+                    if sub.id not in seen:
+                        seen.add(sub.id)
+                        subniches_with_score.append(SubnicheWithScore(
+                            id=sub.id,
+                            name=sub.name,
+                            description=sub.description,
+                            niche_id=sub.niche_id,
+                            created_at=sub.created_at,
+                            score=None,
+                            competition_score=None,
+                            growth_score=None,
+                            monetization_score=None,
+                            outlier_rate=None,
+                            avg_vph=None,
+                            score_calculated_at=None
+                        ))
+                    if len(subniches_with_score) >= 15:
+                        break
+                if len(subniches_with_score) >= 15:
+                    break
+
         # Aplicar filtros adicionais baseado no goal e tempo disponível
         if goal == "income":
             # Priorizar nichos com maior monetization_score
