@@ -32,14 +32,22 @@ export interface OutlierTitleItem {
   is_short: boolean;
 }
 
-/** Vídeo raspado do YouTube (trending/nichos) para o dashboard. */
+/** Vídeo raspado do YouTube (por país e nicho/subnicho) para o dashboard. */
 export interface ScrapedVideoItem {
   video_id: string;
   title: string | null;
   view_count_text: string | null;
   channel_title: string | null;
+  thumbnail_url: string | null;
   source: string;
+  country: string | null;
   scraped_at: string | null;
+}
+
+/** Filtros disponíveis para vídeos raspados. */
+export interface ScrapedVideosFilters {
+  countries: string[];
+  sources: string[];
 }
 
 // Interface de filtros avançados
@@ -89,13 +97,34 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   return res.json();
 }
 
-export async function getScrapedVideos(limit = 80, niche?: string): Promise<ScrapedVideoItem[]> {
+export interface ScrapedVideosOptions {
+  niche?: string;
+  country?: string;
+  search?: string;
+  sort?: 'recent' | 'title';
+}
+
+export async function getScrapedVideos(
+  limit = 80,
+  opts?: ScrapedVideosOptions
+): Promise<ScrapedVideoItem[]> {
   const params = new URLSearchParams({ limit: String(limit) });
-  if (niche) params.append('niche', niche);
+  if (opts?.niche) params.append('niche', opts.niche);
+  if (opts?.country) params.append('country', opts.country);
+  if (opts?.search?.trim()) params.append('search', opts.search.trim());
+  if (opts?.sort && (opts.sort === 'recent' || opts.sort === 'title')) params.append('sort', opts.sort);
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos?${params}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error('Erro ao carregar vídeos em alta');
+  return res.json();
+}
+
+export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/filters`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Erro ao carregar filtros');
   return res.json();
 }
 

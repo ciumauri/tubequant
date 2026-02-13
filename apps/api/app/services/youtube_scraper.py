@@ -3,6 +3,7 @@ Scraper real do YouTube: busca páginas do site (ex.: resultados de busca),
 extrai dados do JSON embutido (ytInitialData) — sem usar a API oficial.
 Retorna vídeos com id, título, views, canal.
 """
+
 from __future__ import annotations
 
 import json
@@ -50,6 +51,18 @@ def _extract_yt_initial_data(html: str) -> dict | None:
     return None
 
 
+def _pick_thumbnail_url(thumbnails: list[dict] | None) -> str | None:
+    """Escolhe a melhor URL de thumbnail (maior largura razoável)."""
+    if not thumbnails:
+        return None
+    with_url = [(t.get("width") or 0, t.get("url")) for t in thumbnails if t.get("url")]
+    if not with_url:
+        return None
+    with_url.sort(key=lambda x: x[0], reverse=True)
+    url = (with_url[0][1] or "").strip()
+    return url or None
+
+
 def _parse_video_renderer(vr: dict) -> dict | None:
     video_id = vr.get("videoId")
     if not video_id:
@@ -68,11 +81,15 @@ def _parse_video_renderer(vr: dict) -> dict | None:
     for run in (owner.get("runs") or [])[:1]:
         channel_title = (run.get("text") or "").strip()
         break
+    thumbs = vr.get("thumbnails") or {}
+    thumb_list = thumbs.get("thumbnails") if isinstance(thumbs.get("thumbnails"), list) else None
+    thumbnail_url = _pick_thumbnail_url(thumb_list)
     return {
         "video_id": video_id,
         "title": title or None,
         "view_count_text": view_count_text or None,
         "channel_title": channel_title or None,
+        "thumbnail_url": thumbnail_url,
     }
 
 
@@ -93,14 +110,21 @@ def _dig_video_renderers(obj: Any, out: list[dict], seen_ids: set[str], limit: i
             _dig_video_renderers(item, out, seen_ids, limit)
 
 
-def scrape_youtube_search(query: str, max_videos: int = MAX_VIDEOS_DEFAULT) -> list[dict]:
+def scrape_youtube_search(
+    query: str,
+    max_videos: int = MAX_VIDEOS_DEFAULT,
+    country: str | None = None,
+) -> list[dict]:
     """
     Raspa a página de busca do YouTube (results?search_query=...) e extrai
     vídeos do JSON embutido (ytInitialData). Não usa API oficial.
+    country: código ISO (ex: BR, US) para gl=; resultados tendem ao país.
 
-    Retorna lista de dicts: video_id, title, view_count_text, channel_title.
+    Retorna lista de dicts: video_id, title, view_count_text, channel_title, thumbnail_url.
     """
-    params = {"search_query": query}
+    params: dict[str, str] = {"search_query": query}
+    if country and len(country) >= 2:
+        params["gl"] = str(country).upper()[:2]
     headers = {"User-Agent": USER_AGENT}
     resp = requests.get(SEARCH_URL, params=params, headers=headers, timeout=20)
     resp.raise_for_status()

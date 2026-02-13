@@ -1,5 +1,5 @@
 """Vídeo raspado do YouTube (scraper real, sem API oficial)."""
-from sqlalchemy import Column, String, DateTime, Text, Integer
+from sqlalchemy import Column, String, DateTime, Text, Integer, BigInteger, ForeignKey
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -15,4 +15,8 @@ class ScrapedYouTubeVideo(Base):
     title = Column(Text(), nullable=True)
     view_count_text = Column(String(64), nullable=True)  # ex.: "1,2 mi de visualizações"
     channel_title = Column(String(256), nullable=True)
-    source = Column(String(64), nullable=False, default="search")  # ex.: search_trending
+    thumbnail_url = Column(String(512), nullable=True)
+    source = Column(String(64), nullable=False, default="search")  # rótulo: nicho, subnicho ou "trending"
+    country = Column(String(8), nullable=True, index=True)  # código país: BR, US, etc.
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True)
