@@ -45,6 +45,10 @@ pnpm-debug.log*
 *.db
 *.sqlite
 
+# Dev/test output (scraper API test, etc.)
+apps/api/test_output/
+apps/api/dev_output/
+
 # Temporary files
 *.tmp
 .cache/

@@ -2,7 +2,7 @@
  * API de nichos — explorar categorias dos canais.
  */
 
-/** Categorias sugeridas para canais (mesmo do backend). */
+/** Categorias sugeridas para canais (mantido para compatibilidade). */
 export const SUGGESTED_CATEGORIES = [
   'Tecnologia',
   'Finanças',
@@ -12,7 +12,42 @@ export const SUGGESTED_CATEGORIES = [
   'Culinária',
   'IA Generativa',
   'Renda Extra Online',
+  'Marketing Digital',
+  'Empreendedorismo',
+  'Investimentos',
+  'Criptomoedas',
+  'Desenvolvimento Pessoal',
+  'Fitness',
+  'Beleza',
+  'Moda',
+  'Viagens',
+  'Automóveis',
+  'Música',
+  'Cinema',
+  'Livros',
+  'Fotografia',
+  'Artes',
+  'Esportes',
+  'Tecnologia Educacional',
+  'Negócios Online',
+  'E-commerce',
+  'Redes Sociais',
+  'Produtividade',
+  'Sustentabilidade',
+  'Pets',
+  'Jardinagem',
+  'DIY e Faça Você Mesmo',
+  'Games',
+  'Animes',
+  'História',
+  'Ciência',
+  'Psicologia',
+  'Relacionamentos',
+  'Família',
+  'Carreira',
+  'Vendas',
 ];
+
 import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
 

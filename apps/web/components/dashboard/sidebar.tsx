@@ -22,31 +22,30 @@ import {
   Database,
   HelpCircle,
   Target,
+  RefreshCw,
+  Flame,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
+import { useAuth } from '@/lib/contexts/auth-context'
 import type { PageId } from './navigation-context'
 
 const navGroups = [
-  {
-    label: 'Geral',
-    items: [
-      { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
-    ]
-  },
   {
     label: 'TubeQuant Starter',
     items: [
       { label: 'Starter AI', icon: Zap, page: 'starter-wizard' as const },
       { label: 'Explorador de Nichos', icon: Compass, page: 'niches' as const },
+      { label: 'Vídeos em alta', icon: Flame, page: 'videos' as const },
       { label: 'Planos de Conteúdo', icon: Target, page: 'content-plans' as const },
     ]
   },
   {
     label: 'TubeQuant Pro',
     items: [
+      { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
       { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' as const },
       { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' as const },
       { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' as const },
@@ -64,11 +63,21 @@ const navGroups = [
       { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
       { label: 'Configurações', icon: Settings, page: 'configuracoes' as const },
     ]
-  }
+  },
 ]
+
+const adminNavGroup = {
+  label: 'Admin',
+  items: [
+    { label: 'Scrapers', icon: RefreshCw, page: 'admin-scrapers' as const },
+  ]
+}
 
 export function Sidebar() {
   const { collapsed, mobileOpen, mounted, toggle, closeMobile } = useSidebar()
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'ADMIN'
+  const navGroupsToShow = [...navGroups, ...(isAdmin ? [adminNavGroup] : [])]
 
   return (
     <>
@@ -90,7 +99,7 @@ export function Sidebar() {
           mounted ? (collapsed ? 'w-[68px]' : 'w-[240px]') : 'w-[240px]'
         )}
       >
-        <SidebarContent collapsed={mounted ? collapsed : false} toggle={toggle} showClose={false} />
+        <SidebarContent navGroups={navGroupsToShow} collapsed={mounted ? collapsed : false} toggle={toggle} showClose={false} />
       </aside>
 
       <aside
@@ -100,7 +109,7 @@ export function Sidebar() {
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <SidebarContent collapsed={false} toggle={toggle} showClose onClose={closeMobile} />
+        <SidebarContent navGroups={navGroupsToShow} collapsed={false} toggle={toggle} showClose onClose={closeMobile} />
       </aside>
     </>
   )
@@ -108,6 +117,7 @@ export function Sidebar() {
 
 const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
+  videos: '/dashboard/videos',
   'starter-wizard': '/dashboard/starter-wizard',
   niches: '/dashboard/niches',
   'content-plans': '/dashboard/content-plans',
@@ -121,15 +131,20 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'earnings-estimator': '/dashboard/earnings-estimator',
   'hybrid-data-config': '/dashboard/hybrid-data-config',
   ajuda: '/dashboard/ajuda',
+  'admin-scrapers': '/dashboard/admin-scrapers',
   configuracoes: '/dashboard/configuracoes',
 }
 
+type NavGroup = { label: string; items: { label: string; icon: typeof Zap; page: PageId }[] }
+
 function SidebarContent({
+  navGroups,
   collapsed,
   toggle,
   showClose,
   onClose,
 }: {
+  navGroups: NavGroup[]
   collapsed: boolean
   toggle: () => void
   showClose: boolean

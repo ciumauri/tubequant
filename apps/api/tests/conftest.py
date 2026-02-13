@@ -23,6 +23,8 @@ from fastapi.testclient import TestClient
 
 from app.models import User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory  # noqa: F401 - registra modelos no Base
 from app.models.cpm_config import CPMConfig, CountryInfo  # noqa: F401
+from app.models.scraper_settings import ScraperSettings  # noqa: F401
+from app.models.scraper_runs import ScraperRun  # noqa: F401
 
 
 @pytest.fixture
@@ -194,6 +196,31 @@ def auth_headers(client, db_session):
     response = client.post(
         "/api/auth/login",
         json={"email": "teste@example.com", "password": "senha123"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    token = data["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def auth_headers_admin(client, db_session):
+    """Cria um usuário admin, faz login e retorna headers com Bearer token."""
+    from app.core.auth import get_password_hash
+    from app.models.user import UserRole
+
+    user = User(
+        email="admin@example.com",
+        password_hash=get_password_hash("admin123"),
+        role=UserRole.ADMIN,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "admin@example.com", "password": "admin123"},
     )
     assert response.status_code == 200
     data = response.json()

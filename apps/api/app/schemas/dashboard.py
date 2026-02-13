@@ -1,4 +1,5 @@
 """Schemas do dashboard (resumo e outliers)."""
+
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -6,6 +7,7 @@ from pydantic import BaseModel
 
 class DashboardSummary(BaseModel):
     """Resumo agregado do dashboard do usuário."""
+
     total_videos: int = 0
     avg_vph: float | None = None
     total_outliers: int = 0
@@ -14,6 +16,7 @@ class DashboardSummary(BaseModel):
 
 class DashboardRefreshResponse(BaseModel):
     """Resposta do refresh manual (scraper + analyzer)."""
+
     channels_processed: int
     videos_updated: int
     metrics_added: int
@@ -23,6 +26,7 @@ class DashboardRefreshResponse(BaseModel):
 
 class OutlierVideoItem(BaseModel):
     """Item de vídeo outlier para a tabela do dashboard."""
+
     id: str
     title: str | None
     channel_id: str
@@ -36,8 +40,36 @@ class OutlierVideoItem(BaseModel):
         from_attributes = True
 
 
+class ScrapedVideoItem(BaseModel):
+    """Vídeo raspado do YouTube (exibido no dashboard para leigos)."""
+
+    video_id: str
+    title: str | None
+    view_count_text: str | None
+    channel_title: str | None
+    thumbnail_url: str | None
+    source: str
+    country: str | None
+    scraped_at: datetime | None
+
+
+class ScrapedVideosFilters(BaseModel):
+    """Filtros disponíveis para vídeos raspados (países e nichos)."""
+
+    countries: list[str] = []
+    sources: list[str] = []
+
+
+class ScrapedNicheItem(BaseModel):
+    """Nicho extraído do scraper (source + contagem de vídeos)."""
+
+    source: str
+    video_count: int
+
+
 class OutlierTitleItem(BaseModel):
     """Item de título outlier para o banco de títulos."""
+
     id: str
     title: str
     channel_title: str | None

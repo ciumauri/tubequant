@@ -22,8 +22,12 @@ class Settings(BaseSettings):
     #    https://developers.google.com/youtube/reporting/v1/reference/rest
     youtube_api_key: str = ""  # Data API v3 (quota: 10k units/day)
 
-    # Redis (Celery broker)
+    # Redis (Celery broker, lock para scrapers)
     redis_url: str = "redis://localhost:6379/0"
+    enable_redis: bool = True  # Se False, usa Postgres advisory lock para scrapers
+
+    # Scraper scheduler
+    default_scraper_interval_days: int = 7
 
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""
