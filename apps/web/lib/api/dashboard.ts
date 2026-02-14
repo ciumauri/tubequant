@@ -112,6 +112,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
 
 export interface ScrapedVideosOptions {
   niche?: string;
+  subniche?: string;
   country?: string;
   search?: string;
   sort?: 'recent' | 'title';
@@ -123,6 +124,7 @@ export async function getScrapedVideos(
 ): Promise<ScrapedVideoItem[]> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (opts?.niche) params.append('niche', opts.niche);
+  if (opts?.subniche) params.append('subniche', opts.subniche);
   if (opts?.country) params.append('country', opts.country);
   if (opts?.search?.trim()) params.append('search', opts.search.trim());
   if (opts?.sort && (opts.sort === 'recent' || opts.sort === 'title')) params.append('sort', opts.sort);

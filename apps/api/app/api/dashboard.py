@@ -45,6 +45,7 @@ def _scraped_video_thumbnail_url(row) -> str | None:
 def get_scraped_videos(
     limit: int = 80,
     niche: str | None = None,
+    subniche: str | None = None,
     country: str | None = None,
     search: str | None = None,
     sort: str = "recent",
@@ -52,13 +53,14 @@ def get_scraped_videos(
     db: Session = Depends(get_db),
 ):
     """
-    Vídeos raspados do YouTube. Filtros: country, niche, search (título/canal).
+    Vídeos raspados do YouTube. Filtros: country, niche, subniche, search (título/canal).
     sort: recent (mais recentes) | title (título A-Z).
     """
     repo = ScrapedYouTubeRepository(db)
     rows = repo.list_recent(
         limit=limit,
         niche=niche,
+        subniche=subniche,
         country=country,
         search=search,
         sort=sort if sort in ("recent", "title") else "recent",
