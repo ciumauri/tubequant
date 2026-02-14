@@ -21,6 +21,7 @@ from app.schemas.dashboard import (
     ScrapedVideoItem,
     ScrapedVideosFilters,
     ScrapedNicheItem,
+    ScrapedSubnicheItem,
 )
 from app.services.jobs_service import JobsService
 from app.core.database import get_db
@@ -95,10 +96,45 @@ def get_scraped_niches(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Nichos extraídos do scraper (sources dos vídeos raspados) com contagem de vídeos."""
+    """Apenas nichos principais extraídos do scraper (sem "›")."""
     repo = ScrapedYouTubeRepository(db)
     rows = repo.list_sources_with_counts()
-    return [ScrapedNicheItem(source=source, video_count=count) for source, count in rows]
+    
+    niches = []
+    for source, count in rows:
+        if "›" not in source:
+            # É nicho principal
+            niches.append(ScrapedNicheItem(
+                source=source,
+                video_count=count,
+                is_subniche=False
+            ))
+    
+    return niches
+
+
+@router.get("/scraped-videos/subniches", response_model=list[ScrapedSubnicheItem])
+def get_scraped_subniches(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Apenas subnichos extraídos do scraper (com "›")."""
+    repo = ScrapedYouTubeRepository(db)
+    rows = repo.list_sources_with_counts()
+    
+    subniches = []
+    for source, count in rows:
+        if "›" in source:
+            # É subnicho - extrair nicho pai
+            parts = source.split(" › ")
+            parent_niche = parts[0] if parts else source
+            subniches.append(ScrapedSubnicheItem(
+                source=source,
+                parent_niche=parent_niche,
+                video_count=count
+            ))
+    
+    return subniches
 
 
 @router.get("/summary", response_model=DashboardSummary)

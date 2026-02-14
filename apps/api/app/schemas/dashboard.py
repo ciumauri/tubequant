@@ -65,6 +65,15 @@ class ScrapedNicheItem(BaseModel):
 
     source: str
     video_count: int
+    is_subniche: bool = False  # True se contém "›" (ex: "Finanças › Criptomoedas")
+
+
+class ScrapedSubnicheItem(BaseModel):
+    """Subnicho extraído do scraper (segmento específico)."""
+
+    source: str
+    parent_niche: str  # Nicho principal (ex: "Finanças")
+    video_count: int
 
 
 class OutlierTitleItem(BaseModel):

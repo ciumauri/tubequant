@@ -20,6 +20,7 @@ import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
+import { getScrapedNiches, type ScrapedNicheItem } from '@/lib/api/dashboard'
 
 interface NicheItem {
   id: string
@@ -54,7 +55,7 @@ async function getNichesExplore() {
   
   // Transformar dados do scraper para o formato esperado pelo frontend
   return {
-    niches: scrapedNiches.map((niche: any) => ({
+    niches: scrapedNiches.map((niche: ScrapedNicheItem) => ({
       id: niche.source.toLowerCase().replace(" ", "-"),
       name: niche.source,
       category: niche.source,

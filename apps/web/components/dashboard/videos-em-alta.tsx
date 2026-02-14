@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Flame, Globe, Search, ArrowUpDown } from 'lucide-react'
-import { getScrapedVideos, getScrapedVideosFilters, type ScrapedVideoItem } from '@/lib/api/dashboard'
+import { getScrapedVideos, getScrapedVideosFilters, getScrapedNiches, getScrapedSubniches, type ScrapedVideoItem } from '@/lib/api/dashboard'
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
@@ -65,6 +65,8 @@ export function VideosEmAlta() {
 
   const [videos, setVideos] = useState<ScrapedVideoItem[]>([])
   const [filters, setFilters] = useState<{ countries: string[]; sources: string[] }>({ countries: [], sources: [] })
+  const [niches, setNiches] = useState<{ source: string; is_subniche: boolean }[]>([])
+  const [subniches, setSubniches] = useState<{ source: string; parent_niche: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState<string>('')
@@ -81,6 +83,20 @@ export function VideosEmAlta() {
     getScrapedVideosFilters()
       .then(setFilters)
       .catch(() => setFilters({ countries: [], sources: [] }))
+    
+    // Carregar nichos e subnichos separadamente
+    Promise.all([
+      getScrapedNiches(),
+      getScrapedSubniches()
+    ])
+      .then(([nichesData, subnichesData]) => {
+        setNiches(nichesData)
+        setSubniches(subnichesData)
+      })
+      .catch(() => {
+        setNiches([])
+        setSubniches([])
+      })
   }, [])
 
   useEffect(() => {
@@ -142,9 +158,16 @@ export function VideosEmAlta() {
           className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
         >
           <option value="">Todos</option>
-          {filters.sources.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
+          <optgroup label="Nichos Principais">
+            {niches.filter(n => !n.is_subniche).map((n) => (
+              <option key={n.source} value={n.source}>{n.source}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Subnichos">
+            {subniches.map((s) => (
+              <option key={s.source} value={s.source}>{s.source}</option>
+            ))}
+          </optgroup>
         </select>
       </label>
       <label className="flex items-center gap-2">

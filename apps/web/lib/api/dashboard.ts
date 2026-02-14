@@ -54,6 +54,13 @@ export interface ScrapedVideosFilters {
 export interface ScrapedNicheItem {
   source: string;
   video_count: number;
+  is_subniche: boolean;
+}
+
+export interface ScrapedSubnicheItem {
+  source: string;
+  parent_niche: string;
+  video_count: number;
 }
 
 // Interface de filtros avançados
@@ -134,13 +141,32 @@ export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {
   return res.json();
 }
 
-/** Nichos extraídos do scraper (sources dos vídeos raspados) com contagem. */
+/** Busca nichos principais do scraper */
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
-  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
+    method: 'GET',
     headers: getAuthHeaders(),
-  });
-  if (!res.ok) throw new Error('Erro ao carregar nichos do scraper');
-  return res.json();
+  })
+  
+  if (!response.ok) {
+    throw new Error('Erro ao buscar nichos')
+  }
+  
+  return response.json()
+}
+
+/** Busca subnichos do scraper */
+export async function getScrapedSubniches(): Promise<ScrapedSubnicheItem[]> {
+  const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/subniches`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+  })
+  
+  if (!response.ok) {
+    throw new Error('Erro ao buscar subnichos')
+  }
+  
+  return response.json()
 }
 
 export interface RefreshResult {
