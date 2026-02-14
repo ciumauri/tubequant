@@ -41,7 +41,7 @@ async function getNichesExplore() {
   const headers: HeadersInit = { 'Content-Type': 'application/json' }
   if (token) headers['Authorization'] = `Bearer ${token}`
   
-  const response = await fetch(`${API_BASE_URL}/api/niches/explore`, {
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
     method: 'GET',
     headers,
   })
@@ -50,7 +50,27 @@ async function getNichesExplore() {
     throw new Error('Erro ao buscar nichos')
   }
   
-  return response.json()
+  const scrapedNiches = await response.json()
+  
+  // Transformar dados do scraper para o formato esperado pelo frontend
+  return {
+    niches: scrapedNiches.map((niche: any) => ({
+      id: niche.source.toLowerCase().replace(" ", "-"),
+      name: niche.source,
+      category: niche.source,
+      avg_vph: 0, // Scraper não tem VPH
+      total_channels: 0, // Scraper não tem total de canais
+      total_videos: niche.video_count.toString(),
+      growth: 0, // Scraper não tem crescimento
+      saturation: 'low' as const, // Scraper não tem saturação
+      trend: [0, 0, 0, 0, 0, 0, 0], // Scraper não tem trend
+      trend_color_var: 'info' as const,
+      hot: false, // Scraper não tem hot
+    })),
+    total_hot: 0,
+    total_monitored: scrapedNiches.length,
+    max_growth: 0
+  }
 }
 
 const TREND_COLOR_MAP: Record<string, string> = {

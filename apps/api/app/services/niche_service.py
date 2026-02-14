@@ -35,6 +35,7 @@ class NicheService:
         # Debug para verificar categorias encontradas
         print(f"CATEGORIAS ENCONTRADAS NO BANCO: {all_categories}")
         print(f"TOTAL DE CATEGORIAS: {len(all_categories)}")
+        print(f"EXEMPLOS DE CATEGORIAS: {all_categories[:5] if all_categories else 'Nenhuma'}")
         
         # Se não há categorias no UserChannel, busca as categorias dos canais do usuário
         if not all_categories:
