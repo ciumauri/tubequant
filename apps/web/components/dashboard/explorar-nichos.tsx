@@ -16,9 +16,38 @@ import {
 import { useState, useEffect, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import { Sparkline } from './sparkline'
-import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
+
+interface NicheItem {
+  id: string
+  name: string
+  category: string
+  avg_vph: number
+  total_channels: number
+  total_videos: string
+  growth: number
+  saturation: 'low' | 'medium' | 'high'
+  trend: number[]
+  trend_color_var: string
+  hot: boolean
+}
+
+// Função para buscar nichos do backend
+async function getNichesExplore() {
+  const response = await fetch('/api/niches/explore', {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  })
+  
+  if (!response.ok) {
+    throw new Error('Erro ao buscar nichos')
+  }
+  
+  return response.json()
+}
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',

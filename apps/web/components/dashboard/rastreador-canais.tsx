@@ -24,7 +24,6 @@ import {
   parseChannelId,
   type Channel,
 } from '@/lib/api/channels'
-import { SUGGESTED_CATEGORIES } from '@/lib/api/niches'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { useRouter } from 'next/navigation'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
@@ -91,13 +90,10 @@ export function RastreadorCanais() {
   const existingCategories = Array.from(new Set(
     channels
       .map(ch => ch.category)
-      .filter((cat): cat is string => cat != null && !SUGGESTED_CATEGORIES.includes(cat as any))
+      .filter((cat): cat is string => cat != null)
   ));
 
-  const allCategories = [
-    ...SUGGESTED_CATEGORIES,
-    ...existingCategories.sort()
-  ];
+  const allCategories = existingCategories.sort();
 
   const avgBaseline =
     channels.length > 0
