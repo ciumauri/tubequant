@@ -128,7 +128,7 @@ export function RankingPage() {
           <Trophy className="size-6 shrink-0 text-brand" />
           <h1 className="truncate text-lg font-semibold text-foreground sm:text-xl">Ranking de Canais</h1>
         </div>
-        
+
         <p className="text-xs text-foreground-subtle sm:text-sm">
           Explore os melhores canais do YouTube por nicho, crescimento e desempenho
         </p>
@@ -298,7 +298,7 @@ export function RankingPage() {
             <span className="text-sm text-foreground-subtle">Nota Média</span>
           </div>
           <div className="mt-1 text-lg font-semibold text-foreground">
-            {channels.length > 0 
+            {channels.length > 0
               ? (channels.reduce((acc, ch) => acc + parseFloat(ch.grade.replace(/[^\d.]/g, '') || '0'), 0) / channels.length).toFixed(1)
               : '0'
             }
@@ -311,7 +311,7 @@ export function RankingPage() {
             <span className="text-sm text-foreground-subtle">Crescimento Médio</span>
           </div>
           <div className="mt-1 text-lg font-semibold text-foreground">
-            {channels.length > 0 
+            {channels.length > 0
               ? formatGrowth(channels.reduce((acc, ch) => acc + ch.growth_30d, 0) / channels.length)
               : '0%'
             }
@@ -343,11 +343,10 @@ export function RankingPage() {
                         {page * 50 + index + 1}
                       </span>
                       {index < 3 && (
-                        <Trophy className={`size-4 ${
-                          index === 0 ? 'text-yellow-500' : 
-                          index === 1 ? 'text-gray-400' : 
-                          'text-orange-600'
-                        }`} />
+                        <Trophy className={`size-4 ${index === 0 ? 'text-yellow-500' :
+                            index === 1 ? 'text-gray-400' :
+                              'text-orange-600'
+                          }`} />
                       )}
                     </div>
                   </td>
@@ -386,9 +385,8 @@ export function RankingPage() {
                     </div>
                   </td>
                   <td className="px-4 py-4 text-sm">
-                    <span className={`font-medium ${
-                      channel.growth_30d >= 0 ? 'text-green-600' : 'text-red-600'
-                    }`}>
+                    <span className={`font-medium ${channel.growth_30d >= 0 ? 'text-green-600' : 'text-red-600'
+                      }`}>
                       {formatGrowth(channel.growth_30d)}
                     </span>
                   </td>

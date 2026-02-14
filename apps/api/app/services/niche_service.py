@@ -11,6 +11,7 @@ from app.models.channel import Channel, UserChannel
 
 class NicheService:
     def __init__(self, db: Session):
+        self.db = db
         self.channel_repo = ChannelRepository(db)
         self.snapshot_repo = ChannelSnapshotRepository(db)
 
@@ -25,7 +26,11 @@ class NicheService:
         # Buscar todas as categorias únicas dos UserChannels no banco (categorias reais do scrape)
         stmt = select(distinct(UserChannel.category)).where(UserChannel.category.isnot(None)).where(UserChannel.category != "")
         all_categories_result = self.db.execute(stmt).all()
-        all_categories = [cat[0] for cat in all_categories_result if cat[0]]
+        all_categories = []
+        for row in all_categories_result:
+            val = row[0] if hasattr(row, "__getitem__") else getattr(row, "category", None)
+            if val and (isinstance(val, str) and val.strip() or val):
+                all_categories.append(val.strip() if isinstance(val, str) else str(val))
         
         # Debug para verificar categorias encontradas
         print(f"CATEGORIAS ENCONTRADAS NO BANCO: {all_categories}")
@@ -113,20 +118,25 @@ class NicheService:
                 ).join(UserChannel, UserChannel.channel_id == Channel.id).where(UserChannel.category == cat)
                 
                 result = self.db.execute(stmt).first()
-                if result and result.total_channels > 0:
-                    niches_out.append({
-                        "id": cat.lower().replace(" ", "-"),
-                        "name": cat,
-                        "category": cat,
-                        "avg_vph": round(float(result.avg_vph or 0), 0),
-                        "total_channels": result.total_channels,
-                        "total_videos": self._format_count(int(result.total_videos or 0)),
-                        "growth": 0.0,  # Sem dados de growth sem canais do usuário
-                        "saturation": self._saturation(result.total_channels),
-                        "trend": self._mock_trend(float(result.avg_vph or 0), 0),
-                        "trend_color_var": "info",
-                        "hot": False,
-                    })
+                if result is not None:
+                    # Acesso por índice (avg_vph, total_channels, total_videos)
+                    total_ch = int(result[1]) if hasattr(result, "__getitem__") else int(getattr(result, "total_channels", 0))
+                    if total_ch > 0:
+                        avg_vph = float(result[0] or 0) if hasattr(result, "__getitem__") else float(getattr(result, "avg_vph", 0) or 0)
+                        total_vids = int(result[2] or 0) if hasattr(result, "__getitem__") else int(getattr(result, "total_videos", 0) or 0)
+                        niches_out.append({
+                            "id": cat.lower().replace(" ", "-"),
+                            "name": cat,
+                            "category": cat,
+                            "avg_vph": round(avg_vph, 0),
+                            "total_channels": total_ch,
+                            "total_videos": self._format_count(total_vids),
+                            "growth": 0.0,
+                            "saturation": self._saturation(total_ch),
+                            "trend": self._mock_trend(avg_vph, 0),
+                            "trend_color_var": "info",
+                            "hot": False,
+                        })
 
         # Ordenar: com dados do usuário primeiro (por growth desc), depois categorias do banco
         with_data = [n for n in niches_out if n["total_channels"] > 0]

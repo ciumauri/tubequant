@@ -37,7 +37,7 @@ export function ChannelDiscovery() {
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState('');
   const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches'>('search');
-  
+
   const {
     state,
     setSearchQuery,
@@ -86,7 +86,7 @@ export function ChannelDiscovery() {
 
   const handleSearch = async () => {
     if (!state.searchQuery.trim()) return;
-    
+
     const searchParams = {
       q: state.searchQuery,
       min_subscribers: minSubscribers,
@@ -104,13 +104,13 @@ export function ChannelDiscovery() {
       setUsingCache(true);
       return;
     }
-    
+
     setLoading(true);
     setError(null);
     setUsingCache(false);
     try {
       const data = await searchChannels(searchParams);
-      
+
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
         setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
@@ -131,7 +131,7 @@ export function ChannelDiscovery() {
   const handleGetRecommendations = async (niche: string) => {
     setLoading(true);
     setError(null);
-    
+
     const searchParams = {
       niche,
       limit: 50
@@ -144,10 +144,10 @@ export function ChannelDiscovery() {
       setResults(state.cachedResults);
       return;
     }
-    
+
     try {
       const data = await getRecommendations(searchParams);
-      
+
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
         setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
@@ -189,10 +189,10 @@ export function ChannelDiscovery() {
           // Canal já está rastreado, continua com a análise
         }
       }
-      
+
       // Agora busca a análise detalhada
       const analysis = await analyzeChannel(channel.channel_id);
-      
+
       // TODO: Criar um modal ou página para exibir a análise
       // Por enquanto, mostrar um resumo em alert
       const channelData = analysis.channel;
@@ -200,27 +200,27 @@ export function ChannelDiscovery() {
       message += `📊 Inscritos: ${channelData.sub_count?.toLocaleString('pt-BR')}\n`;
       message += `👁️ Views totais: ${channelData.view_count?.toLocaleString('pt-BR')}\n`;
       message += `🎥 Vídeos: ${channelData.video_count?.toLocaleString('pt-BR')}\n`;
-      
+
       if (channelData.views_gained_7d !== null) {
         message += `📈 Views (7 dias): +${channelData.views_gained_7d.toLocaleString('pt-BR')}\n`;
       }
       if (channelData.subscribers_gained_7d !== null) {
         message += `👥 Inscritos (7 dias): +${channelData.subscribers_gained_7d.toLocaleString('pt-BR')}\n`;
       }
-      
+
       if (channelData.estimated_earnings_min_usd && channelData.estimated_earnings_max_usd) {
         message += `💰 Estimativa de ganhos: $${channelData.estimated_earnings_min_usd.toFixed(0)}-$${channelData.estimated_earnings_max_usd.toFixed(0)}/mês\n`;
       }
-      
+
       if (analysis.message) {
         message += `\nℹ️ ${analysis.message}`;
       }
-      
+
       toast.success(message, { duration: 5000 });
     } catch (error) {
       console.error('Erro na análise:', error);
       const errorMessage = (error as Error).message;
-      
+
       // Tratamento amigável de erros sem estourar no frontend
       if (errorMessage.includes('não encontrado')) {
         toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
@@ -248,10 +248,10 @@ export function ChannelDiscovery() {
     try {
       const autoCategory = autoCategorizeChannel(channel.title, channel.description);
       await addChannel(channel.channel_id, autoCategory);
-      
+
       // Atualizar lista de canais rastreados
       addTrackedChannel(channel.channel_id);
-      
+
       // Mostrar mensagem de sucesso mais amigável
       const categoryMsg = autoCategory ? ` (nicho: ${autoCategory})` : '';
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!${categoryMsg}`, {
@@ -261,7 +261,7 @@ export function ChannelDiscovery() {
     } catch (error) {
       console.error('Erro ao adicionar canal:', error);
       const errorMessage = (error as Error).message;
-      
+
       // Tratamento amigável de erros sem estourar no frontend
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         // Já está rastreado, atualizar o estado
@@ -517,8 +517,8 @@ export function ChannelDiscovery() {
                     </div>
 
                     <div className="mt-4 flex gap-2">
-                      <Button 
-                        size="sm" 
+                      <Button
+                        size="sm"
                         variant="outline"
                         onClick={() => handleAnalyzeChannel(channel)}
                         disabled={state.analysisLoading === channel.channel_id || state.trackingLoading === channel.channel_id}
@@ -532,11 +532,11 @@ export function ChannelDiscovery() {
                           'Analisar Canal'
                         )}
                       </Button>
-                      <Button 
+                      <Button
                         size="sm"
                         onClick={() => handleAddToTracking(channel)}
                         disabled={
-                          state.trackingLoading === channel.channel_id || 
+                          state.trackingLoading === channel.channel_id ||
                           state.analysisLoading === channel.channel_id ||
                           isChannelTracked(channel.channel_id)
                         }

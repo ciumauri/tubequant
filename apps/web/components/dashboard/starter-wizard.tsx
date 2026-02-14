@@ -160,15 +160,15 @@ export function StarterWizard() {
     const loadNiches = async () => {
       try {
         setLoadingNiches(true)
-        
+
         // Carrega nichos do scraper
         const scrapedData = await getScrapedNiches()
         setNichesExplore(scrapedData)
-        
+
         // Carrega nichos do starter para mapear IDs
         const starterData = await getNiches()
         setStarterNiches(starterData.niches)
-        
+
         console.log('DEBUG: Nichos scraper:', scrapedData)
         console.log('DEBUG: Niches starter:', starterData.niches)
       } catch (error) {
@@ -180,7 +180,7 @@ export function StarterWizard() {
         setLoadingNiches(false)
       }
     }
-    
+
     loadNiches()
   }, [])
 
@@ -267,7 +267,7 @@ export function StarterWizard() {
 
   // Mapear nome do nicho (scraper) para ID do starter; category = agrupamento do nicho no starter
   const getNicheIdByName = (nicheName: string): number | null => {
-    const niche = starterNiches.find(n => 
+    const niche = starterNiches.find(n =>
       n.name.toLowerCase() === nicheName.toLowerCase() ||
       n.category?.toLowerCase() === nicheName.toLowerCase()
     )
@@ -280,14 +280,14 @@ export function StarterWizard() {
       (n) =>
         n.source.toLowerCase().includes(searchQuery.toLowerCase())
     )
-    
+
     return filtered.sort((a, b) => {
       if (sortBy === 'video_count') return b.video_count - a.video_count
       return b.video_count - a.video_count  // Default: ordenar por número de vídeos
     })
   }
 
-  
+
   const renderStepContent = () => {
     switch (currentStep) {
       case 1:
@@ -434,11 +434,10 @@ export function StarterWizard() {
                 <div className="grid gap-4">
                   <h4 className="font-medium">Escolha um Nicho</h4>
                   {filteredNiches.map((niche) => (
-                    <Card 
-                      key={niche.source} 
-                      className={`p-4 cursor-pointer transition-all ${
-                        selectedNiche === niche.source ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                      }`}
+                    <Card
+                      key={niche.source}
+                      className={`p-4 cursor-pointer transition-all ${selectedNiche === niche.source ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                        }`}
                       onClick={() => {
                         const nicheId = getNicheIdByName(niche.source)
                         setSelectedNiche(niche.source)
@@ -508,7 +507,7 @@ export function StarterWizard() {
         // Tentar usar subnichos da API starter, mas se não houver, mostrar mensagem
         const subnichesForNiche = recommendations?.subniches.filter(s => s.niche_id === parseInt(selectedNiche || '0')) ?? []
         const subnichesToShow = subnichesForNiche.length > 0 ? subnichesForNiche.slice(0, 5) : []
-        
+
         // Se não há subnichos na API starter, mostrar opção de continuar sem subnicho
         if (subnichesToShow.length === 0) {
           return (
@@ -521,11 +520,10 @@ export function StarterWizard() {
                   Este nicho não possui subnichos cadastrados no sistema. Você pode continuar com o nicho principal.
                 </p>
               </div>
-              
-              <Card 
-                className={`p-4 cursor-pointer transition-all ${
-                  selectedSubniche === 0 ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                }`}
+
+              <Card
+                className={`p-4 cursor-pointer transition-all ${selectedSubniche === 0 ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                  }`}
                 onClick={() => setSelectedSubniche(0)}
               >
                 <div className="flex items-start justify-between">
@@ -543,16 +541,15 @@ export function StarterWizard() {
             </div>
           )
         }
-        
+
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
             {subnichesToShow.map((subniche) => (
-              <Card 
-                key={subniche.id} 
-                className={`p-4 cursor-pointer transition-all ${
-                  selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                }`}
+              <Card
+                key={subniche.id}
+                className={`p-4 cursor-pointer transition-all ${selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                  }`}
                 onClick={() => setSelectedSubniche(subniche.id)}
               >
                 <div className="flex items-start justify-between">
@@ -578,33 +575,33 @@ export function StarterWizard() {
       case 6:
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
-              <Card key={f.id ?? idx} className="p-4">
-                <div className="flex items-start gap-3">
-                  <div className="text-2xl">🎬</div>
-                  <div>
-                    <h4 className="font-medium">{f.name}</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
-                    </p>
-                  </div>
+            <Card key={f.id ?? idx} className="p-4">
+              <div className="flex items-start gap-3">
+                <div className="text-2xl">🎬</div>
+                <div>
+                  <h4 className="font-medium">{f.name}</h4>
+                  <p className="text-sm text-muted-foreground">
+                    {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
+                  </p>
                 </div>
-              </Card>
-            ))
+              </div>
+            </Card>
+          ))
           : [
-              { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
-              { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
-              { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
-            ].map((format, idx) => (
-              <Card key={idx} className="p-4">
-                <div className="flex items-start gap-3">
-                  <div className="text-2xl">{format.icon}</div>
-                  <div>
-                    <h4 className="font-medium">{format.title}</h4>
-                    <p className="text-sm text-muted-foreground">{format.desc}</p>
-                  </div>
+            { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
+            { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
+            { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
+          ].map((format, idx) => (
+            <Card key={idx} className="p-4">
+              <div className="flex items-start gap-3">
+                <div className="text-2xl">{format.icon}</div>
+                <div>
+                  <h4 className="font-medium">{format.title}</h4>
+                  <p className="text-sm text-muted-foreground">{format.desc}</p>
                 </div>
-              </Card>
-            ))
+              </div>
+            </Card>
+          ))
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
@@ -696,8 +693,8 @@ export function StarterWizard() {
               step.id === currentStep
                 ? "border-brand bg-brand text-brand-foreground"
                 : step.id < currentStep
-                ? "border-green-500 bg-green-500 text-white"
-                : "border-muted bg-muted text-muted-foreground"
+                  ? "border-green-500 bg-green-500 text-white"
+                  : "border-muted bg-muted text-muted-foreground"
             )}
           >
             {step.id < currentStep ? (
@@ -755,43 +752,43 @@ export function StarterWizard() {
             disabled={!canProceed() || isGenerating}
             className="min-w-[120px]"
           >
-          {isGenerating ? (
-            <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              Gerando...
-            </>
-          ) : currentStep === 3 ? (
-            <>
-              <Target className="h-4 w-4 mr-2" />
-              Ver Nichos
-            </>
-          ) : currentStep === 4 ? (
-            <>
-              <Target className="h-4 w-4 mr-2" />
-              Escolher Nicho
-            </>
-          ) : currentStep === 5 ? (
-            <>
-              <Target className="h-4 w-4 mr-2" />
-              Escolher Subnicho
-            </>
-          ) : currentStep === 6 ? (
-            <>
-              <Play className="h-4 w-4 mr-2" />
-              Ver Formatos
-            </>
-          ) : currentStep === 7 ? (
-            <>
-              <TrendingUp className="h-4 w-4 mr-2" />
-              Concluir Plano
-            </>
-          ) : (
-            <>
-              Próximo
-              <ChevronRight className="h-4 w-4 ml-2" />
-            </>
-          )}
-        </Button>
+            {isGenerating ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Gerando...
+              </>
+            ) : currentStep === 3 ? (
+              <>
+                <Target className="h-4 w-4 mr-2" />
+                Ver Nichos
+              </>
+            ) : currentStep === 4 ? (
+              <>
+                <Target className="h-4 w-4 mr-2" />
+                Escolher Nicho
+              </>
+            ) : currentStep === 5 ? (
+              <>
+                <Target className="h-4 w-4 mr-2" />
+                Escolher Subnicho
+              </>
+            ) : currentStep === 6 ? (
+              <>
+                <Play className="h-4 w-4 mr-2" />
+                Ver Formatos
+              </>
+            ) : currentStep === 7 ? (
+              <>
+                <TrendingUp className="h-4 w-4 mr-2" />
+                Concluir Plano
+              </>
+            ) : (
+              <>
+                Próximo
+                <ChevronRight className="h-4 w-4 ml-2" />
+              </>
+            )}
+          </Button>
         </div>
       </div>
     </div>

@@ -223,8 +223,8 @@ export function InsightsDashboard() {
 
       {/* Channel Comparison */}
       {comparisonData.length > 0 && (
-        <ChannelComparisonChart 
-          data={comparisonData} 
+        <ChannelComparisonChart
+          data={comparisonData}
           metric="avg_vph"
           title="Top Canais por VPH Médio"
         />

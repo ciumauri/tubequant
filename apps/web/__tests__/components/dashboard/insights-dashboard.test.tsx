@@ -75,7 +75,7 @@ describe('InsightsDashboard', () => {
   });
 
   it('shows skeleton while loading', () => {
-    mockGetInsights.mockImplementation(() => new Promise(() => {}));
+    mockGetInsights.mockImplementation(() => new Promise(() => { }));
 
     render(<InsightsDashboard />);
 

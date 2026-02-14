@@ -1,4 +1,5 @@
 """Schemas para Starter AI endpoints."""
+
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
@@ -8,7 +9,9 @@ from pydantic import BaseModel, Field
 # Nota: NicheBase.category = agrupamento/alias do nicho (sistema), não categoria YouTube (ver docs/CATEGORIA_VS_NICHO.md)
 class NicheBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
-    category: Optional[str] = Field(None, max_length=100)  # nicho/segmento (ex.: "Technology"), não categoria YouTube
+    category: Optional[str] = Field(
+        None, max_length=100
+    )  # nicho/segmento (ex.: "Technology"), não categoria YouTube
     description: Optional[str] = None
 
 
@@ -189,9 +192,13 @@ class ContentPlanGenerationRequest(BaseModel):
     period_days: int = Field(7, ge=1, le=90)
     goal: Optional[str] = None
     time_available_hours: Optional[int] = None
-    format: Optional[str] = Field("shorts", pattern="^(shorts|long|mixed)$")  # shorts | long | mixed
+    format: Optional[str] = Field(
+        "shorts", pattern="^(shorts|long|mixed)$"
+    )  # shorts | long | mixed
     effort: Optional[str] = Field("30min", pattern="^(15min|30min|1h)$")  # 15min | 30min | 1h
-    mode: Optional[str] = Field("viral", pattern="^(safe|viral|authority)$")  # Seguro | Viral | Autoridade
+    mode: Optional[str] = Field(
+        "viral", pattern="^(safe|viral|authority)$"
+    )  # Seguro | Viral | Autoridade
 
 
 class ContentPlanGenerationResponse(BaseModel):
@@ -236,6 +243,7 @@ class ContentPlansResponse(BaseModel):
 
 class NicheScoreResponse(BaseModel):
     """Score de oportunidade de um nicho (último cálculo)."""
+
     niche_id: int
     score: float
     competition_score: float
@@ -248,6 +256,7 @@ class NicheScoreResponse(BaseModel):
 
 class TopOutlierVideo(BaseModel):
     """Resumo de vídeo outlier para exemplos no Starter."""
+
     id: str
     title: Optional[str] = None
     channel_id: str
