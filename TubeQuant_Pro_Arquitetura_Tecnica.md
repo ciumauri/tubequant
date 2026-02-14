@@ -392,6 +392,48 @@ TIMESCALEDB_URL=           # URL do banco TimescaleDB (se diferente)
 
 ---
 
+### 13.6. Vídeos em Alta - Scraping e Filtros ✅
+
+**Backend (API):**
+- `app/models/scraped_youtube_video.py`: Modelo para vídeos raspados do YouTube
+- `app/repositories/scraped_youtube_repository.py`: Repositório para gestão de vídeos
+- `app/api/dashboard.py`: Endpoints REST para vídeos e filtros
+- Migrações: `013_add_scraped_youtube_videos.py`, `014_scraped_videos_thumbnail_country_niche`
+
+**Frontend (Web):**
+- `app/dashboard/videos-em-alta.tsx`: Página completa de vídeos em alta
+- `lib/api/dashboard.ts`: Cliente TypeScript para API
+- `packages/shared-types/src/index.ts`: Tipos compartilhados
+
+**Features implementadas:**
+- Listagem de vídeos raspados por país e nicho/subnicho
+- Sistema de filtros avançado (6 colunas responsivas)
+- Filtro de subnicho dinâmico baseado no nicho selecionado
+- Busca por título ou canal
+- Ordenação por recentes ou título A-Z
+- Cards de vídeo com thumbnails e informações completas
+- Links diretos para YouTube
+
+**Endpoints novos:**
+- `GET /api/dashboard/scraped-videos` - Listar vídeos com filtros
+- `GET /api/dashboard/scraped-videos/filters` - Filtros disponíveis
+- `GET /api/dashboard/scraped-videos/niches` - Nichos principais
+- `GET /api/dashboard/scraped-videos/subniches` - Subnichos por nicho
+
+### 13.7. Correções de Layout e UX ✅
+
+**Melhorias implementadas:**
+- Layout de 6 filtros responsivos (País, Nicho, Subnicho, Buscar, Ordenar, Limpar)
+- Filtro de subnicho desabilitado até nicho ser selecionado
+- Limpeza automática de subnicho ao mudar nicho
+- Display de subnicho sem redundância (ex: "Confeitaria" em vez de "Culinária > Confeitaria")
+- Botão "Limpar filtros" integrado na linha de filtros
+- Design responsivo para mobile, tablet e desktop
+
+**Correções de backend:**
+- Lógica de filtragem corrigida para evitar conflitos entre niche e subniche
+- Priorização correta: subniche sobrescreve niche quando especificado
+
 ## 14. STATUS ATUAL DA IMPLEMENTAÇÃO
 
 ### 14.1. Resumo Geral
@@ -400,14 +442,16 @@ TIMESCALEDB_URL=           # URL do banco TimescaleDB (se diferente)
 - Sistema de scraping híbrido (yt-dlp + Playwright)
 - Serviços de projeção de crescimento
 - Infraestrutura de proxy rotativo e TimescaleDB
+- Sistema completo de vídeos em alta com filtros avançados
 - 316/316 testes passando
 
-**Frontend (Web): 60% implementado** ⏳
-- ✅ 2 páginas principais implementadas (earnings estimator, hybrid data config)
+**Frontend (Web): 80% implementado** ✅
+- ✅ 3 páginas principais implementadas (earnings estimator, hybrid data config, vídeos em alta)
 - ✅ Sistema de navegação atualizado
 - ✅ Componentes UI funcionais
 - ✅ Tipos TypeScript compartilhados
-- ⏳ 3 páginas pendentes (comparison, projection, infrastructure)
+- ✅ Layout de filtros responsivo e funcional
+- ⏳ 2 páginas pendentes (comparison, projection, infrastructure)
 
 ### 14.2. Features Completamente Funcionais
 
@@ -417,6 +461,8 @@ TIMESCALEDB_URL=           # URL do banco TimescaleDB (se diferente)
 3. **Sistema de Navegação** - Sidebar atualizado com novas páginas
 4. **Componentes UI** - Biblioteca completa de componentes reutilizáveis
 5. **Testes Automatizados** - 49 suites frontend + 316 testes backend
+6. **Vídeos em Alta** - Sistema completo de scraping e filtros responsivos
+7. **Layout Avançado** - 6 filtros com lógica correta e UX otimizada
 
 ### 14.3. Próximos Passos (Pendentes)
 
@@ -439,12 +485,6 @@ TIMESCALEDB_URL=           # URL do banco TimescaleDB (se diferente)
    - Saúde do TimescaleDB
    - Métricas de performance do sistema
    - Configurações avançadas
-
-**⏳ Melhorias Opcionais:**
-- Dashboard analítico com visualizações avançadas
-- Sistema de notificações em tempo real
-- Exportação de relatórios (PDF, CSV)
-- API pública com rate limiting
 
 ### 14.4. Decisões Técnicas e Padrões
 

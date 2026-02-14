@@ -67,7 +67,33 @@ O TubeQuant é uma ferramenta profissional para **monitorar canais do YouTube** 
 - Permite usar múltiplas fontes (API oficial + scraping)
 - Melhora a quantidade e qualidade dos dados
 
-**Para usuários avançados** que querem dados mais completos.
+### 🎬 **Vídeos em Alta (NOVO!)**
+**Acesso:** Menu lateral → "Vídeos em Alta"
+
+**O que faz:**
+- Exibe vídeos trending do YouTube por país e nicho
+- Sistema avançado de filtros em layout responsivo
+- Descubra conteúdo popular para inspiração
+
+**Como usar:**
+1. **Filtre por País**: Selecione o país de interesse
+2. **Escolha o Nicho**: Tecnologia, Saúde, Culinária, etc.
+3. **Selecione o Subnicho**: Opções dinâmicas baseadas no nicho
+4. **Busque**: Encontre vídeos por título ou canal
+5. **Ordene**: Por recentes ou título A-Z
+6. **Limpe Filtros**: Reset rápido para nova busca
+
+**Layout Responsivo:**
+- **Mobile**: 2 colunas de filtros
+- **Tablet**: 3 colunas de filtros  
+- **Desktop**: 6 colunas completas
+
+**Cards de Vídeo:**
+- Thumbnail em alta resolução
+- Título e canal
+- Views e data de publicação
+- Duração do vídeo
+- Link direto para o YouTube
 
 ---
 
