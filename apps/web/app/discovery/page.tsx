@@ -166,7 +166,7 @@ export default function DiscoveryPage() {
       
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
         description: autoCategory 
-          ? `Categoria detectada automaticamente: ${autoCategory}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado`
+          ? `Nicho detectado automaticamente: ${autoCategory}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado`
           : 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado',
         duration: 4000
       });

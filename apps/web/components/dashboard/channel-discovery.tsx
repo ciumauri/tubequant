@@ -253,7 +253,7 @@ export function ChannelDiscovery() {
       addTrackedChannel(channel.channel_id);
       
       // Mostrar mensagem de sucesso mais amigável
-      const categoryMsg = autoCategory ? ` (categoria: ${autoCategory})` : '';
+      const categoryMsg = autoCategory ? ` (nicho: ${autoCategory})` : '';
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!${categoryMsg}`, {
         description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais',
         duration: 4000

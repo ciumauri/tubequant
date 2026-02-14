@@ -265,7 +265,7 @@ export function StarterWizard() {
     }
   }
 
-  // Mapear nome do nicho para ID do starter
+  // Mapear nome do nicho (scraper) para ID do starter; category = agrupamento do nicho no starter
   const getNicheIdByName = (nicheName: string): number | null => {
     const niche = starterNiches.find(n => 
       n.name.toLowerCase() === nicheName.toLowerCase() ||

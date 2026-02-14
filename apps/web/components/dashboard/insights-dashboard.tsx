@@ -230,10 +230,10 @@ export function InsightsDashboard() {
         />
       )}
 
-      {/* Category Breakdown */}
+      {/* Breakdown por Nicho */}
       {insights.category_breakdown.length > 0 && (
         <div className="rounded-xl border border-border bg-surface-raised p-5">
-          <h3 className="font-semibold text-foreground">Breakdown por Categoria</h3>
+          <h3 className="font-semibold text-foreground">Breakdown por Nicho</h3>
           <div className="mt-4 space-y-3">
             {insights.category_breakdown.map((cat) => (
               <div key={cat.category} className="flex items-center justify-between">

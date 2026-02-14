@@ -11,7 +11,7 @@ describe('CategoryBreakdownChart', () => {
   it('renders with data', () => {
     render(<CategoryBreakdownChart data={mockData} />);
     
-    expect(screen.getByText('Performance por Categoria')).toBeInTheDocument();
+    expect(screen.getByText('Performance por Nicho')).toBeInTheDocument();
   });
 
   it('renders with custom title', () => {
@@ -23,6 +23,6 @@ describe('CategoryBreakdownChart', () => {
   it('renders empty state when no data', () => {
     render(<CategoryBreakdownChart data={[]} />);
     
-    expect(screen.getByText('Performance por Categoria')).toBeInTheDocument();
+    expect(screen.getByText('Performance por Nicho')).toBeInTheDocument();
   });
 });

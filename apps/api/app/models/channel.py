@@ -23,7 +23,10 @@ class Channel(Base):
     last_updated = Column(DateTime(timezone=True), nullable=True, onupdate=func.now())
     is_deleted = Column(Boolean, nullable=False, default=False)  # True se o canal foi excluído/deletado
     deleted_at = Column(DateTime(timezone=True), nullable=True)  # Data de exclusão
+    # Categoria oficial do YouTube (API categoryId). Ver docs/CATEGORIA_VS_NICHO.md — não confundir com Nicho.
+    youtube_category_id = Column(Integer, ForeignKey("youtube_categories.id", ondelete="SET NULL"), nullable=True, index=True)
 
+    youtube_category = relationship("YouTubeCategory", foreign_keys=[youtube_category_id])
     videos = relationship("Video", back_populates="channel", cascade="all, delete-orphan")
     metrics_snapshots = relationship(
         "ChannelMetricsSnapshot",
@@ -38,7 +41,7 @@ class Channel(Base):
 
 
 class UserChannel(Base):
-    """Vínculo usuário–canal: qual usuário rastreia qual canal (categoria é por usuário)."""
+    """Vínculo usuário–canal: qual usuário rastreia qual canal."""
 
     __tablename__ = "user_channels"
 
@@ -48,7 +51,9 @@ class UserChannel(Base):
     channel_id = Column(
         String, ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True
     )
-    category = Column(String, nullable=True)  # Nicho/categoria (ex: Tecnologia, Finanças)
+    # Nicho do canal (segmento do sistema para este usuário). NÃO é a categoria do YouTube.
+    # Usado para CPM e recomendações. Ver docs/CATEGORIA_VS_NICHO.md.
+    category = Column(String, nullable=True)
 
     channel = relationship("Channel", back_populates="user_links")
 

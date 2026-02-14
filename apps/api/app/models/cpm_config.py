@@ -7,12 +7,12 @@ from app.core.database import Base
 
 
 class CPMConfig(Base):
-    """Configuração de CPM por nicho e país."""
-    
+    """Configuração de CPM por nicho e país. Nicho = segmento do sistema (não categoria YouTube)."""
+
     __tablename__ = "cpm_configs"
 
     id = Column(String, primary_key=True)  # Formato: "niche_pais" (ex: "financas_us")
-    niche = Column(String, nullable=False, index=True)  # Nicho/categoria
+    niche = Column(String, nullable=False, index=True)  # Nicho (ex: financas, tecnologia). Ver docs/CATEGORIA_VS_NICHO.md
     country_code = Column(String(2), nullable=False, index=True)  # ISO 3166-1 alpha-2
     cpm_min = Column(Float, nullable=False)  # CPM mínimo em USD
     cpm_max = Column(Float, nullable=False)  # CPM máximo em USD

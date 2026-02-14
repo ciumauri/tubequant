@@ -160,7 +160,7 @@ export function ExplorarNichos() {
               ) : detailChannels.length === 0 ? (
                 <div className="py-8 text-center text-sm text-foreground-subtle">
                   {detailNiche.total_channels === 0
-                    ? 'Adicione canais com esta categoria no Rastreador para vê-los aqui.'
+                    ? 'Adicione canais com este nicho no Rastreador para vê-los aqui.'
                     : 'Nenhum canal encontrado.'}
                 </div>
               ) : (

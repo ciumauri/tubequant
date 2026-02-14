@@ -56,7 +56,7 @@ export function NicheExplorer() {
         <div>
           <h2 className="text-2xl font-bold">Explorador de Nichos</h2>
           <p className="text-muted-foreground">
-            Nichos extraídos do scraper do YouTube (categorias e termos por onde os vídeos foram raspados)
+            Nichos extraídos do scraper (termos e temas por onde os vídeos foram raspados)
           </p>
         </div>
       </div>

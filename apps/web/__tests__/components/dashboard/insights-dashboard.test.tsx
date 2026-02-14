@@ -167,7 +167,7 @@ describe('InsightsDashboard', () => {
     render(<InsightsDashboard />);
 
     await waitFor(() => {
-      expect(screen.getByText('Breakdown por Categoria')).toBeInTheDocument();
+      expect(screen.getByText('Breakdown por Nicho')).toBeInTheDocument();
       expect(screen.getByText('Tecnologia')).toBeInTheDocument();
       expect(screen.getByText('Educação')).toBeInTheDocument();
       expect(screen.getByText('4 canais')).toBeInTheDocument();

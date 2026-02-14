@@ -4,9 +4,11 @@ import { API_BASE_URL, getApiBaseUrl } from './config'
 import { getStoredToken } from './auth'
 
 // Types para o Starter AI
+/** Nicho do Starter (segmento para planos/CPM). O campo category é agrupamento do nicho, não categoria YouTube. */
 export interface Niche {
   id: number
   name: string
+  /** Agrupamento do nicho (ex.: "Technology"). Não é categoria da API do YouTube. */
   category?: string
   description?: string
   created_at: string
@@ -158,9 +160,11 @@ export interface ProgressUpdateResponse {
 }
 
 // API Client Functions
+/** Lista nichos do Starter. category = filtro por agrupamento do nicho (não é categoria YouTube). */
 export async function getNiches(params?: {
   limit?: number
   offset?: number
+  /** Filtrar por agrupamento do nicho (ex.: "Technology"). */
   category?: string
   min_score?: number
 }): Promise<{ niches: NicheWithScore[]; total: number }> {

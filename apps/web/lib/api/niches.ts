@@ -1,6 +1,6 @@
 /**
- * API de nichos — explorar categorias dos canais.
+ * API de nichos — explorar nichos dos canais (segmento para CPM/análises, não categoria YouTube).
  */
 
-// Removido: as categorias devem vir do backend dinamicamente
+// Removido: os nichos devem vir do backend dinamicamente
 // e não ficar hardcoded no frontend

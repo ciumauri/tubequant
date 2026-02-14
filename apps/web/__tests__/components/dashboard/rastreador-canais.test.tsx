@@ -317,7 +317,7 @@ describe('RastreadorCanais', () => {
     })
 
     // Find category select for first channel and verify it exists
-    const categorySelects = screen.getAllByTitle('Alterar categoria/nicho')
+    const categorySelects = screen.getAllByTitle('Nicho do canal (usado para CPM e análises)')
     expect(categorySelects[0]).toBeInTheDocument()
     
     // Simulate change event
@@ -328,7 +328,7 @@ describe('RastreadorCanais', () => {
   })
 
   it('handles error when updating channel category', async () => {
-    const errorMessage = 'Erro ao atualizar categoria'
+    const errorMessage = 'Erro ao atualizar nicho'
     mockUpdateChannel.mockRejectedValue(new Error(errorMessage))
 
     render(<RastreadorCanais />)
@@ -337,11 +337,11 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const categorySelect = screen.getAllByTitle('Alterar categoria/nicho')[0]
+    const categorySelect = screen.getAllByTitle('Nicho do canal (usado para CPM e análises)')[0]
     fireEvent.change(categorySelect, { target: { value: 'Jogos' } })
 
     await waitFor(() => {
-      expect(mockToast.error).toHaveBeenCalledWith('Erro ao atualizar categoria', {
+      expect(mockToast.error).toHaveBeenCalledWith('Erro ao atualizar nicho', {
         description: errorMessage,
       })
     })
@@ -460,7 +460,7 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const categorySelect = screen.getAllByTitle('Alterar categoria/nicho')[0]
+    const categorySelect = screen.getAllByTitle('Nicho do canal (usado para CPM e análises)')[0]
     fireEvent.change(categorySelect, { target: { value: 'Jogos' } })
 
     // Check that category select is disabled during loading

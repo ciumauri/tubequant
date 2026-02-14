@@ -130,7 +130,7 @@ export function RankingPage() {
         </div>
         
         <p className="text-xs text-foreground-subtle sm:text-sm">
-          Explore os melhores canais do YouTube por categoria, crescimento e desempenho
+          Explore os melhores canais do YouTube por nicho, crescimento e desempenho
         </p>
       </div>
 
@@ -220,7 +220,7 @@ export function RankingPage() {
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Categoria</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">Nicho</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
@@ -327,7 +327,7 @@ export function RankingPage() {
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">#</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Canal</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Categoria</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nicho</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Inscritos</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Visualizações</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nota</th>

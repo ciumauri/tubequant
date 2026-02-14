@@ -599,7 +599,7 @@ export function ChannelStatsPage() {
             </Button>
           </div>
           <p className="text-sm text-foreground-subtle">
-            Canais na mesma categoria e tamanho próximo (fonte: backend).
+            Canais no mesmo nicho e tamanho próximo (fonte: backend).
           </p>
           {similarError && (
             <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-300">
@@ -633,7 +633,7 @@ export function ChannelStatsPage() {
             </div>
           ) : !similarError ? (
             <div className="text-center py-8 rounded-lg border border-border bg-surface">
-              <p className="text-foreground-subtle">Nenhum canal similar encontrado (mesma categoria no rastreador).</p>
+              <p className="text-foreground-subtle">Nenhum canal similar encontrado (mesmo nicho no rastreador).</p>
             </div>
           ) : null}
         </div>

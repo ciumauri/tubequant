@@ -5,9 +5,10 @@ from pydantic import BaseModel, Field
 
 
 # Niche and Subniche schemas
+# Nota: NicheBase.category = agrupamento/alias do nicho (sistema), não categoria YouTube (ver docs/CATEGORIA_VS_NICHO.md)
 class NicheBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
-    category: Optional[str] = Field(None, max_length=100)
+    category: Optional[str] = Field(None, max_length=100)  # nicho/segmento (ex.: "Technology"), não categoria YouTube
     description: Optional[str] = None
 
 
