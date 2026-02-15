@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils'
 import { Sparkline } from './sparkline'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
+import { API_BASE_URL } from '@/lib/api/config'
+import { getStoredToken } from '@/lib/api/auth'
 
 interface NicheItem {
   id: string
@@ -35,11 +37,13 @@ interface NicheItem {
 
 // Função para buscar nichos do backend
 async function getNichesExplore() {
-  const response = await fetch('/api/niches/explore', {
+  const token = getStoredToken()
+  const headers: HeadersInit = { 'Content-Type': 'application/json' }
+  if (token) headers['Authorization'] = `Bearer ${token}`
+  
+  const response = await fetch(`${API_BASE_URL}/api/niches/explore`, {
     method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers,
   })
   
   if (!response.ok) {

@@ -65,6 +65,15 @@ class ScrapedNicheItem(BaseModel):
 
     source: str
     video_count: int
+    is_subniche: bool = False
+
+
+class ScrapedSubnicheItem(BaseModel):
+    """Subnicho extraído do scraper (source + parent_niche + contagem)."""
+
+    source: str
+    parent_niche: str
+    video_count: int
 
 
 class OutlierTitleItem(BaseModel):
