@@ -187,7 +187,7 @@ export function VideosEmAlta() {
               .filter((s) => s.parent_niche === niche)
               .map((s) => {
                 // Remove o prefixo do nicho pai, mostrando apenas o nome do subnicho
-                const displayName = s.source.replace(`${niche} > `, '')
+                const displayName = s.source.replace(`${niche} › `, '')
                 return (
                   <option key={s.source} value={s.source}>{displayName}</option>
                 )
