@@ -8,8 +8,8 @@ const pricingPlans = [
     description: 'Perfeito para quem está começando',
     price: 'R$ 0',
     period: '/mês',
-    color: 'border-gray-200',
-    buttonColor: 'bg-gray-900 hover:bg-gray-800',
+    color: 'border-border',
+    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     features: [
       'Análise de 1 canal',
       'Estimativa básica de ganhos',
@@ -25,8 +25,8 @@ const pricingPlans = [
     description: 'Para criadores sérios',
     price: 'R$ 97',
     period: '/mês',
-    color: 'border-blue-500',
-    buttonColor: 'bg-blue-600 hover:bg-blue-700',
+    color: 'border-primary',
+    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     popular: true,
     features: [
       'Análise de canais ilimitados',
@@ -47,8 +47,8 @@ const pricingPlans = [
     description: 'Para agências e equipes',
     price: 'R$ 297',
     period: '/mês',
-    color: 'border-purple-500',
-    buttonColor: 'bg-purple-600 hover:bg-purple-700',
+    color: 'border-primary',
+    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     features: [
       'Tudo do plano Pro',
       'Multi-usuários',

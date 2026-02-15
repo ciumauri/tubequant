@@ -16,43 +16,43 @@ const features = [
     icon: TrendingUp,
     title: 'Análise em Tempo Real',
     description: 'Monitore o crescimento do seu canal com dados atualizados em tempo real e métricas precisas de engajamento.',
-    color: 'text-blue-600',
-    bgColor: 'bg-blue-100'
+    color: 'text-primary',
+    bgColor: 'bg-primary/10'
   },
   {
     icon: DollarSign,
     title: 'Estimativa de Ganhos',
     description: 'Calcule com precisão seus ganhos potenciais baseados em CPM real do seu nicho e país.',
-    color: 'text-green-600',
-    bgColor: 'bg-green-100'
+    color: 'text-primary',
+    bgColor: 'bg-primary/10'
   },
   {
     icon: Users,
     title: 'Análise de Concorrentes',
     description: 'Compare seu desempenho com concorrentes e descubra oportunidades de crescimento.',
-    color: 'text-purple-600',
-    bgColor: 'bg-purple-100'
+    color: 'text-primary',
+    bgColor: 'bg-primary/10'
   },
   {
     icon: BarChart3,
     title: 'Vídeos em Alta',
     description: 'Descubra conteúdo trending no seu nicho e identifique padrões de sucesso.',
-    color: 'text-orange-600',
-    bgColor: 'bg-orange-100'
+    color: 'text-primary',
+    bgColor: 'bg-primary/10'
   },
   {
     icon: Target,
     title: 'Projeções Inteligentes',
     description: 'Preveja marcos de crescimento com base em dados históricos e machine learning.',
-    color: 'text-red-600',
-    bgColor: 'bg-red-100'
+    color: 'text-primary',
+    bgColor: 'bg-primary/10'
   },
   {
     icon: Zap,
     title: 'Insights Acionáveis',
     description: 'Receba recomendações personalizadas para otimizar seu conteúdo e estratégia.',
-    color: 'text-yellow-600',
-    bgColor: 'bg-yellow-100'
+    color: 'text-primary',
+    bgColor: 'bg-primary/10'
   }
 ]
 

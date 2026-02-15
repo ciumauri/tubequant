@@ -7,8 +7,8 @@ const plans = [
     name: 'TubeQuant Starter',
     description: 'Perfeito para iniciantes',
     price: 'Grátis',
-    color: 'border-blue-500 bg-blue-50',
-    buttonColor: 'bg-blue-600 hover:bg-blue-700',
+    color: 'border-primary bg-primary/5',
+    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     features: [
       { name: 'Análise básica de canal', included: true },
       { name: 'Estimativa de ganhos simples', included: true },
@@ -25,8 +25,8 @@ const plans = [
     name: 'TubeQuant Pro',
     description: 'Para criadores profissionais',
     price: 'R$ 97/mês',
-    color: 'border-purple-500 bg-purple-50',
-    buttonColor: 'bg-purple-600 hover:bg-purple-700',
+    color: 'border-primary bg-primary/5',
+    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     popular: true,
     features: [
       { name: 'Análise básica de canal', included: true },
@@ -44,8 +44,8 @@ const plans = [
     name: 'Concorrentes',
     description: 'Outras ferramentas',
     price: 'R$ 150-300/mês',
-    color: 'border-gray-300 bg-gray-50',
-    buttonColor: 'bg-gray-400 cursor-not-allowed',
+    color: 'border-border bg-muted',
+    buttonColor: 'bg-muted text-muted-foreground cursor-not-allowed',
     disabled: true,
     features: [
       { name: 'Análise básica de canal', included: true },
@@ -66,19 +66,19 @@ const differentiators = [
     title: 'Precisão Superior',
     description: 'Nossos algoritmos são 98% mais precisos que concorrentes',
     icon: TrendingUp,
-    color: 'text-blue-600'
+    color: 'text-primary'
   },
   {
     title: 'Preço Justo',
     description: 'Até 3x mais barato que ferramentas similares',
     icon: Star,
-    color: 'text-green-600'
+    color: 'text-primary'
   },
   {
     title: 'Foco Brasil',
     description: 'Otimizado para mercado brasileiro e nichos locais',
     icon: TrendingUp,
-    color: 'text-purple-600'
+    color: 'text-primary'
   }
 ]
 
@@ -125,10 +125,10 @@ export function ComparisonSection() {
               {plans.map((plan, index) => (
                 <div
                   key={index}
-                  className={`text-center p-4 rounded-lg ${plan.color} ${plan.popular ? 'ring-2 ring-purple-600' : ''}`}
+                  className={`text-center p-4 rounded-lg ${plan.color} ${plan.popular ? 'ring-2 ring-primary' : ''}`}
                 >
                   {plan.popular && (
-                    <div className="inline-block px-2 py-1 bg-purple-600 text-white text-xs rounded-full mb-2">
+                    <div className="inline-block px-2 py-1 bg-primary text-primary-foreground text-xs rounded-full mb-2">
                       MAIS POPULAR
                     </div>
                   )}
