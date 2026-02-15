@@ -1,0 +1,154 @@
+'use client'
+
+import { Star, Quote } from 'lucide-react'
+
+const testimonials = [
+  {
+    name: 'João Silva',
+    role: 'Criador de Conteúdo - Tecnologia',
+    avatar: 'JS',
+    content: 'O TubeQuant transformou completamente minha estratégia. As projeções são tão precisas que consegui planejar melhor meu conteúdo e triplicar meus ganhos em 3 meses.',
+    rating: 5,
+    growth: '+300% ganhos'
+  },
+  {
+    name: 'Maria Santos',
+    role: 'Canal de Beleza',
+    avatar: 'MS',
+    content: 'A análise de concorrentes me deu insights que nenhuma outra ferramenta oferecia. Finalmente entendi o que fazia meus competidores terem sucesso.',
+    rating: 5,
+    growth: '+150% inscritos'
+  },
+  {
+    name: 'Pedro Costa',
+    role: 'Educador Financeiro',
+    avatar: 'PC',
+    content: 'Como analista de dados, valorizo muito a precisão. O TubeQuant superou minhas expectativas com algoritmos 98% mais precisos que as alternativas.',
+    rating: 5,
+    growth: '+200% engajamento'
+  },
+  {
+    name: 'Ana Oliveira',
+    role: 'Canal de Culinaría',
+    avatar: 'AO',
+    content: 'O suporte é incrível e as ferramentas são intuitivas. Comecei com o plano Starter e já migrei para o Pro - vale cada centavo!',
+    rating: 5,
+    growth: '+180% views'
+  },
+  {
+    name: 'Carlos Mendes',
+    role: 'Gamer e Streamer',
+    avatar: 'CM',
+    content: 'Os vídeos em alta me ajudam a identificar tendências antes de todo mundo. Estou sempre um passo à frente da concorrência.',
+    rating: 5,
+    growth: '+250% crescimento'
+  },
+  {
+    name: 'Lucia Fernandes',
+    role: 'Canal de Educação',
+    avatar: 'LF',
+    content: 'A estimativa de ganhos é tão precisa que consigo planejar investimentos no meu canal com segurança. Ferramenta indispensável!',
+    rating: 5,
+    growth: '+120% receita'
+  }
+]
+
+const stats = [
+  { number: '10K+', label: 'Criadores Ativos' },
+  { number: '98%', label: 'Precisão' },
+  { number: '4.9★', label: 'Avaliação' },
+  { number: '24/7', label: 'Suporte' }
+]
+
+export function TestimonialsSection() {
+  return (
+    <section className="py-20 bg-white">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Header */}
+        <div className="text-center mb-16">
+          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+            Criadores que estão
+            <span className="text-transparent bg-clip-text bg-linear-to-r from-blue-600 to-purple-600">
+              {' '}transformando seus canais
+            </span>
+          </h2>
+          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+            Junte-se a milhares de criadores que já alcançaram resultados extraordinários
+          </p>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-16">
+          {stats.map((stat, index) => (
+            <div key={index} className="text-center">
+              <div className="text-3xl sm:text-4xl font-bold text-gray-900 mb-1">
+                {stat.number}
+              </div>
+              <div className="text-gray-600">{stat.label}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Testimonials Grid */}
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8 mb-16">
+          {testimonials.map((testimonial, index) => (
+            <div
+              key={index}
+              className="bg-gray-50 rounded-xl p-6 border border-gray-200 hover:shadow-lg transition-shadow duration-300"
+            >
+              {/* Quote Icon */}
+              <Quote className="w-8 h-8 text-blue-600 mb-4 opacity-20" />
+
+              {/* Content */}
+              <p className="text-gray-700 mb-6 leading-relaxed">
+                "{testimonial.content}"
+              </p>
+
+              {/* Rating */}
+              <div className="flex mb-4">
+                {[...Array(testimonial.rating)].map((_, i) => (
+                  <Star key={i} className="w-4 h-4 text-yellow-500 fill-current" />
+                ))}
+              </div>
+
+              {/* Author */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center">
+                  <div className="w-10 h-10 bg-gradient-to-r from-blue-600 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold text-sm mr-3">
+                    {testimonial.avatar}
+                  </div>
+                  <div>
+                    <div className="font-semibold text-gray-900">{testimonial.name}</div>
+                    <div className="text-sm text-gray-600">{testimonial.role}</div>
+                  </div>
+                </div>
+                <div className="text-green-600 font-semibold text-sm">
+                  {testimonial.growth}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Social Proof */}
+        <div className="bg-linear-to-r from-blue-600 to-purple-600 rounded-2xl p-8 text-white text-center">
+          <h3 className="text-2xl font-bold mb-4">
+            Pronto para transformar seu canal?
+          </h3>
+          <p className="text-blue-100 mb-6 max-w-2xl mx-auto">
+            Junte-se a milhares de criadores que estão crescendo exponencialmente 
+            com dados e insights inteligentes
+          </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <button className="bg-white text-blue-600 px-8 py-3 rounded-lg font-semibold hover:bg-gray-50 transition-colors">
+              Começar Gratuitamente
+            </button>
+            <button className="border-2 border-white text-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-blue-600 transition-colors">
+              Ver Casos de Sucesso
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
