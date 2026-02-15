@@ -70,7 +70,7 @@ class AdvancedEarningsEstimator:
         """
         configs = self._load_cpm_configs()
         
-        # Buscar categoria/nicho do canal
+        # Nicho do canal (UserChannel.category). CPM é por nicho, não por categoria YouTube. Ver docs/CATEGORIA_VS_NICHO.md.
         user_channel = self.db.query(UserChannel).filter(
             UserChannel.channel_id == channel_id
         ).first()

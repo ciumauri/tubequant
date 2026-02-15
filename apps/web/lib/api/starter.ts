@@ -1,0 +1,396 @@
+'use client'
+
+import { API_BASE_URL, getApiBaseUrl } from './config'
+import { getStoredToken } from './auth'
+
+// Types para o Starter AI
+/** Nicho do Starter (segmento para planos/CPM). O campo category é agrupamento do nicho, não categoria YouTube. */
+export interface Niche {
+  id: number
+  name: string
+  /** Agrupamento do nicho (ex.: "Technology"). Não é categoria da API do YouTube. */
+  category?: string
+  description?: string
+  created_at: string
+}
+
+export interface Subniche {
+  id: number
+  niche_id: number
+  name: string
+  description?: string
+  created_at: string
+}
+
+export interface NicheScore {
+  id: number
+  niche_id: number
+  score: number
+  competition_score: number
+  growth_score: number
+  monetization_score: number
+  outlier_rate: number
+  avg_vph: number
+  calculated_at: string
+}
+
+export interface SubnicheScore {
+  id: number
+  subniche_id: number
+  score: number
+  competition_score: number
+  growth_score: number
+  monetization_score: number
+  outlier_rate: number
+  avg_vph: number
+  calculated_at: string
+}
+
+export interface NicheWithScore extends Niche {
+  score?: number
+  competition_score?: number
+  growth_score?: number
+  monetization_score?: number
+  outlier_rate?: number
+  avg_vph?: number
+  score_calculated_at?: string
+}
+
+export interface SubnicheWithScore extends Subniche {
+  score?: number
+  competition_score?: number
+  growth_score?: number
+  monetization_score?: number
+  outlier_rate?: number
+  avg_vph?: number
+  score_calculated_at?: string
+}
+
+export interface VideoFormat {
+  id: number
+  subniche_id?: number
+  niche_id?: number
+  name: string
+  hook_template?: string
+  structure_json?: Record<string, unknown>
+  recommended_duration_seconds?: number
+  thumbnail_rules?: Record<string, unknown>
+  cta_template?: string
+  created_at?: string
+}
+
+export interface ContentPlan {
+  id: string
+  user_id: string
+  niche_id: number
+  subniche_id?: number
+  period_days: number
+  plan_json: string
+  created_at: string
+}
+
+export interface UserProgress {
+  id: number
+  user_id: string
+  plan_id: string
+  step: string
+  status: 'pending' | 'completed' | 'skipped'
+  updated_at: string
+}
+
+export interface RecommendationRequest {
+  goal?: 'income' | 'growth' | 'engagement'
+  time_available?: 'low' | 'medium' | 'high'
+  country?: string
+  language?: string
+  experience_level?: 'beginner' | 'intermediate' | 'advanced'
+}
+
+export interface RecommendationResponse {
+  niches: NicheWithScore[]
+  subniches: SubnicheWithScore[]
+  total_results: number
+  filters_applied: Record<string, any>
+}
+
+export interface ContentPlanStatusResponse {
+  has_session: boolean
+  has_plan: boolean
+  session_id?: string
+  selected_niche?: string
+  selected_subniche?: string
+  last_plan_id?: string
+}
+
+export interface ContentPlanGenerationRequest {
+  niche_id: number
+  subniche_id?: number
+  period_days?: number
+  goal?: string
+  time_available_hours?: number
+  format?: 'shorts' | 'long' | 'mixed'
+  effort?: '15min' | '30min' | '1h'
+  mode?: 'safe' | 'viral' | 'authority'
+}
+
+export interface DayVariationResponse {
+  dayNumber: number
+  newTitle: string
+  newHook: string
+  newScript: string[]
+  newCta: string
+}
+
+export interface ContentPlanGenerationResponse {
+  plan: ContentPlan
+  estimated_videos: number
+  difficulty_level: string
+  success_probability: number
+}
+
+export interface ProgressUpdateRequest {
+  step: string
+  status: 'pending' | 'completed' | 'skipped'
+}
+
+export interface ProgressUpdateResponse {
+  progress: UserProgress
+  completion_rate: number
+  next_step?: string
+}
+
+// API Client Functions
+/** Lista nichos do Starter. category = filtro por agrupamento do nicho (não é categoria YouTube). */
+export async function getNiches(params?: {
+  limit?: number
+  offset?: number
+  /** Filtrar por agrupamento do nicho (ex.: "Technology"). */
+  category?: string
+  min_score?: number
+}): Promise<{ niches: NicheWithScore[]; total: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const searchParams = new URLSearchParams()
+
+  if (params?.limit) searchParams.set('limit', params.limit.toString())
+  if (params?.offset) searchParams.set('offset', params.offset.toString())
+  if (params?.category) searchParams.set('category', params.category)
+  if (params?.min_score) searchParams.set('min_score', params.min_score.toString())
+
+  const response = await fetch(`${API_BASE_URL}/api/starter/niches?${searchParams.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch niches')
+  return response.json()
+}
+
+export async function getNicheById(id: number): Promise<NicheWithScore> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/starter/niches/${id}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch niche')
+  return response.json()
+}
+
+export async function getSubnichesByNicheId(
+  nicheId: number,
+  params?: { limit?: number; offset?: number }
+): Promise<{ subniches: SubnicheWithScore[]; total: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const searchParams = new URLSearchParams()
+
+  if (params?.limit) searchParams.set('limit', params.limit.toString())
+  if (params?.offset) searchParams.set('offset', params.offset.toString())
+
+  const response = await fetch(`${API_BASE_URL}/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch subniches')
+  return response.json()
+}
+
+export async function getVideoFormatsBySubnicheId(
+  subnicheId: number,
+  params?: { limit?: number; offset?: number }
+): Promise<{ formats: VideoFormat[]; total: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const searchParams = new URLSearchParams()
+
+  if (params?.limit) searchParams.set('limit', params.limit.toString())
+  if (params?.offset) searchParams.set('offset', params.offset.toString())
+
+  const response = await fetch(`${API_BASE_URL}/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch video formats')
+  return response.json()
+}
+
+export async function getRecommendations(
+  request: RecommendationRequest
+): Promise<RecommendationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const searchParams = new URLSearchParams()
+
+  // Mapear valores do frontend para o backend
+  const goalMap = {
+    'income': 'income',
+    'growth': 'business',
+    'engagement': 'personal'
+  }
+
+  if (request.goal) {
+    const mappedGoal = goalMap[request.goal] || 'income'
+    searchParams.set('goal', mappedGoal)
+  }
+  if (request.time_available) {
+    const timeMap = {
+      'low': 5,
+      'medium': 15,
+      'high': 30
+    }
+    searchParams.set('time_available_hours', (timeMap[request.time_available] || 15).toString())
+  }
+  if (request.country) searchParams.set('country', request.country)
+  if (request.language) searchParams.set('language', request.language)
+  if (request.experience_level) {
+    const expMap = {
+      'beginner': 'beginner',
+      'intermediate': 'intermediate',
+      'advanced': 'advanced'
+    }
+    searchParams.set('experience_level', expMap[request.experience_level] || 'beginner')
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/starter/recommendations?${searchParams.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to get recommendations')
+  return response.json()
+}
+
+export async function generateContentPlan(
+  request: ContentPlanGenerationRequest
+): Promise<ContentPlanGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const body: Record<string, unknown> = {
+    niche_id: request.niche_id,
+    subniche_id: request.subniche_id ?? undefined,
+    period_days: request.period_days ?? 7,
+    goal: request.goal ?? undefined,
+    time_available_hours: request.time_available_hours ?? undefined,
+    format: request.format ?? 'shorts',
+    effort: request.effort ?? '30min',
+    mode: request.mode ?? 'viral',
+  }
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error('Failed to generate content plan')
+  return response.json()
+}
+
+export async function getContentPlanStatus(): Promise<ContentPlanStatusResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/status`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch content plan status')
+  return response.json()
+}
+
+export async function getContentPlans(
+  params?: { limit?: number }
+): Promise<{ plans: ContentPlan[]; total: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const searchParams = new URLSearchParams()
+  if (params?.limit) searchParams.set('limit', params.limit.toString())
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan?${searchParams.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch content plans')
+  return response.json()
+}
+
+export async function getContentPlanById(id: string): Promise<ContentPlan> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${id}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch content plan')
+  return response.json()
+}
+
+export async function updateContentPlanProgress(
+  planId: string,
+  request: ProgressUpdateRequest
+): Promise<ProgressUpdateResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Failed to update progress')
+  return response.json()
+}
+
+export async function getContentPlanProgress(
+  planId: string
+): Promise<{ progress: UserProgress[]; completion_rate: number; total_steps?: number; completed_steps?: number; pending_steps?: number; skipped_steps?: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch progress')
+  return response.json()
+}
+
+export async function deleteContentPlan(planId: string): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao excluir plano')
+}
+
+export async function generateDayVariation(
+  planId: string,
+  dayNumber: number
+): Promise<DayVariationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/variation`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) throw new Error('Falha ao gerar variação')
+  return response.json()
+}

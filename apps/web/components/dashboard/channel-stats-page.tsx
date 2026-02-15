@@ -2,12 +2,12 @@
 
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { 
-  TrendingUp, 
-  Users, 
-  Eye, 
-  Calendar, 
-  BarChart3, 
+import {
+  TrendingUp,
+  Users,
+  Eye,
+  Calendar,
+  BarChart3,
   Star,
   Trophy,
   Target,
@@ -293,26 +293,26 @@ export function ChannelStatsPage() {
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{channel.title}</h1>
             <p className="text-foreground-subtle mt-1">{channel.custom_url || channel.id}</p>
-          
-          <div className="mt-3 flex flex-wrap gap-4 text-sm">
-            <div className="flex items-center gap-1">
-              <Users className="size-4" />
-              <span>{formatNumber(channel.sub_count)} inscritos</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <Eye className="size-4" />
-              <span>{formatNumber(channel.view_count)} visualizações</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <Play className="size-4" />
-              <span>{channel.video_count || 0} vídeos</span>
-            </div>
-            {channel.category && (
-              <div className="rounded-full bg-accent px-2 py-1 text-xs">
-                {channel.category}
+
+            <div className="mt-3 flex flex-wrap gap-4 text-sm">
+              <div className="flex items-center gap-1">
+                <Users className="size-4" />
+                <span>{formatNumber(channel.sub_count)} inscritos</span>
               </div>
-            )}
-          </div>
+              <div className="flex items-center gap-1">
+                <Eye className="size-4" />
+                <span>{formatNumber(channel.view_count)} visualizações</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <Play className="size-4" />
+                <span>{channel.video_count || 0} vídeos</span>
+              </div>
+              {channel.category && (
+                <div className="rounded-full bg-accent px-2 py-1 text-xs">
+                  {channel.category}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -347,11 +347,10 @@ export function ChannelStatsPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as any)}
-              className={`flex shrink-0 items-center gap-2 border-b-2 pb-3 text-xs font-medium transition-colors sm:text-sm ${
-                activeTab === tab.id
+              className={`flex shrink-0 items-center gap-2 border-b-2 pb-3 text-xs font-medium transition-colors sm:text-sm ${activeTab === tab.id
                   ? 'border-brand text-foreground'
                   : 'border-transparent text-foreground-subtle hover:text-foreground'
-              }`}
+                }`}
             >
               <tab.icon className="size-4 shrink-0" />
               {tab.label}
@@ -366,23 +365,23 @@ export function ChannelStatsPage() {
           {/* Métricas Principais */}
           <div className="rounded-lg border border-border bg-surface p-6">
             <h3 className="text-lg font-semibold text-foreground mb-4">Métricas Principais</h3>
-            
+
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <span className="text-foreground-subtle">Inscritos Totais</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.sub_count)}</span>
               </div>
-              
+
               <div className="flex justify-between items-center">
                 <span className="text-foreground-subtle">Visualizações Totais</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.view_count)}</span>
               </div>
-              
+
               <div className="flex justify-between items-center">
                 <span className="text-foreground-subtle">Média de Visualizações</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.avg_views_baseline)}</span>
               </div>
-              
+
               <div className="flex justify-between items-center">
                 <span className="text-foreground-subtle">Data de Criação</span>
                 <span className="font-semibold text-foreground">
@@ -439,7 +438,7 @@ export function ChannelStatsPage() {
           {grade && (
             <div className="rounded-lg border border-border bg-surface p-6 lg:col-span-2">
               <h3 className="text-lg font-semibold text-foreground mb-4">Análise de Desempenho</h3>
-              
+
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <div className="mb-2 flex justify-between">
@@ -447,7 +446,7 @@ export function ChannelStatsPage() {
                     <span className="font-medium">{grade.factors.growth_rate.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 bg-border rounded-full overflow-hidden">
-                    <div 
+                    <div
                       className="h-full bg-brand transition-all duration-300"
                       style={{ width: `${grade.factors.growth_rate}%` }}
                     />
@@ -460,7 +459,7 @@ export function ChannelStatsPage() {
                     <span className="font-medium">{grade.factors.engagement_rate.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 bg-border rounded-full overflow-hidden">
-                    <div 
+                    <div
                       className="h-full bg-green-500 transition-all duration-300"
                       style={{ width: `${grade.factors.engagement_rate}%` }}
                     />
@@ -473,7 +472,7 @@ export function ChannelStatsPage() {
                     <span className="font-medium">{grade.factors.consistency.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 bg-border rounded-full overflow-hidden">
-                    <div 
+                    <div
                       className="h-full bg-blue-500 transition-all duration-300"
                       style={{ width: `${grade.factors.consistency}%` }}
                     />
@@ -486,7 +485,7 @@ export function ChannelStatsPage() {
                     <span className="font-medium">{grade.factors.quality_score.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 bg-border rounded-full overflow-hidden">
-                    <div 
+                    <div
                       className="h-full bg-purple-500 transition-all duration-300"
                       style={{ width: `${grade.factors.quality_score}%` }}
                     />
@@ -599,7 +598,7 @@ export function ChannelStatsPage() {
             </Button>
           </div>
           <p className="text-sm text-foreground-subtle">
-            Canais na mesma categoria e tamanho próximo (fonte: backend).
+            Canais no mesmo nicho e tamanho próximo (fonte: backend).
           </p>
           {similarError && (
             <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-700 dark:text-red-300">
@@ -633,7 +632,7 @@ export function ChannelStatsPage() {
             </div>
           ) : !similarError ? (
             <div className="text-center py-8 rounded-lg border border-border bg-surface">
-              <p className="text-foreground-subtle">Nenhum canal similar encontrado (mesma categoria no rastreador).</p>
+              <p className="text-foreground-subtle">Nenhum canal similar encontrado (mesmo nicho no rastreador).</p>
             </div>
           ) : null}
         </div>

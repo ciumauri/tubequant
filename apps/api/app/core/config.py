@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     app_name: str = "TubeQuant"
     debug: bool = False
+    environment: str = "development"
 
     database_url: str = "postgresql://user:password@localhost:5432/tubequant"
 
@@ -21,8 +22,12 @@ class Settings(BaseSettings):
     #    https://developers.google.com/youtube/reporting/v1/reference/rest
     youtube_api_key: str = ""  # Data API v3 (quota: 10k units/day)
 
-    # Redis (Celery broker)
+    # Redis (Celery broker, lock para scrapers)
     redis_url: str = "redis://localhost:6379/0"
+    enable_redis: bool = True  # Se False, usa Postgres advisory lock para scrapers
+
+    # Scraper scheduler
+    default_scraper_interval_days: int = 7
 
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""
@@ -32,6 +37,8 @@ class Settings(BaseSettings):
     # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
     # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
+    # Opcional: uma única origem do front (é acrescentada à lista). Ex: FRONTEND_ORIGIN=https://tubequant.vercel.app
+    frontend_origin: str = ""
 
     # Token para endpoints de jobs agendados (cron, etc)
     jobs_token: str = ""
@@ -44,11 +51,22 @@ class Settings(BaseSettings):
     # para /docs e /redoc carregarem o openapi.json no caminho correto
     root_path: str = ""
 
+    # Feature Flags para Starter AI
+    enable_starter_ai: bool = True
+    enable_llm_assist: bool = False
+    enable_redis_cache: bool = False
+    enable_trends_scraping: bool = True
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):
-            return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
-        return list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001"]
+            origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        else:
+            origins = list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001"]
+        extra = (self.frontend_origin or "").strip()
+        if extra and extra not in origins:
+            origins.append(extra)
+        return origins
 
     class Config:
         env_file = ".env"

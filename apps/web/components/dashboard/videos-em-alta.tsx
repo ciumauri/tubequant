@@ -1,0 +1,270 @@
+'use client'
+
+import { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { ExternalLink, Loader2, Flame, Globe, Search, ArrowUpDown } from 'lucide-react'
+import { getScrapedVideos, getScrapedVideosFilters, type ScrapedVideoItem } from '@/lib/api/dashboard'
+
+const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
+const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
+
+function VideoCard({ v }: { v: ScrapedVideoItem }) {
+  const title = (v.title || 'Sem título').slice(0, 70)
+  const channel = (v.channel_title || '—').slice(0, 40)
+  const views = v.view_count_text || '—'
+  const source = (v.source || '').trim() || 'trending'
+  const thumb = v.thumbnail_url || DEFAULT_THUMB(v.video_id)
+  const country = (v.country || '').toUpperCase()
+
+  return (
+    <a
+      href={`${YOUTUBE_WATCH}${v.video_id}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80"
+    >
+      <div className="relative aspect-video w-full shrink-0 bg-muted">
+        <img
+          src={thumb}
+          alt=""
+          className="h-full w-full object-cover"
+        />
+        {country && (
+          <span className="absolute right-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white">
+            {country}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-1 flex-col p-3">
+        <div className="flex items-start justify-between gap-2">
+          <p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-brand" title={v.title || undefined}>
+            {title}{title.length >= 70 ? '…' : ''}
+          </p>
+        </div>
+        <p className="mt-0.5 truncate text-xs text-foreground-subtle">{channel}</p>
+        <p className="mt-1 text-xs text-foreground-subtle">{views}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground" title="Nicho / subnicho">
+            {source}
+          </span>
+          <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+            <ExternalLink className="size-3" />
+            Ver no YouTube
+          </span>
+        </div>
+      </div>
+    </a>
+  )
+}
+
+const LIMIT = 80
+
+export function VideosEmAlta() {
+  const searchParams = useSearchParams()
+  const nicheFromUrl = searchParams.get('niche') ?? ''
+
+  const [videos, setVideos] = useState<ScrapedVideoItem[]>([])
+  const [filters, setFilters] = useState<{ countries: string[]; sources: string[] }>({ countries: [], sources: [] })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [country, setCountry] = useState<string>('')
+  const [niche, setNiche] = useState<string>(nicheFromUrl)
+  const [searchInput, setSearchInput] = useState<string>('')
+  const [appliedSearch, setAppliedSearch] = useState<string>('')
+  const [sort, setSort] = useState<'recent' | 'title'>('recent')
+
+  useEffect(() => {
+    if (nicheFromUrl) setNiche(nicheFromUrl)
+  }, [nicheFromUrl])
+
+  useEffect(() => {
+    getScrapedVideosFilters()
+      .then(setFilters)
+      .catch(() => setFilters({ countries: [], sources: [] }))
+  }, [])
+
+  useEffect(() => {
+    setLoading(true)
+    getScrapedVideos(LIMIT, {
+      country: country || undefined,
+      niche: niche || undefined,
+      search: appliedSearch || undefined,
+      sort,
+    })
+      .then(setVideos)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Erro'))
+      .finally(() => setLoading(false))
+  }, [country, niche, appliedSearch, sort])
+
+  const uniqueVideos = useMemo(() => {
+    const seen = new Set<string>()
+    return videos.filter((v) => {
+      if (seen.has(v.video_id)) return false
+      seen.add(v.video_id)
+      return true
+    })
+  }, [videos])
+
+  const hasActiveFilters = !!(country || niche || appliedSearch || sort !== 'recent')
+
+  const clearFilters = () => {
+    setCountry('')
+    setNiche('')
+    setSearchInput('')
+    setAppliedSearch('')
+    setSort('recent')
+  }
+
+  const showFilters = (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/30 p-3">
+      <span className="text-sm font-medium text-foreground">Filtros:</span>
+      <label className="flex items-center gap-2">
+        <Globe className="size-4 text-muted-foreground" />
+        <span className="text-sm text-muted-foreground">País</span>
+        <select
+          value={country}
+          onChange={(e) => setCountry(e.target.value)}
+          disabled={loading}
+          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+        >
+          <option value="">Todos</option>
+          {filters.countries.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <span className="text-sm text-muted-foreground">Nicho / subnicho</span>
+        <select
+          value={niche}
+          onChange={(e) => setNiche(e.target.value)}
+          disabled={loading}
+          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+        >
+          <option value="">Todos</option>
+          {filters.sources.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <Search className="size-4 text-muted-foreground" />
+        <input
+          type="text"
+          placeholder="Buscar no título ou canal"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && setAppliedSearch(searchInput.trim())}
+          disabled={loading}
+          className="w-44 rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+        />
+        <button
+          type="button"
+          onClick={() => setAppliedSearch(searchInput.trim())}
+          disabled={loading}
+          className="rounded-md bg-brand px-2 py-1.5 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60"
+        >
+          Buscar
+        </button>
+      </label>
+      <label className="flex items-center gap-2">
+        <ArrowUpDown className="size-4 text-muted-foreground" />
+        <span className="text-sm text-muted-foreground">Ordenar</span>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as 'recent' | 'title')}
+          disabled={loading}
+          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+        >
+          <option value="recent">Mais recentes</option>
+          <option value="title">Título A–Z</option>
+        </select>
+      </label>
+      {hasActiveFilters && (
+        <button
+          type="button"
+          onClick={clearFilters}
+          className="text-sm text-muted-foreground underline hover:text-foreground"
+        >
+          Limpar filtros
+        </button>
+      )}
+    </div>
+  )
+
+  if (loading && videos.length === 0) {
+    return (
+      <section className="rounded-xl border border-border bg-surface-raised p-6">
+        <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
+          <Flame className="size-5 text-amber-500" />
+          Vídeos em alta — por país e nicho
+        </h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.
+        </p>
+        {showFilters}
+        <div className="flex items-center justify-center gap-2 py-12">
+          <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          <span className="text-sm text-muted-foreground">Carregando vídeos...</span>
+        </div>
+      </section>
+    )
+  }
+
+  if (error) {
+    return (
+      <section className="rounded-xl border border-border bg-surface-raised p-6">
+        <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
+          <Flame className="size-5 text-amber-500" />
+          Vídeos em alta
+        </h2>
+        {showFilters}
+        <p className="text-sm text-destructive">{error}</p>
+      </section>
+    )
+  }
+
+  if (uniqueVideos.length === 0) {
+    return (
+      <section className="rounded-xl border border-border bg-surface-raised p-6">
+        <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
+          <Flame className="size-5 text-amber-500" />
+          Vídeos em alta — por país e nicho
+        </h2>
+        <p className="mb-2 text-sm text-muted-foreground">
+          Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.
+        </p>
+        {showFilters}
+        <p className="text-sm text-muted-foreground">
+          {hasActiveFilters
+            ? 'Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.'
+            : 'Nenhum vídeo raspado ainda. Um admin pode executar o scraper em Admin → Scrapers para popular esta seção.'}
+        </p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="rounded-xl border border-border bg-surface-raised p-6">
+      <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
+        <Flame className="size-5 text-amber-500" />
+        Vídeos em alta — por país e nicho
+      </h2>
+      <p className="mb-2 text-sm text-muted-foreground">
+        Vídeos em destaque raspados do YouTube. Filtre por país e nicho/subnicho e clique para assistir.
+      </p>
+      {showFilters}
+      {loading && (
+        <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Atualizando…
+        </div>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {uniqueVideos.map((v) => (
+          <VideoCard key={v.video_id} v={v} />
+        ))}
+      </div>
+    </section>
+  )
+}

@@ -2,6 +2,7 @@ import enum
 import uuid
 
 from sqlalchemy import Column, String, DateTime
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -13,6 +14,13 @@ class UserRole(str, enum.Enum):
     ADMIN = "ADMIN"
 
 
+class SubscriptionPlan(str, enum.Enum):
+    """Plano de assinatura. Starter inclui 7 dias grátis (trial_ends_at)."""
+    STARTER = "starter"
+    PRO = "pro"
+    ENTERPRISE = "enterprise"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -21,9 +29,16 @@ class User(Base):
     password_hash = Column(String, nullable=True)  # null para usuários só Google
     role = role_enum_column(UserRole, pg_enum_name="userrole", default=UserRole.USER)
 
+    # Assinatura: starter (7 dias grátis), pro, enterprise
+    subscription_plan = Column(String(32), nullable=False, default=SubscriptionPlan.STARTER.value, server_default="starter")
+    trial_ends_at = Column(DateTime(timezone=True), nullable=True)  # fim do período grátis (Starter)
+
     google_access_token = Column(String, nullable=True)
     google_refresh_token = Column(String, nullable=True)
     google_token_expires_at = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Relationships
+    content_plans = relationship("ContentPlan", back_populates="user", cascade="all, delete-orphan")

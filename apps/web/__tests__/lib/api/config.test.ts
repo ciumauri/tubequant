@@ -57,13 +57,13 @@ describe('config API', () => {
       expect(result).toBe('https://server.example.com')
     })
 
-    it('returns production API URL when window is non-localhost', () => {
+    it('returns same origin when window is non-localhost (production) and no env set', () => {
       const env = { NODE_ENV: 'test' as const }
       const mockWindow = {
-        location: { hostname: 'production.example.com' },
+        location: { hostname: 'tubequant.vercel.app', origin: 'https://tubequant.vercel.app' },
       } as Window
       const result = getApiBaseUrlFromEnv(env, mockWindow)
-      expect(result).toBe('https://64.23.143.175')
+      expect(result).toBe('')
     })
 
     it('returns localhost:8001 when window is localhost', () => {
@@ -84,10 +84,10 @@ describe('config API', () => {
       expect(result).toBe('http://localhost:8001')
     })
 
-    it('returns production API URL when NODE_ENV is production and no window', () => {
+    it('returns empty string (same-origin) when NODE_ENV is production and no window', () => {
       const env = { NODE_ENV: 'production' as const }
       const result = getApiBaseUrlFromEnv(env, undefined)
-      expect(result).toBe('https://64.23.143.175')
+      expect(result).toBe('')
     })
 
     it('returns localhost:8001 when NODE_ENV is development and no window', () => {
@@ -144,7 +144,8 @@ describe('config API', () => {
   describe('API_BASE_URL', () => {
     it('is defined and is a string', () => {
       expect(typeof API_BASE_URL).toBe('string')
-      expect(API_BASE_URL).toBeTruthy()
+      // Pode ser '' em SSR production; em teste com JSDOM costuma ser localhost
+      expect(API_BASE_URL.length >= 0).toBe(true)
     })
   })
 

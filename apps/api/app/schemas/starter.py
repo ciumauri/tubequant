@@ -1,0 +1,274 @@
+"""Schemas para Starter AI endpoints."""
+
+from datetime import datetime
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field
+
+
+# Niche and Subniche schemas
+# Nota: NicheBase.category = agrupamento/alias do nicho (sistema), não categoria YouTube (ver docs/CATEGORIA_VS_NICHO.md)
+class NicheBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    category: Optional[str] = Field(
+        None, max_length=100
+    )  # nicho/segmento (ex.: "Technology"), não categoria YouTube
+    description: Optional[str] = None
+
+
+class NicheCreate(NicheBase):
+    pass
+
+
+class Niche(NicheBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class SubnicheBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = None
+
+
+class SubnicheCreate(SubnicheBase):
+    niche_id: int
+
+
+class Subniche(SubnicheBase):
+    id: int
+    niche_id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Score schemas
+class NicheScoreBase(BaseModel):
+    score: float = Field(..., ge=0, le=100)
+    competition_score: float = Field(..., ge=0, le=100)
+    growth_score: float = Field(..., ge=0, le=100)
+    monetization_score: float = Field(..., ge=0, le=100)
+    outlier_rate: float = Field(..., ge=0)
+    avg_vph: float = Field(..., ge=0)
+
+
+class NicheScore(NicheScoreBase):
+    id: int
+    niche_id: int
+    calculated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class SubnicheScore(NicheScoreBase):
+    id: int
+    subniche_id: int
+    calculated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Niche with score for API responses
+class NicheWithScore(Niche):
+    score: Optional[float] = None
+    competition_score: Optional[float] = None
+    growth_score: Optional[float] = None
+    monetization_score: Optional[float] = None
+    outlier_rate: Optional[float] = None
+    avg_vph: Optional[float] = None
+    score_calculated_at: Optional[datetime] = None
+
+
+class SubnicheWithScore(Subniche):
+    score: Optional[float] = None
+    competition_score: Optional[float] = None
+    growth_score: Optional[float] = None
+    monetization_score: Optional[float] = None
+    outlier_rate: Optional[float] = None
+    avg_vph: Optional[float] = None
+    score_calculated_at: Optional[datetime] = None
+
+
+# Video Format schemas
+class VideoFormatBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    hook_template: Optional[str] = None
+    structure_json: Optional[Dict[str, Any]] = None
+    recommended_duration_seconds: Optional[int] = Field(None, gt=0)
+    thumbnail_rules: Optional[Dict[str, Any]] = None
+    cta_template: Optional[str] = None
+
+
+class VideoFormatCreate(VideoFormatBase):
+    subniche_id: Optional[int] = None
+    niche_id: Optional[int] = None
+
+
+class VideoFormat(VideoFormatBase):
+    id: int
+    subniche_id: Optional[int]
+    niche_id: Optional[int]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Content Plan schemas
+class ContentPlanBase(BaseModel):
+    period_days: int = Field(..., gt=0, le=365)
+    plan_json: Optional[str] = None  # JSON string, not dict
+
+
+class ContentPlanCreate(ContentPlanBase):
+    niche_id: int
+    subniche_id: Optional[int] = None
+
+
+class ContentPlan(ContentPlanBase):
+    id: str
+    user_id: str
+    niche_id: int
+    subniche_id: Optional[int]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# User Progress schemas
+class UserProgressBase(BaseModel):
+    step: str = Field(..., min_length=1, max_length=255)
+    status: str = Field(..., pattern="^(pending|completed|skipped)$")
+
+
+class UserProgressCreate(UserProgressBase):
+    plan_id: str
+
+
+class UserProgress(UserProgressBase):
+    id: int
+    user_id: str
+    plan_id: str
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Recommendation schemas
+class RecommendationRequest(BaseModel):
+    goal: str = Field(..., pattern="^(income|personal|business)$")
+    country: Optional[str] = Field(None, min_length=2, max_length=2)
+    time_available_hours: Optional[int] = Field(None, ge=1, le=168)
+
+
+class RecommendationResponse(BaseModel):
+    niches: List[NicheWithScore]
+    subniches: List[SubnicheWithScore]
+    total_results: int
+    filters_applied: Dict[str, Any]
+
+
+# Content Plan status (para fluxo Caso A/B/C)
+class ContentPlanStatusResponse(BaseModel):
+    has_session: bool = False  # true se usuário já tem nicho (ex.: último plano)
+    has_plan: bool = False
+    session_id: Optional[str] = None
+    selected_niche: Optional[str] = None
+    selected_subniche: Optional[str] = None
+    last_plan_id: Optional[str] = None  # para redirect ou quick create
+
+
+# Content Plan generation
+class ContentPlanGenerationRequest(BaseModel):
+    niche_id: int
+    subniche_id: Optional[int] = None
+    period_days: int = Field(7, ge=1, le=90)
+    goal: Optional[str] = None
+    time_available_hours: Optional[int] = None
+    format: Optional[str] = Field(
+        "shorts", pattern="^(shorts|long|mixed)$"
+    )  # shorts | long | mixed
+    effort: Optional[str] = Field("30min", pattern="^(15min|30min|1h)$")  # 15min | 30min | 1h
+    mode: Optional[str] = Field(
+        "viral", pattern="^(safe|viral|authority)$"
+    )  # Seguro | Viral | Autoridade
+
+
+class ContentPlanGenerationResponse(BaseModel):
+    plan: ContentPlan
+    estimated_videos: int
+    difficulty_level: str
+    success_probability: float
+
+
+# Progress tracking
+class ProgressUpdateRequest(BaseModel):
+    step: str
+    status: str = Field(..., pattern="^(pending|completed|skipped)$")
+
+
+class ProgressUpdateResponse(BaseModel):
+    progress: UserProgress
+    completion_rate: float
+    next_step: Optional[str] = None
+
+
+# API Response wrappers
+class NichesResponse(BaseModel):
+    niches: List[NicheWithScore]
+    total: int
+
+
+class SubnichesResponse(BaseModel):
+    subniches: List[SubnicheWithScore]
+    total: int
+
+
+class VideoFormatsResponse(BaseModel):
+    formats: List[VideoFormat]
+    total: int
+
+
+class ContentPlansResponse(BaseModel):
+    plans: List[ContentPlan]
+    total: int
+
+
+class NicheScoreResponse(BaseModel):
+    """Score de oportunidade de um nicho (último cálculo)."""
+
+    niche_id: int
+    score: float
+    competition_score: float
+    growth_score: float
+    monetization_score: float
+    outlier_rate: float
+    avg_vph: float
+    calculated_at: datetime
+
+
+class TopOutlierVideo(BaseModel):
+    """Resumo de vídeo outlier para exemplos no Starter."""
+
+    id: str
+    title: Optional[str] = None
+    channel_id: str
+    last_vph: Optional[float] = None
+    total_views: Optional[int] = None
+    published_at: Optional[datetime] = None
+    thumbnail_url: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class TopOutliersResponse(BaseModel):
+    outliers: List[TopOutlierVideo]
+    total: int

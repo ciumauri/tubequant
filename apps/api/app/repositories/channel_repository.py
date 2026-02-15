@@ -44,7 +44,7 @@ class ChannelRepository:
         return list(self.db.scalars(stmt).all())
 
     def aggregate_by_category(self, user_id: UUID) -> list[dict]:
-        """Agrega canais do usuário por categoria (UserChannel.category)."""
+        """Agrega canais do usuário por nicho (UserChannel.category). Não confundir com YouTube category. Ver docs/CATEGORIA_VS_NICHO.md."""
         stmt = (
             select(
                 UserChannel.category,

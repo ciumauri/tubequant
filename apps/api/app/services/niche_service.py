@@ -2,37 +2,57 @@
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+from sqlalchemy import select, func, distinct
 
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
-
-
-SUGGESTED_CATEGORIES = [
-    "Tecnologia",
-    "Finanças",
-    "Gaming",
-    "Saúde",
-    "Educação",
-    "Culinária",
-    "IA Generativa",
-    "Renda Extra Online",
-]
+from app.models.channel import Channel, UserChannel
 
 
 class NicheService:
     def __init__(self, db: Session):
+        self.db = db
         self.channel_repo = ChannelRepository(db)
         self.snapshot_repo = ChannelSnapshotRepository(db)
 
     def explore(self, user_id: UUID) -> dict:
         """
-        Retorna nichos (categorias) com stats agregados dos canais do usuário.
-        Inclui categorias sugeridas (sem canais) para descoberta.
+        Retorna nichos (categorias) reais dos canais do banco.
+        Busca todas as categorias únicas dos UserChannels (categorias reais do scrape).
         """
         channel_tuples = self.channel_repo.list_by_user_id(user_id)
         aggregates = self.channel_repo.aggregate_by_category(user_id)
 
-        # Mapa category -> stats
+        # Buscar todas as categorias únicas dos UserChannels no banco (categorias reais do scrape)
+        stmt = select(distinct(UserChannel.category)).where(UserChannel.category.isnot(None)).where(UserChannel.category != "")
+        all_categories_result = self.db.execute(stmt).all()
+        all_categories = []
+        for row in all_categories_result:
+            val = row[0] if hasattr(row, "__getitem__") else getattr(row, "category", None)
+            if val and (isinstance(val, str) and val.strip() or val):
+                all_categories.append(val.strip() if isinstance(val, str) else str(val))
+        
+        # Debug para verificar categorias encontradas
+        print(f"CATEGORIAS ENCONTRADAS NO BANCO: {all_categories}")
+        print(f"TOTAL DE CATEGORIAS: {len(all_categories)}")
+        
+        # Se não há categorias no UserChannel, busca as categorias dos canais do usuário
+        if not all_categories:
+            user_categories = list(set([cat for ch, cat in channel_tuples if cat and cat.strip()]))
+            all_categories = user_categories
+            print(f"Usando categorias do usuário: {user_categories}")
+        
+        # Se ainda não há categorias, retorna vazio para não mostrar nichos mocados
+        if not all_categories:
+            print("Nenhuma categoria encontrada, retornando lista vazia")
+            return {
+                "niches": [],
+                "total_hot": 0,
+                "total_monitored": 0,
+                "max_growth": 0.0,
+            }
+
+        # Mapa category -> stats dos canais do usuário
         agg_map = {a["category"]: a for a in aggregates}
 
         # Canais por categoria (para growth): (Channel, category)
@@ -59,7 +79,7 @@ class NicheService:
         niches_out = []
         seen = set()
 
-        # Nichos com dados do usuário
+        # Nichos com dados do usuário (do UserChannel)
         for a in aggregates:
             cat = a["category"]
             seen.add(cat)
@@ -87,27 +107,42 @@ class NicheService:
                 "hot": hot,
             })
 
-        # Categorias sugeridas (sem canais)
-        for cat in SUGGESTED_CATEGORIES:
+        # Todas as categorias reais dos UserChannels (sem dados do usuário)
+        for cat in all_categories:
             if cat not in seen:
-                niches_out.append({
-                    "id": cat.lower().replace(" ", "-"),
-                    "name": cat,
-                    "category": cat,
-                    "avg_vph": 0,
-                    "total_channels": 0,
-                    "total_videos": "0",
-                    "growth": 0.0,
-                    "saturation": "low",
-                    "trend": [0],
-                    "trend_color_var": "info",
-                    "hot": False,
-                })
+                # Buscar stats agregados desta categoria no banco todo
+                stmt = select(
+                    func.avg(Channel.avg_views_baseline).label("avg_vph"),
+                    func.count(Channel.id).label("total_channels"),
+                    func.coalesce(func.sum(Channel.video_count), 0).label("total_videos"),
+                ).join(UserChannel, UserChannel.channel_id == Channel.id).where(UserChannel.category == cat)
+                
+                result = self.db.execute(stmt).first()
+                if result is not None:
+                    # Acesso por índice (avg_vph, total_channels, total_videos)
+                    total_ch = int(result[1]) if hasattr(result, "__getitem__") else int(getattr(result, "total_channels", 0))
+                    if total_ch > 0:
+                        avg_vph = float(result[0] or 0) if hasattr(result, "__getitem__") else float(getattr(result, "avg_vph", 0) or 0)
+                        total_vids = int(result[2] or 0) if hasattr(result, "__getitem__") else int(getattr(result, "total_videos", 0) or 0)
+                        niches_out.append({
+                            "id": cat.lower().replace(" ", "-"),
+                            "name": cat,
+                            "category": cat,
+                            "avg_vph": round(avg_vph, 0),
+                            "total_channels": total_ch,
+                            "total_videos": self._format_count(total_vids),
+                            "growth": 0.0,
+                            "saturation": self._saturation(total_ch),
+                            "trend": self._mock_trend(avg_vph, 0),
+                            "trend_color_var": "info",
+                            "hot": False,
+                        })
 
-        # Ordenar: com dados primeiro (por growth desc), depois sugeridas
+        # Ordenar: com dados do usuário primeiro (por growth desc), depois categorias do banco
         with_data = [n for n in niches_out if n["total_channels"] > 0]
         without_data = [n for n in niches_out if n["total_channels"] == 0]
         with_data.sort(key=lambda x: (-x["growth"], -x["avg_vph"]))
+        without_data.sort(key=lambda x: (-x["avg_vph"]))
         niches_out = with_data + without_data
 
         total_hot = sum(1 for n in niches_out if n["hot"])

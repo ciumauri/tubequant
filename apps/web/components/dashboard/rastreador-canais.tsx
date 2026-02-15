@@ -24,7 +24,6 @@ import {
   parseChannelId,
   type Channel,
 } from '@/lib/api/channels'
-import { SUGGESTED_CATEGORIES } from '@/lib/api/niches'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { useRouter } from 'next/navigation'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
@@ -87,17 +86,14 @@ export function RastreadorCanais() {
       (ch.custom_url ?? ch.id).toLowerCase().includes(searchQuery.toLowerCase())
   )
 
-  // Extrair categorias personalizadas dos canais existentes
+  // Nichos já usados nos canais (para o select)
   const existingCategories = Array.from(new Set(
     channels
       .map(ch => ch.category)
-      .filter((cat): cat is string => cat != null && !SUGGESTED_CATEGORIES.includes(cat as any))
+      .filter((cat): cat is string => cat != null)
   ));
 
-  const allCategories = [
-    ...SUGGESTED_CATEGORIES,
-    ...existingCategories.sort()
-  ];
+  const allCategories = existingCategories.sort();
 
   const avgBaseline =
     channels.length > 0
@@ -117,7 +113,7 @@ export function RastreadorCanais() {
     setAddError(null)
     setAddLoading(true)
     try {
-      // Se não foi selecionada categoria manualmente, tentar categorizar automaticamente
+      // Se não foi selecionado nicho manualmente, tentar detectar automaticamente
       const category = addCategory.trim() || null;
       let autoCategory = null;
       
@@ -130,9 +126,9 @@ export function RastreadorCanais() {
       const finalCategory = category || autoCategory;
       
       await addChannel(channelId, finalCategory)
-      const categoryMsg = finalCategory && !category ? ` (categoria: ${finalCategory})` : '';
+      const categoryMsg = finalCategory && !category ? ` (nicho: ${finalCategory})` : '';
       toast.success(`Canal adicionado${categoryMsg}`, { 
-        description: `O canal foi adicionado ao rastreamento.${categoryMsg ? ' Categoria detectada automaticamente.' : ''}` 
+        description: `O canal foi adicionado ao rastreamento.${categoryMsg ? ' Nicho detectado automaticamente.' : ''}` 
       });
       setModalOpen(false)
       setAddInput('')
@@ -164,11 +160,11 @@ export function RastreadorCanais() {
     setUpdatingCategoryId(channelId)
     try {
       await updateChannel(channelId, { category: category || null })
-      toast.success('Categoria atualizada')
+      toast.success('Nicho atualizado')
       fetchChannels()
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao atualizar categoria'
-      toast.error('Erro ao atualizar categoria', { description: msg })
+      const msg = e instanceof Error ? e.message : 'Erro ao atualizar nicho'
+      toast.error('Erro ao atualizar nicho', { description: msg })
     } finally {
       setUpdatingCategoryId(null)
     }
@@ -226,7 +222,7 @@ export function RastreadorCanais() {
             <form onSubmit={handleAddChannel} className="mt-4 flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="add-category" className="text-xs font-medium text-foreground-subtle">
-                  Categoria / Nicho (opcional)
+                  Nicho do canal (opcional)
                 </label>
                 <select
                   id="add-category"
@@ -435,7 +431,7 @@ export function RastreadorCanais() {
                         onChange={(e) => handleCategoryChange(channel.id, e.target.value)}
                         disabled={updatingCategoryId === channel.id}
                         className="min-w-[120px] rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-                        title="Alterar categoria/nicho"
+                        title="Nicho do canal (usado para CPM e análises)"
                       >
                         <option value="">—</option>
                         {allCategories.map((cat) => (

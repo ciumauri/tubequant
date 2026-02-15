@@ -24,7 +24,7 @@ export default function RootLayout({
         {scriptContent ? <script dangerouslySetInnerHTML={{ __html: scriptContent }} /> : null}
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="system"
           enableSystem
           disableTransitionOnChange
         >

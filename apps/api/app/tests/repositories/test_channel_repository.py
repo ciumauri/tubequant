@@ -5,8 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
-from app.models.channel import Channel
-from app.models.channel_snapshot import ChannelMetricsSnapshot
+from app.models.channel import Channel, ChannelMetricsSnapshot
 from app.models.user import User
 
 

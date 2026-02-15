@@ -38,6 +38,8 @@ services:
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
+      - REDIS_URL=${REDIS_URL:-}
+      - ENABLE_REDIS=${ENABLE_REDIS:-false}
     ports:
       - "${API_PORT:-8001}:8000"
     depends_on:
@@ -45,18 +47,7 @@ services:
         condition: service_healthy
     volumes:
       - ./apps/api:/app
-    command: >
-      sh -c "
-      # Verificar se já está no head, se não, fazer upgrade
-      if ! alembic current | grep -q 'head'; then
-        # Se falhar por conflito, limpar e tentar novamente
-        alembic upgrade head 2>/dev/null || (
-          psql $DATABASE_URL -c 'DELETE FROM alembic_version WHERE version_num IN (SELECT version_num FROM alembic_version GROUP BY version_num HAVING COUNT(*) > 1) LIMIT 1;' 2>/dev/null || true &&
-          alembic upgrade head
-        )
-      fi &&
-      uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300
-      "
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
     healthcheck:
@@ -87,9 +78,10 @@ services:
       retries: 5
       start_period: 60s
 
-  # Workers: scraper (coleta vídeos + métricas) e analyzer (VPH + outliers).
+  # Workers: scraper (coleta vídeos + métricas), analyzer (VPH + outliers), 
+  # recommender (cálculo de scores de nichos) e content_planner (otimização de planos).
   # Usa a mesma imagem da API; monta o repo para acessar workers/ e apps/api.
-  # Requer DATABASE_URL e YOUTUBE_API_KEY no .env. Roda a cada 2h (scraper → analyzer).
+  # Requer DATABASE_URL e YOUTUBE_API_KEY no .env. Roda a cada 2h.
   workers:
     build:
       context: ./apps/api
@@ -112,8 +104,48 @@ services:
           PYTHONPATH=/workspace/apps/api python workers/scrapers/run.py || true
           echo '--- Analyzer ---'
           PYTHONPATH=/workspace/apps/api python workers/analyzer/run.py || true
+          echo '--- Recommender ---'
+          PYTHONPATH=/workspace/apps/api python workers/recommender/run.py || true
+          echo '--- Content Planner ---'
+          PYTHONPATH=/workspace/apps/api python workers/content_planner/run.py || true
           echo 'Próxima execução em 2h.'
           sleep 7200
+        done
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+
+  # Worker diário: executa scrapers agendados (ex: youtube_trending) 1x a cada X dias (configurável).
+  # Roda o loop todo dia; o scheduler só executa o scraping se passou run_interval_days desde last_run_at.
+  worker_daily_scheduler:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-worker-daily-scheduler
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=${REDIS_URL:-}
+      # Sem Redis no compose: usa lock Postgres para o scraper rodar. Se tiver Redis, defina ENABLE_REDIS=true e REDIS_URL.
+      - ENABLE_REDIS=${ENABLE_REDIS:-false}
+    volumes:
+      - .:/workspace
+    working_dir: /workspace
+    command: >
+      sh -c "
+        echo 'Daily scheduler: aguardando 60s...'
+        sleep 60
+        while true; do
+          echo '--- Daily scraper scheduler ---'
+          PYTHONPATH=/workspace/apps/api python workers/scrapers/daily_scheduler.py || true
+          echo 'Próxima execução em 24h.'
+          sleep 86400
         done
       "
     depends_on:

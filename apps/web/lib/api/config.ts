@@ -1,7 +1,9 @@
+const LOG_PREFIX = '[TubeQuant API]';
+
 /**
- * Configuração da API TubeQuant
+ * Configuração da API TubeQuant.
  * Base URL: no browser prioriza window.__TUBEQUANT_API_URL__ (injetado pelo layout em runtime na Vercel),
- * depois NEXT_PUBLIC_API_URL / NEXT_PUBLIC_SERVER_URL.
+ * depois NEXT_PUBLIC_API_URL / NEXT_PUBLIC_SERVER_URL. Em produção, rewrites /api/* encaminham ao backend.
  */
 
 declare global {
@@ -31,10 +33,9 @@ export function getApiBaseUrlFromEnv(
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return 'http://localhost:8001';
     }
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1') return '';
   }
-  if (env.NODE_ENV === 'development') {
-    return 'http://localhost:8001';
-  }
+  if (env.NODE_ENV === 'development') return 'http://localhost:8001';
   return '';
 }
 

@@ -45,10 +45,13 @@ def handle_google_callback(
 
         user = db.query(User).filter_by(email=email).first()
         if not user:
+            now = datetime.now(timezone.utc)
             user = User(
                 email=email,
                 password_hash=None,
                 role=UserRole.USER,
+                subscription_plan="starter",
+                trial_ends_at=now + timedelta(days=7),  # 7 dias grátis para Starter
             )
             db.add(user)
 
@@ -61,11 +64,17 @@ def handle_google_callback(
 
         token_data = {"sub": str(user.id), "email": user.email, "role": user.role.value}
         app_access_token = create_access_token(token_data)
-
+        trial_ends_at = getattr(user, "trial_ends_at", None)
         return {
             "success": True,
             "access_token": app_access_token,
-            "user": {"id": str(user.id), "email": user.email, "role": user.role.value},
+            "user": {
+                "id": str(user.id),
+                "email": user.email,
+                "role": user.role.value,
+                "subscription_plan": getattr(user, "subscription_plan", None) or "starter",
+                "trial_ends_at": trial_ends_at.isoformat() if trial_ends_at else None,
+            },
         }
     except HTTPException:
         raise
