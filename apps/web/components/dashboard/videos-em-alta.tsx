@@ -81,6 +81,11 @@ export function VideosEmAlta() {
   }, [nicheFromUrl])
 
   useEffect(() => {
+    // Limpar subnicho quando o nicho mudar
+    setSubniche('')
+  }, [niche])
+
+  useEffect(() => {
     getScrapedVideosFilters()
       .then(setFilters)
       .catch(() => setFilters({ countries: [], sources: [] }))
@@ -135,93 +140,112 @@ export function VideosEmAlta() {
   }
 
   const showFilters = (
-    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/30 p-3">
-      <span className="text-sm font-medium text-foreground">Filtros:</span>
-      <label className="flex items-center gap-2">
-        <Globe className="size-4 text-muted-foreground" />
-        <span className="text-sm text-muted-foreground">País</span>
-        <select
-          value={country}
-          onChange={(e) => setCountry(e.target.value)}
-          disabled={loading}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
-        >
-          <option value="">Todos</option>
-          {filters.countries.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-      </label>
-      <label className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Nicho</span>
-        <select
-          value={niche}
-          onChange={(e) => setNiche(e.target.value)}
-          disabled={loading}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
-        >
-          <option value="">Todos</option>
-          {niches.filter(n => !n.is_subniche).map((n) => (
-            <option key={n.source} value={n.source}>{n.source}</option>
-          ))}
-        </select>
-      </label>
-      <label className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Subnicho</span>
-        <select
-          value={subniche}
-          onChange={(e) => setSubniche(e.target.value)}
-          disabled={loading}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
-        >
-          <option value="">Todos</option>
-          {subniches.map((s) => (
-            <option key={s.source} value={s.source}>{s.source}</option>
-          ))}
-        </select>
-      </label>
-      <label className="flex items-center gap-2">
-        <Search className="size-4 text-muted-foreground" />
-        <input
-          type="text"
-          placeholder="Buscar no título ou canal"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && setAppliedSearch(searchInput.trim())}
-          disabled={loading}
-          className="w-44 rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
-        />
-        <button
-          type="button"
-          onClick={() => setAppliedSearch(searchInput.trim())}
-          disabled={loading}
-          className="rounded-md bg-brand px-2 py-1.5 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60"
-        >
-          Buscar
-        </button>
-      </label>
-      <label className="flex items-center gap-2">
-        <ArrowUpDown className="size-4 text-muted-foreground" />
-        <span className="text-sm text-muted-foreground">Ordenar</span>
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as 'recent' | 'title')}
-          disabled={loading}
-          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
-        >
-          <option value="recent">Mais recentes</option>
-          <option value="title">Título A–Z</option>
-        </select>
-      </label>
-      {hasActiveFilters && (
-        <button
-          type="button"
-          onClick={clearFilters}
-          className="text-sm text-muted-foreground underline hover:text-foreground"
-        >
-          Limpar filtros
-        </button>
-      )}
+    <div className="mb-6 rounded-lg border border-border bg-muted/30 p-4">
+      <span className="block text-sm font-medium text-foreground mb-4">Filtros:</span>
+      
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 items-end">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">País</span>
+          <select
+            value={country}
+            onChange={(e) => setCountry(e.target.value)}
+            disabled={loading}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+          >
+            <option value="">Todos</option>
+            {filters.countries.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+        
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">Nicho</span>
+          <select
+            value={niche}
+            onChange={(e) => setNiche(e.target.value)}
+            disabled={loading}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+          >
+            <option value="">Todos</option>
+            {niches.filter(n => !n.is_subniche).map((n) => (
+              <option key={n.source} value={n.source}>{n.source}</option>
+            ))}
+          </select>
+        </div>
+        
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">Subnicho</span>
+          <select
+            value={subniche}
+            onChange={(e) => setSubniche(e.target.value)}
+            disabled={loading || !niche}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+          >
+            <option value="">Todos</option>
+            {niche && subniches
+              .filter((s) => s.parent_niche === niche)
+              .map((s) => {
+                // Remove o prefixo do nicho pai, mostrando apenas o nome do subnicho
+                const displayName = s.source.replace(`${niche} > `, '')
+                return (
+                  <option key={s.source} value={s.source}>{displayName}</option>
+                )
+              })}
+          </select>
+        </div>
+        
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">Buscar</span>
+          <input
+            type="text"
+            placeholder="Título ou canal"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && setAppliedSearch(searchInput.trim())}
+            disabled={loading}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+          />
+        </div>
+        
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">&nbsp;</span>
+          <button
+            type="button"
+            onClick={() => setAppliedSearch(searchInput.trim())}
+            disabled={loading}
+            className="w-full rounded-md bg-brand px-2 py-1.5 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60"
+          >
+            Buscar
+          </button>
+        </div>
+        
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">Ordenar</span>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as 'recent' | 'title')}
+            disabled={loading}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+          >
+            <option value="recent">Recentes</option>
+            <option value="title">Título A-Z</option>
+          </select>
+        </div>
+        
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted-foreground">&nbsp;</span>
+          {hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-60"
+            >
+              Limpar filtros
+            </button>
+          ) : null}
+        </div>
+      </div>
     </div>
   )
 
