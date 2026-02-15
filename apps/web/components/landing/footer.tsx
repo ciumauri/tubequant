@@ -48,17 +48,17 @@ const socialLinks = [
 
 export function Footer() {
   return (
-    <footer className="bg-gray-900 text-white">
+    <footer className="bg-surface text-foreground">
       {/* Main Footer */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-8">
           {/* Brand & Description */}
           <div className="lg:col-span-2">
             <div className="flex items-center mb-4">
-              <div className="w-8 h-8 bg-linear-to-r from-blue-600 to-purple-600 rounded-lg mr-3"></div>
+              <div className="w-8 h-8 bg-primary rounded-lg mr-3"></div>
               <span className="text-xl font-bold">TubeQuant</span>
             </div>
-            <p className="text-gray-400 mb-6 max-w-sm">
+            <p className="text-muted-foreground mb-6 max-w-sm">
               Plataforma inteligente para análise de canais YouTube. 
               Transforme dados em crescimento real com nossas ferramentas avançadas.
             </p>
@@ -69,7 +69,7 @@ export function Footer() {
                 <a
                   key={index}
                   href={social.href}
-                  className="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-gray-700 transition-colors"
+                  className="w-10 h-10 bg-surface-raised rounded-lg flex items-center justify-center hover:bg-accent transition-colors"
                   aria-label={social.label}
                 >
                   <social.icon className="w-5 h-5" />
@@ -86,7 +86,7 @@ export function Footer() {
                 <li key={index}>
                   <a
                     href={link.href}
-                    className="text-gray-400 hover:text-white transition-colors flex items-center"
+                    className="text-muted-foreground hover:text-foreground transition-colors flex items-center"
                   >
                     <ChevronRight className="w-3 h-3 mr-1" />
                     {link.name}
@@ -104,7 +104,7 @@ export function Footer() {
                 <li key={index}>
                   <a
                     href={link.href}
-                    className="text-gray-400 hover:text-white transition-colors flex items-center"
+                    className="text-muted-foreground hover:text-foreground transition-colors flex items-center"
                   >
                     <ChevronRight className="w-3 h-3 mr-1" />
                     {link.name}
@@ -122,7 +122,7 @@ export function Footer() {
                 <li key={index}>
                   <a
                     href={link.href}
-                    className="text-gray-400 hover:text-white transition-colors flex items-center"
+                    className="text-muted-foreground hover:text-foreground transition-colors flex items-center"
                   >
                     <ChevronRight className="w-3 h-3 mr-1" />
                     {link.name}
@@ -140,7 +140,7 @@ export function Footer() {
                 <li key={index}>
                   <a
                     href={link.href}
-                    className="text-gray-400 hover:text-white transition-colors flex items-center"
+                    className="text-muted-foreground hover:text-foreground transition-colors flex items-center"
                   >
                     <ChevronRight className="w-3 h-3 mr-1" />
                     {link.name}
@@ -152,27 +152,27 @@ export function Footer() {
         </div>
 
         {/* Contact Info */}
-        <div className="border-t border-gray-800 mt-12 pt-8">
+        <div className="border-t border-border mt-12 pt-8">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="flex items-center">
-              <Mail className="w-5 h-5 text-blue-400 mr-3" />
+              <Mail className="w-5 h-5 text-primary mr-3" />
               <div>
-                <div className="text-sm text-gray-400">Email</div>
-                <div className="text-white">contato@tubequant.com</div>
+                <div className="text-sm text-muted-foreground">Email</div>
+                <div className="text-foreground">contato@tubequant.com</div>
               </div>
             </div>
             <div className="flex items-center">
-              <Phone className="w-5 h-5 text-blue-400 mr-3" />
+              <Phone className="w-5 h-5 text-primary mr-3" />
               <div>
-                <div className="text-sm text-gray-400">Telefone</div>
-                <div className="text-white">+55 11 9999-9999</div>
+                <div className="text-sm text-muted-foreground">Telefone</div>
+                <div className="text-foreground">+55 11 9999-9999</div>
               </div>
             </div>
             <div className="flex items-center">
-              <MapPin className="w-5 h-5 text-blue-400 mr-3" />
+              <MapPin className="w-5 h-5 text-primary mr-3" />
               <div>
-                <div className="text-sm text-gray-400">Endereço</div>
-                <div className="text-white">São Paulo, SP - Brasil</div>
+                <div className="text-sm text-muted-foreground">Endereço</div>
+                <div className="text-foreground">São Paulo, SP - Brasil</div>
               </div>
             </div>
           </div>
@@ -180,14 +180,14 @@ export function Footer() {
       </div>
 
       {/* Bottom Footer */}
-      <div className="border-t border-gray-800">
+      <div className="border-t border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col md:flex-row justify-between items-center">
-            <div className="text-gray-400 text-sm mb-4 md:mb-0">
+            <div className="text-muted-foreground text-sm mb-4 md:mb-0">
               © 2024 TubeQuant. Todos os direitos reservados.
             </div>
             <div className="flex items-center space-x-6 text-sm">
-              <span className="text-gray-400">
+              <span className="text-muted-foreground">
                 Feito com ❤️ no Brasil
               </span>
               <div className="flex items-center space-x-2">
@@ -196,7 +196,7 @@ export function Footer() {
                   alt="Brasil"
                   className="w-4 h-3"
                 />
-                <span className="text-gray-400">Orgulhosamente brasileiro</span>
+                <span className="text-muted-foreground">Orgulhosamente brasileiro</span>
               </div>
             </div>
           </div>

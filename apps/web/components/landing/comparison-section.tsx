@@ -84,17 +84,17 @@ const differentiators = [
 
 export function ComparisonSection() {
   return (
-    <section className="py-20 bg-white">
+    <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+          <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Por que escolher o
-            <span className="text-transparent bg-clip-text bg-linear-to-r from-blue-600 to-purple-600">
+            <span className="text-primary">
               {' '}TubeQuant?
             </span>
           </h2>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
             Compare nossos planos com a concorrência e veja a diferença
           </p>
         </div>
@@ -106,10 +106,10 @@ export function ComparisonSection() {
               <div className={`inline-flex p-3 rounded-full ${diff.color} bg-opacity-10 mb-4`}>
                 <diff.icon className={`w-6 h-6 ${diff.color}`} />
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              <h3 className="text-lg font-semibold text-foreground mb-2">
                 {diff.title}
               </h3>
-              <p className="text-gray-600">
+              <p className="text-muted-foreground">
                 {diff.description}
               </p>
             </div>
@@ -117,11 +117,11 @@ export function ComparisonSection() {
         </div>
 
         {/* Comparison Table */}
-        <div className="bg-gray-50 rounded-2xl p-8 overflow-x-auto">
+        <div className="bg-surface rounded-2xl p-8 overflow-x-auto">
           <div className="min-w-[800px]">
             {/* Plans Header */}
             <div className="grid grid-cols-4 gap-4 mb-6">
-              <div className="font-semibold text-gray-900">Recursos</div>
+              <div className="font-semibold text-foreground">Recursos</div>
               {plans.map((plan, index) => (
                 <div
                   key={index}
@@ -133,7 +133,7 @@ export function ComparisonSection() {
                     </div>
                   )}
                   <h3 className="font-bold text-lg">{plan.name}</h3>
-                  <p className="text-sm text-gray-600 mb-2">{plan.description}</p>
+                  <p className="text-sm text-muted-foreground mb-2">{plan.description}</p>
                   <div className="text-2xl font-bold">{plan.price}</div>
                 </div>
               ))}
@@ -141,8 +141,8 @@ export function ComparisonSection() {
 
             {/* Features */}
             {plans[0].features.map((feature, featureIndex) => (
-              <div key={featureIndex} className="grid grid-cols-4 gap-4 py-3 border-t border-gray-200">
-                <div className="text-gray-900">{feature.name}</div>
+              <div key={featureIndex} className="grid grid-cols-4 gap-4 py-3 border-t border-border">
+                <div className="text-foreground">{feature.name}</div>
                 {plans.map((plan, planIndex) => (
                   <div key={planIndex} className="text-center">
                     {plan.features[featureIndex].included ? (
@@ -156,7 +156,7 @@ export function ComparisonSection() {
             ))}
 
             {/* CTA Buttons */}
-            <div className="grid grid-cols-4 gap-4 mt-6 pt-6 border-t-2 border-gray-300">
+            <div className="grid grid-cols-4 gap-4 mt-6 pt-6 border-t-2 border-border">
               <div></div>
               {plans.map((plan, index) => (
                 <div key={index} className="text-center">
@@ -174,7 +174,7 @@ export function ComparisonSection() {
 
         {/* Bottom Note */}
         <div className="mt-12 text-center">
-          <p className="text-gray-600">
+          <p className="text-muted-foreground">
             🎯 <strong>30 dias de garantia</strong> - Não ficou satisfeito? Reembolso integral.
           </p>
         </div>

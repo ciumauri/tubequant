@@ -62,17 +62,17 @@ const stats = [
 
 export function TestimonialsSection() {
   return (
-    <section className="py-20 bg-white">
+    <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+          <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Criadores que estão
-            <span className="text-transparent bg-clip-text bg-linear-to-r from-blue-600 to-purple-600">
+            <span className="text-primary">
               {' '}transformando seus canais
             </span>
           </h2>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
             Junte-se a milhares de criadores que já alcançaram resultados extraordinários
           </p>
         </div>
@@ -81,10 +81,10 @@ export function TestimonialsSection() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-16">
           {stats.map((stat, index) => (
             <div key={index} className="text-center">
-              <div className="text-3xl sm:text-4xl font-bold text-gray-900 mb-1">
+              <div className="text-3xl sm:text-4xl font-bold text-foreground mb-1">
                 {stat.number}
               </div>
-              <div className="text-gray-600">{stat.label}</div>
+              <div className="text-muted-foreground">{stat.label}</div>
             </div>
           ))}
         </div>
@@ -94,13 +94,13 @@ export function TestimonialsSection() {
           {testimonials.map((testimonial, index) => (
             <div
               key={index}
-              className="bg-gray-50 rounded-xl p-6 border border-gray-200 hover:shadow-lg transition-shadow duration-300"
+              className="bg-card rounded-xl p-6 border border-border hover:shadow-lg transition-shadow duration-300"
             >
               {/* Quote Icon */}
-              <Quote className="w-8 h-8 text-blue-600 mb-4 opacity-20" />
+              <Quote className="w-8 h-8 text-primary mb-4 opacity-20" />
 
               {/* Content */}
-              <p className="text-gray-700 mb-6 leading-relaxed">
+              <p className="text-muted-foreground mb-6 leading-relaxed">
                 "{testimonial.content}"
               </p>
 
@@ -114,15 +114,15 @@ export function TestimonialsSection() {
               {/* Author */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center">
-                  <div className="w-10 h-10 bg-gradient-to-r from-blue-600 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold text-sm mr-3">
+                  <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center text-primary-foreground font-semibold text-sm mr-3">
                     {testimonial.avatar}
                   </div>
                   <div>
-                    <div className="font-semibold text-gray-900">{testimonial.name}</div>
-                    <div className="text-sm text-gray-600">{testimonial.role}</div>
+                    <div className="font-semibold text-foreground">{testimonial.name}</div>
+                    <div className="text-sm text-muted-foreground">{testimonial.role}</div>
                   </div>
                 </div>
-                <div className="text-green-600 font-semibold text-sm">
+                <div className="text-primary font-semibold text-sm">
                   {testimonial.growth}
                 </div>
               </div>
@@ -131,19 +131,19 @@ export function TestimonialsSection() {
         </div>
 
         {/* Social Proof */}
-        <div className="bg-linear-to-r from-blue-600 to-purple-600 rounded-2xl p-8 text-white text-center">
+        <div className="bg-primary rounded-2xl p-8 text-primary-foreground text-center">
           <h3 className="text-2xl font-bold mb-4">
             Pronto para transformar seu canal?
           </h3>
-          <p className="text-blue-100 mb-6 max-w-2xl mx-auto">
+          <p className="text-primary-foreground/80 mb-6 max-w-2xl mx-auto">
             Junte-se a milhares de criadores que estão crescendo exponencialmente 
             com dados e insights inteligentes
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <button className="bg-white text-blue-600 px-8 py-3 rounded-lg font-semibold hover:bg-gray-50 transition-colors">
+            <button className="bg-background text-primary px-8 py-3 rounded-lg font-semibold hover:bg-accent transition-colors">
               Começar Gratuitamente
             </button>
-            <button className="border-2 border-white text-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-blue-600 transition-colors">
+            <button className="border-2 border-primary-foreground text-primary-foreground px-8 py-3 rounded-lg font-semibold hover:bg-primary-foreground hover:text-primary transition-colors">
               Ver Casos de Sucesso
             </button>
           </div>

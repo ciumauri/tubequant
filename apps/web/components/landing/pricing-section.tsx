@@ -85,14 +85,14 @@ const faqs = [
 
 export function PricingSection() {
   return (
-    <section id="pricing" className="py-20 bg-gray-50">
+    <section id="pricing" className="py-20 bg-surface">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+          <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Planos que crescem com você
           </h2>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
             Escolha o plano perfeito para sua jornada no YouTube
           </p>
         </div>
@@ -102,13 +102,13 @@ export function PricingSection() {
           {pricingPlans.map((plan, index) => (
             <div
               key={index}
-              className={`relative bg-white rounded-2xl p-8 border-2 ${plan.color} ${
+              className={`relative bg-card rounded-2xl p-8 border-2 ${plan.color} ${
                 plan.popular ? 'shadow-xl' : 'shadow-lg'
               } hover:shadow-2xl transition-shadow duration-300`}
             >
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
-                  <div className="bg-blue-600 text-white px-4 py-1 rounded-full text-sm font-medium">
+                  <div className="bg-primary text-primary-foreground px-4 py-1 rounded-full text-sm font-medium">
                     MAIS POPULAR
                   </div>
                 </div>
@@ -116,11 +116,11 @@ export function PricingSection() {
 
               {/* Plan Header */}
               <div className="text-center mb-8">
-                <h3 className="text-2xl font-bold text-gray-900 mb-2">{plan.name}</h3>
-                <p className="text-gray-600 mb-4">{plan.description}</p>
+                <h3 className="text-2xl font-bold text-foreground mb-2">{plan.name}</h3>
+                <p className="text-muted-foreground mb-4">{plan.description}</p>
                 <div className="flex items-baseline justify-center">
-                  <span className="text-4xl font-bold text-gray-900">{plan.price}</span>
-                  <span className="text-gray-600 ml-1">{plan.period}</span>
+                  <span className="text-4xl font-bold text-foreground">{plan.price}</span>
+                  <span className="text-muted-foreground ml-1">{plan.period}</span>
                 </div>
               </div>
 
@@ -128,15 +128,15 @@ export function PricingSection() {
               <div className="space-y-3 mb-8">
                 {plan.features.map((feature, featureIndex) => (
                   <div key={featureIndex} className="flex items-start">
-                    <Check className="w-5 h-5 text-green-600 mr-3 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">{feature}</span>
+                    <Check className="w-5 h-5 text-green-600 mr-3 mt-0.5 shrink-0" />
+                    <span className="text-foreground">{feature}</span>
                   </div>
                 ))}
               </div>
 
               {/* CTA Button */}
               <button
-                className={`w-full py-3 px-6 rounded-lg text-white font-medium transition-colors ${plan.buttonColor}`}
+                className={`w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors ${plan.buttonColor}`}
               >
                 {plan.cta}
               </button>
@@ -145,17 +145,17 @@ export function PricingSection() {
         </div>
 
         {/* Trust Badges */}
-        <div className="bg-white rounded-2xl p-8 text-center mb-16">
+        <div className="bg-card rounded-2xl p-8 text-center mb-16">
           <div className="flex flex-wrap justify-center items-center gap-8">
-            <div className="flex items-center text-gray-600">
+            <div className="flex items-center text-muted-foreground">
               <Shield className="w-5 h-5 mr-2 text-green-600" />
               <span>30 dias de garantia</span>
             </div>
-            <div className="flex items-center text-gray-600">
+            <div className="flex items-center text-muted-foreground">
               <Zap className="w-5 h-5 mr-2 text-yellow-600" />
               <span>Cancelamento a qualquer momento</span>
             </div>
-            <div className="flex items-center text-gray-600">
+            <div className="flex items-center text-muted-foreground">
               <Star className="w-5 h-5 mr-2 text-blue-600" />
               <span>4.9/5 de avaliação</span>
             </div>
@@ -164,14 +164,14 @@ export function PricingSection() {
 
         {/* FAQ */}
         <div className="max-w-3xl mx-auto">
-          <h3 className="text-2xl font-bold text-center text-gray-900 mb-8">
+          <h3 className="text-2xl font-bold text-center text-foreground mb-8">
             Perguntas Frequentes
           </h3>
           <div className="space-y-4">
             {faqs.map((faq, index) => (
-              <div key={index} className="bg-white rounded-lg p-6 border border-gray-200">
-                <h4 className="font-semibold text-gray-900 mb-2">{faq.question}</h4>
-                <p className="text-gray-600">{faq.answer}</p>
+              <div key={index} className="bg-card rounded-lg p-6 border border-border">
+                <h4 className="font-semibold text-foreground mb-2">{faq.question}</h4>
+                <p className="text-muted-foreground">{faq.answer}</p>
               </div>
             ))}
           </div>
