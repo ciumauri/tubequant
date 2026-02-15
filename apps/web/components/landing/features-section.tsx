@@ -58,17 +58,17 @@ const features = [
 
 export function FeaturesSection() {
   return (
-    <section className="py-20 bg-gray-50">
+    <section className="py-20 bg-surface">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+          <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Tudo que você precisa para
-            <span className="text-transparent bg-clip-text bg-linear-to-r from-blue-600 to-purple-600">
+            <span className="text-primary">
               {' '}crescer seu canal
             </span>
           </h2>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
             Ferramentas profissionais desenvolvidas para criadores que levam seu conteúdo a sério
           </p>
         </div>
@@ -78,7 +78,7 @@ export function FeaturesSection() {
           {features.map((feature, index) => (
             <div
               key={index}
-              className="bg-white rounded-xl p-6 shadow-sm hover:shadow-lg transition-shadow duration-300 border border-gray-100"
+              className="bg-card rounded-xl p-6 shadow-sm hover:shadow-lg transition-shadow duration-300 border border-border"
             >
               {/* Icon */}
               <div className={`inline-flex p-3 rounded-lg ${feature.bgColor} mb-4`}>
@@ -86,10 +86,10 @@ export function FeaturesSection() {
               </div>
 
               {/* Content */}
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              <h3 className="text-lg font-semibold text-foreground mb-2">
                 {feature.title}
               </h3>
-              <p className="text-gray-600 leading-relaxed">
+              <p className="text-muted-foreground leading-relaxed">
                 {feature.description}
               </p>
             </div>
@@ -98,15 +98,15 @@ export function FeaturesSection() {
 
         {/* Bottom CTA */}
         <div className="mt-16 text-center">
-          <div className="bg-linear-to-r from-blue-600 to-purple-600 rounded-2xl p-8 text-white">
+          <div className="bg-primary rounded-2xl p-8 text-primary-foreground">
             <h3 className="text-2xl font-bold mb-4">
               Comece a transformar seu canal hoje
             </h3>
-            <p className="text-blue-100 mb-6 max-w-2xl mx-auto">
+            <p className="text-primary-foreground/80 mb-6 max-w-2xl mx-auto">
               Junte-se a milhares de criadores que já estão usando o TubeQuant 
               para potencializar seu crescimento no YouTube
             </p>
-            <button className="bg-white text-blue-600 px-8 py-3 rounded-lg font-semibold hover:bg-gray-50 transition-colors">
+            <button className="bg-background text-primary px-8 py-3 rounded-lg font-semibold hover:bg-accent transition-colors">
               Começar Gratuitamente
             </button>
           </div>

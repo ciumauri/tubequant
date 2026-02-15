@@ -1,6 +1,7 @@
 'use client'
 
 import { AnalyticsScript } from '@/components/landing/analytics-script'
+import { ThemeProvider } from '@/components/theme-provider'
 
 export default function LandingLayout({
   children,
@@ -8,9 +9,16 @@ export default function LandingLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="min-h-screen">
-      <AnalyticsScript />
-      {children}
-    </div>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="light"
+      enableSystem
+      disableTransitionOnChange
+    >
+      <div className="min-h-screen">
+        <AnalyticsScript />
+        {children}
+      </div>
+    </ThemeProvider>
   )
 }
