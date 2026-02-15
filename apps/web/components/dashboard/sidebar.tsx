@@ -221,7 +221,7 @@ function SidebarContent({
               
               {/* Items do grupo */}
               <div className={cn(
-                'space-y-1',
+                'space-y-0.5',
                 !collapsed && isExpanded && 'px-2'
               )}>
                 {group.items.map((item) => {
@@ -241,7 +241,7 @@ function SidebarContent({
                       data-active={isActive ? '' : undefined}
                       onClick={() => closeMobile()}
                       className={cn(
-                        'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 text-left',
+                        'group flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200 text-left',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                         'hover:translate-x-0.5',
                         isActive
