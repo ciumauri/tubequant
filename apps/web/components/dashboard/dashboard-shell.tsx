@@ -81,6 +81,7 @@ function PageContent() {
             </button>
           </div>
           <SummaryCards refreshTrigger={refreshTrigger} />
+          <OutlierTable refreshTrigger={refreshTrigger} />
         </div>
       )
     case 'starter-wizard':
