@@ -14,42 +14,43 @@ import {
   type SourceStatus,
   type DataSourceKey,
 } from '@/components/dashboard/hybrid-data-config'
+import {
+  getHybridConfig,
+  saveHybridConfig,
+  testDataSource,
+  getSourcesStatus,
+  type HybridConfig,
+  type SourcesStatus
+} from '@/lib/api/hybrid-config'
 
-const MOCK_CONFIG: DataSourceConfig = {
-  youtube_api: {
-    enabled: true,
-    api_key: 'mock_key_123',
-    quota_limit: 10000,
-  },
-  ytdlp: {
-    enabled: false,
-    use_proxy: false,
-  },
-  playwright: {
-    enabled: false,
-    use_proxy: false,
-  },
+// Usar os tipos locais para compatibilidade
+type LocalSourceStatus = {
+  youtube_api: { status: string; message?: string }
+  ytdlp: { status: string; message?: string }
+  playwright: { status: string; message?: string }
 }
 
 export function HybridDataConfigPage() {
-  const [config, setConfig] = useState<DataSourceConfig | null>(null)
+  const [config, setConfig] = useState<HybridConfig | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
-  const [sourceStatus, setSourceStatus] = useState<SourceStatus>({
-    youtube_api: { status: 'unknown' },
-    ytdlp: { status: 'unknown' },
-    playwright: { status: 'unknown' },
+  const [sourceStatus, setSourceStatus] = useState<LocalSourceStatus>({
+    youtube_api: { status: 'unknown', message: '' },
+    ytdlp: { status: 'unknown', message: '' },
+    playwright: { status: 'unknown', message: '' },
   })
 
   useEffect(() => {
     loadConfig()
+    loadStatus()
   }, [])
 
   const loadConfig = async () => {
     setLoading(true)
     try {
-      setConfig(MOCK_CONFIG)
+      const data = await getHybridConfig()
+      setConfig(data)
     } catch (error) {
       console.error('Error loading config:', error)
       toast.error('Erro ao carregar configuração')
@@ -58,11 +59,22 @@ export function HybridDataConfigPage() {
     }
   }
 
+  const loadStatus = async () => {
+    try {
+      const status = await getSourcesStatus()
+      setSourceStatus(status)
+    } catch (error) {
+      console.error('Error loading status:', error)
+    }
+  }
+
   const handleSave = async () => {
     if (!config) return
     setSaving(true)
     try {
+      await saveHybridConfig(config)
       toast.success('Configuração salva com sucesso!')
+      await loadStatus() // Recarregar status após salvar
     } catch (error) {
       console.error('Error saving config:', error)
       toast.error('Erro ao salvar configuração')
@@ -74,16 +86,17 @@ export function HybridDataConfigPage() {
   const handleTest = async (source: DataSourceKey) => {
     setTesting(source)
     try {
-      setSourceStatus((prev) => ({
+      const result = await testDataSource(source)
+      setSourceStatus(prev => ({
         ...prev,
-        [source]: { status: 'success', message: 'Teste bem-sucedido!' },
+        [source]: result
       }))
       toast.success(`${source} testado com sucesso!`)
     } catch (error) {
       console.error('Error testing source:', error)
-      setSourceStatus((prev) => ({
+      setSourceStatus(prev => ({
         ...prev,
-        [source]: { status: 'error', message: 'Erro ao testar fonte' },
+        [source]: { status: 'error', message: 'Erro ao testar fonte' }
       }))
       toast.error(`Erro ao testar ${source}`)
     } finally {

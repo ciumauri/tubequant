@@ -67,6 +67,14 @@ export const getApiBaseUrl = () =>
 
 export const API_BASE_URL = getApiBaseUrl();
 
+export const getAuthHeaders = () => {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token && { 'Authorization': `Bearer ${token}` })
+  };
+};
+
 export const API_ENDPOINTS = {
   auth: {
     login: '/api/auth/login',

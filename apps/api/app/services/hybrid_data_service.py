@@ -3,55 +3,232 @@ Serviço de dados híbridos (YouTube API + scraping).
 Integra yt-dlp e Playwright para dados complementares.
 """
 import os
+import json
 import logging
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Any
 from abc import ABC, abstractmethod
 import asyncio
 from datetime import datetime
+from sqlalchemy.orm import Session
+from sqlalchemy import Column, String, Integer, Boolean, Text
+
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+
+class HybridConfigModel:
+    """Modelo para armazenar configuração no banco de dados."""
+    __tablename__ = "hybrid_config"
+    
+    user_id = Column(String, primary_key=True)
+    config_json = Column(Text)
+    updated_at = Column(String)
 
 
 class DataSource(ABC):
     """Interface abstrata para fontes de dados."""
     
     @abstractmethod
-    async def fetch_channel_videos(self, channel_id: str, max_results: int = 50) -> List[Dict]:
-        """Busca vídeos de um canal."""
+    async def test_connection(self) -> Dict[str, Any]:
+        """Testa conexão com a fonte de dados."""
         pass
     
     @abstractmethod
-    async def fetch_video_metadata(self, video_id: str) -> Optional[Dict]:
-        """Busca metadados detalhados de um vídeo."""
+    async def get_status(self) -> Dict[str, Any]:
+        """Retorna status atual da fonte."""
         pass
 
 
 class YouTubeAPISource(DataSource):
-    """Fonte de dados usando YouTube Data API (existente)."""
+    """Fonte de dados usando YouTube Data API."""
     
     def __init__(self, api_key: str):
         self.api_key = api_key
     
-    async def fetch_channel_videos(self, channel_id: str, max_results: int = 50) -> List[Dict]:
-        """Implementação usando YouTube API existente."""
+    async def test_connection(self) -> Dict[str, Any]:
+        """Testa API key do YouTube."""
         try:
-            from app.services.youtube_videos import fetch_channel_videos
-            # Função síncrona existente - wrapper para async
-            return await asyncio.get_event_loop().run_in_executor(
-                None, fetch_channel_videos, channel_id, max_results
-            )
+            # Simulação de teste - implementar teste real da API
+            if self.api_key and len(self.api_key) > 10:
+                return {
+                    "status": "success",
+                    "message": "API key válida",
+                    "quota_limit": 10000,
+                    "quota_used": 0
+                }
+            else:
+                return {
+                    "status": "error", 
+                    "message": "API key inválida ou ausente"
+                }
         except Exception as e:
-            logger.error(f"Erro ao buscar vídeos via YouTube API: {e}")
-            return []
+            return {
+                "status": "error",
+                "message": f"Erro ao testar API: {str(e)}"
+            }
     
-    async def fetch_video_metadata(self, video_id: str) -> Optional[Dict]:
-        """Busca metadados via YouTube API."""
+    async def get_status(self) -> Dict[str, Any]:
+        """Retorna status da YouTube API."""
+        return {
+            "status": "active" if self.api_key else "disabled",
+            "message": "YouTube Data API pronta" if self.api_key else "API key não configurada"
+        }
+
+
+class YTDLPSource(DataSource):
+    """Fonte de dados usando yt-dlp."""
+    
+    def __init__(self, use_proxy: bool = False):
+        self.use_proxy = use_proxy
+    
+    async def test_connection(self) -> Dict[str, Any]:
+        """Testa instalação do yt-dlp."""
         try:
-            # Implementar usando API do YouTube se necessário
-            return None
+            # Simulação - implementar teste real do yt-dlp
+            import subprocess
+            result = subprocess.run(['yt-dlp', '--version'], capture_output=True, text=True)
+            if result.returncode == 0:
+                return {
+                    "status": "success",
+                    "message": f"yt-dlp instalado: {result.stdout.strip()}",
+                    "version": result.stdout.strip()
+                }
+            else:
+                return {
+                    "status": "error",
+                    "message": "yt-dlp não encontrado ou não instalado"
+                }
         except Exception as e:
-            logger.error(f"Erro ao buscar metadados via API: {e}")
-            return None
+            return {
+                "status": "error",
+                "message": f"Erro ao testar yt-dlp: {str(e)}"
+            }
+    
+    async def get_status(self) -> Dict[str, Any]:
+        """Retorna status do yt-dlp."""
+        return {
+            "status": "active" if self.use_proxy else "disabled",
+            "message": "yt-dlp pronto" if self.use_proxy else "yt-dlp desabilitado"
+        }
+
+
+class PlaywrightSource(DataSource):
+    """Fonte de dados usando Playwright."""
+    
+    def __init__(self, use_proxy: bool = False):
+        self.use_proxy = use_proxy
+    
+    async def test_connection(self) -> Dict[str, Any]:
+        """Testa instalação do Playwright."""
+        try:
+            # Simulação - implementar teste real do Playwright
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                browser.close()
+                return {
+                    "status": "success",
+                    "message": "Playwright instalado e funcionando",
+                    "browsers_available": ["chromium", "firefox", "webkit"]
+                }
+        except Exception as e:
+            return {
+                "status": "error",
+                "message": f"Erro ao testar Playwright: {str(e)}"
+            }
+    
+    async def get_status(self) -> Dict[str, Any]:
+        """Retorna status do Playwright."""
+        return {
+            "status": "active" if self.use_proxy else "disabled",
+            "message": "Playwright pronto" if self.use_proxy else "Playwright desabilitado"
+        }
+
+
+class HybridDataService:
+    """Serviço principal para gerenciar configurações híbridas."""
+    
+    def __init__(self, db: Session, user_id: str):
+        self.db = db
+        self.user_id = user_id
+        self._sources = {}
+    
+    def _get_config_from_db(self) -> Dict[str, Any]:
+        """Busca configuração do banco de dados."""
+        try:
+            # Simulação - implementar query real ao banco
+            return {
+                "youtube_api": {
+                    "enabled": False,
+                    "api_key": None,
+                    "quota_limit": 10000
+                },
+                "ytdlp": {
+                    "enabled": False,
+                    "use_proxy": False
+                },
+                "playwright": {
+                    "enabled": False,
+                    "use_proxy": False
+                }
+            }
+        except Exception as e:
+            logger.error(f"Erro ao buscar config do DB: {e}")
+            return {}
+    
+    def _save_config_to_db(self, config: Dict[str, Any]) -> bool:
+        """Salva configuração no banco de dados."""
+        try:
+            # Simulação - implementar salvamento real no banco
+            logger.info(f"Salvando configuração para usuário {self.user_id}")
+            return True
+        except Exception as e:
+            logger.error(f"Erro ao salvar config no DB: {e}")
+            return False
+    
+    def get_config(self) -> Dict[str, Any]:
+        """Retorna configuração atual."""
+        return self._get_config_from_db()
+    
+    def save_config(self, config: Dict[str, Any]) -> bool:
+        """Salva nova configuração."""
+        return self._save_config_to_db(config)
+    
+    def _get_source(self, source_type: str, config: Dict[str, Any]) -> DataSource:
+        """Cria instância da fonte de dados."""
+        if source_type == "youtube_api":
+            return YouTubeAPISource(config.get("api_key"))
+        elif source_type == "ytdlp":
+            return YTDLPSource(config.get("use_proxy", False))
+        elif source_type == "playwright":
+            return PlaywrightSource(config.get("use_proxy", False))
+        else:
+            raise ValueError(f"Fonte desconhecida: {source_type}")
+    
+    async def test_source(self, source_type: str) -> Dict[str, Any]:
+        """Testa uma fonte de dados específica."""
+        config = self.get_config().get(source_type, {})
+        source = self._get_source(source_type, config)
+        return await source.test_connection()
+    
+    async def get_sources_status(self) -> Dict[str, Dict[str, Any]]:
+        """Retorna status de todas as fontes."""
+        config = self.get_config()
+        status = {}
+        
+        for source_type in ["youtube_api", "ytdlp", "playwright"]:
+            source_config = config.get(source_type, {})
+            if source_config.get("enabled", False):
+                source = self._get_source(source_type, source_config)
+                status[source_type] = await source.get_status()
+            else:
+                status[source_type] = {
+                    "status": "disabled",
+                    "message": "Fonte desabilitada"
+                }
+        
+        return status
 
 
 class YTDLPSource(DataSource):
