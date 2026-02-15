@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Flame, Globe, Search, ArrowUpDown } from 'lucide-react'
-import { getScrapedVideos, getScrapedVideosFilters, type ScrapedVideoItem } from '@/lib/api/dashboard'
+import { getScrapedVideos, getScrapedVideosFilters, getScrapedNiches, getScrapedSubniches, type ScrapedVideoItem } from '@/lib/api/dashboard'
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
@@ -65,10 +65,13 @@ export function VideosEmAlta() {
 
   const [videos, setVideos] = useState<ScrapedVideoItem[]>([])
   const [filters, setFilters] = useState<{ countries: string[]; sources: string[] }>({ countries: [], sources: [] })
+  const [niches, setNiches] = useState<{ source: string; is_subniche: boolean }[]>([])
+  const [subniches, setSubniches] = useState<{ source: string; parent_niche: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState<string>('')
-  const [niche, setNiche] = useState<string>(nicheFromUrl)
+  const [niche, setNiche] = useState<string>('')
+  const [subniche, setSubniche] = useState<string>('')
   const [searchInput, setSearchInput] = useState<string>('')
   const [appliedSearch, setAppliedSearch] = useState<string>('')
   const [sort, setSort] = useState<'recent' | 'title'>('recent')
@@ -81,6 +84,20 @@ export function VideosEmAlta() {
     getScrapedVideosFilters()
       .then(setFilters)
       .catch(() => setFilters({ countries: [], sources: [] }))
+    
+    // Carregar nichos e subnichos separadamente
+    Promise.all([
+      getScrapedNiches(),
+      getScrapedSubniches()
+    ])
+      .then(([nichesData, subnichesData]) => {
+        setNiches(nichesData)
+        setSubniches(subnichesData)
+      })
+      .catch(() => {
+        setNiches([])
+        setSubniches([])
+      })
   }, [])
 
   useEffect(() => {
@@ -88,13 +105,14 @@ export function VideosEmAlta() {
     getScrapedVideos(LIMIT, {
       country: country || undefined,
       niche: niche || undefined,
+      subniche: subniche || undefined,
       search: appliedSearch || undefined,
       sort,
     })
       .then(setVideos)
       .catch((e) => setError(e instanceof Error ? e.message : 'Erro'))
       .finally(() => setLoading(false))
-  }, [country, niche, appliedSearch, sort])
+  }, [country, niche, subniche, appliedSearch, sort])
 
   const uniqueVideos = useMemo(() => {
     const seen = new Set<string>()
@@ -105,11 +123,12 @@ export function VideosEmAlta() {
     })
   }, [videos])
 
-  const hasActiveFilters = !!(country || niche || appliedSearch || sort !== 'recent')
+  const hasActiveFilters = !!(country || niche || subniche || appliedSearch || sort !== 'recent')
 
   const clearFilters = () => {
     setCountry('')
     setNiche('')
+    setSubniche('')
     setSearchInput('')
     setAppliedSearch('')
     setSort('recent')
@@ -134,7 +153,7 @@ export function VideosEmAlta() {
         </select>
       </label>
       <label className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Nicho / subnicho</span>
+        <span className="text-sm text-muted-foreground">Nicho</span>
         <select
           value={niche}
           onChange={(e) => setNiche(e.target.value)}
@@ -142,8 +161,22 @@ export function VideosEmAlta() {
           className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
         >
           <option value="">Todos</option>
-          {filters.sources.map((s) => (
-            <option key={s} value={s}>{s}</option>
+          {niches.filter(n => !n.is_subniche).map((n) => (
+            <option key={n.source} value={n.source}>{n.source}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <span className="text-sm text-muted-foreground">Subnicho</span>
+        <select
+          value={subniche}
+          onChange={(e) => setSubniche(e.target.value)}
+          disabled={loading}
+          className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+        >
+          <option value="">Todos</option>
+          {subniches.map((s) => (
+            <option key={s.source} value={s.source}>{s.source}</option>
           ))}
         </select>
       </label>
