@@ -54,7 +54,7 @@ export function DashboardHeader() {
             onClick={() => setProfileOpen(!profileOpen)}
             aria-label="Menu do perfil"
             aria-expanded={profileOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <User className="size-4" />
           </button>

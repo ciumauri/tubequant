@@ -28,7 +28,7 @@ export function NotificationBell() {
       <button
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          'relative rounded-lg p-2 transition-colors hover:bg-accent',
+          'relative flex h-9 w-9 items-center justify-center rounded-lg bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           unreadCount > 0 && 'text-brand'
         )}
         aria-label={`${unreadCount} notificações não lidas`}
