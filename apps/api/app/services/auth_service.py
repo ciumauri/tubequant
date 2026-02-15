@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -30,10 +30,13 @@ class AuthService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Email já cadastrado",
             )
+        now = datetime.now(timezone.utc)
         user = User(
             email=user_data.email,
             password_hash=get_password_hash(user_data.password),
             role=UserRole.USER,
+            subscription_plan="starter",
+            trial_ends_at=now + timedelta(days=7),  # 7 dias grátis para Starter
         )
         return self.repository.create(user)
 
@@ -58,6 +61,8 @@ class AuthService:
                 "id": str(user.id),
                 "email": user.email,
                 "role": user.role.value,
+                "subscription_plan": getattr(user, "subscription_plan", "starter") or "starter",
+                "trial_ends_at": user.trial_ends_at.isoformat() if getattr(user, "trial_ends_at", None) else None,
             },
         }
 
@@ -95,6 +100,8 @@ class AuthService:
                 "id": str(user.id),
                 "email": user.email,
                 "role": user.role.value,
+                "subscription_plan": getattr(user, "subscription_plan", None) or "starter",
+                "trial_ends_at": user.trial_ends_at.isoformat() if getattr(user, "trial_ends_at", None) else None,
                 "created_at": user.created_at.isoformat() if user.created_at else None,
             },
             "channels": [

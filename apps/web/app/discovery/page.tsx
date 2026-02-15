@@ -9,7 +9,7 @@ import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 
 export default function DiscoveryPage() {
   const [minSubscribers, setMinSubscribers] = useState(10000)
-  
+
   const {
     state: {
       searchQuery,
@@ -53,7 +53,7 @@ export default function DiscoveryPage() {
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return
-    
+
     // Verificar se já temos resultados em cache
     if (isCached(searchQuery, { min_subscribers: minSubscribers })) {
       console.log('Usando resultados em cache para:', searchQuery);
@@ -63,7 +63,7 @@ export default function DiscoveryPage() {
       setUsingCache(true);
       return;
     }
-    
+
     setLoading(true)
     setError(null)
     setUsingCache(false)
@@ -72,7 +72,7 @@ export default function DiscoveryPage() {
         q: searchQuery,
         min_subscribers: minSubscribers
       })
-      
+
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
         setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
@@ -111,34 +111,34 @@ export default function DiscoveryPage() {
           }
         }
       }
-      
+
       const analysis = await analyzeChannel(channel.channel_id);
       const channelData = analysis.channel;
       let message = `Análise de "${channelData.title}":\n\n`;
       message += `📊 Inscritos: ${channelData.sub_count?.toLocaleString('pt-BR')}\n`;
       message += `👁️ Views totais: ${channelData.view_count?.toLocaleString('pt-BR')}\n`;
       message += `🎥 Vídeos: ${channelData.video_count?.toLocaleString('pt-BR')}\n`;
-      
+
       if (channelData.views_gained_7d !== null) {
         message += `📈 Views (7 dias): +${channelData.views_gained_7d.toLocaleString('pt-BR')}\n`;
       }
       if (channelData.subscribers_gained_7d !== null) {
         message += `👥 Inscritos (7 dias): +${channelData.subscribers_gained_7d.toLocaleString('pt-BR')}\n`;
       }
-      
+
       if (channelData.estimated_earnings_min_usd && channelData.estimated_earnings_max_usd) {
         message += `💰 Estimativa de ganhos: $${channelData.estimated_earnings_min_usd.toFixed(0)}-$${channelData.estimated_earnings_max_usd.toFixed(0)}/mês\n`;
       }
-      
+
       if (analysis.message) {
         message += `\nℹ️ ${analysis.message}`;
       }
-      
+
       toast.success(message, { duration: 5000 });
     } catch (error) {
       console.error('Erro na análise:', error);
       const errorMessage = (error as Error).message;
-      
+
       if (errorMessage.includes('não encontrado')) {
         toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
       } else if (errorMessage.includes('Faça login')) {
@@ -163,17 +163,17 @@ export default function DiscoveryPage() {
       const autoCategory = autoCategorizeChannel(channel.title, channel.description);
       await addChannel(channel.channel_id, autoCategory);
       addTrackedChannel(channel.channel_id);
-      
+
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
-        description: autoCategory 
-          ? `Categoria detectada automaticamente: ${autoCategory}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado`
+        description: autoCategory
+          ? `Nicho detectado automaticamente: ${autoCategory}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado`
           : 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado',
         duration: 4000
       });
     } catch (error) {
       console.error('Erro ao adicionar canal:', error);
       const errorMessage = (error as Error).message;
-      
+
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         addTrackedChannel(channel.channel_id);
         toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
@@ -294,7 +294,7 @@ export default function DiscoveryPage() {
                       <button
                         onClick={() => handleAddToTracking(channel)}
                         disabled={
-                          trackingLoading === channel.channel_id || 
+                          trackingLoading === channel.channel_id ||
                           analysisLoading === channel.channel_id ||
                           isChannelTracked(channel.channel_id)
                         }

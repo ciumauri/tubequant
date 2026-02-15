@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { NotificationBell } from './notification-bell'
+import { ThemeToggle } from '@/components/theme-toggle'
 
 const niches = [
   'Tecnologia',
@@ -55,6 +56,8 @@ export function DashboardHeader() {
       </div>
 
       <div data-slot="header-right" className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <ThemeToggle />
+        
         <div data-slot="niche-selector" className="relative">
           <button
             type="button"

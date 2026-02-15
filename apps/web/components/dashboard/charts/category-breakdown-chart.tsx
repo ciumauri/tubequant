@@ -28,7 +28,7 @@ const COLORS = [
 
 export function CategoryBreakdownChart({
   data,
-  title = 'Performance por Categoria',
+  title = 'Performance por Nicho',
 }: CategoryBreakdownChartProps) {
   // Ordena por VPH médio decrescente
   const sortedData = [...data].sort((a, b) => b.avg_vph - a.avg_vph).slice(0, 10);

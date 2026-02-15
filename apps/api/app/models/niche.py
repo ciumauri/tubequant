@@ -9,13 +9,13 @@ from app.core.db_compat import CompatUUID
 
 
 class Niche(Base):
-    """Nichos de conteúdo para o Starter AI."""
+    """Nichos de conteúdo para o Starter AI (segmentos do sistema). Não confundir com categoria YouTube."""
 
     __tablename__ = "niches"
 
     id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     name = Column(String(255), nullable=False, unique=True)
-    category = Column(String(100), nullable=True)
+    category = Column(String(100), nullable=True)  # Agrupamento interno (ex: "Tecnologia"). Não é youtube_category_id.
     description = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

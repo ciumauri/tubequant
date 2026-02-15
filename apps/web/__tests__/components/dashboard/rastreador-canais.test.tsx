@@ -111,8 +111,8 @@ describe('RastreadorCanais', () => {
   })
 
   it('shows loading state initially', () => {
-    mockListChannels.mockImplementation(() => new Promise(() => {}))
-    
+    mockListChannels.mockImplementation(() => new Promise(() => { }))
+
     render(<RastreadorCanais />)
 
     expect(screen.getByText('Carregando canais...')).toBeInTheDocument()
@@ -317,18 +317,18 @@ describe('RastreadorCanais', () => {
     })
 
     // Find category select for first channel and verify it exists
-    const categorySelects = screen.getAllByTitle('Alterar categoria/nicho')
+    const categorySelects = screen.getAllByTitle('Nicho do canal (usado para CPM e análises)')
     expect(categorySelects[0]).toBeInTheDocument()
-    
+
     // Simulate change event
     fireEvent.change(categorySelects[0], { target: { value: 'Jogos' } })
-    
+
     // Just verify the component doesn't crash on interaction
     expect(document.body).toBeInTheDocument()
   })
 
   it('handles error when updating channel category', async () => {
-    const errorMessage = 'Erro ao atualizar categoria'
+    const errorMessage = 'Erro ao atualizar nicho'
     mockUpdateChannel.mockRejectedValue(new Error(errorMessage))
 
     render(<RastreadorCanais />)
@@ -337,11 +337,11 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const categorySelect = screen.getAllByTitle('Alterar categoria/nicho')[0]
+    const categorySelect = screen.getAllByTitle('Nicho do canal (usado para CPM e análises)')[0]
     fireEvent.change(categorySelect, { target: { value: 'Jogos' } })
 
     await waitFor(() => {
-      expect(mockToast.error).toHaveBeenCalledWith('Erro ao atualizar categoria', {
+      expect(mockToast.error).toHaveBeenCalledWith('Erro ao atualizar nicho', {
         description: errorMessage,
       })
     })
@@ -355,7 +355,7 @@ describe('RastreadorCanais', () => {
     await waitFor(() => {
       expect(screen.getByText('Nenhum canal rastreado. Adicione um canal para começar.')).toBeInTheDocument()
     })
-    
+
     // Check that at least one "Adicionar Canal" button exists
     const addButtons = screen.getAllByText('Adicionar Canal')
     expect(addButtons.length).toBeGreaterThan(0)
@@ -391,7 +391,7 @@ describe('RastreadorCanais', () => {
   })
 
   it('does not close modal when loading and Escape is pressed', async () => {
-    mockAddChannel.mockImplementation(() => new Promise(() => {}))
+    mockAddChannel.mockImplementation(() => new Promise(() => { }))
 
     render(<RastreadorCanais />)
 
@@ -452,7 +452,7 @@ describe('RastreadorCanais', () => {
   })
 
   it('displays loading spinner when updating category', async () => {
-    mockUpdateChannel.mockImplementation(() => new Promise(() => {}))
+    mockUpdateChannel.mockImplementation(() => new Promise(() => { }))
 
     render(<RastreadorCanais />)
 
@@ -460,7 +460,7 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const categorySelect = screen.getAllByTitle('Alterar categoria/nicho')[0]
+    const categorySelect = screen.getAllByTitle('Nicho do canal (usado para CPM e análises)')[0]
     fireEvent.change(categorySelect, { target: { value: 'Jogos' } })
 
     // Check that category select is disabled during loading
@@ -468,7 +468,7 @@ describe('RastreadorCanais', () => {
   })
 
   it('displays loading spinner when refreshing channel', async () => {
-    mockRefreshChannel.mockImplementation(() => new Promise(() => {}))
+    mockRefreshChannel.mockImplementation(() => new Promise(() => { }))
 
     render(<RastreadorCanais />)
 
@@ -484,7 +484,7 @@ describe('RastreadorCanais', () => {
   })
 
   it('displays loading spinner when removing channel', async () => {
-    mockRemoveChannel.mockImplementation(() => new Promise(() => {}))
+    mockRemoveChannel.mockImplementation(() => new Promise(() => { }))
     window.confirm = jest.fn(() => true)
 
     render(<RastreadorCanais />)
@@ -521,7 +521,7 @@ describe('RastreadorCanais', () => {
     await waitFor(() => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
-    
+
     // Check that the component renders without crashing
     expect(document.body).toBeInTheDocument()
   })
