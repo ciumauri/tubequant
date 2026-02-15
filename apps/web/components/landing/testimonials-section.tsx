@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { Star, Quote } from 'lucide-react'
 
 const testimonials = [
@@ -130,8 +131,8 @@ export function TestimonialsSection() {
           ))}
         </div>
 
-        {/* Social Proof */}
-        <div className="bg-primary rounded-2xl p-8 text-primary-foreground text-center">
+        {/* Social Proof - tema dark: fundo primary, botões em contraste fixo (não somem no hover) */}
+        <div className="bg-primary rounded-2xl p-8 text-primary-foreground text-center dark:bg-primary dark:text-primary-foreground">
           <h3 className="text-2xl font-bold mb-4">
             Pronto para transformar seu canal?
           </h3>
@@ -140,10 +141,16 @@ export function TestimonialsSection() {
             com dados e insights inteligentes
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <button className="bg-background text-primary px-8 py-3 rounded-lg font-semibold hover:bg-accent transition-colors">
-              Começar Gratuitamente
-            </button>
-            <button className="border-2 border-primary-foreground text-primary-foreground px-8 py-3 rounded-lg font-semibold hover:bg-primary-foreground hover:text-primary transition-colors">
+            <Link
+              href="/dashboard/starter-wizard"
+              className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
+            >
+              Testar 7 dias grátis
+            </Link>
+            <button
+              type="button"
+              className="border-2 border-white text-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-primary transition-colors dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-primary"
+            >
               Ver Casos de Sucesso
             </button>
           </div>

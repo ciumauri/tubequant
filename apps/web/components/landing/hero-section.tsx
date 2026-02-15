@@ -47,7 +47,7 @@ export function HeroSection() {
               className="inline-flex items-center justify-center px-8 py-4 bg-primary text-primary-foreground font-semibold rounded-lg shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200"
             >
               <Play className="w-5 h-5 mr-2" />
-              Começar Gratuitamente
+              Testar 7 dias grátis
             </Link>
             <Link 
               href="#pricing"

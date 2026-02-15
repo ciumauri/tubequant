@@ -1,43 +1,46 @@
 'use client'
 
+import Link from 'next/link'
 import { Check, X, Star, TrendingUp } from 'lucide-react'
 
+/** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
 const plans = [
   {
     name: 'TubeQuant Starter',
-    description: 'Perfeito para iniciantes',
-    price: 'Grátis',
+    description: 'Iniciantes: nichos, planos de conteúdo, vídeos em alta',
+    price: 'R$ 47/mês',
+    priceNote: '7 dias grátis',
     color: 'border-primary bg-primary/5',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     features: [
-      { name: 'Análise básica de canal', included: true },
-      { name: 'Estimativa de ganhos simples', included: true },
-      { name: 'Monitoramento de 1 canal', included: true },
-      { name: 'Relatórios mensais', included: true },
-      { name: 'Suporte por email', included: true },
-      { name: 'Análise de concorrentes', included: false },
-      { name: 'Projeções avançadas', included: false },
-      { name: 'API access', included: false },
-      { name: 'Dados históricos ilimitados', included: false },
+      { name: 'Starter Wizard e nichos recomendados', included: true },
+      { name: 'Planos de conteúdo 7/14/30 dias', included: true },
+      { name: 'Vídeos em alta por país/nicho', included: true },
+      { name: 'Rastreador de canais e explorar nichos', included: true },
+      { name: 'Estimativa básica de ganhos', included: true },
+      { name: 'Comparação de canais', included: false },
+      { name: 'Projeções de crescimento', included: false },
+      { name: 'Estimativa avançada (CPM nicho/país)', included: false },
+      { name: 'Hybrid Data Config e API', included: false },
     ]
   },
   {
     name: 'TubeQuant Pro',
-    description: 'Para criadores profissionais',
+    description: 'Avançado: CPM granular, comparação, projeções',
     price: 'R$ 97/mês',
     color: 'border-primary bg-primary/5',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     popular: true,
     features: [
-      { name: 'Análise básica de canal', included: true },
-      { name: 'Estimativa de ganhos precisa', included: true },
-      { name: 'Monitoramento ilimitado', included: true },
-      { name: 'Relatórios em tempo real', included: true },
-      { name: 'Suporte prioritário 24/7', included: true },
-      { name: 'Análise de concorrentes', included: true },
-      { name: 'Projeções com IA', included: true },
-      { name: 'API access completo', included: true },
-      { name: 'Dados históricos ilimitados', included: true },
+      { name: 'Starter Wizard e nichos recomendados', included: true },
+      { name: 'Planos de conteúdo 7/14/30 dias', included: true },
+      { name: 'Vídeos em alta por país/nicho', included: true },
+      { name: 'Rastreador de canais e explorar nichos', included: true },
+      { name: 'Estimativa básica de ganhos', included: true },
+      { name: 'Comparação de canais', included: true },
+      { name: 'Projeções de crescimento', included: true },
+      { name: 'Estimativa avançada (CPM nicho/país)', included: true },
+      { name: 'Hybrid Data Config e API', included: true },
     ]
   },
   {
@@ -48,15 +51,15 @@ const plans = [
     buttonColor: 'bg-muted text-muted-foreground cursor-not-allowed',
     disabled: true,
     features: [
-      { name: 'Análise básica de canal', included: true },
-      { name: 'Estimativa de ganhos imprecisa', included: true },
-      { name: 'Monitoramento limitado', included: false },
-      { name: 'Relatórios básicos', included: false },
-      { name: 'Suporte lento', included: false },
-      { name: 'Análise de concorrentes', included: false },
-      { name: 'Sem projeções', included: false },
-      { name: 'API limitada', included: false },
-      { name: 'Dados históricos limitados', included: false },
+      { name: 'Starter Wizard e nichos recomendados', included: false },
+      { name: 'Planos de conteúdo 7/14/30 dias', included: false },
+      { name: 'Vídeos em alta por país/nicho', included: false },
+      { name: 'Rastreador de canais e explorar nichos', included: false },
+      { name: 'Estimativa básica de ganhos', included: true },
+      { name: 'Comparação de canais', included: false },
+      { name: 'Projeções de crescimento', included: false },
+      { name: 'Estimativa avançada (CPM nicho/país)', included: false },
+      { name: 'Hybrid Data Config e API', included: false },
     ]
   }
 ]
@@ -135,6 +138,9 @@ export function ComparisonSection() {
                   <h3 className="font-bold text-lg">{plan.name}</h3>
                   <p className="text-sm text-muted-foreground mb-2">{plan.description}</p>
                   <div className="text-2xl font-bold">{plan.price}</div>
+                  {'priceNote' in plan && plan.priceNote && (
+                    <div className="text-xs text-primary font-medium mt-1">{plan.priceNote}</div>
+                  )}
                 </div>
               ))}
             </div>
@@ -155,17 +161,26 @@ export function ComparisonSection() {
               </div>
             ))}
 
-            {/* CTA Buttons */}
+            {/* CTA Buttons - levam ao Starter Wizard (exceto Concorrentes) */}
             <div className="grid grid-cols-4 gap-4 mt-6 pt-6 border-t-2 border-border">
               <div></div>
               {plans.map((plan, index) => (
                 <div key={index} className="text-center">
-                  <button
-                    className={`w-full px-4 py-2 rounded-lg text-white font-medium transition-colors ${plan.buttonColor}`}
-                    disabled={plan.disabled}
-                  >
-                    {plan.disabled ? 'Não Disponível' : 'Começar Agora'}
-                  </button>
+                  {plan.disabled ? (
+                    <button
+                      className={`w-full px-4 py-2 rounded-lg text-white font-medium transition-colors ${plan.buttonColor}`}
+                      disabled
+                    >
+                      Não Disponível
+                    </button>
+                  ) : (
+                    <Link
+                      href="/dashboard/starter-wizard"
+                      className={`block w-full px-4 py-2 rounded-lg text-white font-medium transition-colors text-center ${plan.buttonColor}`}
+                    >
+                      Começar Agora
+                    </Link>
+                  )}
                 </div>
               ))}
             </div>

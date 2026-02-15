@@ -45,21 +45,14 @@ class ScrapedYouTubeRepository:
         self,
         limit: int = 80,
         niche: str | None = None,
-        subniche: str | None = None,
         country: str | None = None,
         search: str | None = None,
         sort: str = "recent",
     ) -> list[ScrapedYouTubeVideo]:
-        """Lista vídeos raspados. Filtros: niche, subniche, country, search (título/canal). sort: recent | title."""
+        """Lista vídeos raspados. Filtros: niche, country, search (título/canal). sort: recent | title."""
         stmt = select(ScrapedYouTubeVideo)
-        
-        # Se subniche for especificado, usa ele (mais específico)
-        if subniche and subniche.strip():
-            stmt = stmt.where(ScrapedYouTubeVideo.source == subniche.strip())
-        # Senão, se niche for especificado, usa ele
-        elif niche and niche.strip():
+        if niche and niche.strip():
             stmt = stmt.where(ScrapedYouTubeVideo.source == niche.strip())
-            
         if country and country.strip():
             stmt = stmt.where(ScrapedYouTubeVideo.country == country.strip().upper()[:2])
         if search and search.strip():

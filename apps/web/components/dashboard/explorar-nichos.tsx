@@ -18,9 +18,6 @@ import { cn } from '@/lib/utils'
 import { Sparkline } from './sparkline'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
-import { API_BASE_URL } from '@/lib/api/config'
-import { getStoredToken } from '@/lib/api/auth'
-import { getScrapedNiches, type ScrapedNicheItem } from '@/lib/api/dashboard'
 
 interface NicheItem {
   id: string
@@ -38,40 +35,18 @@ interface NicheItem {
 
 // Função para buscar nichos do backend
 async function getNichesExplore() {
-  const token = getStoredToken()
-  const headers: HeadersInit = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  
-  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
+  const response = await fetch('/api/niches/explore', {
     method: 'GET',
-    headers,
+    headers: {
+      'Content-Type': 'application/json',
+    },
   })
   
   if (!response.ok) {
     throw new Error('Erro ao buscar nichos')
   }
   
-  const scrapedNiches = await response.json()
-  
-  // Transformar dados do scraper para o formato esperado pelo frontend
-  return {
-    niches: scrapedNiches.map((niche: ScrapedNicheItem) => ({
-      id: niche.source.toLowerCase().replace(" ", "-"),
-      name: niche.source,
-      category: niche.source,
-      avg_vph: 0, // Scraper não tem VPH
-      total_channels: 0, // Scraper não tem total de canais
-      total_videos: niche.video_count.toString(),
-      growth: 0, // Scraper não tem crescimento
-      saturation: 'low' as const, // Scraper não tem saturação
-      trend: [0, 0, 0, 0, 0, 0, 0], // Scraper não tem trend
-      trend_color_var: 'info' as const,
-      hot: false, // Scraper não tem hot
-    })),
-    total_hot: 0,
-    total_monitored: scrapedNiches.length,
-    max_growth: 0
-  }
+  return response.json()
 }
 
 const TREND_COLOR_MAP: Record<string, string> = {

@@ -36,6 +36,8 @@ class UserResponse(BaseModel):
     id: str
     email: str
     role: str
+    subscription_plan: str = "starter"
+    trial_ends_at: str | None = None  # ISO datetime; null se não estiver em trial
 
     class Config:
         from_attributes = True

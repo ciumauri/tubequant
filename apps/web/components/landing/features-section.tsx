@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { 
   TrendingUp, 
   DollarSign, 
@@ -96,9 +97,9 @@ export function FeaturesSection() {
           ))}
         </div>
 
-        {/* Bottom CTA */}
+        {/* Bottom CTA - tema dark: fundo primary, botão em contraste fixo */}
         <div className="mt-16 text-center">
-          <div className="bg-primary rounded-2xl p-8 text-primary-foreground">
+          <div className="bg-primary rounded-2xl p-8 text-primary-foreground dark:bg-primary dark:text-primary-foreground">
             <h3 className="text-2xl font-bold mb-4">
               Comece a transformar seu canal hoje
             </h3>
@@ -106,9 +107,12 @@ export function FeaturesSection() {
               Junte-se a milhares de criadores que já estão usando o TubeQuant 
               para potencializar seu crescimento no YouTube
             </p>
-            <button className="bg-background text-primary px-8 py-3 rounded-lg font-semibold hover:bg-accent transition-colors">
-              Começar Gratuitamente
-            </button>
+            <Link
+              href="/dashboard/starter-wizard"
+              className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
+            >
+              Testar 7 dias grátis
+            </Link>
           </div>
         </div>
       </div>

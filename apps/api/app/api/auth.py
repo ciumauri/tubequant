@@ -10,11 +10,21 @@ from app.services.auth_service import AuthService
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+def _user_to_response(user):
+    return UserResponse(
+        id=str(user.id),
+        email=user.email,
+        role=user.role.value,
+        subscription_plan=getattr(user, "subscription_plan", None) or "starter",
+        trial_ends_at=user.trial_ends_at.isoformat() if getattr(user, "trial_ends_at", None) else None,
+    )
+
+
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(user_data: UserCreate, db: Session = Depends(get_db)):
     service = AuthService(db)
     user = service.register_user(user_data)
-    return UserResponse(id=str(user.id), email=user.email, role=user.role.value)
+    return _user_to_response(user)
 
 
 @router.post("/login")
@@ -25,7 +35,7 @@ def login(login_data: UserLogin, db: Session = Depends(get_db)):
 
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)):
-    return UserResponse(id=str(current_user.id), email=current_user.email, role=current_user.role.value)
+    return _user_to_response(current_user)
 
 
 @router.patch("/me/password", status_code=status.HTTP_204_NO_CONTENT)

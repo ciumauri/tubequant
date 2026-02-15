@@ -28,9 +28,6 @@ import { useAuth } from '@/lib/contexts/auth-context'
 import { useRouter } from 'next/navigation'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 import { toast } from '@/lib/utils/toast'
-import { API_BASE_URL } from '@/lib/api/config'
-import { getScrapedNiches, getScrapedSubniches, type ScrapedNicheItem, type ScrapedSubnicheItem } from '@/lib/api/dashboard'
-import { getStoredToken } from '@/lib/api/auth'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -39,25 +36,6 @@ function formatSubCount(n: number | null): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
   return n.toLocaleString('pt-BR')
-}
-
-// Função para buscar nichos do scraper
-async function getScrapedNichesLocal(): Promise<string[]> {
-  const token = getStoredToken()
-  const headers: HeadersInit = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  
-  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
-    method: 'GET',
-    headers,
-  })
-  
-  if (!response.ok) {
-    return []
-  }
-  
-  const scrapedNiches = await response.json()
-  return scrapedNiches.map((niche: ScrapedNicheItem) => niche.source)
 }
 
 function formatViewCount(n: number | null): string {
@@ -76,11 +54,9 @@ export function RastreadorCanais() {
   const [searchQuery, setSearchQuery] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [addInput, setAddInput] = useState('')
-  const [addCategory, setAddCategory] = useState('')
+  const [addCategory, setAddCategory] = useState<string>('')
   const [addLoading, setAddLoading] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
-  const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>([])
-  const [categoriesLoading, setCategoriesLoading] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
   const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null)
@@ -104,23 +80,6 @@ export function RastreadorCanais() {
     fetchChannels()
   }, [fetchChannels])
 
-  // Carregar nichos do scraper
-  useEffect(() => {
-    const loadScrapedNiches = async () => {
-      setCategoriesLoading(true)
-      try {
-        const niches = await getScrapedNiches()
-        setScrapedNiches(niches)
-      } catch (error) {
-        console.error('Erro ao carregar nichos do scraper:', error)
-      } finally {
-        setCategoriesLoading(false)
-      }
-    }
-    
-    loadScrapedNiches()
-  }, [])
-
   const filteredChannels = channels.filter(
     (ch) =>
       (ch.title ?? ch.id).toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -134,11 +93,7 @@ export function RastreadorCanais() {
       .filter((cat): cat is string => cat != null)
   ));
 
-  // Combinar categorias existentes com nichos do scraper
-  const allCategories = Array.from(new Set([
-    ...existingCategories,
-    ...scrapedNiches.map(n => n.source)
-  ])).sort();
+  const allCategories = existingCategories.sort();
 
   const avgBaseline =
     channels.length > 0
@@ -274,11 +229,9 @@ export function RastreadorCanais() {
                   value={addCategory}
                   onChange={(e) => setAddCategory(e.target.value)}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  disabled={addLoading || categoriesLoading}
+                  disabled={addLoading}
                 >
-                  <option value="">
-                    {categoriesLoading ? 'Carregando...' : 'Nenhuma'}
-                  </option>
+                  <option value="">Nenhuma</option>
                   {allCategories.map((cat) => (
                     <option key={cat} value={cat}>{cat}</option>
                   ))}

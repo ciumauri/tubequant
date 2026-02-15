@@ -54,13 +54,6 @@ export interface ScrapedVideosFilters {
 export interface ScrapedNicheItem {
   source: string;
   video_count: number;
-  is_subniche: boolean;
-}
-
-export interface ScrapedSubnicheItem {
-  source: string;
-  parent_niche: string;
-  video_count: number;
 }
 
 // Interface de filtros avançados
@@ -112,7 +105,6 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
 
 export interface ScrapedVideosOptions {
   niche?: string;
-  subniche?: string;
   country?: string;
   search?: string;
   sort?: 'recent' | 'title';
@@ -124,7 +116,6 @@ export async function getScrapedVideos(
 ): Promise<ScrapedVideoItem[]> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (opts?.niche) params.append('niche', opts.niche);
-  if (opts?.subniche) params.append('subniche', opts.subniche);
   if (opts?.country) params.append('country', opts.country);
   if (opts?.search?.trim()) params.append('search', opts.search.trim());
   if (opts?.sort && (opts.sort === 'recent' || opts.sort === 'title')) params.append('sort', opts.sort);
@@ -143,32 +134,13 @@ export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {
   return res.json();
 }
 
-/** Busca nichos principais do scraper */
+/** Nichos extraídos do scraper (sources dos vídeos raspados) com contagem. */
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
-  const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
-    method: 'GET',
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
     headers: getAuthHeaders(),
-  })
-  
-  if (!response.ok) {
-    throw new Error('Erro ao buscar nichos')
-  }
-  
-  return response.json()
-}
-
-/** Busca subnichos do scraper */
-export async function getScrapedSubniches(): Promise<ScrapedSubnicheItem[]> {
-  const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/subniches`, {
-    method: 'GET',
-    headers: getAuthHeaders(),
-  })
-  
-  if (!response.ok) {
-    throw new Error('Erro ao buscar subnichos')
-  }
-  
-  return response.json()
+  });
+  if (!res.ok) throw new Error('Erro ao carregar nichos do scraper');
+  return res.json();
 }
 
 export interface RefreshResult {

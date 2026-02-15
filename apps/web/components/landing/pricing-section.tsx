@@ -1,44 +1,48 @@
 'use client'
 
+import Link from 'next/link'
 import { Check, Star, Zap, Shield } from 'lucide-react'
 
+/** Recursos alinhados ao sistema: Starter AI (iniciantes) e Pro (monitoramento avançado). Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica, SISTEMA_FUNCIONAL. */
 const pricingPlans = [
   {
     name: 'Starter',
-    description: 'Perfeito para quem está começando',
-    price: 'R$ 0',
+    description: 'Para quem está começando: nichos, planos de conteúdo e vídeos em alta',
+    price: 'R$ 47',
     period: '/mês',
+    trial: '7 dias grátis',
     color: 'border-border',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     features: [
-      'Análise de 1 canal',
+      'Starter Wizard: objetivo, tempo e nichos recomendados',
+      'Planos de conteúdo 7/14/30 dias (título + roteiro por dia)',
+      'Vídeos em alta por país e nicho',
+      'Rastreador de canais e explorar nichos',
+      'Banco de títulos e descoberta de canais',
+      'Ranking por nicho',
       'Estimativa básica de ganhos',
-      'Relatórios mensais',
-      'Suporte por email',
-      'Comunidade no Discord',
-      'Tutoriais em vídeo'
+      'Dashboard e insights',
+      'Suporte por email e comunidade'
     ],
-    cta: 'Começar Gratuitamente'
+    cta: 'Testar 7 dias grátis'
   },
   {
     name: 'Pro',
-    description: 'Para criadores sérios',
+    description: 'Monitoramento avançado: CPM granular, comparação e projeções',
     price: 'R$ 97',
     period: '/mês',
     color: 'border-primary',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     popular: true,
     features: [
-      'Análise de canais ilimitados',
-      'Estimativa precisa de ganhos',
-      'Relatórios em tempo real',
-      'Suporte prioritário 24/7',
-      'Análise de concorrentes',
-      'Projeções com IA',
-      'API access',
-      'Dados históricos completos',
-      'Exportação de dados',
-      'Consultorias mensais'
+      'Tudo do Starter',
+      'Estimativa avançada: CPM por nicho e país, bulk e benchmarks',
+      'Hybrid Data Config: múltiplas fontes (API + scraping)',
+      'Comparação de canais lado a lado',
+      'Projeções de crescimento (marcos de inscritos)',
+      'Dados históricos e séries temporais',
+      'API access e exportação de dados',
+      'Suporte prioritário'
     ],
     cta: 'Assinar Agora'
   },
@@ -53,14 +57,12 @@ const pricingPlans = [
       'Tudo do plano Pro',
       'Multi-usuários',
       'Dashboard personalizado',
-      'Integração personalizada',
-      'Dedicado success manager',
-      'SLA garantido',
+      'Integração e API dedicada',
+      'Success manager e SLA',
       'Treinamento para equipe',
-      'API ilimitada',
       'White label opcional'
     ],
-    cta: 'Falar com Vendas'
+    cta: 'Assinar Agora'
   }
 ]
 
@@ -75,7 +77,7 @@ const faqs = [
   },
   {
     question: 'Qual a diferença entre Starter e Pro?',
-    answer: 'O plano Starter é ideal para começar com análise básica. O plano Pro oferece recursos avançados como projeções com IA, análise de concorrentes e suporte prioritário.'
+    answer: 'O Starter é focado em quem está começando: wizard de nichos, planos de conteúdo (7/14/30 dias), vídeos em alta e rastreador. O Pro inclui tudo isso mais estimativa avançada (CPM por nicho/país), Hybrid Data Config, comparação de canais, projeções de crescimento e API.'
   },
   {
     question: 'Os dados são seguros?',
@@ -97,14 +99,13 @@ export function PricingSection() {
           </p>
         </div>
 
-        {/* Pricing Cards */}
-        <div className="grid md:grid-cols-3 gap-8 mb-16">
+        {/* Pricing Cards - botões alinhados no bottom */}
+        <div className="grid md:grid-cols-3 gap-8 mb-16 items-stretch">
           {pricingPlans.map((plan, index) => (
             <div
               key={index}
-              className={`relative bg-card rounded-2xl p-8 border-2 ${plan.color} ${
-                plan.popular ? 'shadow-xl' : 'shadow-lg'
-              } hover:shadow-2xl transition-shadow duration-300`}
+              className={`relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${plan.popular ? 'shadow-xl' : 'shadow-lg'
+                } hover:shadow-2xl transition-shadow duration-300`}
             >
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
@@ -115,17 +116,22 @@ export function PricingSection() {
               )}
 
               {/* Plan Header */}
-              <div className="text-center mb-8">
+              <div className="text-center mb-8 shrink-0">
                 <h3 className="text-2xl font-bold text-foreground mb-2">{plan.name}</h3>
                 <p className="text-muted-foreground mb-4">{plan.description}</p>
-                <div className="flex items-baseline justify-center">
-                  <span className="text-4xl font-bold text-foreground">{plan.price}</span>
-                  <span className="text-muted-foreground ml-1">{plan.period}</span>
+                <div className="flex flex-col items-center">
+                  {'trial' in plan && plan.trial && (
+                    <span className="text-sm font-medium text-primary mb-1">{plan.trial}</span>
+                  )}
+                  <div className="flex items-baseline justify-center">
+                    <span className="text-4xl font-bold text-foreground">{plan.price}</span>
+                    <span className="text-muted-foreground ml-1">{plan.period}</span>
+                  </div>
                 </div>
               </div>
 
-              {/* Features */}
-              <div className="space-y-3 mb-8">
+              {/* Features - ocupa o espaço restante */}
+              <div className="space-y-3 mb-8 flex-1 min-h-0">
                 {plan.features.map((feature, featureIndex) => (
                   <div key={featureIndex} className="flex items-start">
                     <Check className="w-5 h-5 text-green-600 mr-3 mt-0.5 shrink-0" />
@@ -134,12 +140,13 @@ export function PricingSection() {
                 ))}
               </div>
 
-              {/* CTA Button */}
-              <button
-                className={`w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors ${plan.buttonColor}`}
+              {/* CTA Button - sempre no bottom; leva ao Starter Wizard */}
+              <Link
+                href="/dashboard/starter-wizard"
+                className={`block w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors shrink-0 text-center ${plan.buttonColor}`}
               >
                 {plan.cta}
-              </button>
+              </Link>
             </div>
           ))}
         </div>
