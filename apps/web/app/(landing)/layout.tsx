@@ -1,12 +1,6 @@
-import { Metadata } from 'next'
-import { AnalyticsScript } from '@/components/landing/analytics-script'
+'use client'
 
-export const metadata: Metadata = {
-  metadataBase: new URL('https://tubequant.com'),
-  alternates: {
-    canonical: '/',
-  },
-}
+import { AnalyticsScript } from '@/components/landing/analytics-script'
 
 export default function LandingLayout({
   children,

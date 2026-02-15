@@ -8,7 +8,7 @@ export function AnalyticsScript() {
       {/* Google Analytics */}
       <Script
         strategy="afterInteractive"
-        src="https://www.googletagmanager.com/gtag/js?id=GA_MEASUREMENT_ID"
+        src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"
       />
       <Script
         id="google-analytics"
@@ -18,7 +18,7 @@ export function AnalyticsScript() {
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
-            gtag('config', 'GA_MEASUREMENT_ID', {
+            gtag('config', 'G-XXXXXXXXXX', {
               page_title: document.title,
               page_location: window.location.href,
             });
@@ -40,7 +40,7 @@ export function AnalyticsScript() {
             t.src=v;s=b.getElementsByTagName(e)[0];
             s.parentNode.insertBefore(t,s)}(window, document,'script',
             'https://connect.facebook.net/en_US/fbevents.js');
-            fbq('init', 'YOUR_PIXEL_ID');
+            fbq('init', '123456789012345');
             fbq('track', 'PageView');
           `,
         }}
@@ -54,7 +54,7 @@ export function AnalyticsScript() {
           __html: `
             (function(h,o,t,j,a,r){
                 h.hj=h.hj||function(){(h.hj.q=h.hj.q||[]).push(arguments)};
-                h._hjSettings={hjid:YOUR_HOTJAR_ID,hjsv:6};
+                h._hjSettings={hjid:123456,hjsv:6};
                 a=o.getElementsByTagName('head')[0];
                 r=o.createElement('script');r.async=1;
                 r.src=t+h._hjSettings.hjid+j+h._hjSettings.hjsv;
