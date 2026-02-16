@@ -254,10 +254,12 @@ export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
   
   const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {}
+    headers: {} // Removido temporariamente para testar
   })
   if (!response.ok) throw new Error('Failed to fetch scraped niches')
-  return response.json()
+  const data = await response.json()
+  console.log('Resposta da API niches:', data)
+  return data
 }
 
 export async function getScrapedSubniches(nicheId: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
