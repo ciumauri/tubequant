@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db
 from app.models.user import User
+from app.utils.youtube_api import validate_user_youtube_api_key
 from app.services.channel_discovery import (
     search_channels_by_keyword,
     get_trending_channels,
@@ -25,20 +26,25 @@ async def search_channels(
     country: str = Query("BR", description="Código do país"),
     max_results: int = Query(50, description="Máximo de resultados"),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Busca canais globais por palavra-chave.
     Ajuda a descobrir canais performáticos em nichos específicos.
     """
     try:
+        api_key = validate_user_youtube_api_key(db, current_user)
         results = await search_channels_by_keyword(
             keyword=q,
             max_results=max_results,
             min_subscribers=min_subscribers,
             max_subscribers=max_subscribers,
             country=country,
+            api_key=api_key
         )
         return results
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -49,18 +55,23 @@ async def get_trending(
     country: str = Query("BR", description="Código do país"),
     max_results: int = Query(50, description="Máximo de resultados"),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Busca canais em alta/trending.
     Útil para descobrir tendências e canais crescendo rapidamente.
     """
     try:
+        api_key = validate_user_youtube_api_key(db, current_user)
         results = await get_trending_channels(
             category_id=category_id,
             country=country,
             max_results=max_results,
+            api_key=api_key
         )
         return results
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -69,16 +80,20 @@ async def get_trending(
 async def analyze_channel(
     channel_id: str,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Análise detalhada do desempenho de um canal específico.
     Fornece métricas avançadas para decisão de rastreamento.
     """
     try:
-        analysis = await analyze_channel_performance(channel_id)
+        api_key = validate_user_youtube_api_key(db, current_user)
+        analysis = await analyze_channel_performance(channel_id, api_key)
         if not analysis:
             raise HTTPException(status_code=404, detail="Canal não encontrado ou sem vídeos")
         return analysis
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -121,12 +136,14 @@ async def get_channel_recommendations(
     max_subscribers: Optional[int] = Query(None, description="Máximo de inscritos"),
     country: str = Query("BR", description="Código do país"),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Recomendações personalizadas de canais baseadas no nicho.
     Combina busca por palavra-chave com filtros avançados.
     """
     try:
+        api_key = validate_user_youtube_api_key(db, current_user)
         # Busca canais no nicho especificado
         results = await search_channels_by_keyword(
             keyword=niche,
@@ -134,6 +151,7 @@ async def get_channel_recommendations(
             min_subscribers=min_subscribers,
             max_subscribers=max_subscribers,
             country=country,
+            api_key=api_key
         )
         
         # Adiciona score de recomendação baseado em métricas

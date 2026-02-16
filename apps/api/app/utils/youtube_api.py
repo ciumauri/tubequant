@@ -1,0 +1,75 @@
+"""
+Utilitários para obter API key do YouTube configurada pelo usuário.
+"""
+import json
+from typing import Optional
+
+from sqlalchemy.orm import Session
+from app.models.user import User
+from app.models.hybrid_config import HybridConfig
+
+
+def get_user_youtube_api_key(db: Session, user: User) -> Optional[str]:
+    """
+    Obtém a API key do YouTube configurada pelo usuário no banco de dados.
+    
+    Args:
+        db: Sessão do banco de dados
+        user: Usuário autenticado
+        
+    Returns:
+        API key do YouTube ou None se não configurada
+    """
+    try:
+        # Buscar configuração do usuário
+        config = db.query(HybridConfig).filter(
+            HybridConfig.user_id == user.id
+        ).first()
+        
+        if not config:
+            return None
+            
+        # Parse do JSON da configuração
+        config_data = json.loads(config.config_json)
+        
+        # Obter API key do YouTube se estiver habilitada
+        youtube_config = config_data.get("youtube_api", {})
+        if youtube_config.get("enabled", False):
+            api_key = youtube_config.get("api_key")
+            if api_key and len(api_key.strip()) >= 10:
+                return api_key.strip()
+                
+        return None
+        
+    except Exception as e:
+        # Em caso de erro, logar e retornar None
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error(f"Erro ao obter API key do usuário {user.id}: {e}")
+        return None
+
+
+def validate_user_youtube_api_key(db: Session, user: User) -> str:
+    """
+    Valida e retorna a API key do YouTube do usuário.
+    Lança exceção se não estiver configurada.
+    
+    Args:
+        db: Sessão do banco de dados
+        user: Usuário autenticado
+        
+    Returns:
+        API key do YouTube
+        
+    Raises:
+        ValueError: Se a API key não estiver configurada
+    """
+    api_key = get_user_youtube_api_key(db, user)
+    
+    if not api_key:
+        raise ValueError(
+            "API key do YouTube não configurada. "
+            "Configure a API key em Configuração de Dados Híbridos."
+        )
+        
+    return api_key
