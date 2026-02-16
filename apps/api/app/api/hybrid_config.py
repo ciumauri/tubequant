@@ -117,8 +117,10 @@ async def test_source(
         )
     
     try:
+        logger.info(f"Testing source {source} for user {current_user.id}")
         service = get_hybrid_service(db, current_user)
         result = await service.test_source(source)
+        logger.info(f"Test result for {source}: {result}")
         return result
     except ValueError as e:
         # Erros de validação (API key inválida, etc.)
@@ -136,14 +138,14 @@ async def test_source(
 
 
 @router.get("/status")
-def get_sources_status(
+async def get_sources_status(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Busca status de todas as fontes de dados."""
     try:
         service = get_hybrid_service(db, current_user)
-        status = service.get_sources_status()
+        status = await service.get_sources_status()
         return status
     except Exception as e:
         logger.error(f"Erro ao buscar status: {e}")
