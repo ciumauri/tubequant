@@ -49,6 +49,43 @@ export function PriorityList({ config, onConfigChange }: PriorityListProps) {
     .sort(([, a], [, b]) => a.priority - b.priority)
     .map(([key]) => SOURCE_INFO[key as DataSourceKey])
 
+  const [draggedItem, setDraggedItem] = useState<DataSourceKey | null>(null)
+  const [dragOverItem, setDragOverItem] = useState<DataSourceKey | null>(null)
+
+  const handleDragStart = (e: React.DragEvent, sourceKey: DataSourceKey) => {
+    setDraggedItem(sourceKey)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', sourceKey)
+  }
+
+  const handleDragOver = (e: React.DragEvent, sourceKey: DataSourceKey) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDragOverItem(sourceKey)
+  }
+
+  const handleDragLeave = () => {
+    setDragOverItem(null)
+  }
+
+  const handleDrop = (e: React.DragEvent, targetKey: DataSourceKey) => {
+    e.preventDefault()
+    setDragOverItem(null)
+    
+    if (!draggedItem || draggedItem === targetKey) return
+
+    const draggedIndex = sortedSources.findIndex(s => s.key === draggedItem)
+    const targetIndex = sortedSources.findIndex(s => s.key === targetKey)
+    
+    moveItem(draggedIndex, targetIndex)
+    setDraggedItem(null)
+  }
+
+  const handleDragEnd = () => {
+    setDraggedItem(null)
+    setDragOverItem(null)
+  }
+
   const moveItem = (fromIndex: number, toIndex: number) => {
     const newSources = [...sortedSources]
     const [movedItem] = newSources.splice(fromIndex, 1)
@@ -89,51 +126,41 @@ export function PriorityList({ config, onConfigChange }: PriorityListProps) {
         <div className="space-y-2">
           {sortedSources.map((source, index) => {
             const Icon = source.icon
+            const isDragging = draggedItem === source.key
+            const isDragOver = dragOverItem === source.key
+            
             return (
               <div
                 key={source.key}
-                className="flex items-center justify-between rounded-lg border border-border bg-surface p-3 group hover:bg-surface-raised transition-colors"
+                draggable
+                onDragStart={(e) => handleDragStart(e, source.key)}
+                onDragOver={(e) => handleDragOver(e, source.key)}
+                onDragLeave={handleDragLeave}
+                onDrop={(e) => handleDrop(e, source.key)}
+                onDragEnd={handleDragEnd}
+                className={`
+                  flex items-center justify-between rounded-lg border border-border bg-surface p-3 
+                  transition-all duration-200 cursor-move
+                  ${isDragging ? 'opacity-50 scale-95' : ''}
+                  ${isDragOver ? 'border-primary bg-surface-raised scale-102' : ''}
+                  ${!isDragging && !isDragOver ? 'hover:bg-surface-raised' : ''}
+                `}
+                data-priority-item={source.key}
+                data-priority-index={index}
               >
                 <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"
-                    onMouseDown={() => {
-                      // Implementar drag & drop simples
-                      const handleMouseMove = (e: MouseEvent) => {
-                        const element = document.elementFromPoint(e.clientX, e.clientY)
-                        const targetElement = element?.closest('[data-priority-item]')
-                        
-                        if (targetElement) {
-                          const targetIndex = parseInt(targetElement.getAttribute('data-priority-index') || '0')
-                          if (targetIndex !== index) {
-                            moveItem(index, targetIndex)
-                            document.removeEventListener('mousemove', handleMouseMove)
-                            document.removeEventListener('mouseup', handleMouseUp)
-                          }
-                        }
-                      }
-                      
-                      const handleMouseUp = () => {
-                        document.removeEventListener('mousemove', handleMouseMove)
-                        document.removeEventListener('mouseup', handleMouseUp)
-                      }
-                      
-                      document.addEventListener('mousemove', handleMouseMove)
-                      document.addEventListener('mouseup', handleMouseUp)
-                    }}
-                  >
+                  <div className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors">
                     <GripVertical className="h-4 w-4" />
-                  </button>
+                  </div>
                   
                   <span
-                    className={`rounded-full border px-2 py-1 text-xs ${source.badgeClass}`}
+                    className={`rounded-full border px-2 py-1 text-xs font-medium ${source.badgeClass}`}
                   >
                     {config[source.key].priority}º
                   </span>
                   
                   <Icon className="h-4 w-4 text-muted-foreground" />
-                  <span>{source.label}</span>
+                  <span className="font-medium">{source.label}</span>
                 </div>
                 
                 <span className="text-sm text-muted-foreground">
