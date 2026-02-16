@@ -43,8 +43,11 @@ class YouTubeAPISource(DataSource):
     
     async def test_connection(self) -> Dict[str, Any]:
         """Testa API key do YouTube."""
+        logger.info(f"Testing YouTube API key: {self.api_key[:10] if self.api_key else 'None'}...")
+        
         try:
             if not self.api_key or len(self.api_key) < 10:
+                logger.warning("API key inválida ou ausente")
                 return {
                     "status": "error", 
                     "message": "API key inválida ou ausente"
@@ -59,10 +62,14 @@ class YouTubeAPISource(DataSource):
                 "key": self.api_key
             }
             
+            logger.info(f"Making request to YouTube API: {url}")
             async with aiohttp.ClientSession() as session:
                 async with session.get(url, params=params) as response:
+                    logger.info(f"YouTube API response status: {response.status}")
+                    
                     if response.status == 200:
                         data = await response.json()
+                        logger.info("YouTube API test successful")
                         return {
                             "status": "success",
                             "message": "API key válida e funcionando",
@@ -74,28 +81,33 @@ class YouTubeAPISource(DataSource):
                         }
                     elif response.status == 400:
                         error_data = await response.json()
+                        logger.error(f"YouTube API 400 error: {error_data}")
                         return {
                             "status": "error",
                             "message": f"API key inválida: {error_data.get('error', {}).get('message', 'Erro desconhecido')}"
                         }
                     elif response.status == 403:
                         error_data = await response.json()
+                        logger.error(f"YouTube API 403 error: {error_data}")
                         return {
                             "status": "error", 
                             "message": f"Acesso negado: {error_data.get('error', {}).get('message', 'Verifique as permissões da API key')}"
                         }
                     else:
+                        logger.error(f"YouTube API unexpected status {response.status}")
                         return {
                             "status": "error",
                             "message": f"Erro HTTP {response.status}: Falha ao validar API key"
                         }
                         
         except aiohttp.ClientError as e:
+            logger.error(f"YouTube API connection error: {e}")
             return {
                 "status": "error",
                 "message": f"Erro de conexão: {str(e)}"
             }
         except Exception as e:
+            logger.error(f"YouTube API unexpected error: {e}")
             return {
                 "status": "error",
                 "message": f"Erro ao testar API: {str(e)}"

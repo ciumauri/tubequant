@@ -34,8 +34,6 @@ export function SourceCard({
   children,
   'data-slot': dataSlot,
 }: SourceCardProps) {
-  console.log(`SourceCard ${title} - status: ${status}, message: ${statusMessage}`)
-  
   return (
     <Card className="border-border" data-slot={dataSlot}>
       <CardHeader>

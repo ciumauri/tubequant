@@ -43,7 +43,7 @@ export function HybridDataConfigPage() {
 
   useEffect(() => {
     loadConfig()
-    loadStatus()
+    // Removido loadStatus() para não sobrescrever o status do teste
   }, [])
 
   const loadConfig = async () => {
@@ -84,16 +84,30 @@ export function HybridDataConfigPage() {
   }
 
   const handleTest = async (source: DataSourceKey) => {
+    console.log(`=== Iniciando teste para ${source} ===`)
     setTesting(source)
+    
     try {
       const result = await testDataSource(source)
-      setSourceStatus(prev => ({
-        ...prev,
-        [source]: {
-          status: result.status,
-          message: result.status === 'success' ? '' : result.message
+      console.log(`=== Resultado do teste ${source}:`, result)
+      
+      // Forçar atualização do estado de forma explícita
+      const newSourceStatus = {
+        status: result.status,
+        message: result.status === 'success' ? '' : result.message
+      }
+      
+      console.log(`=== Novo status para ${source}:`, newSourceStatus)
+      
+      setSourceStatus(prev => {
+        const updated = {
+          ...prev,
+          [source]: newSourceStatus
         }
-      }))
+        console.log('=== Estado completo após update:', updated)
+        return updated
+      })
+      
       toast.success(`${source} testado com sucesso!`)
     } catch (error) {
       console.error('Error testing source:', error)
