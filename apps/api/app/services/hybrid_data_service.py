@@ -50,7 +50,7 @@ class YouTubeAPISource(DataSource):
                 logger.warning("API key inválida ou ausente")
                 return {
                     "status": "error", 
-                    "message": "API key inválida ou ausente"
+                    "message": "Por favor, insira uma chave de API válida do YouTube"
                 }
             
             # Teste real com YouTube Data API
@@ -72,7 +72,7 @@ class YouTubeAPISource(DataSource):
                         logger.info("YouTube API test successful")
                         return {
                             "status": "success",
-                            "message": "API key válida e funcionando",
+                            "message": "API key válida e funcionando perfeitamente!",
                             "details": {
                                 "quota_limit": 10000,  # Padrão YouTube API v3
                                 "quota_used": self._estimate_quota_cost(data),
@@ -84,33 +84,33 @@ class YouTubeAPISource(DataSource):
                         logger.error(f"YouTube API 400 error: {error_data}")
                         return {
                             "status": "error",
-                            "message": f"API key inválida: {error_data.get('error', {}).get('message', 'Erro desconhecido')}"
+                            "message": "Chave de API inválida. Verifique se a chave está correta e não expirou."
                         }
                     elif response.status == 403:
                         error_data = await response.json()
                         logger.error(f"YouTube API 403 error: {error_data}")
                         return {
                             "status": "error", 
-                            "message": f"Acesso negado: {error_data.get('error', {}).get('message', 'Verifique as permissões da API key')}"
+                            "message": "Acesso negado. Verifique se a API key tem as permissões necessárias para a YouTube Data API v3."
                         }
                     else:
                         logger.error(f"YouTube API unexpected status {response.status}")
                         return {
                             "status": "error",
-                            "message": f"Erro HTTP {response.status}: Falha ao validar API key"
+                            "message": f"Erro ao conectar com YouTube API (código {response.status}). Tente novamente mais tarde."
                         }
                         
         except aiohttp.ClientError as e:
             logger.error(f"YouTube API connection error: {e}")
             return {
                 "status": "error",
-                "message": f"Erro de conexão: {str(e)}"
+                "message": "Erro de conexão com YouTube API. Verifique sua conexão com a internet."
             }
         except Exception as e:
             logger.error(f"YouTube API unexpected error: {e}")
             return {
                 "status": "error",
-                "message": f"Erro ao testar API: {str(e)}"
+                "message": "Ocorreu um erro inesperado ao validar a API key. Tente novamente."
             }
     
     def _estimate_quota_cost(self, response_data: Dict) -> int:
@@ -274,8 +274,12 @@ class HybridDataService:
         """Cria instância da fonte de dados."""
         if source_type == "youtube_api":
             api_key = config.get("api_key")
+            logger.info(f"API key recebida no _get_source: {repr(api_key)}")
+            logger.info(f"API key length: {len(api_key) if api_key else 0}")
             if not api_key or len(api_key) < 10:
+                logger.error("API key rejeitada: vazia ou muito curta")
                 raise ValueError("API key do YouTube é inválida ou ausente")
+            logger.info("API key aceita, criando YouTubeAPISource")
             return YouTubeAPISource(api_key)
         elif source_type == "ytdlp":
             return YTDLPSource(config.get("use_proxy", False))
@@ -287,6 +291,7 @@ class HybridDataService:
     async def test_source(self, source_type: str) -> Dict[str, Any]:
         """Testa uma fonte de dados específica."""
         config = self.get_config().get(source_type, {})
+        logger.info(f"Configuração encontrada para {source_type}: {config}")
         source = self._get_source(source_type, config)
         return await source.test_connection()
     

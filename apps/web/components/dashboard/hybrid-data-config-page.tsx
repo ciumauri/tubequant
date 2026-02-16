@@ -83,6 +83,16 @@ export function HybridDataConfigPage() {
     }
   }
 
+  // Testar automaticamente quando API key for válida (mais de 10 caracteres)
+  const handleAutoTest = (apiKey: string) => {
+    if (apiKey.length >= 10 && !testing && sourceStatus.youtube_api.status !== 'success') {
+      // Testar após 1 segundo de parar de digitar
+      setTimeout(() => {
+        handleTest('youtube_api')
+      }, 1000)
+    }
+  }
+
   const handleTest = async (source: DataSourceKey) => {
     console.log(`=== Iniciando teste para ${source} ===`)
     setTesting(source)
@@ -108,7 +118,12 @@ export function HybridDataConfigPage() {
         return updated
       })
       
-      toast.success(`${source} testado com sucesso!`)
+      // Mostrar toast apenas se realmente for sucesso
+      if (result.status === 'success') {
+        toast.success(`${source} testado com sucesso!`)
+      } else {
+        toast.error(`Falha no teste de ${source}: ${result.message}`)
+      }
     } catch (error) {
       console.error('Error testing source:', error)
       setSourceStatus(prev => ({
@@ -153,11 +168,32 @@ export function HybridDataConfigPage() {
 
   return (
     <div className="min-w-0 space-y-6" data-slot="hybrid-data-config-page">
-      <div className="flex min-w-0 items-center gap-2">
-        <Database className="size-5 shrink-0 text-brand" />
-        <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
-          Configuração de Dados Híbridos
-        </h1>
+      <div className="flex min-w-0 items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Database className="size-5 shrink-0 text-brand" />
+          <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
+            Configuração de Dados Híbridos
+          </h1>
+        </div>
+        
+        <Button
+          onClick={handleSave}
+          disabled={saving}
+          size="lg"
+          className="min-w-32"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="mr-2 size-4 animate-spin" />
+              Salvando...
+            </>
+          ) : (
+            <>
+              <CheckCircle className="mr-2 size-4" />
+              Salvar Configuração
+            </>
+          )}
+        </Button>
       </div>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
@@ -181,17 +217,9 @@ export function HybridDataConfigPage() {
               type="password"
               value={config.youtube_api.api_key ?? ''}
               onChange={(e) => {
-                updateConfig('youtube_api', (prev) => ({
-                  ...prev,
-                  api_key: e.target.value,
-                }))
-                // Limpar mensagem de erro quando usuário começar a digitar
-                if (sourceStatus.youtube_api.status === 'error' && e.target.value.length > 0) {
-                  setSourceStatus(prev => ({
-                    ...prev,
-                    youtube_api: { status: 'unknown', message: '' }
-                  }))
-                }
+                const apiKey = e.target.value
+                updateConfig('youtube_api', (prev) => ({ ...prev, api_key: apiKey }))
+                handleAutoTest(apiKey)
               }}
               placeholder="AIza..."
               className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
@@ -267,27 +295,6 @@ export function HybridDataConfigPage() {
       </div>
 
       <PriorityList />
-
-      <div className="flex justify-end">
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          size="lg"
-          className="min-w-32"
-        >
-          {saving ? (
-            <>
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              Salvando...
-            </>
-          ) : (
-            <>
-              <CheckCircle className="mr-2 size-4" />
-              Salvar Configuração
-            </>
-          )}
-        </Button>
-      </div>
     </div>
   )
 }
