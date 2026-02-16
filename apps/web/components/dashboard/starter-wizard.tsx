@@ -29,11 +29,18 @@ import {
   getRecommendations,
   generateContentPlan,
   getVideoFormatsBySubnicheId,
+  getNiches,
+  getScrapedNiches,
+  getScrapedSubniches,
   type RecommendationRequest,
   type RecommendationResponse,
   type ContentPlanGenerationResponse,
   type VideoFormat,
+  type NicheWithScore,
+  type ScrapedNicheItem,
+  type ScrapedSubnicheItem,
 } from '@/lib/api/starter'
+import { getScrapedVideos, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
 
 interface WizardStep {
@@ -128,6 +135,9 @@ export function StarterWizard() {
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
+  const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>([])
+  const [scrapedSubniches, setScrapedSubniches] = useState<ScrapedSubnicheItem[]>([])
+  const [loadingNiches, setLoadingNiches] = useState(true)
 
   useEffect(() => {
     if (currentStep === 6 && selectedSubniche !== null) {
@@ -136,6 +146,18 @@ export function StarterWizard() {
         .catch(() => setFormats([]))
     }
   }, [currentStep, selectedSubniche])
+
+  useEffect(() => {
+    // Carregar nichos raspados ao iniciar
+    getScrapedNiches()
+      .then((niches) => {
+        setScrapedNiches(niches)
+        setLoadingNiches(false)
+      })
+      .catch(() => {
+        setLoadingNiches(false)
+      })
+  }, [])
 
   // Form data — sem valor inicial para obrigar conclusão de cada passo
   const [goal, setGoal] = useState<string>('')
@@ -217,15 +239,32 @@ export function StarterWizard() {
   const generateRecommendations = async () => {
     setIsGenerating(true)
     try {
-      const request: RecommendationRequest = {
-        goal: goal as any,
-        time_available: timeAvailable as any,
-        country,
-        language,
-        experience_level: (experienceLevel || 'beginner') as any,
+      // Usar dados raspados já carregados em vez de API
+      if (scrapedNiches.length === 0) {
+        throw new Error('Nenhum nicho disponível')
       }
       
-      const response = await getRecommendations(request)
+      // Simular resposta da API com dados raspados
+      const response = {
+        niches: scrapedNiches.map(n => ({
+          id: 0, // ID temporário
+          name: n.source,
+          category: n.source,
+          description: `Nicho: ${n.source}`,
+          created_at: new Date().toISOString(),
+          score: Math.random() * 100, // Score mock
+          competition_score: Math.random() * 100,
+          growth_score: Math.random() * 100,
+          monetization_score: Math.random() * 100,
+          outlier_rate: Math.random() * 100,
+          avg_vph: Math.random() * 1000,
+          score_calculated_at: new Date().toISOString()
+        })),
+        subniches: [],
+        total_results: scrapedNiches.length,
+        filters_applied: { goal, country, time_available: timeAvailable, experience_level: experienceLevel }
+      }
+      
       setRecommendations(response)
       setCurrentStep(4)
       

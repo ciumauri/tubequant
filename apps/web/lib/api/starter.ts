@@ -46,6 +46,18 @@ export interface SubnicheScore {
   calculated_at: string
 }
 
+export interface ScrapedNicheItem {
+  source: string
+  video_count: number
+  is_subniche?: boolean
+}
+
+export interface ScrapedSubnicheItem {
+  source: string
+  parent_niche: string
+  video_count: number
+}
+
 export interface NicheWithScore extends Niche {
   score?: number
   competition_score?: number
@@ -231,6 +243,28 @@ export async function getVideoFormatsBySubnicheId(
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch video formats')
+  return response.json()
+}
+
+export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/niches`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch scraped niches')
+  return response.json()
+}
+
+export async function getScrapedSubniches(nicheId: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/niches/${nicheId}/subniches`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch scraped subniches')
   return response.json()
 }
 
