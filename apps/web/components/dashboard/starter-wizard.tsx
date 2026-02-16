@@ -161,6 +161,9 @@ export function StarterWizard() {
 
   useEffect(() => {
     // Carregar subnichos quando nicho é selecionado
+    console.log('=== EFFECT DISPARADO - selectedNiche:', selectedNiche)
+    console.log('=== EFFECT DISPARADO - scrapedNiches.length:', scrapedNiches.length)
+    
     if (selectedNiche !== null) {
       console.log('=== TENTANDO CARREGAR SUBNICHOS ===')
       console.log('selectedNiche:', selectedNiche)
@@ -175,7 +178,7 @@ export function StarterWizard() {
         const subnichesForNiche = scrapedNiches.filter(n => 
           n.source.startsWith(`${nicheSource} ›`)
         )
-        console.log('subniches brutos encontrados:', subnichesForNiche)
+        console.log('subnichos brutos encontrados:', subnichesForNiche)
         
         const subnichesMapped = subnichesForNiche.map((n, index) => ({
           id: index + 1000, // ID único para subnichos
