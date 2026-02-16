@@ -324,7 +324,7 @@ export function HybridDataConfigPage() {
         </SourceCard>
       </div>
 
-      <PriorityList config={config} onConfigChange={setConfig} />
+      <PriorityList config={config} onConfigChange={setConfig} onSave={handleSave} />
     </div>
   )
 }
