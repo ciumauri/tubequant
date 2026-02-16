@@ -131,8 +131,8 @@ export function StarterWizard() {
   const [currentStep, setCurrentStep] = useState(1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null)
-  const [selectedNiche, setSelectedNiche] = useState<number | null>(null)
-  const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
+  const [selectedNiche, setSelectedNiche] = useState<string | null>(null)
+  const [selectedSubniche, setSelectedSubniche] = useState<string | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
   const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>([])
@@ -170,7 +170,7 @@ export function StarterWizard() {
       console.log('scrapedNiches disponíveis:', scrapedNiches)
       
       // Para o starter wizard, vamos usar os subnichos do nicho selecionado
-      const selectedNicheObj = scrapedNiches.find(n => n.id === selectedNiche)
+      const selectedNicheObj = scrapedNiches.find(n => n.source === selectedNiche)
       console.log('selectedNicheObj encontrado:', selectedNicheObj)
       const nicheSource = selectedNicheObj?.source
       console.log('nicheSource encontrado:', nicheSource)
@@ -200,7 +200,7 @@ export function StarterWizard() {
   }, [selectedNiche, scrapedNiches])
 
   // Form data — sem valor inicial para obrigar conclusão de cada passo
-  const [goal, setGoal] = useState<string>('')
+  const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(undefined)
   const [timeAvailable, setTimeAvailable] = useState<string>('')
   const [country, setCountry] = useState<string>('')
   const [language, setLanguage] = useState<string>('')
@@ -228,10 +228,6 @@ export function StarterWizard() {
   }
 
   const nextStep = async () => {
-    if (currentStep === 3 && recommendations) {
-      // Se já tem recomendações, pode avançar
-      return
-    }
     if (currentStep === 3 && !recommendations) {
       await generateRecommendations()
       return
@@ -251,17 +247,22 @@ export function StarterWizard() {
   }
 
   const createContentPlan = async () => {
-    if (selectedNiche === null) return
+    if (!selectedNiche) {
+      throw new Error('Nenhum nicho selecionado')
+    }
+    
     setIsGenerating(true)
     try {
-      const timeMap = { low: 5, medium: 15, high: 30 }
-      const res = await generateContentPlan({
-        niche_id: selectedNiche,
-        subniche_id: selectedSubniche ?? undefined,
+      const request: ContentPlanGenerationRequest = {
+        niche_id: selectedNiche, // Já é string
+        subniche_id: selectedSubniche, // Já é string
         period_days: 7,
-        goal: goal === 'income' ? 'income' : goal === 'engagement' ? 'personal' : 'business',
-        time_available_hours: timeMap[timeAvailable as keyof typeof timeMap] ?? 15,
-      })
+        goal: goal as any,
+        time_available_hours: timeAvailable === 'low' ? 10 : timeAvailable === 'medium' ? 20 : 30,
+        format: 'shorts',
+        effort: '15min'
+      }
+      const res = await generateContentPlan(request)
       setContentPlan(res)
       setCurrentStep(7)
       toast.success('Plano gerado!', { description: 'Seu plano de 7 dias foi criado.' })
@@ -291,10 +292,10 @@ export function StarterWizard() {
       // Simular resposta da API com dados raspados
       const response = {
         niches: scrapedNiches.map((n, index) => {
-          const nicheId = index + 1
+          const nicheId = n.source // Usar source como ID
           console.log(`Mapeando nicho: ${n.source} -> ID: ${nicheId}`)
           return {
-            id: nicheId, // ID único baseado no índice
+            id: nicheId, // ID único baseado no source
             name: n.source,
             category: n.source,
             description: `Nicho: ${n.source}`,

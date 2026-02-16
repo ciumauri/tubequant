@@ -50,8 +50,7 @@ export interface ScrapedNicheItem {
   source: string
   video_count: number
   is_subniche?: boolean
-  id?: number // Adicionar campo ID opcional
-  name?: string // Adicionar campo name opcional (igual ao source)
+  // Removendo campos id e name pois API não retorna
 }
 
 export interface ScrapedSubnicheItem {
@@ -62,7 +61,12 @@ export interface ScrapedSubnicheItem {
   name?: string // Adicionar campo name opcional
 }
 
-export interface NicheWithScore extends Niche {
+export interface NicheWithScore {
+  id: string // Mudar para string para usar source como ID
+  name: string
+  category?: string
+  description?: string
+  created_at: string
   score?: number
   competition_score?: number
   growth_score?: number
@@ -133,18 +137,18 @@ export interface ContentPlanStatusResponse {
   has_session: boolean
   has_plan: boolean
   session_id?: string
-  selected_niche?: string
-  selected_subniche?: string
+  selected_niche?: string // Mudar para string
+  selected_subniche?: string // Mudar para string
   last_plan_id?: string
 }
 
 export interface ContentPlanGenerationRequest {
-  niche_id: number
-  subniche_id?: number
+  niche_id: string // Mudar para string para corresponder à API
+  subniche_id?: string
   period_days?: number
-  goal?: string
+  goal?: 'income' | 'growth' | 'engagement'
   time_available_hours?: number
-  format?: 'shorts' | 'long' | 'mixed'
+  format?: 'shorts' | 'medium' | 'long'
   effort?: '15min' | '30min' | '1h'
   mode?: 'safe' | 'viral' | 'authority'
 }
