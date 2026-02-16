@@ -40,10 +40,9 @@ const SOURCE_INFO: Record<DataSourceKey, PriorityItem> = {
 interface PriorityListProps {
   config: DataSourceConfig
   onConfigChange: (config: DataSourceConfig) => void
-  onSave?: (config: DataSourceConfig) => Promise<void>
 }
 
-export function PriorityList({ config, onConfigChange, onSave }: PriorityListProps) {
+export function PriorityList({ config, onConfigChange }: PriorityListProps) {
   // Ordenar fontes por prioridade
   const sortedSources = Object.entries(config)
     .filter(([key]) => key in SOURCE_INFO)
@@ -114,11 +113,6 @@ export function PriorityList({ config, onConfigChange, onSave }: PriorityListPro
     })
 
     onConfigChange(newConfig)
-    
-    // Auto-salvar se a função onSave estiver disponível
-    if (onSave) {
-      onSave(newConfig).catch(console.error)
-    }
   }
 
   return (
