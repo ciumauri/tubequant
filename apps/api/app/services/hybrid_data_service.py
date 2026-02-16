@@ -179,20 +179,23 @@ class PlaywrightSource(DataSource):
     async def test_connection(self) -> Dict[str, Any]:
         """Testa instalação do Playwright."""
         try:
-            # Simulação - implementar teste real do Playwright
-            from playwright.sync_api import sync_playwright
-            with sync_playwright() as p:
-                browser = p.chromium.launch()
-                browser.close()
+            # Usar API assíncrona do Playwright
+            from playwright.async_api import async_playwright
+            async with async_playwright() as p:
+                browser = await p.chromium.launch()
+                await browser.close()
                 return {
                     "status": "success",
                     "message": "Playwright instalado e funcionando",
-                    "browsers_available": ["chromium", "firefox", "webkit"]
+                    "details": {
+                        "browsers_available": ["chromium", "firefox", "webkit"]
+                    }
                 }
         except Exception as e:
+            logger.error(f"Erro ao testar Playwright: {e}")
             return {
                 "status": "error",
-                "message": f"Erro ao testar Playwright: {str(e)}"
+                "message": f"Playwright não encontrado ou erro: {str(e)}"
             }
     
     async def get_status(self) -> Dict[str, Any]:
