@@ -51,7 +51,22 @@ export function HybridDataConfigPage() {
     setLoading(true)
     try {
       const data = await getHybridConfig()
-      setConfig(data)
+      // Garantir que priority tenha valores default
+      const configWithDefaults = {
+        youtube_api: {
+          ...data.youtube_api,
+          priority: data.youtube_api.priority ?? 1
+        },
+        ytdlp: {
+          ...data.ytdlp,
+          priority: data.ytdlp.priority ?? 2
+        },
+        playwright: {
+          ...data.playwright,
+          priority: data.playwright.priority ?? 3
+        }
+      }
+      setConfig(configWithDefaults)
     } catch (error) {
       console.error('Error loading config:', error)
       toast.error('Erro ao carregar configuração')
@@ -309,7 +324,7 @@ export function HybridDataConfigPage() {
         </SourceCard>
       </div>
 
-      <PriorityList />
+      <PriorityList config={config} onConfigChange={setConfig} />
     </div>
   )
 }

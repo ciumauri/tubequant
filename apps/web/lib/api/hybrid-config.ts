@@ -9,16 +9,19 @@ export interface YouTubeAPIConfig {
   enabled: boolean
   api_key?: string
   quota_limit: number
+  priority: number
 }
 
 export interface YTDLPConfig {
   enabled: boolean
   use_proxy: boolean
+  priority: number
 }
 
 export interface PlaywrightConfig {
   enabled: boolean
   use_proxy: boolean
+  priority: number
 }
 
 export interface HybridConfig {

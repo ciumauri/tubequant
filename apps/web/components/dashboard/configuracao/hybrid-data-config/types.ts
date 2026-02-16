@@ -3,14 +3,17 @@ export interface DataSourceConfig {
     enabled: boolean
     api_key?: string
     quota_limit: number
+    priority: number
   }
   ytdlp: {
     enabled: boolean
     use_proxy: boolean
+    priority: number
   }
   playwright: {
     enabled: boolean
     use_proxy: boolean
+    priority: number
   }
 }
 
