@@ -22,16 +22,19 @@ class YouTubeAPIConfig(BaseModel):
     enabled: bool = False
     api_key: Optional[str] = None
     quota_limit: int = 10000
+    priority: int = 1
 
 
 class YTDLPConfig(BaseModel):
     enabled: bool = False
     use_proxy: bool = False
+    priority: int = 2
 
 
 class PlaywrightConfig(BaseModel):
     enabled: bool = False
     use_proxy: bool = False
+    priority: int = 3
 
 
 class HybridConfigRequest(BaseModel):
@@ -77,8 +80,10 @@ def save_config(
 ):
     """Salva configuração de dados híbridos."""
     try:
-        logger.info(f"Configuração recebida para salvar: {config.dict()}")
+        config_dict = config.dict()
+        logger.info(f"Configuração recebida para salvar: {config_dict}")
         logger.info(f"API key do YouTube: {repr(config.youtube_api.api_key)}")
+        logger.info(f"Prioridades: YouTube={config.youtube_api.priority}, yt-dlp={config.ytdlp.priority}, Playwright={config.playwright.priority}")
         
         # Validar API key do YouTube se estiver habilitada
         if config.youtube_api.enabled and not config.youtube_api.api_key:
