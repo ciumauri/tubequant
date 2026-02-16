@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, Database, Globe, CheckCircle } from 'lucide-react'
+import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/utils/toast'
 import {
@@ -35,6 +35,7 @@ export function HybridDataConfigPage() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
+  const [showApiKey, setShowApiKey] = useState(false)
   const [sourceStatus, setSourceStatus] = useState<LocalSourceStatus>({
     youtube_api: { status: 'unknown', message: '' },
     ytdlp: { status: 'unknown', message: '' },
@@ -212,18 +213,32 @@ export function HybridDataConfigPage() {
         >
           <div className="space-y-2">
             <Label htmlFor="api-key">Chave da API</Label>
-            <input
-              id="api-key"
-              type="password"
-              value={config.youtube_api.api_key ?? ''}
-              onChange={(e) => {
-                const apiKey = e.target.value
-                updateConfig('youtube_api', (prev) => ({ ...prev, api_key: apiKey }))
-                handleAutoTest(apiKey)
-              }}
-              placeholder="AIza..."
-              className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
-            />
+            <div className="relative">
+              <input
+                id="api-key"
+                type={showApiKey ? "text" : "password"}
+                value={config.youtube_api.api_key ?? ''}
+                onChange={(e) => {
+                  const apiKey = e.target.value
+                  updateConfig('youtube_api', (prev) => ({ ...prev, api_key: apiKey }))
+                  handleAutoTest(apiKey)
+                }}
+                placeholder="AIza..."
+                className="w-full rounded-md border border-border bg-surface p-2 pr-10 font-mono text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey(!showApiKey)}
+                className="absolute right-2 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                tabIndex={-1}
+              >
+                {showApiKey ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
             <div className="text-sm text-muted-foreground">
               Limite de cota: {config.youtube_api.quota_limit ?? 10000}{' '}
               unidades/dia
