@@ -248,10 +248,9 @@ export async function getVideoFormatsBySubnicheId(
 
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-
-  const response = await fetch(`${API_BASE_URL}/api/dashboard/niches`, {
-    headers: { Authorization: `Bearer ${token}` }
+  
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
   })
   if (!response.ok) throw new Error('Failed to fetch scraped niches')
   return response.json()

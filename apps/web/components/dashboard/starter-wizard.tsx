@@ -392,7 +392,7 @@ export function StarterWizard() {
 
                 <div className="grid gap-4">
                   <h4 className="font-medium">Escolha um Nicho</h4>
-                  {recommendations.niches.slice(0, 3).map((niche) => (
+                  {recommendations.niches.map((niche) => (
                     <Card 
                       key={niche.id} 
                       className={`p-4 cursor-pointer transition-all ${
