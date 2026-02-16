@@ -99,16 +99,6 @@ export function HybridDataConfigPage() {
     }
   }
 
-  // Testar automaticamente quando API key for válida (mais de 10 caracteres)
-  const handleAutoTest = (apiKey: string) => {
-    if (apiKey.length >= 10 && !testing && sourceStatus.youtube_api.status !== 'success') {
-      // Testar após 1 segundo de parar de digitar
-      setTimeout(() => {
-        handleTest('youtube_api')
-      }, 1000)
-    }
-  }
-
   const handleTest = async (source: DataSourceKey) => {
     console.log(`=== Iniciando teste para ${source} ===`)
     setTesting(source)
@@ -236,7 +226,6 @@ export function HybridDataConfigPage() {
                 onChange={(e) => {
                   const apiKey = e.target.value
                   updateConfig('youtube_api', (prev) => ({ ...prev, api_key: apiKey }))
-                  handleAutoTest(apiKey)
                 }}
                 placeholder="AIza..."
                 className="w-full rounded-md border border-border bg-surface p-2 pr-10 font-mono text-sm"

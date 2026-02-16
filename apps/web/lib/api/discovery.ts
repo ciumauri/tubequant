@@ -47,6 +47,11 @@ export async function searchChannels(params: {
       const error = await response.json();
       const errorDetail = error.detail || error.message || errorMessage;
       
+      // Tratar especificamente erro de API key não configurada
+      if (errorDetail.includes('API key do YouTube não configurada')) {
+        return []; // Retornar array vazio em vez de lançar erro
+      }
+      
       // Tratar especificamente erro de quota do YouTube
       if (errorDetail.includes('quota') || errorDetail.includes('exceeded')) {
         errorMessage = 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.';
@@ -77,6 +82,11 @@ export async function getNiches(): Promise<NicheResult[]> {
     try {
       const error = await response.json();
       const errorDetail = error.detail || error.message || errorMessage;
+      
+      // Tratar especificamente erro de API key não configurada
+      if (errorDetail.includes('API key do YouTube não configurada')) {
+        return []; // Retornar array vazio em vez de lançar erro
+      }
       
       // Tratar especificamente erro de quota do YouTube
       if (errorDetail.includes('quota') || errorDetail.includes('exceeded')) {
