@@ -13,7 +13,7 @@ import {
   type DataSourceConfig,
   type SourceStatus,
   type DataSourceKey,
-} from '@/components/dashboard/hybrid-data-config'
+} from '@/components/dashboard/configuracao/hybrid-data-config'
 import {
   getHybridConfig,
   saveHybridConfig,
