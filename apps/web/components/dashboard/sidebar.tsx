@@ -54,7 +54,6 @@ const navGroups = [
       { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' as const },
       { label: 'Insights', icon: BarChart3, page: 'insights' as const },
       { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' as const },
-      { label: 'Hybrid Data Config', icon: Database, page: 'hybrid-data-config' as const },
     ]
   },
   {
@@ -129,7 +128,6 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'channel-stats': '/dashboard/estatisticas',
   insights: '/dashboard/insights',
   'earnings-estimator': '/dashboard/earnings-estimator',
-  'hybrid-data-config': '/dashboard/hybrid-data-config',
   ajuda: '/dashboard/ajuda',
   'admin-scrapers': '/dashboard/admin-scrapers',
   configuracoes: '/dashboard/configuracoes',

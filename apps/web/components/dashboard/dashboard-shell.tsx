@@ -24,7 +24,6 @@ import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
 import { RankingPage } from '@/components/dashboard/ranking-page'
 import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
 import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
-import { HybridDataConfigPage } from '@/components/dashboard/configuracao/hybrid-data-config-page'
 import { AjudaPage } from '@/components/dashboard/ajuda-page'
 import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
@@ -106,8 +105,6 @@ function PageContent() {
       return <InsightsDashboard />
     case 'earnings-estimator':
       return <EarningsEstimatorPage />
-    case 'hybrid-data-config':
-      return <HybridDataConfigPage />
     case 'ajuda':
       return <AjudaPage />
     case 'configuracoes':

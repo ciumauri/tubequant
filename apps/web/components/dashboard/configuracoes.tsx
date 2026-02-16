@@ -15,10 +15,12 @@ import {
   Clock,
   X,
   Loader2,
+  Database,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { changePassword as apiChangePassword, exportUserData, deleteAccount } from '@/lib/api/auth'
+import { HybridDataConfigPage } from './configuracao/hybrid-data-config-page'
 
 const SETTINGS_STORAGE_KEY = 'tubequant_settings'
 
@@ -83,13 +85,14 @@ function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPre
   }
 }
 
-type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca'
+type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos'
 
 const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
   { id: 'perfil', label: 'Perfil', icon: User },
   { id: 'notificacoes', label: 'Notificações', icon: Bell },
   { id: 'preferencias', label: 'Preferências', icon: Palette },
   { id: 'seguranca', label: 'Segurança', icon: Shield },
+  { id: 'dados_hibridos', label: 'Dados Híbridos', icon: Database },
 ]
 
 interface ToggleSwitchProps {
@@ -622,6 +625,7 @@ export function Configuracoes() {
         {activeTab === 'notificacoes' && <NotificacoesTab />}
         {activeTab === 'preferencias' && <PreferenciasTab />}
         {activeTab === 'seguranca' && <SegurancaTab />}
+        {activeTab === 'dados_hibridos' && <HybridDataConfigPage />}
       </div>
 
       {(activeTab === 'notificacoes' || activeTab === 'preferencias') && (
