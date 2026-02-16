@@ -170,7 +170,9 @@ export function StarterWizard() {
       console.log('scrapedNiches disponíveis:', scrapedNiches)
       
       // Para o starter wizard, vamos usar os subnichos do nicho selecionado
-      const nicheSource = scrapedNiches.find(n => n.id === selectedNiche)?.source
+      const selectedNicheObj = scrapedNiches.find(n => n.id === selectedNiche)
+      console.log('selectedNicheObj encontrado:', selectedNicheObj)
+      const nicheSource = selectedNicheObj?.source
       console.log('nicheSource encontrado:', nicheSource)
       
       if (nicheSource) {
