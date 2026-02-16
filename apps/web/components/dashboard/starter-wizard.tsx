@@ -162,20 +162,25 @@ export function StarterWizard() {
   useEffect(() => {
     // Carregar subnichos quando nicho é selecionado
     if (selectedNiche !== null) {
+      console.log('selectedNiche mudou para:', selectedNiche)
       // Para o starter wizard, vamos usar os subnichos do nicho selecionado
       const nicheSource = scrapedNiches.find(n => n.id === selectedNiche)?.source
+      console.log('nicheSource encontrado:', nicheSource)
       if (nicheSource) {
         // Filtrar subnichos que começam com "Nicho > Subnicho"
         const subnichesForNiche = scrapedNiches.filter(n => 
           n.source.startsWith(`${nicheSource} ›`)
-        ).map((n, index) => ({
+        )
+        console.log('subniches encontrados:', subnichesForNiche)
+        const subnichesMapped = subnichesForNiche.map((n, index) => ({
           id: index + 1000, // ID único para subnichos
           name: n.source.replace(`${nicheSource} › `, ''),
           source: n.source, // manter campo source
           parent_niche: nicheSource,
           video_count: n.video_count
         }))
-        setScrapedSubniches(subnichesForNiche)
+        console.log('subniches mapeados:', subnichesMapped)
+        setScrapedSubniches(subnichesMapped)
       }
     }
   }, [selectedNiche, scrapedNiches])
