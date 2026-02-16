@@ -287,7 +287,7 @@ export function StarterWizard() {
       const response = {
         niches: scrapedNiches.map((n, index) => {
           const nicheId = index + 1
-          console.log(`Nicho: ${n.source}, ID: ${nicheId}`)
+          console.log(`Mapeando nicho: ${n.source} -> ID: ${nicheId}`)
           return {
             id: nicheId, // ID único baseado no índice
             name: n.source,
