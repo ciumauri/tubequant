@@ -303,7 +303,9 @@ export function StarterWizard() {
             monetization_score: Math.random() * 100,
             outlier_rate: Math.random() * 100,
             avg_vph: Math.random() * 1000,
-            score_calculated_at: new Date().toISOString()
+            score_calculated_at: new Date().toISOString(),
+            source: n.source, // Adicionar campo source
+            video_count: n.video_count // Adicionar campo video_count
           }
         }),
         subniches: [],
