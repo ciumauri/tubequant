@@ -5,7 +5,7 @@ from typing import Optional, Dict, Any
 import json
 import logging
 
-from app.services.youtube_resolve import fetch_channel_details
+from app.services.youtube_resolve import get_channel_details
 from app.models.channel import Channel
 
 logger = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ class YouTubeCacheService:
         # Se não tem cache ou force_refresh, buscar do YouTube
         try:
             logger.info(f"Buscando dados do YouTube para canal {channel_id}")
-            youtube_data = fetch_channel_details(channel_id)
+            youtube_data = get_channel_details(channel_id)
             
             # Salvar no cache
             self.cache_channel_data(channel_id, youtube_data)

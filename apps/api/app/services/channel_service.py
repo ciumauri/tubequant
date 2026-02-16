@@ -8,7 +8,7 @@ from app.repositories.channel_repository import ChannelRepository
 from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
 from app.repositories.user_channel_repository import UserChannelRepository
 from app.schemas.channel import ChannelCreate, ChannelUpdate
-from app.services.youtube_resolve import fetch_channel_details, is_channel_id, resolve_handle_to_channel_id
+from app.services.youtube_resolve import get_channel_details, is_channel_id, resolve_handle_to_channel_id
 from app.services.youtube_cache_service import YouTubeCacheService
 
 
