@@ -50,12 +50,16 @@ export interface ScrapedNicheItem {
   source: string
   video_count: number
   is_subniche?: boolean
+  id?: number // Adicionar campo ID opcional
+  name?: string // Adicionar campo name opcional (igual ao source)
 }
 
 export interface ScrapedSubnicheItem {
   source: string
   parent_niche: string
   video_count: number
+  id?: number // Adicionar campo ID opcional
+  name?: string // Adicionar campo name opcional
 }
 
 export interface NicheWithScore extends Niche {

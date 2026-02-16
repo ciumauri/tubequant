@@ -159,6 +159,27 @@ export function StarterWizard() {
       })
   }, [])
 
+  useEffect(() => {
+    // Carregar subnichos quando nicho é selecionado
+    if (selectedNiche !== null) {
+      // Para o starter wizard, vamos usar os subnichos do nicho selecionado
+      const nicheSource = scrapedNiches.find(n => n.id === selectedNiche)?.source
+      if (nicheSource) {
+        // Filtrar subnichos que começam com "Nicho > Subnicho"
+        const subnichesForNiche = scrapedNiches.filter(n => 
+          n.source.startsWith(`${nicheSource} ›`)
+        ).map((n, index) => ({
+          id: index + 1000, // ID único para subnichos
+          name: n.source.replace(`${nicheSource} › `, ''),
+          source: n.source, // manter campo source
+          parent_niche: nicheSource,
+          video_count: n.video_count
+        }))
+        setScrapedSubniches(subnichesForNiche)
+      }
+    }
+  }, [selectedNiche, scrapedNiches])
+
   // Form data — sem valor inicial para obrigar conclusão de cada passo
   const [goal, setGoal] = useState<string>('')
   const [timeAvailable, setTimeAvailable] = useState<string>('')
@@ -188,6 +209,10 @@ export function StarterWizard() {
   }
 
   const nextStep = async () => {
+    if (currentStep === 3 && recommendations) {
+      // Se já tem recomendações, pode avançar
+      return
+    }
     if (currentStep === 3 && !recommendations) {
       await generateRecommendations()
       return
@@ -246,20 +271,24 @@ export function StarterWizard() {
       
       // Simular resposta da API com dados raspados
       const response = {
-        niches: scrapedNiches.map(n => ({
-          id: 0, // ID temporário
-          name: n.source,
-          category: n.source,
-          description: `Nicho: ${n.source}`,
-          created_at: new Date().toISOString(),
-          score: Math.random() * 100, // Score mock
-          competition_score: Math.random() * 100,
-          growth_score: Math.random() * 100,
-          monetization_score: Math.random() * 100,
-          outlier_rate: Math.random() * 100,
-          avg_vph: Math.random() * 1000,
-          score_calculated_at: new Date().toISOString()
-        })),
+        niches: scrapedNiches.map((n, index) => {
+          const nicheId = index + 1
+          console.log(`Nicho: ${n.source}, ID: ${nicheId}`)
+          return {
+            id: nicheId, // ID único baseado no índice
+            name: n.source,
+            category: n.source,
+            description: `Nicho: ${n.source}`,
+            created_at: new Date().toISOString(),
+            score: Math.random() * 100, // Score mock
+            competition_score: Math.random() * 100,
+            growth_score: Math.random() * 100,
+            monetization_score: Math.random() * 100,
+            outlier_rate: Math.random() * 100,
+            avg_vph: Math.random() * 1000,
+            score_calculated_at: new Date().toISOString()
+          }
+        }),
         subniches: [],
         total_results: scrapedNiches.length,
         filters_applied: { goal, country, time_available: timeAvailable, experience_level: experienceLevel }
@@ -398,7 +427,10 @@ export function StarterWizard() {
                       className={`p-4 cursor-pointer transition-all ${
                         selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
                       }`}
-                      onClick={() => setSelectedNiche(niche.id)}
+                      onClick={() => {
+                      console.log(`Clicou no nicho: ${niche.name}, ID: ${niche.id}`)
+                      setSelectedNiche(niche.id)
+                    }}
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
@@ -427,8 +459,7 @@ export function StarterWizard() {
         )
 
       case 5:
-        const subnichesForNiche = recommendations?.subniches.filter(s => s.niche_id === selectedNiche) ?? []
-        const subnichesToShow = subnichesForNiche.length > 0 ? subnichesForNiche.slice(0, 5) : recommendations?.subniches.slice(0, 3) ?? []
+        const subnichesToShow = scrapedSubniches.length > 0 ? scrapedSubniches.slice(0, 5) : []
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
@@ -438,17 +469,16 @@ export function StarterWizard() {
                 className={`p-4 cursor-pointer transition-all ${
                   selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
                 }`}
-                onClick={() => setSelectedSubniche(subniche.id)}
+                onClick={() => subniche.id && setSelectedSubniche(subniche.id)}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
                     <h5 className="font-medium">{subniche.name}</h5>
-                    {subniche.score && (
-                      <div className="flex items-center gap-2 mt-2">
-                        <Badge variant="secondary">
-                          Score: {subniche.score.toFixed(1)}
-                        </Badge>
-                      </div>
+                    <p className="text-sm text-muted-foreground">{subniche.parent_niche}</p>
+                    {subniche.video_count && (
+                      <Badge variant="outline" className="mt-1">
+                        {subniche.video_count} vídeos
+                      </Badge>
                     )}
                   </div>
                   {selectedSubniche === subniche.id && (
