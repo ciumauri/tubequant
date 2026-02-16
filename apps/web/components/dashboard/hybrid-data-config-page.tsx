@@ -74,7 +74,7 @@ export function HybridDataConfigPage() {
     try {
       await saveHybridConfig(config)
       toast.success('Configuração salva com sucesso!')
-      await loadStatus() // Recarregar status após salvar
+      // Não recarregar status aqui para não sobrescrever o status do teste
     } catch (error) {
       console.error('Error saving config:', error)
       toast.error('Erro ao salvar configuração')
@@ -89,7 +89,10 @@ export function HybridDataConfigPage() {
       const result = await testDataSource(source)
       setSourceStatus(prev => ({
         ...prev,
-        [source]: result
+        [source]: {
+          status: result.status,
+          message: result.status === 'success' ? '' : result.message
+        }
       }))
       toast.success(`${source} testado com sucesso!`)
     } catch (error) {
@@ -163,12 +166,19 @@ export function HybridDataConfigPage() {
               id="api-key"
               type="password"
               value={config.youtube_api.api_key ?? ''}
-              onChange={(e) =>
+              onChange={(e) => {
                 updateConfig('youtube_api', (prev) => ({
                   ...prev,
                   api_key: e.target.value,
                 }))
-              }
+                // Limpar mensagem de erro quando usuário começar a digitar
+                if (sourceStatus.youtube_api.status === 'error' && e.target.value.length > 0) {
+                  setSourceStatus(prev => ({
+                    ...prev,
+                    youtube_api: { status: 'unknown', message: '' }
+                  }))
+                }
+              }}
               placeholder="AIza..."
               className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
             />

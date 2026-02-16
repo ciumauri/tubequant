@@ -77,9 +77,24 @@ def save_config(
 ):
     """Salva configuração de dados híbridos."""
     try:
+        # Validar API key do YouTube se estiver habilitada
+        if config.youtube_api.enabled and not config.youtube_api.api_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="API key do YouTube é obrigatória quando a fonte está habilitada"
+            )
+        
+        if config.youtube_api.api_key and len(config.youtube_api.api_key) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="API key do YouTube é muito curta ou inválida"
+            )
+        
         service = get_hybrid_service(db, current_user)
         service.save_config(config.dict())
         return {"success": True, "message": "Configuração salva com sucesso"}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Erro ao salvar configuração: {e}")
         raise HTTPException(
@@ -105,6 +120,13 @@ async def test_source(
         service = get_hybrid_service(db, current_user)
         result = await service.test_source(source)
         return result
+    except ValueError as e:
+        # Erros de validação (API key inválida, etc.)
+        logger.warning(f"Erro de validação ao testar fonte {source}: {e}")
+        return SourceTestResponse(
+            status="error",
+            message=str(e)
+        )
     except Exception as e:
         logger.error(f"Erro ao testar fonte {source}: {e}")
         return SourceTestResponse(

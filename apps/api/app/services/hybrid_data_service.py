@@ -11,6 +11,7 @@ import asyncio
 from datetime import datetime
 from sqlalchemy.orm import Session
 from sqlalchemy import Column, String, Integer, Boolean, Text
+import aiohttp
 
 from app.models.user import User
 from app.models.hybrid_config import HybridConfig
@@ -43,24 +44,74 @@ class YouTubeAPISource(DataSource):
     async def test_connection(self) -> Dict[str, Any]:
         """Testa API key do YouTube."""
         try:
-            # Simulação de teste - implementar teste real da API
-            if self.api_key and len(self.api_key) > 10:
-                return {
-                    "status": "success",
-                    "message": "API key válida",
-                    "quota_limit": 10000,
-                    "quota_used": 0
-                }
-            else:
+            if not self.api_key or len(self.api_key) < 10:
                 return {
                     "status": "error", 
                     "message": "API key inválida ou ausente"
                 }
+            
+            # Teste real com YouTube Data API
+            url = "https://www.googleapis.com/youtube/v3/search"
+            params = {
+                "part": "snippet",
+                "q": "test",
+                "maxResults": 1,
+                "key": self.api_key
+            }
+            
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, params=params) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        return {
+                            "status": "success",
+                            "message": "API key válida e funcionando",
+                            "details": {
+                                "quota_limit": 10000,  # Padrão YouTube API v3
+                                "quota_used": self._estimate_quota_cost(data),
+                                "test_result": data.get("items", [])
+                            }
+                        }
+                    elif response.status == 400:
+                        error_data = await response.json()
+                        return {
+                            "status": "error",
+                            "message": f"API key inválida: {error_data.get('error', {}).get('message', 'Erro desconhecido')}"
+                        }
+                    elif response.status == 403:
+                        error_data = await response.json()
+                        return {
+                            "status": "error", 
+                            "message": f"Acesso negado: {error_data.get('error', {}).get('message', 'Verifique as permissões da API key')}"
+                        }
+                    else:
+                        return {
+                            "status": "error",
+                            "message": f"Erro HTTP {response.status}: Falha ao validar API key"
+                        }
+                        
+        except aiohttp.ClientError as e:
+            return {
+                "status": "error",
+                "message": f"Erro de conexão: {str(e)}"
+            }
         except Exception as e:
             return {
                 "status": "error",
                 "message": f"Erro ao testar API: {str(e)}"
             }
+    
+    def _estimate_quota_cost(self, response_data: Dict) -> int:
+        """Estima o custo de quota da chamada à API."""
+        # Search request custa 100 unidades
+        # Mais info: https://developers.google.com/youtube/v3/getting-started#quota
+        base_cost = 100
+        
+        # Adicionar custo por item retornado
+        items = response_data.get("items", [])
+        additional_cost = len(items) * 1  # 1 unidade por item
+        
+        return base_cost + additional_cost
     
     async def get_status(self) -> Dict[str, Any]:
         """Retorna status da YouTube API."""
@@ -210,7 +261,10 @@ class HybridDataService:
     def _get_source(self, source_type: str, config: Dict[str, Any]) -> DataSource:
         """Cria instância da fonte de dados."""
         if source_type == "youtube_api":
-            return YouTubeAPISource(config.get("api_key"))
+            api_key = config.get("api_key")
+            if not api_key or len(api_key) < 10:
+                raise ValueError("API key do YouTube é inválida ou ausente")
+            return YouTubeAPISource(api_key)
         elif source_type == "ytdlp":
             return YTDLPSource(config.get("use_proxy", False))
         elif source_type == "playwright":

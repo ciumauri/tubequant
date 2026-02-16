@@ -34,6 +34,8 @@ export function SourceCard({
   children,
   'data-slot': dataSlot,
 }: SourceCardProps) {
+  console.log(`SourceCard ${title} - status: ${status}, message: ${statusMessage}`)
+  
   return (
     <Card className="border-border" data-slot={dataSlot}>
       <CardHeader>
@@ -80,9 +82,11 @@ export function SourceCard({
             <AlertDescription className="flex items-center gap-2">
               {getStatusIcon(status)}
               <span>
-                {status === 'success'
+                {status === 'success' || status === 'active'
                   ? `${title} conectado com sucesso!`
-                  : statusMessage ?? 'Erro na conexão'}
+                  : status === 'error'
+                  ? statusMessage || 'Erro na conexão'
+                  : statusMessage || status}
               </span>
             </AlertDescription>
           </Alert>
