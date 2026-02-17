@@ -95,7 +95,7 @@ def get_scraped_videos_filters(
 
 @router.get("/scraped-videos/niches", response_model=list[ScrapedNicheItem])
 def get_scraped_niches(
-    current_user: User = Depends(get_current_user), # Reabilitado temporariamente
+    # current_user: User = Depends(get_current_user),  # Removido temporariamente para testes
     db: Session = Depends(get_db),
 ):
     """Apenas nichos principais extraídos do scraper (sem "›")."""
