@@ -143,13 +143,13 @@ export interface ContentPlanStatusResponse {
 }
 
 export interface ContentPlanGenerationRequest {
-  niche_id: string // Mudar para string para corresponder à API
+  niche_id: number // Mudar para número para corresponder à API
   subniche_id?: string
   period_days?: number
   goal?: 'income' | 'growth' | 'engagement'
   time_available_hours?: number
   format?: 'shorts' | 'medium' | 'long'
-  effort?: '15min' | '30min' | '1h'
+  effort?: string
   mode?: 'safe' | 'viral' | 'authority'
 }
 

@@ -34,6 +34,7 @@ import {
   getScrapedSubniches,
   type RecommendationRequest,
   type RecommendationResponse,
+  type ContentPlanGenerationRequest,
   type ContentPlanGenerationResponse,
   type VideoFormat,
   type NicheWithScore,
@@ -132,7 +133,7 @@ export function StarterWizard() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null)
   const [selectedNiche, setSelectedNiche] = useState<string | null>(null)
-  const [selectedSubniche, setSelectedSubniche] = useState<string | null>(null)
+  const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
   const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>([])
@@ -169,31 +170,47 @@ export function StarterWizard() {
       console.log('selectedNiche:', selectedNiche)
       console.log('scrapedNiches disponíveis:', scrapedNiches)
       
-      // Para o starter wizard, vamos usar os subnichos do nicho selecionado
-      const selectedNicheObj = scrapedNiches.find(n => n.source === selectedNiche)
-      console.log('selectedNicheObj encontrado:', selectedNicheObj)
-      const nicheSource = selectedNicheObj?.source
-      console.log('nicheSource encontrado:', nicheSource)
+      // Encontrar o objeto do nicho selecionado para obter o índice como ID
+      const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
+      console.log('selectedNicheIndex encontrado:', selectedNicheIndex)
       
-      if (nicheSource) {
-        // Filtrar subnichos que começam com "Nicho > Subnicho"
-        const subnichesForNiche = scrapedNiches.filter(n => 
-          n.source.startsWith(`${nicheSource} ›`)
-        )
-        console.log('subnichos brutos encontrados:', subnichesForNiche)
-        
-        const subnichesMapped = subnichesForNiche.map((n, index) => ({
-          id: index + 1000, // ID único para subnichos
-          name: n.source.replace(`${nicheSource} › `, ''),
-          source: n.source, // manter campo source
-          parent_niche: nicheSource,
-          video_count: n.video_count
-        }))
-        console.log('subniches mapeados:', subnichesMapped)
-        console.log('setScrapedSubniches com:', subnichesMapped.length, 'itens')
-        setScrapedSubniches(subnichesMapped)
+      if (selectedNicheIndex >= 0) {
+        console.log('Chamando getScrapedSubniches com ID:', selectedNicheIndex)
+        // Usar a API para carregar subnichos passando o índice como ID
+        getScrapedSubniches(selectedNicheIndex)
+          .then((subnichesResponse) => {
+            console.log('✅ RESPOSTA COMPLETA DA API subniches:', subnichesResponse)
+            console.log('✅ TIPO DA RESPOSTA:', typeof subnichesResponse)
+            console.log('✅ CHAVES DA RESPOSTA:', Object.keys(subnichesResponse || {}))
+            
+            // A API retorna { subniches: ScrapedSubnicheItem[], total: number }
+            const subnichesData = subnichesResponse.subniches || []
+            console.log('subniches array:', subnichesData)
+            console.log('subniches array length:', subnichesData.length)
+            
+            // Filtrar subnichos que pertencem ao nicho selecionado
+            const subnichesForNiche = subnichesData.filter((s: ScrapedSubnicheItem) => 
+              s.parent_niche === selectedNiche
+            )
+            console.log('subniches filtrados para o nicho:', subnichesForNiche)
+            
+            const subnichesMapped = subnichesForNiche.map((s: ScrapedSubnicheItem, index: number) => ({
+              id: index + 1000, // ID único para subnichos
+              name: s.source.replace(`${selectedNiche} › `, ''),
+              source: s.source, // manter campo source
+              parent_niche: selectedNiche,
+              video_count: s.video_count
+            }))
+            console.log('subniches mapeados:', subnichesMapped)
+            console.log('setScrapedSubniches com:', subnichesMapped.length, 'itens')
+            setScrapedSubniches(subnichesMapped)
+          })
+          .catch((error) => {
+            console.error('Erro ao carregar subnichos:', error)
+            setScrapedSubniches([])
+          })
       } else {
-        console.log('nicheSource não encontrado!')
+        console.log('Nicho não encontrado no array!')
         setScrapedSubniches([])
       }
     }
@@ -209,7 +226,7 @@ export function StarterWizard() {
   const canProceed = () => {
     switch (currentStep) {
       case 1:
-        return goal !== ''
+        return goal !== undefined
       case 2:
         return timeAvailable !== ''
       case 3:
@@ -253,15 +270,20 @@ export function StarterWizard() {
     
     setIsGenerating(true)
     try {
+      // Encontrar o índice do nicho selecionado para passar como ID numérico
+      const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
+      console.log('Criando plano para niche_index:', selectedNicheIndex)
+      
       const request: ContentPlanGenerationRequest = {
-        niche_id: selectedNiche, // Já é string
-        subniche_id: selectedSubniche, // Já é string
+        niche_id: selectedNicheIndex, // Passar índice como número
+        subniche_id: selectedSubniche?.toString(), // Converter number para string
         period_days: 7,
         goal: goal as any,
         time_available_hours: timeAvailable === 'low' ? 10 : timeAvailable === 'medium' ? 20 : 30,
         format: 'shorts',
         effort: '15min'
       }
+      console.log('Request para createContentPlan:', request)
       const res = await generateContentPlan(request)
       setContentPlan(res)
       setCurrentStep(7)
@@ -336,7 +358,11 @@ export function StarterWizard() {
       case 1:
         return (
           <div className="space-y-6">
-            <RadioGroup value={goal} onValueChange={setGoal} className="space-y-4">
+            <RadioGroup 
+              value={goal} 
+              onValueChange={(value) => setGoal(value as 'income' | 'growth' | 'engagement')} 
+              className="space-y-4"
+            >
               {goals.map((g) => (
                 <div key={g.value} className="flex items-start space-x-3">
                   <RadioGroupItem value={g.value} id={g.value} />
