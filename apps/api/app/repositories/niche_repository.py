@@ -276,7 +276,7 @@ class UserProgressRepository:
 
     def create_or_update(self, progress: UserProgress) -> UserProgress:
         existing = self.get_by_user_plan_step(
-            progress.user_id, progress.plan_id, progress.step
+            str(progress.user_id), str(progress.plan_id), progress.step
         )
         
         if existing:

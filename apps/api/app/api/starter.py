@@ -274,11 +274,7 @@ def generate_content_plan(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to generate content plan"
-        )
+    # Remove generic exception handler to see detailed errors
 
 
 @router.get("/content-plan/status", response_model=ContentPlanStatusResponse)

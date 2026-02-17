@@ -280,13 +280,13 @@ export function StarterWizard() {
       }
       
       const request: ContentPlanGenerationRequest = {
-        niche_id: selectedNicheIndex, // Passar índice como número
-        subniche_id: selectedSubniche || undefined, // Usar number diretamente
+        niche_id: selectedNiche!, // Passar source como string
+        subniche_id: selectedSubniche ? parseInt(selectedSubniche.toString()) : undefined, // Converter para número
         period_days: 7,
         goal: goal as any,
         time_available_hours: timeAvailable === 'low' ? 10 : timeAvailable === 'medium' ? 20 : 30,
-        format: 'shorts',
-        effort: '15min'
+        format: 'mixed', // Corrigir: usar 'mixed' que está no padrão ^(shorts|long|mixed)$
+        effort: '15min' // Correto: está no padrão
       }
       console.log('Request para createContentPlan:', request)
       const res = await generateContentPlan(request)

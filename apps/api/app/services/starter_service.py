@@ -286,16 +286,17 @@ class StarterService:
         Gera um plano de conteúdo personalizado baseado no nicho/subnicho e perfil do usuário.
         """
         # Obter informações do nicho/subnicho
-        niche = self.niche_repo.get_by_id(request.niche_id)
+        # Mudar para buscar por source (string) em vez de ID
+        niche = self.niche_repo.get_by_name(request.niche_id)
         if not niche:
-            raise ValueError("Niche not found")
+            raise ValueError(f"Niche not found: {request.niche_id}")
         
         subniche = None
         if request.subniche_id:
             subniche = self.subniche_repo.get_by_id(request.subniche_id)
         
         # Obter scores para dificuldade e probabilidade de sucesso
-        niche_score = self.niche_score_repo.get_latest_by_niche_id(request.niche_id)
+        niche_score = self.niche_score_repo.get_latest_by_niche_id(niche.id)
         subniche_score = None
         if request.subniche_id:
             subniche_score = self.subniche_score_repo.get_latest_by_subniche_id(request.subniche_id)
@@ -335,8 +336,8 @@ class StarterService:
         # Criar o plano no banco
         content_plan = ContentPlan(
             user_id=str(user_id),
-            niche_id=request.niche_id,
-            subniche_id=request.subniche_id,
+            niche_id=niche.id,
+            subniche_id=subniche.id if subniche else None,
             period_days=request.period_days,
             plan_json=plan_json
         )
@@ -344,18 +345,30 @@ class StarterService:
         created_plan = self.content_plan_repo.create(content_plan)
         
         # Criar progress tracking inicial
-        self._create_initial_progress(created_plan, user_id)
+        try:
+            self._create_initial_progress(created_plan, user_id)
+        except Exception as e:
+            logger.error(f"Error creating initial progress: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
         
         # Converter para schema Pydantic para a resposta
-        plan_pydantic = ContentPlanSchema(
-            id=str(created_plan.id),
-            user_id=str(created_plan.user_id),
-            niche_id=created_plan.niche_id,
-            subniche_id=created_plan.subniche_id,
-            period_days=created_plan.period_days,
-            plan_json=created_plan.plan_json,
-            created_at=created_plan.created_at
-        )
+        try:
+            plan_pydantic = ContentPlanSchema(
+                id=str(created_plan.id),
+                user_id=str(created_plan.user_id),
+                niche_id=created_plan.niche_id,
+                subniche_id=created_plan.subniche_id,
+                period_days=created_plan.period_days,
+                plan_json=created_plan.plan_json,
+                created_at=created_plan.created_at
+            )
+        except Exception as e:
+            logger.error(f"Error creating ContentPlanSchema: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
         
         return ContentPlanGenerationResponse(
             plan=plan_pydantic,
@@ -600,8 +613,8 @@ class StarterService:
         for day_entry in days[:30]:
             day_num = day_entry.get("day", len(days) + 1)
             progress = UserProgress(
-                user_id=str(user_id),
-                plan_id=str(content_plan.id),
+                user_id=user_id,
+                plan_id=content_plan.id,
                 step=f"day_{day_num}",
                 status="pending"
             )
