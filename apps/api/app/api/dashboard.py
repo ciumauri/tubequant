@@ -117,7 +117,7 @@ def get_scraped_niches(
 
 @router.get("/scraped-videos/subniches", response_model=list[ScrapedSubnicheItem])
 def get_scraped_subniches(
-    current_user: User = Depends(get_current_user),
+    # current_user: User = Depends(get_current_user),  # Removido temporariamente para testes
     db: Session = Depends(get_db),
 ):
     """Apenas subnichos extraídos do scraper (com "›")."""

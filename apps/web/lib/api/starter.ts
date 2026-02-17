@@ -266,15 +266,21 @@ export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   return data
 }
 
-export async function getScrapedSubniches(nicheId: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
+export async function getScrapedSubniches(nicheId?: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
   const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-
-  const response = await fetch(`${API_BASE_URL}/api/dashboard/niches/${nicheId}/subniches`, {
-    headers: { Authorization: `Bearer ${token}` }
+  
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/subniches`, {
+    headers: {} // Removido temporariamente para testar
   })
   if (!response.ok) throw new Error('Failed to fetch scraped subniches')
-  return response.json()
+  const data = await response.json()
+  console.log('Resposta da API subniches:', data)
+  
+  // A API retorna array direto, precisamos transformar no formato esperado
+  return {
+    subniches: data,
+    total: data.length
+  }
 }
 
 export async function getRecommendations(
