@@ -274,9 +274,14 @@ export function StarterWizard() {
       const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
       console.log('Criando plano para niche_index:', selectedNicheIndex)
       
+      // Validar que o nicho foi encontrado
+      if (selectedNicheIndex === -1) {
+        throw new Error('Nicho selecionado não encontrado')
+      }
+      
       const request: ContentPlanGenerationRequest = {
         niche_id: selectedNicheIndex, // Passar índice como número
-        subniche_id: selectedSubniche?.toString(), // Converter number para string
+        subniche_id: selectedSubniche || undefined, // Usar number diretamente
         period_days: 7,
         goal: goal as any,
         time_available_hours: timeAvailable === 'low' ? 10 : timeAvailable === 'medium' ? 20 : 30,

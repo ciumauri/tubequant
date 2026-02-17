@@ -144,7 +144,7 @@ export interface ContentPlanStatusResponse {
 
 export interface ContentPlanGenerationRequest {
   niche_id: number // Mudar para número para corresponder à API
-  subniche_id?: string
+  subniche_id?: number // Mudar para número também
   period_days?: number
   goal?: 'income' | 'growth' | 'engagement'
   time_available_hours?: number
