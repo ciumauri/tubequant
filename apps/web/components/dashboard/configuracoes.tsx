@@ -16,6 +16,7 @@ import {
   X,
   Loader2,
   Database,
+  Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
@@ -85,7 +86,7 @@ function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPre
   }
 }
 
-type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos'
+type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos' | 'gerais'
 
 const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
   { id: 'perfil', label: 'Perfil', icon: User },
@@ -93,6 +94,7 @@ const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
   { id: 'preferencias', label: 'Preferências', icon: Palette },
   { id: 'seguranca', label: 'Segurança', icon: Shield },
   { id: 'dados_hibridos', label: 'Dados Híbridos', icon: Database },
+  { id: 'gerais', label: 'Configurações Gerais', icon: Settings },
 ]
 
 interface ToggleSwitchProps {
@@ -626,6 +628,13 @@ export function Configuracoes() {
         {activeTab === 'preferencias' && <PreferenciasTab />}
         {activeTab === 'seguranca' && <SegurancaTab />}
         {activeTab === 'dados_hibridos' && <HybridDataConfigPage />}
+        {activeTab === 'gerais' && (
+          <div className="space-y-6">
+            <div className="rounded-lg border border-border bg-surface/50 p-4">
+              <p className="text-sm text-foreground-subtle">Configurações gerais do sistema em breve.</p>
+            </div>
+          </div>
+        )}
       </div>
 
       {(activeTab === 'notificacoes' || activeTab === 'preferencias') && (
