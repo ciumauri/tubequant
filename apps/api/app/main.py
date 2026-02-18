@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 
 from app.core.config import settings
-from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, hybrid_config
+from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, hybrid_config, llm
 
 _root_path = (settings.root_path or "").strip() or ""
 
@@ -42,6 +42,7 @@ app.include_router(infrastructure.router)
 app.include_router(starter.router)
 app.include_router(admin_scraper.router)
 app.include_router(hybrid_config.router)
+app.include_router(llm.router)
 
 # Docs com versões fixas do ReDoc/Swagger para evitar CDN quebrado (redoc@next)
 _OPENAPI_SPEC_URL = f"{_root_path.rstrip('/')}/openapi.json" if _root_path else "/openapi.json"
