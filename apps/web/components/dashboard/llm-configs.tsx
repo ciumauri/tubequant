@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { API_BASE_URL } from '@/lib/api/config'
+import { getStoredToken } from '@/lib/api/auth'
 
 interface LLMProvider {
   name: string
@@ -93,10 +94,23 @@ export function LLMConfigs() {
     try {
       setLoading(true)
       
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      
       const [providersRes, configsRes, usageRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/llm/providers`),
-        fetch(`${API_BASE_URL}/api/starter/llm-configs`),
-        fetch(`${API_BASE_URL}/api/starter/llm-usage?days=30`)
+        fetch(`${API_BASE_URL}/api/llm/providers`, {
+          method: 'GET',
+          headers
+        }),
+        fetch(`${API_BASE_URL}/api/starter/llm-configs`, {
+          method: 'GET',
+          headers
+        }),
+        fetch(`${API_BASE_URL}/api/starter/llm-usage?days=30`, {
+          method: 'GET',
+          headers
+        })
       ])
 
       if (providersRes.ok) {
@@ -125,11 +139,13 @@ export function LLMConfigs() {
     try {
       setMessage(null)
 
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
       const response = await fetch(`${API_BASE_URL}/api/llm/configs`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify(newConfig),
       })
 
@@ -153,11 +169,13 @@ export function LLMConfigs() {
       setTesting(config.provider || 'unknown')
       setMessage(null)
 
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
       const response = await fetch(`${API_BASE_URL}/api/llm/test-connection`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify(config),
       })
 
@@ -182,8 +200,13 @@ export function LLMConfigs() {
     }
 
     try {
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
       const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}`, {
         method: 'DELETE',
+        headers,
       })
 
       if (!response.ok) {
