@@ -579,8 +579,9 @@ export function LLMConfigs() {
         </SettingsSection>
       )}
 
-      <div className="grid gap-4">
-        {configs.map((config) => (
+      {!showEditForm && (
+        <div className="grid gap-4">
+          {configs.map((config) => (
           <Card key={config.id}>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -683,7 +684,8 @@ export function LLMConfigs() {
             </CardContent>
           </Card>
         )}
-      </div>
+        </div>
+      )}
 
       {usageStats && (
         <div className="mt-8">
