@@ -29,7 +29,7 @@ class UserLLMConfig(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), nullable=False, index=True)
-    provider_id = Column(UUID(as_uuid=True), nullable=False)
+    provider_id = Column(String(50), nullable=False)  # openai, gemini, groq, anthropic
     api_key = Column(Text, nullable=False)  # Criptografado
     model_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True)
