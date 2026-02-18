@@ -443,3 +443,141 @@ export async function generateDayVariation(
   if (!response.ok) throw new Error('Falha ao gerar variação')
   return response.json()
 }
+
+// Types para geração de conteúdo com LLM
+export interface ScriptGenerationRequest {
+  niche: string
+  subniche: string
+  duration_minutes: number
+  style: string
+  provider?: string
+  model?: string
+  max_tokens?: number
+  temperature?: number
+}
+
+export interface ScriptGenerationResponse {
+  script: string
+  metadata: {
+    niche: string
+    subniche: string
+    duration_minutes: number
+    style: string
+    provider: string
+    model: string
+    tokens_used: number
+    cost_usd: string
+  }
+}
+
+export interface TitleGenerationRequest {
+  topic: string
+  niche: string
+  target_audience?: string
+  keywords?: string[]
+  count?: number
+  provider?: string
+  model?: string
+  max_tokens?: number
+  temperature?: number
+}
+
+export interface TitleGenerationResponse {
+  titles: string[]
+  metadata: {
+    topic: string
+    niche: string
+    count_requested: number
+    provider: string
+    model: string
+    tokens_used: number
+    cost_usd: string
+  }
+}
+
+export interface IdeaGenerationRequest {
+  niche: string
+  subniche: string
+  content_type: string
+  target_audience?: string
+  count?: number
+  provider?: string
+  model?: string
+  max_tokens?: number
+  temperature?: number
+}
+
+export interface IdeaGenerationResponse {
+  ideas: Array<{
+    title: string
+    description: string
+    viral_potential: number
+    estimated_views: string
+    difficulty: 'easy' | 'medium' | 'hard'
+  }>
+  metadata: {
+    niche: string
+    subniche: string
+    content_type: string
+    count_requested: number
+    provider: string
+    model: string
+    tokens_used: number
+    cost_usd: string
+  }
+}
+
+// API Functions para geração de conteúdo com LLM
+export async function generateVideoScript(
+  request: ScriptGenerationRequest
+): Promise<ScriptGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-script`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Falha ao gerar script')
+  return response.json()
+}
+
+export async function generateVideoTitles(
+  request: TitleGenerationRequest
+): Promise<TitleGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-titles`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Falha ao gerar títulos')
+  return response.json()
+}
+
+export async function generateVideoIdeas(
+  request: IdeaGenerationRequest
+): Promise<IdeaGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-ideas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Falha ao gerar ideias')
+  return response.json()
+}
