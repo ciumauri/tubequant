@@ -20,6 +20,7 @@ import {
   Zap,
   DollarSign
 } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface LLMProvider {
   name: string
@@ -54,6 +55,18 @@ interface UsageStats {
     tokens: number
     cost: number
   }>
+}
+
+function SettingsSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-border bg-surface/50 p-4">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <p className="mt-0.5 text-xs text-foreground-subtle">{description}</p>
+      </div>
+      {children}
+    </div>
+  )
 }
 
 export function LLMConfigs() {
@@ -198,8 +211,8 @@ export function LLMConfigs() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">LLM Configurations</h1>
-          <p className="text-gray-600 mt-1">
+          <h1 className="text-lg font-semibold text-foreground md:text-xl">LLM Configurations</h1>
+          <p className="text-muted-foreground text-sm">
             Manage your AI model configurations for content generation
           </p>
         </div>
@@ -224,21 +237,15 @@ export function LLMConfigs() {
       )}
 
       {showAddForm && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Add New LLM Configuration</CardTitle>
-            <CardDescription>
-              Configure a new AI provider for content generation
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <SettingsSection title="Add New LLM Configuration" description="Configure a new AI provider for content generation">
+          <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="provider">Provider</Label>
                 <select
                   value={newConfig.provider}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
-                  className="w-full p-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full p-2 border-input bg-background rounded-md focus:ring-2 focus:ring-ring focus:ring-offset-2"
                 >
                   <option value="">Select a provider</option>
                   {providers.map((provider) => (
@@ -255,7 +262,7 @@ export function LLMConfigs() {
                   value={newConfig.model}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, model: e.target.value }))}
                   disabled={!selectedProvider}
-                  className="w-full p-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full p-2 border-input bg-background rounded-md focus:ring-2 focus:ring-ring focus:ring-offset-2"
                 >
                   <option value="">Select a model</option>
                   {selectedProvider?.models.map((model) => (
@@ -280,19 +287,19 @@ export function LLMConfigs() {
             </div>
 
             {selectedProvider && (
-              <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50 rounded-lg">
+              <div className="grid grid-cols-3 gap-4 p-4 bg-muted rounded-lg">
                 <div className="text-sm">
                   <span className="font-medium">Max Tokens:</span> {selectedProvider.max_tokens.toLocaleString()}
                 </div>
                 <div className="text-sm">
                   <span className="font-medium">Streaming:</span> 
-                  <span className={selectedProvider.supports_streaming ? 'text-green-600' : 'text-red-600'}>
+                  <span className={selectedProvider.supports_streaming ? 'text-green-600' : 'text-destructive'}>
                     {selectedProvider.supports_streaming ? ' ✓' : ' ✗'}
                   </span>
                 </div>
                 <div className="text-sm">
                   <span className="font-medium">Functions:</span>
-                  <span className={selectedProvider.supports_functions ? 'text-green-600' : 'text-red-600'}>
+                  <span className={selectedProvider.supports_functions ? 'text-green-600' : 'text-destructive'}>
                     {selectedProvider.supports_functions ? ' ✓' : ' ✗'}
                   </span>
                 </div>
@@ -325,8 +332,8 @@ export function LLMConfigs() {
                 Cancel
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </SettingsSection>
       )}
 
       <div className="grid gap-4">
@@ -335,11 +342,11 @@ export function LLMConfigs() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="flex items-center gap-3">
-                    <Settings className="h-5 w-5" />
+                  <CardTitle className="flex items-center gap-3 text-base">
+                    <Settings className="h-4 w-4" />
                     {config.display_name}
                   </CardTitle>
-                  <CardDescription>
+                  <CardDescription className="text-sm">
                     Model: {config.model}
                     {config.last_used_at && ` • Last used: ${new Date(config.last_used_at).toLocaleDateString()}`}
                   </CardDescription>
@@ -385,11 +392,11 @@ export function LLMConfigs() {
         {configs.length === 0 && !showAddForm && (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12">
-              <div className="text-gray-400 mb-4">
+              <div className="text-muted-foreground mb-4">
                 <Key className="h-12 w-12 mx-auto" />
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">No LLM Configurations</h3>
-              <p className="text-gray-600 text-center mb-4">
+              <h3 className="text-lg font-semibold text-foreground mb-2">No LLM Configurations</h3>
+              <p className="text-muted-foreground text-center mb-4 text-sm">
                 Add your first AI provider configuration to start generating content with different models.
               </p>
               <Button onClick={() => setShowAddForm(true)}>
@@ -403,8 +410,8 @@ export function LLMConfigs() {
 
       {usageStats && (
         <div className="mt-8">
-          <h2 className="text-2xl font-bold mb-6 flex items-center gap-2">
-            <BarChart3 className="h-6 w-6" />
+          <h2 className="text-xl font-semibold mb-6 flex items-center gap-2">
+            <BarChart3 className="h-5 w-5" />
             Usage Statistics
           </h2>
           
@@ -415,7 +422,7 @@ export function LLMConfigs() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{usageStats.total_requests.toLocaleString()}</div>
-                <p className="text-xs text-gray-600">
+                <p className="text-xs text-muted-foreground">
                   Last {usageStats.period_days} days
                 </p>
               </CardContent>
@@ -427,7 +434,7 @@ export function LLMConfigs() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{usageStats.success_rate.toFixed(1)}%</div>
-                <p className="text-xs text-gray-600">
+                <p className="text-xs text-muted-foreground">
                   {usageStats.successful_requests} successful
                 </p>
               </CardContent>
@@ -439,7 +446,7 @@ export function LLMConfigs() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{usageStats.total_tokens.toLocaleString()}</div>
-                <p className="text-xs text-gray-600">
+                <p className="text-xs text-muted-foreground">
                   Input + Output
                 </p>
               </CardContent>
@@ -454,7 +461,7 @@ export function LLMConfigs() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">${usageStats.total_cost_usd}</div>
-                <p className="text-xs text-gray-600">
+                <p className="text-xs text-muted-foreground">
                   <DollarSign className="h-3 w-3 inline" />
                   USD
                 </p>
@@ -481,7 +488,7 @@ export function LLMConfigs() {
                     </div>
                     <div className="text-right">
                       <div className="font-semibold">${stats.cost.toFixed(6)}</div>
-                      <div className="text-xs text-gray-600">
+                      <div className="text-xs text-muted-foreground">
                         Avg: ${(stats.cost / stats.requests).toFixed(6)} per request
                       </div>
                     </div>
