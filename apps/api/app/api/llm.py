@@ -137,7 +137,7 @@ def create_llm_config(
             provider=config.provider_id,
             display_name=provider_info.get("display_name", config.provider_id),
             model=config.model_name,
-            available_models=provider_info.get("models", []),
+            available_models=[model["name"] for model in provider_info.get("models", [])],
             custom_settings=config.custom_settings,
             last_used_at=config.last_used_at,
             created_at=config.created_at

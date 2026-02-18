@@ -374,12 +374,14 @@ export function LLMConfigs() {
 
       {message && (
         <Alert variant={message.type === 'success' ? 'default' : 'destructive'}>
-          {message.type === 'success' ? (
-            <CheckCircle className="h-4 w-4" />
-          ) : (
-            <XCircle className="h-4 w-4" />
-          )}
-          <AlertDescription>{message.text}</AlertDescription>
+          <div className="flex items-center gap-2">
+            {message.type === 'success' ? (
+              <CheckCircle className="h-4 w-4 text-green-600" />
+            ) : (
+              <XCircle className="h-4 w-4" />
+            )}
+            <AlertDescription>{message.text}</AlertDescription>
+          </div>
         </Alert>
       )}
 
@@ -416,7 +418,7 @@ export function LLMConfigs() {
                   <option value="">Select a model</option>
                   {selectedProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name} {model.free && "🆓"}
+                      {model.name}{model.free && " (GRÁTIS)"}
                     </option>
                   ))}
                 </select>
@@ -528,7 +530,7 @@ export function LLMConfigs() {
                   <option value="">Select a model</option>
                   {selectedEditProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name} {model.free && "🆓"}
+                      {model.name}{model.free && " (GRÁTIS)"}
                     </option>
                   ))}
                 </select>

@@ -76,18 +76,18 @@ class HybridLLMService:
             self.providers_cache[LLMProvider.GROQ.value] = {
                 "display_name": "Groq",
                 "models": [
-                    {"name": "llama-3.3-70b-versatile", "free": True},     # Mais recente e gratuito
-                    {"name": "llama-3.1-8b-instant", "free": True},        # Rápido e gratuito
-                    {"name": "groq/compound", "free": True},                # Modelo Groq próprio
-                    {"name": "groq/compound-mini", "free": True},          # Versão mini
-                    {"name": "meta-llama/llama-4-scout-17b-16e-instruct", "free": True},  # Llama 4 mais nova
-                    {"name": "meta-llama/llama-4-maverick-17b-128e-instruct", "free": True}, # Llama 4 maverick
-                    {"name": "qwen/qwen3-32b", "free": True},               # Qwen da Alibaba
-                    {"name": "moonshotai/kimi-k2-instruct", "free": True},  # Kimi da Moonshot
-                    {"name": "openai/gpt-oss-20b", "free": True},           # OpenAI OSS
-                    {"name": "openai/gpt-oss-120b", "free": True},          # OpenAI OSS maior
-                    {"name": "whisper-large-v3", "free": True},             # Para transcrição
-                    {"name": "whisper-large-v3-turbo", "free": True}        # Whisper turbo
+                    {"name": "llama-3.3-70b-versatile", "free": False},     # Pago
+                    {"name": "llama-3.1-8b-instant", "free": False},        # Pago
+                    {"name": "groq/compound", "free": True},                # GRÁTIS
+                    {"name": "groq/compound-mini", "free": True},          # GRÁTIS
+                    {"name": "meta-llama/llama-4-scout-17b-16e-instruct", "free": False},  # Pago
+                    {"name": "meta-llama/llama-4-maverick-17b-128e-instruct", "free": False}, # Pago
+                    {"name": "qwen/qwen3-32b", "free": False},               # Pago
+                    {"name": "moonshotai/kimi-k2-instruct", "free": False},  # Pago
+                    {"name": "openai/gpt-oss-20b", "free": False},           # Pago
+                    {"name": "openai/gpt-oss-120b", "free": False},          # Pago
+                    {"name": "whisper-large-v3", "free": False},             # Pago
+                    {"name": "whisper-large-v3-turbo", "free": False}        # Pago
                 ],
                 "max_tokens": 131072,  # Groq suporta até 131k tokens
                 "supports_streaming": True,
