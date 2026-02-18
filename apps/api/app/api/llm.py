@@ -41,6 +41,10 @@ class LLMConfigResponse(BaseModel):
     created_at: datetime
 
 
+class LLMConfigWithKeyResponse(LLMConfigResponse):
+    api_key: str
+
+
 class ContentGenerationRequest(BaseModel):
     prompt: str = Field(..., description="Prompt for content generation")
     request_type: str = Field(default="general", description="Type of request")
@@ -157,6 +161,43 @@ def get_user_llm_configs(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error fetching LLM configs: {str(e)}"
+        )
+
+
+@router.get("/configs/{config_id}/key", response_model=LLMConfigWithKeyResponse)
+def get_llm_config_key(
+    config_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Retorna configuração LLM do usuário incluindo a API key.
+    Use com cuidado - apenas quando necessário para exibição ao usuário.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        configs = llm_service.get_user_llm_configs(str(current_user.id))
+        
+        # Encontrar a configuração específica
+        config = next((c for c in configs if c["id"] == config_id), None)
+        if not config:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="LLM config not found"
+            )
+        
+        # Buscar a chave descriptografada do serviço
+        # Precisamos adicionar um método no serviço para retornar a chave
+        api_key = llm_service.get_user_api_key(str(current_user.id), config_id)
+        
+        return LLMConfigWithKeyResponse(**config, api_key=api_key)
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching LLM config key: {str(e)}"
         )
 
 

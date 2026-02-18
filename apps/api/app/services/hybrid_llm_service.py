@@ -173,6 +173,24 @@ class HybridLLMService:
             logger.error(f"Error getting user LLM configs: {e}")
             return []
     
+    def get_user_api_key(self, user_id: str, config_id: str) -> str:
+        """Retorna a API key descriptografada de uma configuração específica."""
+        try:
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.id == config_id,
+                UserLLMConfig.is_active == True
+            ).first()
+            
+            if not config:
+                raise ValueError("Config not found")
+            
+            return self.decrypt_api_key(config.api_key)
+            
+        except Exception as e:
+            logger.error(f"Error getting user API key: {e}")
+            raise
+    
     def delete_user_llm_config(self, user_id: str, config_id: str) -> bool:
         """Remove configuração LLM do usuário."""
         try:

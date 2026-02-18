@@ -12,6 +12,7 @@ import {
   Plus, 
   Trash2, 
   TestTube, 
+  Edit,
   Settings, 
   BarChart3, 
   CheckCircle, 
@@ -19,7 +20,9 @@ import {
   Loader2,
   Key,
   Zap,
-  DollarSign
+  DollarSign,
+  Eye,
+  EyeOff
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { API_BASE_URL } from '@/lib/api/config'
@@ -40,6 +43,7 @@ interface LLMConfig {
   display_name: string
   model: string
   available_models: string[]
+  api_key?: string
   custom_settings?: Record<string, any>
   last_used_at?: string
   created_at: string
@@ -85,8 +89,20 @@ export function LLMConfigs() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [configToDelete, setConfigToDelete] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [editingConfig, setEditingConfig] = useState<LLMConfig | null>(null)
+  const [showEditForm, setShowEditForm] = useState(false)
+  const [showApiKey, setShowApiKey] = useState(false)
+  const [showEditApiKey, setShowEditApiKey] = useState(false)
+  const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>({})
+  const [apiKeys, setApiKeys] = useState<Record<string, string>>({})
 
   const [newConfig, setNewConfig] = useState({
+    provider: '',
+    api_key: '',
+    model: ''
+  })
+
+  const [editConfig, setEditConfig] = useState({
     provider: '',
     api_key: '',
     model: ''
@@ -237,7 +253,97 @@ export function LLMConfigs() {
     }
   }
 
+  const handleEditConfig = async (config: LLMConfig) => {
+    setEditingConfig(config)
+    setEditConfig({
+      provider: config.provider,
+      api_key: '',
+      model: config.model
+    })
+    
+    // Buscar a chave atual do backend
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${config.id}/key`, {
+        method: 'GET',
+        headers
+      })
+
+      if (response.ok) {
+        const data = await response.json()
+        setEditConfig(prev => ({ ...prev, api_key: data.api_key }))
+      }
+    } catch (error) {
+      console.error('Error fetching API key for edit:', error)
+    }
+    
+    setShowEditForm(true)
+  }
+
+  const handleUpdateConfig = async () => {
+    try {
+      setMessage(null)
+
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      // Se API key está vazia, não enviamos no payload
+      const configToSend = {
+        provider: editConfig.provider,
+        model: editConfig.model,
+        ...(editConfig.api_key && { api_key: editConfig.api_key })
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(configToSend),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to update configuration')
+      }
+
+      setMessage({ type: 'success', text: 'Configuration updated successfully!' })
+      setShowEditForm(false)
+      setEditingConfig(null)
+      fetchData()
+
+    } catch (error: any) {
+      setMessage({ type: 'error', text: error.message })
+    }
+  }
+
+  const fetchApiKey = async (configId: string) => {
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}/key`, {
+        method: 'GET',
+        headers
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch API key')
+      }
+
+      const data = await response.json()
+      setApiKeys(prev => ({ ...prev, [configId]: data.api_key }))
+      
+    } catch (error) {
+      console.error('Error fetching API key:', error)
+      setMessage({ type: 'error', text: 'Failed to fetch API key' })
+    }
+  }
+
   const selectedProvider = providers.find(p => p.name === newConfig.provider)
+  const selectedEditProvider = providers.find(p => p.name === editConfig.provider)
 
   if (loading) {
     return (
@@ -318,14 +424,23 @@ export function LLMConfigs() {
 
             <div className="space-y-2">
               <Label htmlFor="api_key">API Key</Label>
-              <Input
-                id="api_key"
-                type="password"
-                placeholder="Enter your API key"
-                value={newConfig.api_key}
-                onChange={(e) => setNewConfig(prev => ({ ...prev, api_key: e.target.value }))}
-                className="w-full"
-              />
+              <div className="relative">
+                <Input
+                  id="api_key"
+                  type={showApiKey ? "text" : "password"}
+                  placeholder="Enter your API key"
+                  value={newConfig.api_key}
+                  onChange={(e) => setNewConfig(prev => ({ ...prev, api_key: e.target.value }))}
+                  className="w-full pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey(!showApiKey)}
+                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {selectedProvider && (
@@ -378,6 +493,92 @@ export function LLMConfigs() {
         </SettingsSection>
       )}
 
+      {/* Edit Configuration Form */}
+      {showEditForm && (
+        <SettingsSection title="Editar Configuração" description="Atualize os dados do provedor">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">Provider</label>
+                <select
+                  id="edit-provider"
+                  value={editConfig.provider}
+                  onChange={(e) => setEditConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="">Select a provider</option>
+                  {providers.map((provider) => (
+                    <option key={provider.name} value={provider.name}>
+                      {provider.display_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">Model</label>
+                <select
+                  id="edit-model"
+                  value={editConfig.model}
+                  onChange={(e) => setEditConfig(prev => ({ ...prev, model: e.target.value }))}
+                  disabled={!selectedEditProvider}
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="">Select a model</option>
+                  {selectedEditProvider?.models.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">API Key</label>
+              <div className="relative">
+                <input
+                  id="edit-api-key"
+                  type={showEditApiKey ? "text" : "password"}
+                  value={editConfig.api_key}
+                  onChange={(e) => setEditConfig(prev => ({ ...prev, api_key: e.target.value }))}
+                  placeholder="Enter new API key"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring w-full pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowEditApiKey(!showEditApiKey)}
+                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showEditApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                onClick={handleUpdateConfig}
+                disabled={!editConfig.provider || !editConfig.model || !editConfig.api_key}
+                className="flex items-center gap-2"
+              >
+                <Plus className="h-4 w-4" />
+                Update Configuration
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowEditForm(false)
+                  setEditingConfig(null)
+                  setEditConfig({ provider: '', api_key: '', model: '' })
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </SettingsSection>
+      )}
+
       <div className="grid gap-4">
         {configs.map((config) => (
           <Card key={config.id}>
@@ -394,6 +595,13 @@ export function LLMConfigs() {
                   </CardDescription>
                 </div>
                 <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleEditConfig(config)}
+                  >
+                    <Edit className="h-4 w-4" />
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
@@ -421,11 +629,38 @@ export function LLMConfigs() {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="flex gap-2">
-                <Badge variant="secondary">{config.provider}</Badge>
-                {config.last_used_at && (
-                  <Badge variant="outline">Active</Badge>
-                )}
+              <div className="space-y-3">
+                <div className="flex gap-2">
+                  <Badge variant="secondary">{config.provider}</Badge>
+                  {config.last_used_at && (
+                    <Badge variant="outline">Active</Badge>
+                  )}
+                </div>
+                
+                <div className="space-y-2">
+                  <Label className="text-xs font-medium text-foreground-subtle">API Key</Label>
+                  <div className="relative">
+                    <Input
+                      type={visibleKeys[config.id] ? "text" : "password"}
+                      value={visibleKeys[config.id] && apiKeys[config.id] ? apiKeys[config.id] : "••••••••••••••••••••••••••••••••"}
+                      readOnly
+                      className="w-full pr-10 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisibleKeys(prev => ({ ...prev, [config.id]: !prev[config.id] }))
+                        if (!visibleKeys[config.id] && !apiKeys[config.id]) {
+                          fetchApiKey(config.id)
+                        }
+                      }}
+                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      title="Mostrar/ocultar chave"
+                    >
+                      {visibleKeys[config.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
               </div>
             </CardContent>
           </Card>
