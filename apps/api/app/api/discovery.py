@@ -15,7 +15,7 @@ from app.services.channel_discovery import (
     analyze_channel_performance,
 )
 
-router = APIRouter()
+router = APIRouter(prefix="/api/discovery")
 
 
 @router.get("/discovery/search", response_model=List[dict])
