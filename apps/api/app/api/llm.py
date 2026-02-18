@@ -9,7 +9,7 @@ from app.models.user import User
 from app.services.hybrid_llm_service import HybridLLMService
 from app.core.database import get_db
 
-router = APIRouter()
+router = APIRouter(prefix="/api/llm")
 
 
 # Schemas Pydantic
