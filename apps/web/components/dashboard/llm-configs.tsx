@@ -240,12 +240,13 @@ export function LLMConfigs() {
         <SettingsSection title="Add New LLM Configuration" description="Configure a new AI provider for content generation">
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="provider">Provider</Label>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">Provider</label>
                 <select
+                  id="provider"
                   value={newConfig.provider}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
-                  className="w-full p-2 border-input bg-background rounded-md focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="">Select a provider</option>
                   {providers.map((provider) => (
@@ -256,13 +257,14 @@ export function LLMConfigs() {
                 </select>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="model">Model</Label>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">Model</label>
                 <select
+                  id="model"
                   value={newConfig.model}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, model: e.target.value }))}
                   disabled={!selectedProvider}
-                  className="w-full p-2 border-input bg-background rounded-md focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="">Select a model</option>
                   {selectedProvider?.models.map((model) => (
