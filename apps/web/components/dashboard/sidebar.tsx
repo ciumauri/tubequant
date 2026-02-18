@@ -69,7 +69,6 @@ const navGroups = [
     items: [
       { label: 'Configurações Gerais', icon: Settings, page: 'configuracoes' as const },
       { label: 'Configurações LLM', icon: Key, page: 'llm-configs' as const },
-      { label: 'Gerador de Conteúdo', icon: Zap, page: 'llm-generator' as const },
     ]
   },
 ]
@@ -141,7 +140,6 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'admin-scrapers': '/dashboard/admin-scrapers',
   configuracoes: '/dashboard/configuracoes',
   'llm-configs': '/dashboard/llm-configs',
-  'llm-generator': '/dashboard/llm-generator',
 }
 
 type NavGroup = { label: string; items: { label: string; icon: typeof Zap; page: PageId }[] }
