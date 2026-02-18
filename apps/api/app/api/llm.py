@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -58,21 +59,23 @@ class ContentGenerationResponse(BaseModel):
     cost_usd: str
 
 
-def get_llm_service(db, encryption_key: str = "your-encryption-key-change-in-production"):
+def get_llm_service(db, encryption_key: str = None):
     """Dependency para obter serviço LLM."""
-    return HybridLLMService(db, encryption_key)
+    from app.core.config import settings
+    key = encryption_key or settings.encryption_key or "default-encryption-key-change-in-production"
+    return HybridLLMService(db, key)
 
 
 @router.get("/providers", response_model=List[LLMProviderSchema])
 def get_available_providers(
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Retorna lista de provedores LLM disponíveis.
     """
     try:
+        llm_service = get_llm_service(db)
         providers = llm_service.get_available_providers()
         return [LLMProviderSchema(**provider) for provider in providers]
     except Exception as e:
@@ -86,13 +89,13 @@ def get_available_providers(
 def create_llm_config(
     config_data: LLMConfigCreate,
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Cria ou atualiza configuração de LLM do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         config = llm_service.save_user_llm_config(
             user_id=str(current_user.id),
             provider=config_data.provider,
@@ -126,13 +129,13 @@ def create_llm_config(
 @router.get("/configs", response_model=List[LLMConfigResponse])
 def get_user_llm_configs(
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Retorna configurações LLM do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         configs = llm_service.get_user_llm_configs(str(current_user.id))
         return [LLMConfigResponse(**config) for config in configs]
     except Exception as e:
@@ -146,13 +149,13 @@ def get_user_llm_configs(
 def delete_llm_config(
     config_id: str,
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Remove configuração LLM do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         success = llm_service.delete_user_llm_config(str(current_user.id), config_id)
         if not success:
             raise HTTPException(
@@ -175,13 +178,13 @@ def delete_llm_config(
 def generate_content(
     request_data: ContentGenerationRequest,
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Gera conteúdo usando LLM configurada do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         result = llm_service.generate_content(
             user_id=str(current_user.id),
             prompt=request_data.prompt,
@@ -206,17 +209,17 @@ def generate_content(
         )
 
 
-@router.get("/usage-stats")
-def get_usage_stats(
+@router.get("/usage", response_model=Dict[str, Any])
+def get_llm_usage(
     days: int = Query(default=30, ge=1, le=365, description="Period in days"),
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Retorna estatísticas de uso das LLMs do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         stats = llm_service.get_usage_stats(str(current_user.id), days)
         return {
             "stats": stats,

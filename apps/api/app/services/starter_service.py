@@ -504,17 +504,24 @@ class ScoringEngine:
 class StarterService:
     """Serviço principal do Starter AI."""
     
-    def __init__(self, db: Session, redis_client=None, encryption_key: str = "default-encryption-key"):
+    def __init__(self, db: Session, redis_client=None, encryption_key: str = None):
         self.db = db
         self.scoring_engine = ScoringEngine(db)
         self.niche_classifier = NicheClassifier(db)
         
-        # Inicializar cache
-        cache_service = CacheService(redis_client)
+        # Cache
+        if redis_client:
+            from app.services.cache_service import CacheService
+            cache_service = CacheService(redis_client)
+        else:
+            cache_service = None
+            
         self.cache = StarterCacheService(cache_service)
         
         # Inicializar serviço LLM híbrido
-        self.llm_service = HybridLLMService(db, encryption_key)
+        from app.core.config import settings
+        key = encryption_key or settings.encryption_key or "default-encryption-key-change-in-production"
+        self.llm_service = HybridLLMService(db, key)
         
         self.niche_repo = NicheRepository(db)
         self.subniche_repo = SubnicheRepository(db)

@@ -27,7 +27,16 @@ class HybridLLMService:
     
     def __init__(self, db: Session, encryption_key: str):
         self.db = db
-        self.cipher_suite = Fernet(encryption_key.encode())
+        
+        # Validate and initialize encryption key
+        if not encryption_key or encryption_key == "default-encryption-key-change-in-production":
+            raise ValueError("Fernet key must be 32 url-safe base64-encoded bytes. Please set ENCRYPTION_KEY in your environment variables.")
+        
+        try:
+            self.cipher_suite = Fernet(encryption_key.encode())
+        except Exception as e:
+            raise ValueError(f"Invalid Fernet key: {e}. Please generate a valid key with: python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'")
+        
         self.providers_cache = {}
         self._initialize_providers()
     

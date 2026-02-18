@@ -447,9 +447,11 @@ export function LLMConfigs() {
                 <CardTitle className="text-sm font-medium">Total Requests</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{usageStats.total_requests.toLocaleString()}</div>
+                <div className="text-2xl font-bold">
+                  {usageStats?.total_requests?.toLocaleString() || '0'}
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  Last {usageStats.period_days} days
+                  Last {usageStats?.period_days || 30} days
                 </p>
               </CardContent>
             </Card>
@@ -459,9 +461,11 @@ export function LLMConfigs() {
                 <CardTitle className="text-sm font-medium">Success Rate</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{usageStats.success_rate.toFixed(1)}%</div>
+                <div className="text-2xl font-bold">
+                  {usageStats?.success_rate?.toFixed(1) || '0.0'}%
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  {usageStats.successful_requests} successful
+                  {usageStats?.successful_requests || 0} successful
                 </p>
               </CardContent>
             </Card>
@@ -471,7 +475,9 @@ export function LLMConfigs() {
                 <CardTitle className="text-sm font-medium">Total Tokens</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{usageStats.total_tokens.toLocaleString()}</div>
+                <div className="text-2xl font-bold">
+                  {usageStats?.total_tokens?.toLocaleString() || '0'}
+                </div>
                 <p className="text-xs text-muted-foreground">
                   Input + Output
                 </p>
@@ -486,7 +492,7 @@ export function LLMConfigs() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">${usageStats.total_cost_usd}</div>
+                <div className="text-2xl font-bold">${usageStats?.total_cost_usd || '0.000000'}</div>
                 <p className="text-xs text-muted-foreground">
                   <DollarSign className="h-3 w-3 inline" />
                   USD
@@ -504,7 +510,8 @@ export function LLMConfigs() {
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                {Object.entries(usageStats.provider_breakdown).map(([provider, stats]) => (
+                {usageStats?.provider_breakdown && Object.keys(usageStats.provider_breakdown).length > 0 ? (
+                  Object.entries(usageStats.provider_breakdown).map(([provider, stats]) => (
                   <div key={provider} className="flex items-center justify-between p-3 border rounded-lg">
                     <div className="flex items-center gap-3">
                       <Badge variant="outline">{provider}</Badge>
@@ -519,7 +526,12 @@ export function LLMConfigs() {
                       </div>
                     </div>
                   </div>
-                ))}
+                ))
+                ) : (
+                  <div className="text-center py-8 text-muted-foreground">
+                    No usage data available yet
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -532,12 +544,15 @@ export function LLMConfigs() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label>Average Response Time</Label>
-                  <div className="text-2xl font-bold">{usageStats.avg_response_time_ms}ms</div>
+                  <div className="text-2xl font-bold">{usageStats?.avg_response_time_ms || 0}ms</div>
                 </div>
                 <div>
                   <Label>Average Cost per Request</Label>
                   <div className="text-2xl font-bold">
-                    ${(parseFloat(usageStats.total_cost_usd) / usageStats.total_requests).toFixed(6)}
+                    {usageStats?.total_requests && usageStats?.total_cost_usd 
+                      ? (parseFloat(usageStats.total_cost_usd) / usageStats.total_requests).toFixed(6)
+                      : '0.000000'
+                    }
                   </div>
                 </div>
               </div>
