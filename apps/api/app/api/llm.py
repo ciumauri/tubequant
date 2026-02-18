@@ -14,10 +14,15 @@ router = APIRouter(prefix="/api/llm")
 
 
 # Schemas Pydantic
+class LLMModelSchema(BaseModel):
+    name: str
+    free: bool
+
+
 class LLMProviderSchema(BaseModel):
     name: str
     display_name: str
-    models: List[str]
+    models: List[LLMModelSchema]
     max_tokens: int
     supports_streaming: bool
     supports_functions: bool
@@ -187,10 +192,20 @@ def get_llm_config_key(
             )
         
         # Buscar a chave descriptografada do serviço
-        # Precisamos adicionar um método no serviço para retornar a chave
         api_key = llm_service.get_user_api_key(str(current_user.id), config_id)
         
-        return LLMConfigWithKeyResponse(**config, api_key=api_key)
+        # Retornar com a chave incluída
+        return LLMConfigWithKeyResponse(
+            id=config["id"],
+            provider=config["provider"],
+            display_name=config["display_name"],
+            model=config["model"],
+            available_models=config["available_models"],
+            custom_settings=config["custom_settings"],
+            last_used_at=config["last_used_at"],
+            created_at=config["created_at"],
+            api_key=api_key
+        )
         
     except HTTPException:
         raise

@@ -22,7 +22,8 @@ import {
   Zap,
   DollarSign,
   Eye,
-  EyeOff
+  EyeOff,
+  Gift
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { API_BASE_URL } from '@/lib/api/config'
@@ -31,7 +32,7 @@ import { getStoredToken } from '@/lib/api/auth'
 interface LLMProvider {
   name: string
   display_name: string
-  models: string[]
+  models: Array<{ name: string; free: boolean }>
   max_tokens: number
   supports_streaming: boolean
   supports_functions: boolean
@@ -414,8 +415,8 @@ export function LLMConfigs() {
                 >
                   <option value="">Select a model</option>
                   {selectedProvider?.models.map((model) => (
-                    <option key={model} value={model}>
-                      {model}
+                    <option key={model.name} value={model.name}>
+                      {model.name} {model.free && "🆓"}
                     </option>
                   ))}
                 </select>
@@ -526,8 +527,8 @@ export function LLMConfigs() {
                 >
                   <option value="">Select a model</option>
                   {selectedEditProvider?.models.map((model) => (
-                    <option key={model} value={model}>
-                      {model}
+                    <option key={model.name} value={model.name}>
+                      {model.name} {model.free && "🆓"}
                     </option>
                   ))}
                 </select>

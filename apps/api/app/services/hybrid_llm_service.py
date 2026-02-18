@@ -46,8 +46,13 @@ class HybridLLMService:
             # OpenAI (já existente no sistema)
             self.providers_cache[LLMProvider.OPENAI.value] = {
                 "display_name": "OpenAI",
-                "models": ["gpt-4", "gpt-4-turbo", "gpt-3.5-turbo"],
-                "max_tokens": 4096,
+                "models": [
+                    {"name": "gpt-4o", "free": False},
+                    {"name": "gpt-4o-mini", "free": False},
+                    {"name": "gpt-4-turbo", "free": False},
+                    {"name": "gpt-3.5-turbo", "free": False}
+                ],
+                "max_tokens": 128000,  # GPT-4o suporta até 128k tokens
                 "supports_streaming": True,
                 "supports_functions": True
             }
@@ -55,8 +60,13 @@ class HybridLLMService:
             # Google Gemini
             self.providers_cache[LLMProvider.GEMINI.value] = {
                 "display_name": "Google Gemini",
-                "models": ["gemini-1.5-pro", "gemini-1.0-pro", "gemini-pro-vision"],
-                "max_tokens": 8192,
+                "models": [
+                    {"name": "gemini-2.0-flash-exp", "free": False},
+                    {"name": "gemini-1.5-pro", "free": False},
+                    {"name": "gemini-1.5-flash", "free": True},
+                    {"name": "gemini-1.0-pro", "free": False}
+                ],
+                "max_tokens": 2097152,  # Gemini 2.0 suporta até 2M tokens
                 "supports_streaming": True,
                 "supports_functions": False,
                 "base_url": "https://generativelanguage.googleapis.com"
@@ -65,8 +75,21 @@ class HybridLLMService:
             # Groq
             self.providers_cache[LLMProvider.GROQ.value] = {
                 "display_name": "Groq",
-                "models": ["llama-3.1-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
-                "max_tokens": 8192,
+                "models": [
+                    {"name": "llama-3.3-70b-versatile", "free": True},     # Mais recente e gratuito
+                    {"name": "llama-3.1-8b-instant", "free": True},        # Rápido e gratuito
+                    {"name": "groq/compound", "free": True},                # Modelo Groq próprio
+                    {"name": "groq/compound-mini", "free": True},          # Versão mini
+                    {"name": "meta-llama/llama-4-scout-17b-16e-instruct", "free": True},  # Llama 4 mais nova
+                    {"name": "meta-llama/llama-4-maverick-17b-128e-instruct", "free": True}, # Llama 4 maverick
+                    {"name": "qwen/qwen3-32b", "free": True},               # Qwen da Alibaba
+                    {"name": "moonshotai/kimi-k2-instruct", "free": True},  # Kimi da Moonshot
+                    {"name": "openai/gpt-oss-20b", "free": True},           # OpenAI OSS
+                    {"name": "openai/gpt-oss-120b", "free": True},          # OpenAI OSS maior
+                    {"name": "whisper-large-v3", "free": True},             # Para transcrição
+                    {"name": "whisper-large-v3-turbo", "free": True}        # Whisper turbo
+                ],
+                "max_tokens": 131072,  # Groq suporta até 131k tokens
                 "supports_streaming": True,
                 "supports_functions": True,
                 "base_url": "https://api.groq.com/openai/v1"
@@ -75,8 +98,14 @@ class HybridLLMService:
             # Anthropic Claude
             self.providers_cache[LLMProvider.ANTHROPIC.value] = {
                 "display_name": "Anthropic Claude",
-                "models": ["claude-3-opus-20240229", "claude-3-sonnet-20240229", "claude-3-haiku-20240307"],
-                "max_tokens": 4096,
+                "models": [
+                    {"name": "claude-3-5-sonnet-20241022", "free": False},
+                    {"name": "claude-3-5-haiku-20241022", "free": False},
+                    {"name": "claude-3-opus-20240229", "free": False},
+                    {"name": "claude-3-sonnet-20240229", "free": False},
+                    {"name": "claude-3-haiku-20240307", "free": False}
+                ],
+                "max_tokens": 200000,  # Claude 3.5 suporta até 200k tokens
                 "supports_streaming": True,
                 "supports_functions": True,
                 "base_url": "https://api.anthropic.com"
@@ -161,7 +190,7 @@ class HybridLLMService:
                     "provider": config.provider_id,
                     "display_name": provider_info.get("display_name", config.provider_id),
                     "model": config.model_name,
-                    "available_models": provider_info.get("models", []),
+                    "available_models": [model["name"] for model in provider_info.get("models", [])],
                     "custom_settings": config.custom_settings,
                     "last_used_at": config.last_used_at,
                     "created_at": config.created_at
