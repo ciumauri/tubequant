@@ -42,7 +42,7 @@ app.include_router(infrastructure.router)
 app.include_router(starter.router)
 app.include_router(admin_scraper.router)
 app.include_router(hybrid_config.router)
-app.include_router(llm.router)
+app.include_router(llm.router, prefix="/api")
 
 # Docs com versões fixas do ReDoc/Swagger para evitar CDN quebrado (redoc@next)
 _OPENAPI_SPEC_URL = f"{_root_path.rstrip('/')}/openapi.json" if _root_path else "/openapi.json"
