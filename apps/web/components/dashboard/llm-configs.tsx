@@ -21,6 +21,7 @@ import {
   DollarSign
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { API_BASE_URL } from '@/lib/api/config'
 
 interface LLMProvider {
   name: string
@@ -93,9 +94,9 @@ export function LLMConfigs() {
       setLoading(true)
       
       const [providersRes, configsRes, usageRes] = await Promise.all([
-        fetch('/api/llm/providers'),
-        fetch('/api/starter/llm-configs'),
-        fetch('/api/starter/llm-usage?days=30')
+        fetch(`${API_BASE_URL}/api/llm/providers`),
+        fetch(`${API_BASE_URL}/api/starter/llm-configs`),
+        fetch(`${API_BASE_URL}/api/starter/llm-usage?days=30`)
       ])
 
       if (providersRes.ok) {
@@ -124,7 +125,7 @@ export function LLMConfigs() {
     try {
       setMessage(null)
 
-      const response = await fetch('/api/llm/configs', {
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -152,7 +153,7 @@ export function LLMConfigs() {
       setTesting(config.provider || 'unknown')
       setMessage(null)
 
-      const response = await fetch('/api/llm/test-connection', {
+      const response = await fetch(`${API_BASE_URL}/api/llm/test-connection`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -181,7 +182,7 @@ export function LLMConfigs() {
     }
 
     try {
-      const response = await fetch(`/api/llm/configs/${configId}`, {
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}`, {
         method: 'DELETE',
       })
 
