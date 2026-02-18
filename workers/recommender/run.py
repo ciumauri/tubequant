@@ -152,31 +152,20 @@ class RecommenderWorker:
         }
     
     def calculate_and_save_niche_scores(self):
-        """Calcula e salva scores para todos os nichos."""
+        """Calcula e salva scores para todos os nichos usando ScoringEngine real."""
         niches = self.niche_repo.get_all()
         updated_count = 0
         
         for niche in niches:
             try:
-                metrics = self.calculate_niche_metrics(niche.id)
+                # Usar ScoringEngine real para calcular score
+                final_score = self.scoring_engine.calculate_niche_score(niche.id)
                 
-                # Calcular score final usando a fórmula do ScoringEngine
-                growth_score = metrics['growth_score']
-                outlier_score = min(100, metrics['outlier_rate'] * 4)  # Normalizar para 0-100
-                monetization_score = metrics['monetization_score']
-                competition_score = metrics['competition_score']
-                
-                # Inverter competition score (menor competição = maior score)
-                competition_score_normalized = 100 - competition_score
-                
-                final_score = (
-                    growth_score * 0.35 +
-                    outlier_score * 0.25 +
-                    monetization_score * 0.25 +
-                    competition_score_normalized * 0.15
-                )
-                
-                final_score = min(100, max(0, final_score))
+                # Obter métricas detalhadas para logging
+                growth_score = self.scoring_engine._calculate_growth_score(niche.id)
+                outlier_score = self.scoring_engine._calculate_outlier_score(niche.id)
+                monetization_score = self.scoring_engine._calculate_monetization_score(niche.id)
+                competition_score = self.scoring_engine._calculate_competition_score(niche.id)
                 
                 # Criar novo registro de score
                 from app.models.niche import NicheScore
@@ -186,8 +175,8 @@ class RecommenderWorker:
                     competition_score=round(competition_score, 1),
                     growth_score=round(growth_score, 1),
                     monetization_score=round(monetization_score, 1),
-                    outlier_rate=round(metrics['outlier_rate'], 2),
-                    avg_vph=round(metrics['avg_vph'], 1)
+                    outlier_rate=round(outlier_score / 4, 2) if outlier_score else 0,  # Reverter normalização
+                    avg_vph=self._get_avg_vph_for_niche(niche.id)
                 )
                 
                 self.niche_score_repo.create(niche_score)
@@ -197,9 +186,37 @@ class RecommenderWorker:
                 
             except Exception as e:
                 logger.error(f"Error processing niche {niche.id}: {e}")
-                continue
         
         return updated_count
+    
+    def _get_avg_vph_for_niche(self, niche_id: int) -> float:
+        """Calcula VPH médio para um niche."""
+        try:
+            from app.repositories.user_channel_repository import UserChannelRepository
+            uc_repo = UserChannelRepository(self.db)
+            user_channels = uc_repo.get_all_with_categories()
+            
+            niche_channels = [uc.channel for uc in user_channels if uc.category and 
+                           self._category_matches_niche(uc.category, niche_id)]
+            
+            if len(niche_channels) == 0:
+                return 0.0
+            
+            channel_ids = [ch.id for ch in niche_channels]
+            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
+            
+            if len(videos) == 0:
+                return 0.0
+            
+            vph_values = [v.last_vph for v in videos if v.last_vph is not None]
+            if not vph_values:
+                return 0.0
+            
+            return sum(vph_values) / len(vph_values)
+            
+        except Exception as e:
+            logger.error(f"Error calculating avg VPH for niche {niche_id}: {e}")
+            return 0.0
     
     def calculate_and_save_subniche_scores(self):
         """Calcula e salva scores para todos os subnichos."""

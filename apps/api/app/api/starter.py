@@ -1,6 +1,7 @@
 """API endpoints para Starter AI - recomendações e planos de conteúdo."""
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from typing import List, Optional
+from datetime import datetime
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -496,3 +497,116 @@ def delete_content_plan(
         )
     service.content_plan_repo.delete(plan)
     return None
+
+
+@router.post("/classify/{video_id}")
+def classify_video(
+    video_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Classifica um vídeo em niche e subnicho.
+    
+    Retorna os IDs do niche e subnicho classificados.
+    """
+    service = StarterService(db)
+    niche_id, subniche_id = service.classify_video(video_id)
+    
+    return {
+        "video_id": video_id,
+        "niche_id": niche_id,
+        "subniche_id": subniche_id,
+        "classified_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.post("/classify/batch")
+def batch_classify_videos(
+    video_ids: List[str],
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Classifica múltiplos vídeos em batch.
+    
+    Retorna um dicionário com video_id -> (niche_id, subniche_id).
+    """
+    if len(video_ids) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Maximum 100 videos per batch"
+        )
+    
+    service = StarterService(db)
+    results = service.batch_classify_videos(video_ids)
+    
+    return {
+        "results": results,
+        "total_videos": len(video_ids),
+        "classified_count": len([r for r in results.values() if r[0] is not None]),
+        "processed_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.get("/classifier/stats")
+def get_classifier_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna estatísticas do classificador de nichos.
+    """
+    service = StarterService(db)
+    stats = service.get_classifier_stats()
+    
+    return {
+        "stats": stats,
+        "retrieved_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.get("/cache/stats")
+def get_cache_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna estatísticas do cache de recomendações.
+    """
+    service = StarterService(db)
+    stats = service.cache.get_cache_stats()
+    
+    return {
+        "cache_stats": stats,
+        "retrieved_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.post("/cache/clear")
+def clear_cache(
+    pattern: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Limpa o cache de recomendações.
+    
+    Args:
+        pattern: Padrão específico para limpar (opcional). Se None, limpa tudo.
+    """
+    service = StarterService(db)
+    
+    if pattern:
+        cleared_count = service.cache.cache.clear_pattern(pattern)
+        message = f"Cache cleared for pattern: {pattern}"
+    else:
+        # Limpar todo cache de recomendações
+        cleared_count = service.cache.invalidate_recommendations_cache()
+        message = "All recommendation cache cleared"
+    
+    return {
+        "message": message,
+        "cleared_keys": cleared_count,
+        "cleared_at": datetime.utcnow().isoformat()
+    }
