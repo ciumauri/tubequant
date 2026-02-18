@@ -24,6 +24,8 @@ import {
   Target,
   RefreshCw,
   Flame,
+  Key,
+  Shield,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -60,6 +62,12 @@ const navGroups = [
     label: 'Suporte',
     items: [
       { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
+    ]
+  },
+  {
+    label: 'Configurações',
+    items: [
+      { label: 'Configurações LLM', icon: Key, page: 'llm-configs' as const },
       { label: 'Configurações', icon: Settings, page: 'configuracoes' as const },
     ]
   },
@@ -131,6 +139,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   ajuda: '/dashboard/ajuda',
   'admin-scrapers': '/dashboard/admin-scrapers',
   configuracoes: '/dashboard/configuracoes',
+  'llm-configs': '/dashboard/llm-configs',
 }
 
 type NavGroup = { label: string; items: { label: string; icon: typeof Zap; page: PageId }[] }
