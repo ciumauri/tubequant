@@ -450,6 +450,7 @@ export interface ScriptGenerationRequest {
   subniche: string
   duration_minutes: number
   style: string
+  language?: string
   provider?: string
   model?: string
   max_tokens?: number
@@ -476,6 +477,7 @@ export interface TitleGenerationRequest {
   target_audience?: string
   keywords?: string[]
   count?: number
+  language?: string
   provider?: string
   model?: string
   max_tokens?: number
@@ -501,6 +503,7 @@ export interface IdeaGenerationRequest {
   content_type: string
   target_audience?: string
   count?: number
+  language?: string
   provider?: string
   model?: string
   max_tokens?: number

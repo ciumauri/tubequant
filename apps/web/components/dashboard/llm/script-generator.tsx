@@ -45,7 +45,8 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
     niche: niche || '',
     subniche: subniche || '',
     duration_minutes: 10,
-    style: 'educational'
+    style: 'educational',
+    language: 'pt-br'
   })
   const [scriptResult, setScriptResult] = useState<ScriptGenerationResponse | null>(null)
 
@@ -150,6 +151,23 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
             />
           </div>
           <div>
+            <Label htmlFor="script-language" className="text-xs font-medium">Idioma</Label>
+            <Select value={scriptRequest.language || 'pt-br'} onValueChange={(value) => setScriptRequest(prev => ({ ...prev, language: value }))}>
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue placeholder="Idioma" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pt-br">Português (BR)</SelectItem>
+                <SelectItem value="pt-pt">Português (PT)</SelectItem>
+                <SelectItem value="en">English</SelectItem>
+                <SelectItem value="es">Español</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
             <Label htmlFor="script-style" className="text-xs font-medium">Estilo</Label>
             <Select value={scriptRequest.style} onValueChange={(value) => setScriptRequest(prev => ({ ...prev, style: value }))}>
               <SelectTrigger className="h-8 text-xs">
@@ -164,22 +182,21 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
               </SelectContent>
             </Select>
           </div>
-        </div>
-
-        <div>
-          <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
-          <Select value={selectedConfig} onValueChange={setSelectedConfig}>
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue placeholder="Selecione" />
-            </SelectTrigger>
-            <SelectContent>
-              {configs.map((config) => (
-                <SelectItem key={config.id} value={config.id} className="text-xs">
-                  {config.display_name} - {config.model}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div>
+            <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
+            <Select value={selectedConfig} onValueChange={setSelectedConfig}>
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue placeholder="Selecione" />
+              </SelectTrigger>
+              <SelectContent>
+                {configs.map((config) => (
+                  <SelectItem key={config.id} value={config.id} className="text-xs">
+                    {config.display_name} - {config.model}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <Button onClick={handleGenerateScript} disabled={loading} className="w-full h-8 text-xs">

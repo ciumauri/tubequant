@@ -46,7 +46,8 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
     niche: niche || '',
     subniche: subniche || '',
     content_type: 'video',
-    count: 5
+    count: 5,
+    language: 'pt-br'
   })
   const [ideasResult, setIdeasResult] = useState<IdeaGenerationResponse | null>(null)
 
@@ -168,20 +169,36 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
           </div>
         </div>
 
-        <div>
-          <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
-          <Select value={selectedConfig} onValueChange={setSelectedConfig}>
-            <SelectTrigger className="h-8 text-xs">
-              <SelectValue placeholder="Selecione" />
-            </SelectTrigger>
-            <SelectContent>
-              {configs.map((config) => (
-                <SelectItem key={config.id} value={config.id} className="text-xs">
-                  {config.display_name} - {config.model}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor="idea-language" className="text-xs font-medium">Idioma</Label>
+            <Select value={ideaRequest.language || 'pt-br'} onValueChange={(value) => setIdeaRequest(prev => ({ ...prev, language: value }))}>
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue placeholder="Idioma" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pt-br">Português (BR)</SelectItem>
+                <SelectItem value="pt-pt">Português (PT)</SelectItem>
+                <SelectItem value="en">English</SelectItem>
+                <SelectItem value="es">Español</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
+            <Select value={selectedConfig} onValueChange={setSelectedConfig}>
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue placeholder="Selecione" />
+              </SelectTrigger>
+              <SelectContent>
+                {configs.map((config) => (
+                  <SelectItem key={config.id} value={config.id} className="text-xs">
+                    {config.display_name} - {config.model}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <Button onClick={handleGenerateIdeas} disabled={loading} className="w-full h-8 text-xs">
