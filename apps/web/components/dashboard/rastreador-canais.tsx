@@ -291,7 +291,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Canais Rastreados</p>
-            <p className="text-2xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
+            <p className="text-xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
           </div>
         </div>
         <div
@@ -317,7 +317,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Views Semanais</p>
-            <p className="text-2xl font-bold text-foreground">
+            <p className="text-xl font-bold text-foreground">
               {loading ? '—' : formatViewCount(totalViews7d)}
             </p>
           </div>
@@ -331,7 +331,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Em Crescimento</p>
-            <p className="text-2xl font-bold text-foreground">
+            <p className="text-xl font-bold text-foreground">
               {loading ? '—' : channelsGrowing}
             </p>
           </div>

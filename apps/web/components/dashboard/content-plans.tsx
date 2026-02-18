@@ -200,7 +200,7 @@ export function ContentPlans() {
     setQuickCreating(true)
     try {
       const res = await generateContentPlan({
-        niche_id: first.niche_id,
+        niche_id: first.niche_id.toString(),
         subniche_id: first.subniche_id ?? undefined,
         period_days: quickPeriod,
         format: quickFormat,
@@ -325,7 +325,7 @@ export function ContentPlans() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Planos de Conteúdo</h2>
+          <h2 className="text-lg font-semibold text-foreground md:text-xl">Planos de Conteúdo</h2>
           <p className="text-muted-foreground">
             Gerencie seus planos de conteúdo e acompanhe o progresso
           </p>

@@ -54,7 +54,7 @@ export function NicheExplorer() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Explorador de Nichos</h2>
+          <h2 className="text-lg font-semibold text-foreground md:text-xl">Explorador de Nichos</h2>
           <p className="text-muted-foreground">
             Nichos extraídos do scraper (termos e temas por onde os vídeos foram raspados)
           </p>
