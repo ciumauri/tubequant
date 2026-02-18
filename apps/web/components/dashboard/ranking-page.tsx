@@ -224,7 +224,7 @@ export function RankingPage() {
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {CATEGORIES.map(cat => (
                   <option key={cat} value={cat}>{cat}</option>
@@ -237,7 +237,7 @@ export function RankingPage() {
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as RankingFilters['sort_by'])}
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {SORT_OPTIONS.map(option => (
                   <option key={option.value} value={option.value}>{option.label}</option>

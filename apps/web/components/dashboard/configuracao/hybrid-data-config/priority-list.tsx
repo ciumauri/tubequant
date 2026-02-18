@@ -118,7 +118,7 @@ export function PriorityList({ config, onConfigChange }: PriorityListProps) {
   return (
     <Card className="border-border" data-slot="hybrid-data-priority-list">
       <CardHeader>
-        <CardTitle className="text-foreground">
+        <CardTitle className="text-sm font-medium text-foreground">
           Ordem de Prioridade das Fontes
         </CardTitle>
       </CardHeader>

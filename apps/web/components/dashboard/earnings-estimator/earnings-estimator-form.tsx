@@ -36,7 +36,7 @@ export function EarningsEstimatorForm({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Target className="size-4 text-foreground" />
-          <span className="text-foreground">Configurar Estimativa</span>
+          <span className="text-sm font-medium text-foreground">Configurar Estimativa</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -58,7 +58,7 @@ export function EarningsEstimatorForm({
               id="country"
               value={countryCode}
               onChange={(e) => setCountryCode(e.target.value)}
-              className="w-full rounded-md border border-border bg-background p-2"
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               {EARNINGS_COUNTRIES.map((country) => (
                 <option key={country.code} value={country.code}>
@@ -74,7 +74,7 @@ export function EarningsEstimatorForm({
               id="period"
               value={period}
               onChange={(e) => setPeriod(e.target.value as 'monthly' | 'annual')}
-              className="w-full rounded-md border border-border bg-background p-2"
+              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="monthly">Mensal</option>
               <option value="annual">Anual</option>

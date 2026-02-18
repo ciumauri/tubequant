@@ -37,7 +37,7 @@ export function EarningsEstimatorBenchmarks({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Info className="size-4 text-foreground" />
-          <span className="text-foreground">
+          <span className="text-sm font-medium text-foreground">
             Benchmarks de CPM - {countryName}
           </span>
         </CardTitle>

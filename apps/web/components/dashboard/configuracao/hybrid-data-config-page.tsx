@@ -177,7 +177,7 @@ export function HybridDataConfigPage() {
       <div className="flex min-w-0 items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-2">
           <Database className="size-5 shrink-0 text-brand" />
-          <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
+          <h1 className="truncate text-lg font-semibold text-foreground md:text-xl">
             Configuração de Dados Híbridos
           </h1>
         </div>
