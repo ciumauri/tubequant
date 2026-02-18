@@ -44,3 +44,11 @@ pandas>=2.0.0
 
 # Proxy management
 requests>=2.31.0
+
+# LLM Providers (Multi-LLM BYOK System)
+google-generativeai>=0.8.0
+anthropic>=0.64.0
+cryptography>=46.0.0
+
+# OpenAI (já existente mas garantindo versão)
+openai>=1.0.0

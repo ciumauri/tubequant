@@ -2,7 +2,7 @@
 import json
 import logging
 from datetime import datetime, timezone, timedelta
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional, Tuple, Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -26,6 +26,7 @@ from app.schemas.starter import (
 )
 from app.services.niche_classifier import NicheClassifier
 from app.services.cache_service import CacheService, StarterCacheService
+from app.services.hybrid_llm_service import HybridLLMService
 
 logger = logging.getLogger(__name__)
 
@@ -503,7 +504,7 @@ class ScoringEngine:
 class StarterService:
     """Serviço principal do Starter AI."""
     
-    def __init__(self, db: Session, redis_client=None):
+    def __init__(self, db: Session, redis_client=None, encryption_key: str = "default-encryption-key"):
         self.db = db
         self.scoring_engine = ScoringEngine(db)
         self.niche_classifier = NicheClassifier(db)
@@ -511,6 +512,9 @@ class StarterService:
         # Inicializar cache
         cache_service = CacheService(redis_client)
         self.cache = StarterCacheService(cache_service)
+        
+        # Inicializar serviço LLM híbrido
+        self.llm_service = HybridLLMService(db, encryption_key)
         
         self.niche_repo = NicheRepository(db)
         self.subniche_repo = SubnicheRepository(db)
@@ -1178,3 +1182,174 @@ class StarterService:
     def get_classifier_stats(self) -> Dict[str, int]:
         """Retorna estatísticas do classificador."""
         return self.niche_classifier.get_classification_stats()
+
+    def generate_video_script(self, user_id: str, niche: str, subniche: str, 
+                           duration_minutes: int = 10, style: str = "educational",
+                           provider: Optional[str] = None, model: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Gera script para vídeo usando LLM do usuário.
+        """
+        try:
+            prompt = f"""
+            Generate a {duration_minutes}-minute YouTube video script about {subniche} in {niche} niche.
+            Style: {style}
+            
+            Please include:
+            1. Hook (first 30 seconds) - Grab attention immediately
+            2. Introduction - Brief overview of what will be covered
+            3. Main content - 3-5 key points with examples
+            4. Conclusion - Summary and key takeaways
+            5. Call to action - Subscribe, like, comment
+            6. Suggested title ideas (3-5 options)
+            
+            Format the script clearly with:
+            - Timestamps for each section
+            - Speaker notes in [brackets]
+            - Visual cues in (parentheses)
+            - Estimated duration for each section
+            
+            Make it engaging and suitable for YouTube audience.
+            """
+            
+            result = self.llm_service.generate_content(
+                user_id=user_id,
+                prompt=prompt,
+                request_type="script_generation",
+                provider=provider,
+                model=model,
+                max_tokens=2500,
+                temperature=0.7
+            )
+            
+            return {
+                "script": result["content"],
+                "metadata": {
+                    "niche": niche,
+                    "subniche": subniche,
+                    "duration_minutes": duration_minutes,
+                    "style": style,
+                    "provider": result["provider"],
+                    "model": result["model"],
+                    "tokens_used": result["tokens_used"],
+                    "cost_usd": result["cost_usd"],
+                    "response_time_ms": result["response_time_ms"]
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Error generating video script: {e}")
+            raise
+
+    def generate_video_titles(self, user_id: str, topic: str, niche: str, 
+                           count: int = 5, provider: Optional[str] = None, 
+                           model: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Gera títulos para vídeo usando LLM do usuário.
+        """
+        try:
+            prompt = f"""
+            Generate {count} compelling YouTube video titles about "{topic}" in {niche} niche.
+            
+            Follow these YouTube best practices:
+            1. Keep titles under 60 characters when possible for mobile display
+            2. Use numbers and emotional triggers (How to, 5 Ways, etc.)
+            3. Include relevant keywords for SEO
+            4. Create curiosity without being clickbait
+            5. Be specific and value-driven
+            6. Consider using questions or controversial statements
+            7. Include power words: Amazing, Ultimate, Complete, etc.
+            
+            Format as a numbered list with brief explanation for each title's strategy.
+            """
+            
+            result = self.llm_service.generate_content(
+                user_id=user_id,
+                prompt=prompt,
+                request_type="title_generation",
+                provider=provider,
+                model=model,
+                max_tokens=600,
+                temperature=0.8
+            )
+            
+            return {
+                "titles": result["content"],
+                "metadata": {
+                    "topic": topic,
+                    "niche": niche,
+                    "count_requested": count,
+                    "provider": result["provider"],
+                    "model": result["model"],
+                    "tokens_used": result["tokens_used"],
+                    "cost_usd": result["cost_usd"],
+                    "response_time_ms": result["response_time_ms"]
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Error generating video titles: {e}")
+            raise
+
+    def generate_content_ideas(self, user_id: str, niche: str, subniche: str,
+                            count: int = 10, provider: Optional[str] = None,
+                            model: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Gera ideias de conteúdo usando LLM do usuário.
+        """
+        try:
+            prompt = f"""
+            Generate {count} YouTube video content ideas for {subniche} in the {niche} niche.
+            
+            For each idea, provide:
+            1. Catchy title concept
+            2. Brief description (2-3 sentences)
+            3. Target audience
+            4. Estimated difficulty level (Beginner/Intermediate/Advanced)
+            5. Potential viral score (1-10)
+            6. Suggested video format (Tutorial, Review, Commentary, etc.)
+            
+            Focus on:
+            - Trending topics in the niche
+            - Problems viewers want solved
+            - Unique angles not covered by competitors
+            - Seasonal or timely content
+            - Evergreen content that stays relevant
+            
+            Format as a numbered list with clear sections.
+            """
+            
+            result = self.llm_service.generate_content(
+                user_id=user_id,
+                prompt=prompt,
+                request_type="content_ideas",
+                provider=provider,
+                model=model,
+                max_tokens=2000,
+                temperature=0.9
+            )
+            
+            return {
+                "ideas": result["content"],
+                "metadata": {
+                    "niche": niche,
+                    "subniche": subniche,
+                    "count_requested": count,
+                    "provider": result["provider"],
+                    "model": result["model"],
+                    "tokens_used": result["tokens_used"],
+                    "cost_usd": result["cost_usd"],
+                    "response_time_ms": result["response_time_ms"]
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Error generating content ideas: {e}")
+            raise
+
+    def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
+        """Retorna configurações LLM do usuário."""
+        return self.llm_service.get_user_llm_configs(user_id)
+
+    def get_llm_usage_stats(self, user_id: str, days: int = 30) -> Dict[str, Any]:
+        """Retorna estatísticas de uso das LLMs do usuário."""
+        return self.llm_service.get_usage_stats(user_id, days)

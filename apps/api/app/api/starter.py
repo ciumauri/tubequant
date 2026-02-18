@@ -610,3 +610,166 @@ def clear_cache(
         "cleared_keys": cleared_count,
         "cleared_at": datetime.utcnow().isoformat()
     }
+
+
+@router.post("/generate-script")
+def generate_video_script(
+    niche: str = Query(..., description="Video niche"),
+    subniche: str = Query(..., description="Video subniche"),
+    duration_minutes: int = Query(default=10, description="Target duration in minutes"),
+    style: str = Query(default="educational", description="Video style"),
+    provider: Optional[str] = Query(None, description="LLM provider to use"),
+    model: Optional[str] = Query(None, description="LLM model to use"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera script para vídeo usando LLM configurada do usuário.
+    """
+    try:
+        service = StarterService(db)
+        result = service.generate_video_script(
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            duration_minutes=duration_minutes,
+            style=style,
+            provider=provider,
+            model=model
+        )
+        
+        return {
+            "success": True,
+            "data": result,
+            "generated_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating script: {str(e)}"
+        )
+
+
+@router.post("/generate-titles")
+def generate_video_titles(
+    topic: str = Query(..., description="Video topic"),
+    niche: str = Query(..., description="Video niche"),
+    count: int = Query(default=5, ge=1, le=20, description="Number of titles to generate"),
+    provider: Optional[str] = Query(None, description="LLM provider to use"),
+    model: Optional[str] = Query(None, description="LLM model to use"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera títulos para vídeo usando LLM configurada do usuário.
+    """
+    try:
+        service = StarterService(db)
+        result = service.generate_video_titles(
+            user_id=str(current_user.id),
+            topic=topic,
+            niche=niche,
+            count=count,
+            provider=provider,
+            model=model
+        )
+        
+        return {
+            "success": True,
+            "data": result,
+            "generated_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating titles: {str(e)}"
+        )
+
+
+@router.post("/generate-ideas")
+def generate_content_ideas(
+    niche: str = Query(..., description="Content niche"),
+    subniche: str = Query(..., description="Content subniche"),
+    count: int = Query(default=10, ge=1, le=30, description="Number of ideas to generate"),
+    provider: Optional[str] = Query(None, description="LLM provider to use"),
+    model: Optional[str] = Query(None, description="LLM model to use"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera ideias de conteúdo usando LLM configurada do usuário.
+    """
+    try:
+        service = StarterService(db)
+        result = service.generate_content_ideas(
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            count=count,
+            provider=provider,
+            model=model
+        )
+        
+        return {
+            "success": True,
+            "data": result,
+            "generated_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating ideas: {str(e)}"
+        )
+
+
+@router.get("/llm-configs")
+def get_llm_configs(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna configurações LLM do usuário.
+    """
+    try:
+        service = StarterService(db)
+        configs = service.get_user_llm_configs(str(current_user.id))
+        
+        return {
+            "configs": configs,
+            "total": len(configs),
+            "retrieved_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching LLM configs: {str(e)}"
+        )
+
+
+@router.get("/llm-usage")
+def get_llm_usage_stats(
+    days: int = Query(default=30, ge=1, le=365, description="Period in days"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna estatísticas de uso das LLMs do usuário.
+    """
+    try:
+        service = StarterService(db)
+        stats = service.get_llm_usage_stats(str(current_user.id), days)
+        
+        return {
+            "stats": stats,
+            "retrieved_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching LLM usage stats: {str(e)}"
+        )
