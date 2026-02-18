@@ -544,13 +544,13 @@ export function RastreadorCanais() {
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
         title="Remover Canal"
-        description="Tem certeza que deseja remover este canal do rastreamento?"
+        description="Tem certeza que deseja remover este canal?"
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >
         <DialogContent>
           <p className="text-sm text-foreground-subtle">
-            Esta ação removerá o canal da sua lista de rastreamento. Você pode adicioná-lo novamente depois se necessário.
+            Esta ação não pode ser desfeita.
           </p>
         </DialogContent>
         
@@ -575,7 +575,7 @@ export function RastreadorCanais() {
                 Removendo...
               </>
             ) : (
-              'Remover Canal'
+              'Remover'
             )}
           </Button>
         </DialogFooter>

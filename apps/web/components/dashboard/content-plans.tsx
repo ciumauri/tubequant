@@ -257,14 +257,14 @@ export function ContentPlans() {
       <Dialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
-        title="Excluir plano"
-        description="Excluir este plano? Esta ação não pode ser desfeita."
+        title="Excluir Plano"
+        description="Tem certeza que deseja excluir este plano?"
         preventCloseOnLoading={true}
         loading={deleting}
       >
         <DialogContent>
           <p className="text-sm text-foreground-subtle">
-            Tem certeza que deseja excluir este plano? Esta ação não pode ser desfeita.
+            Esta ação não pode ser desfeita.
           </p>
         </DialogContent>
         

@@ -42,23 +42,25 @@ export function DialogHeader({
   loading = false 
 }: DialogHeaderProps) {
   return (
-    <div className="flex items-center justify-between">
-      {title && (
-        <h3 className="text-lg font-semibold text-foreground">
-          {title}
-        </h3>
-      )}
-      {description && (
-        <p className="text-sm text-foreground-subtle mt-1">
-          {description}
-        </p>
-      )}
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex-1 min-w-0">
+        {title && (
+          <h3 className="text-lg font-semibold text-foreground">
+            {title}
+          </h3>
+        )}
+        {description && (
+          <p className="text-sm text-foreground-subtle mt-1">
+            {description}
+          </p>
+        )}
+      </div>
       {showCloseButton && (
         <button
           type="button"
           onClick={() => !loading && onClose?.()}
           className={cn(
-            "rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground",
+            "rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground shrink-0",
             loading && "opacity-50 cursor-not-allowed"
           )}
           aria-label="Fechar"

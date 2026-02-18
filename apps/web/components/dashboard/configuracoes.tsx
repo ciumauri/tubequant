@@ -430,8 +430,8 @@ function PreferenciasTab() {
       <Dialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title="Excluir conta"
-        description="Esta ação não pode ser desfeita. Todos os seus dados serão removidos."
+        title="Excluir Conta"
+        description="Tem certeza que deseja excluir sua conta?"
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >

@@ -581,14 +581,14 @@ export function LLMConfigs() {
       <Dialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title="Delete LLM Configuration"
-        description="Are you sure you want to delete this LLM configuration? This action cannot be undone."
+        title="Excluir Configuração"
+        description="Tem certeza que deseja excluir esta configuração?"
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >
         <DialogContent>
           <p className="text-sm text-foreground-subtle">
-            This will permanently remove the configuration and you'll need to set it up again if you want to use this provider.
+            Esta ação não pode ser desfeita.
           </p>
         </DialogContent>
         
@@ -599,7 +599,7 @@ export function LLMConfigs() {
             onClick={() => setDeleteModalOpen(false)}
             disabled={deleteLoading}
           >
-            Cancel
+            Cancelar
           </Button>
           <Button
             type="button"
@@ -610,10 +610,10 @@ export function LLMConfigs() {
             {deleteLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Deleting...
+                Excluindo...
               </>
             ) : (
-              'Delete Configuration'
+              'Excluir'
             )}
           </Button>
         </DialogFooter>
