@@ -72,8 +72,14 @@ class ScriptGenerationRequest(BaseModel):
     niche: str = Field(..., description="Main niche")
     subniche: str = Field(..., description="Specific subniche")
     duration_minutes: int = Field(default=10, ge=1, le=60, description="Video duration in minutes")
+    style: Optional[str] = Field(default="educational", description="Video style")
+    language: Optional[str] = Field(default="pt-br", description="Content language")
     target_audience: Optional[str] = Field(None, description="Target audience")
     key_points: Optional[List[str]] = Field(None, description="Key points to include")
+    provider: Optional[str] = Field(None, description="LLM provider")
+    model: Optional[str] = Field(None, description="LLM model")
+    max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
+    temperature: Optional[float] = Field(default=0.7, description="Temperature")
 
 
 class TitleGenerationRequest(BaseModel):
@@ -81,6 +87,25 @@ class TitleGenerationRequest(BaseModel):
     niche: str = Field(..., description="Niche category")
     target_audience: Optional[str] = Field(None, description="Target audience")
     keywords: Optional[List[str]] = Field(None, description="Keywords to include")
+    count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of titles")
+    language: Optional[str] = Field(default="pt-br", description="Content language")
+    provider: Optional[str] = Field(None, description="LLM provider")
+    model: Optional[str] = Field(None, description="LLM model")
+    max_tokens: Optional[int] = Field(default=1000, description="Max tokens")
+    temperature: Optional[float] = Field(default=0.8, description="Temperature")
+
+
+class IdeaGenerationRequest(BaseModel):
+    niche: str = Field(..., description="Main niche")
+    subniche: str = Field(..., description="Specific subniche")
+    content_type: str = Field(..., description="Content type (video, series, shorts, etc)")
+    target_audience: Optional[str] = Field(None, description="Target audience")
+    count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of ideas")
+    language: Optional[str] = Field(default="pt-br", description="Content language")
+    provider: Optional[str] = Field(None, description="LLM provider")
+    model: Optional[str] = Field(None, description="LLM model")
+    max_tokens: Optional[int] = Field(default=1500, description="Max tokens")
+    temperature: Optional[float] = Field(default=0.9, description="Temperature")
 
 
 def get_llm_service(db, encryption_key: str = None):
@@ -347,7 +372,6 @@ def test_llm_connection(
 @router.post("/generate-script", response_model=Dict[str, Any])
 def generate_video_script(
     request_data: ScriptGenerationRequest,
-    style: str = Query(default="educational", description="Video style"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -356,26 +380,55 @@ def generate_video_script(
     """
     try:
         llm_service = get_llm_service(db)
+        
+        # Determinar idioma para o prompt
+        language_map = {
+            "pt-br": "português do Brasil",
+            "pt-pt": "português de Portugal", 
+            "en": "english",
+            "es": "español"
+        }
+        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
+        
+        # Instrução de idioma baseada no selecionado
+        if request_data.language and request_data.language.startswith("pt"):
+            language_instruction = f"""
+            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
+            Use termos e expressões naturais do idioma.
+            """
+        elif request_data.language == "es":
+            language_instruction = f"""
+            IMPORTANTE: Gere todo el contenido en {content_language}.
+            Use términos y expresiones naturales del idioma.
+            """
+        else:
+            language_instruction = f"""
+            IMPORTANT: Generate all content in {content_language}.
+            Use natural language terms and expressions.
+            """
+        
         prompt = f"""
-        Generate a {request_data.duration_minutes}-minute YouTube video script about {request_data.subniche} in the {request_data.niche} niche.
-        Style: {style}
+        {language_instruction}
         
-        Please include:
-        1. Hook (first 30 seconds)
-        2. Main content structure
-        3. Key points to cover
+        Gere um script para vídeo do YouTube de {request_data.duration_minutes} minutos sobre {request_data.subniche} no nicho de {request_data.niche}.
+        Estilo: {request_data.style or 'educational'}
+        
+        Por favor, inclua:
+        1. Hook (primeiros 30 segundos)
+        2. Estrutura do conteúdo principal
+        3. Pontos-chave a abordar
         4. Call to action
-        5. Suggested title ideas
+        5. Ideias de títulos sugeridos
         
-        Format the script clearly with timestamps and speaker notes.
+        Formate o script claramente com timestamps e notas do apresentador.
         """
         
         result = llm_service.generate_content(
             user_id=str(current_user.id),
             prompt=prompt,
             request_type="script_generation",
-            max_tokens=2000,
-            temperature=0.7
+            max_tokens=request_data.max_tokens or 2000,
+            temperature=request_data.temperature or 0.7
         )
         
         return {
@@ -384,7 +437,8 @@ def generate_video_script(
                 "niche": request_data.niche,
                 "subniche": request_data.subniche,
                 "duration_minutes": request_data.duration_minutes,
-                "style": style,
+                "style": request_data.style or "educational",
+                "language": request_data.language or "pt-br",
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
@@ -399,10 +453,9 @@ def generate_video_script(
         )
 
 
-@router.post("/generate-titles", response_model=List[str])
+@router.post("/generate-titles", response_model=Dict[str, Any])
 def generate_video_titles(
     request_data: TitleGenerationRequest,
-    count: int = Query(default=5, ge=1, le=20, description="Number of titles to generate"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -411,33 +464,80 @@ def generate_video_titles(
     """
     try:
         llm_service = get_llm_service(db)
+        
+        # Determinar idioma para o prompt
+        language_map = {
+            "pt-br": "português do Brasil",
+            "pt-pt": "português de Portugal", 
+            "en": "english",
+            "es": "español"
+        }
+        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
+        
+        # Instrução de idioma baseada no selecionado
+        if request_data.language and request_data.language.startswith("pt"):
+            language_instruction = f"""
+            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
+            Use termos e expressões naturais do idioma.
+            """
+        elif request_data.language == "es":
+            language_instruction = f"""
+            IMPORTANTE: Gere todo el contenido en {content_language}.
+            Use términos y expresiones naturales del idioma.
+            """
+        else:
+            language_instruction = f"""
+            IMPORTANT: Generate all content in {content_language}.
+            Use natural language terms and expressions.
+            """
+        
         prompt = f"""
-        Generate {count} compelling YouTube video titles about "{request_data.topic}" in the {request_data.niche} niche.
+        {language_instruction}
         
-        Follow these best practices:
-        1. Keep titles under 60 characters when possible
-        2. Use numbers and emotional triggers
-        3. Include relevant keywords
-        4. Create curiosity
-        5. Be specific and value-driven
+        Gere {request_data.count or 5} títulos atraentes para vídeo do YouTube sobre "{request_data.topic}" no nicho de {request_data.niche}.
         
-        Format as a numbered list.
+        Siga estas melhores práticas:
+        1. Mantenha títulos com menos de 60 caracteres quando possível
+        2. Use números e gatilhos emocionais
+        3. Inclua palavras-chave relevantes
+        4. Crie curiosidade
+        5. Seja específico e orientado a valor
+        
+        Formate como uma lista numerada.
         """
         
         result = llm_service.generate_content(
             user_id=str(current_user.id),
             prompt=prompt,
             request_type="title_generation",
-            max_tokens=500,
-            temperature=0.8
+            max_tokens=request_data.max_tokens or 1000,
+            temperature=request_data.temperature or 0.8
         )
         
+        # Processar o conteúdo para extrair títulos
+        content = result["content"]
+        titles = []
+        
+        # Tentar extrair lista numerada
+        lines = content.strip().split('\n')
+        for line in lines:
+            line = line.strip()
+            # Remover números no início e caracteres especiais
+            clean_title = line.replace(r'^\d+\.\s*', '').replace(r'^\*\s*', '').replace(r'^\-\s*', '').strip()
+            if clean_title and len(clean_title) > 3:
+                titles.append(clean_title)
+        
+        # Se não encontrou títulos formatados, usar o conteúdo inteiro
+        if not titles:
+            titles = [content.strip()]
+        
         return {
-            "titles": result["content"],
+            "titles": titles[:request_data.count or 5],
             "metadata": {
-                "topic": topic,
-                "niche": niche,
-                "count_requested": count,
+                "topic": request_data.topic,
+                "niche": request_data.niche,
+                "count_requested": request_data.count or 5,
+                "language": request_data.language or "pt-br",
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
@@ -449,4 +549,150 @@ def generate_video_titles(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error generating titles: {str(e)}"
+        )
+
+
+@router.post("/generate-ideas", response_model=Dict[str, Any])
+def generate_video_ideas(
+    request_data: IdeaGenerationRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Gera ideias para vídeo usando LLM do usuário.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        
+        # Determinar idioma para o prompt
+        language_map = {
+            "pt-br": "português do Brasil",
+            "pt-pt": "português de Portugal", 
+            "en": "english",
+            "es": "español"
+        }
+        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
+        
+        # Instrução de idioma baseada no selecionado
+        if request_data.language and request_data.language.startswith("pt"):
+            language_instruction = f"""
+            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
+            Use termos e expressões naturais do idioma.
+            """
+        elif request_data.language == "es":
+            language_instruction = f"""
+            IMPORTANTE: Gere todo el contenido en {content_language}.
+            Use términos y expresiones naturales del idioma.
+            """
+        else:
+            language_instruction = f"""
+            IMPORTANT: Generate all content in {content_language}.
+            Use natural language terms and expressions.
+            """
+        
+        prompt = f"""
+        {language_instruction}
+        
+        Gere {request_data.count or 5} ideias virais para {request_data.content_type} sobre {request_data.subniche} no nicho de {request_data.niche}.
+        
+        Para cada ideia, inclua:
+        1. Título atraente
+        2. Descrição detalhada do conteúdo
+        3. Potencial viral (1-100)
+        4. Visualizações estimadas
+        5. Nível de dificuldade (easy/medium/hard)
+        
+        Formate como uma lista numerada com cada seção claramente marcada.
+        """
+        
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="idea_generation",
+            max_tokens=request_data.max_tokens or 1500,
+            temperature=request_data.temperature or 0.9
+        )
+        
+        # Processar o conteúdo para extrair ideias
+        content = result["content"]
+        ideas = []
+        
+        # Tentar extrair ideias formatadas
+        lines = content.strip().split('\n')
+        current_idea = {}
+        
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+                
+            # Detectar início de nova ideia
+            if line.match(r'^\d+\.') or line.startswith('Título:'):
+                if current_idea:
+                    # Adicionar ideia anterior se existir
+                    if current_idea.get('title'):
+                        ideas.append(current_idea)
+                current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
+                
+                if line.startswith('Título:'):
+                    current_idea['title'] = line.replace('Título:', '').strip()
+                else:
+                    # Tentar extrair título da linha numerada
+                    title_match = line.match(r'^\d+\.\s*(.+)')
+                    if title_match:
+                        current_idea['title'] = title_match[1]
+            
+            # Extrair informações específicas
+            elif line.startswith('Descrição:') or line.startswith('Description:'):
+                current_idea['description'] = line.replace('Descrição:', '').replace('Description:', '').strip()
+            elif line.startswith('Potencial viral:') or line.startswith('Viral potential:'):
+                viral_match = line.match(r'(\d+)')
+                if viral_match:
+                    current_idea['viral_potential'] = int(viral_match[1])
+            elif line.startswith('Visualizações:') or line.startswith('Views:'):
+                current_idea['estimated_views'] = line.replace('Visualizações:', '').replace('Views:', '').strip()
+            elif line.startswith('Dificuldade:') or line.startswith('Difficulty:'):
+                difficulty = line.replace('Dificuldade:', '').replace('Difficulty:', '').strip().lower()
+                if difficulty in ['easy', 'médio', 'medium', 'hard', 'fácil']:
+                    current_idea['difficulty'] = 'medium' if difficulty == 'médio' else difficulty
+            else:
+                # Adicionar à descrição se for continuação
+                if current_idea.get('description'):
+                    current_idea['description'] += ' ' + line
+                elif current_idea.get('title') and not current_idea.get('description'):
+                    current_idea['description'] = line
+        
+        # Adicionar última ideia
+        if current_idea.get('title'):
+            ideas.append(current_idea)
+        
+        # Se não encontrou ideias formatadas, criar ideia genérica
+        if not ideas:
+            ideas = [{
+                'title': f'Ideia sobre {request_data.subniche}',
+                'description': content[:200],
+                'viral_potential': 70,
+                'estimated_views': '10K-50K',
+                'difficulty': 'medium'
+            }]
+        
+        return {
+            "ideas": ideas[:request_data.count or 5],
+            "metadata": {
+                "niche": request_data.niche,
+                "subniche": request_data.subniche,
+                "content_type": request_data.content_type,
+                "count_requested": request_data.count or 5,
+                "language": request_data.language or "pt-br",
+                "provider": result["provider"],
+                "model": result["model"],
+                "tokens_used": result["tokens_used"],
+                "cost_usd": result["cost_usd"]
+            }
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating ideas: {str(e)}"
         )
