@@ -29,6 +29,7 @@ import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
+import { LLMConfigs } from '@/components/dashboard/llm-configs'
 import Link from 'next/link'
 import { Flame } from 'lucide-react'
 
@@ -109,6 +110,8 @@ function PageContent() {
       return <AjudaPage />
     case 'configuracoes':
       return <Configuracoes />
+    case 'llm-configs':
+      return <LLMConfigs />
     case 'admin-scrapers':
       return <AdminScrapersPage />
     default:

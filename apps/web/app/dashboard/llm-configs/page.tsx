@@ -1,5 +1,12 @@
-import LLMManager from '@/components/dashboard/llm-manager';
+'use client'
+
+import { DashboardShell } from '@/components/dashboard/dashboard-shell'
+import { LLMConfigs } from '@/components/dashboard/llm-configs'
 
 export default function LLMConfigsPage() {
-  return <LLMManager />;
+  return (
+    <DashboardShell>
+      <LLMConfigs />
+    </DashboardShell>
+  )
 }
