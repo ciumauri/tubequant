@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { 
   Plus, 
   Trash2, 
@@ -61,13 +62,15 @@ interface UsageStats {
 
 function SettingsSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-border bg-surface/50 p-4">
-      <div>
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-        <p className="mt-0.5 text-xs text-foreground-subtle">{description}</p>
-      </div>
-      {children}
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg">{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {children}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -79,6 +82,9 @@ export function LLMConfigs() {
   const [testing, setTesting] = useState<string | null>(null)
   const [showAddForm, setShowAddForm] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [configToDelete, setConfigToDelete] = useState<string | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
 
   const [newConfig, setNewConfig] = useState({
     provider: '',
@@ -194,17 +200,23 @@ export function LLMConfigs() {
     }
   }
 
-  const handleDeleteConfig = async (configId: string) => {
-    if (!confirm('Are you sure you want to delete this LLM configuration?')) {
-      return
-    }
+  const handleDeleteConfig = (configId: string) => {
+    setConfigToDelete(configId)
+    setDeleteModalOpen(true)
+  }
+
+  const confirmDeleteConfig = async () => {
+    if (!configToDelete) return
 
     try {
+      setDeleteLoading(true)
+      setMessage(null)
+
       const token = getStoredToken()
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}`, {
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configToDelete}`, {
         method: 'DELETE',
         headers,
       })
@@ -214,10 +226,14 @@ export function LLMConfigs() {
       }
 
       setMessage({ type: 'success', text: 'Configuration deleted successfully!' })
+      setDeleteModalOpen(false)
+      setConfigToDelete(null)
       fetchData()
 
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
+    } finally {
+      setDeleteLoading(false)
     }
   }
 
@@ -560,6 +576,48 @@ export function LLMConfigs() {
           </Card>
         </div>
       )}
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={deleteModalOpen}
+        onOpenChange={setDeleteModalOpen}
+        title="Delete LLM Configuration"
+        description="Are you sure you want to delete this LLM configuration? This action cannot be undone."
+        preventCloseOnLoading={true}
+        loading={deleteLoading}
+      >
+        <DialogContent>
+          <p className="text-sm text-foreground-subtle">
+            This will permanently remove the configuration and you'll need to set it up again if you want to use this provider.
+          </p>
+        </DialogContent>
+        
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteModalOpen(false)}
+            disabled={deleteLoading}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={confirmDeleteConfig}
+            disabled={deleteLoading}
+          >
+            {deleteLoading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Deleting...
+              </>
+            ) : (
+              'Delete Configuration'
+            )}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   )
 }

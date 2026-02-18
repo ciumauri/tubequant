@@ -65,7 +65,7 @@ class HybridLLMService:
             # Groq
             self.providers_cache[LLMProvider.GROQ.value] = {
                 "display_name": "Groq",
-                "models": ["llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768"],
+                "models": ["llama-3.1-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
                 "max_tokens": 8192,
                 "supports_streaming": True,
                 "supports_functions": True,
@@ -473,8 +473,8 @@ class HybridLLMService:
         """Calcula custo Groq baseado no modelo e tokens."""
         # Groq geralmente mais barato
         pricing = {
-            "llama3-70b-8192": 0.0006,
-            "llama3-8b-8192": 0.00005,
+            "llama-3.1-70b-versatile": 0.0006,
+            "llama-3.1-8b-instant": 0.00005,
             "mixtral-8x7b-32768": 0.0003
         }
         

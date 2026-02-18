@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { 
   getContentPlans,
@@ -253,74 +254,54 @@ export function ContentPlans() {
   return (
     <div className="space-y-6">
       {/* Modal Confirmar Exclusão */}
-      {deleteDialogOpen && selectedPlan && (
-        <div
-          data-slot="modal-overlay"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => !deleting && setDeleteDialogOpen(false)}
-          onKeyDown={(e) => e.key === 'Escape' && !deleting && setDeleteDialogOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-plan-title"
-        >
-          <div
-            data-slot="modal-content"
-            className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
-            onClick={(e) => e.stopPropagation()}
+      <Dialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        title="Excluir plano"
+        description="Excluir este plano? Esta ação não pode ser desfeita."
+        preventCloseOnLoading={true}
+        loading={deleting}
+      >
+        <DialogContent>
+          <p className="text-sm text-foreground-subtle">
+            Tem certeza que deseja excluir este plano? Esta ação não pode ser desfeita.
+          </p>
+        </DialogContent>
+        
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteDialogOpen(false)}
+            disabled={deleting}
           >
-            <div className="flex items-center justify-between">
-              <h2 id="delete-plan-title" className="text-lg font-semibold text-foreground">
-                Excluir plano
-              </h2>
-              <button
-                type="button"
-                onClick={() => !deleting && setDeleteDialogOpen(false)}
-                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
-                aria-label="Fechar"
-              >
-                <X className="size-5" />
-              </button>
-            </div>
-            <p className="mt-2 text-sm text-foreground-subtle">
-              Excluir este plano? Esta ação não pode ser desfeita.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => !deleting && setDeleteDialogOpen(false)}
-                disabled={deleting}
-                className="rounded-lg border-border"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                disabled={deleting}
-                onClick={async () => {
-                  if (!selectedPlan) return
-                  setDeleting(true)
-                  try {
-                    await deleteContentPlan(selectedPlan.id)
-                    toast.success('Plano excluído.')
-                    setDeleteDialogOpen(false)
-                    setSelectedPlan(null)
-                    await loadPlans()
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : 'Falha ao excluir plano.')
-                  } finally {
-                    setDeleting(false)
-                  }
-                }}
-                className="rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              >
-                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                Excluir
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={async () => {
+              if (!selectedPlan) return
+              setDeleting(true)
+              try {
+                await deleteContentPlan(selectedPlan.id)
+                toast.success('Plano excluído.')
+                setDeleteDialogOpen(false)
+                setSelectedPlan(null)
+                await loadPlans()
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Falha ao excluir plano.')
+              } finally {
+                setDeleting(false)
+              }
+            }}
+            disabled={deleting}
+          >
+            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            Excluir
+          </Button>
+        </DialogFooter>
+      </Dialog>
 
       {/* Header */}
       <div className="flex items-center justify-between">

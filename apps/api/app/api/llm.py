@@ -59,6 +59,21 @@ class ContentGenerationResponse(BaseModel):
     cost_usd: str
 
 
+class ScriptGenerationRequest(BaseModel):
+    niche: str = Field(..., description="Main niche")
+    subniche: str = Field(..., description="Specific subniche")
+    duration_minutes: int = Field(default=10, ge=1, le=60, description="Video duration in minutes")
+    target_audience: Optional[str] = Field(None, description="Target audience")
+    key_points: Optional[List[str]] = Field(None, description="Key points to include")
+
+
+class TitleGenerationRequest(BaseModel):
+    topic: str = Field(..., description="Video topic")
+    niche: str = Field(..., description="Niche category")
+    target_audience: Optional[str] = Field(None, description="Target audience")
+    keywords: Optional[List[str]] = Field(None, description="Keywords to include")
+
+
 def get_llm_service(db, encryption_key: str = None):
     """Dependency para obter serviço LLM."""
     from app.core.config import settings
@@ -236,13 +251,13 @@ def get_llm_usage(
 def test_llm_connection(
     config_data: LLMConfigCreate,
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Testa conexão com provedor LLM sem salvar configuração.
     """
     try:
+        llm_service = get_llm_service(db)
         # Testar geração simples
         result = llm_service.generate_content(
             user_id=str(current_user.id),
@@ -273,22 +288,20 @@ def test_llm_connection(
 
 
 # Endpoints específicos para o Starter AI
-@router.post("/generate-script")
+@router.post("/generate-script", response_model=Dict[str, Any])
 def generate_video_script(
-    niche: str = Query(..., description="Video niche"),
-    subniche: str = Query(..., description="Video subniche"),
-    duration_minutes: int = Query(default=10, description="Target duration in minutes"),
+    request_data: ScriptGenerationRequest,
     style: str = Query(default="educational", description="Video style"),
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Gera script para vídeo usando LLM do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         prompt = f"""
-        Generate a {duration_minutes}-minute YouTube video script about {subniche} in the {niche} niche.
+        Generate a {request_data.duration_minutes}-minute YouTube video script about {request_data.subniche} in the {request_data.niche} niche.
         Style: {style}
         
         Please include:
@@ -312,9 +325,9 @@ def generate_video_script(
         return {
             "script": result["content"],
             "metadata": {
-                "niche": niche,
-                "subniche": subniche,
-                "duration_minutes": duration_minutes,
+                "niche": request_data.niche,
+                "subniche": request_data.subniche,
+                "duration_minutes": request_data.duration_minutes,
                 "style": style,
                 "provider": result["provider"],
                 "model": result["model"],
@@ -330,21 +343,20 @@ def generate_video_script(
         )
 
 
-@router.post("/generate-titles")
+@router.post("/generate-titles", response_model=List[str])
 def generate_video_titles(
-    topic: str = Query(..., description="Video topic"),
-    niche: str = Query(..., description="Video niche"),
+    request_data: TitleGenerationRequest,
     count: int = Query(default=5, ge=1, le=20, description="Number of titles to generate"),
     current_user: User = Depends(get_current_user),
-    db = Depends(get_db),
-    llm_service: HybridLLMService = Depends(lambda db: get_llm_service(db))
+    db: Session = Depends(get_db)
 ):
     """
     Gera títulos para vídeo usando LLM do usuário.
     """
     try:
+        llm_service = get_llm_service(db)
         prompt = f"""
-        Generate {count} compelling YouTube video titles about "{topic}" in the {niche} niche.
+        Generate {count} compelling YouTube video titles about "{request_data.topic}" in the {request_data.niche} niche.
         
         Follow these best practices:
         1. Keep titles under 60 characters when possible
