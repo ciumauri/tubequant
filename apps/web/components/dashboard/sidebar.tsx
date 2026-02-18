@@ -68,7 +68,7 @@ const navGroups = [
     label: 'Configurações',
     items: [
       { label: 'Configurações LLM', icon: Key, page: 'llm-configs' as const },
-      { label: 'Configurações', icon: Settings, page: 'configuracoes' as const },
+      { label: 'Configurações Gerais', icon: Settings, page: 'configuracoes' as const },
     ]
   },
 ]

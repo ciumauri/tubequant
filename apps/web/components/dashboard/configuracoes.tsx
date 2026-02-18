@@ -631,7 +631,7 @@ export function Configuracoes() {
         {activeTab === 'gerais' && (
           <div className="space-y-6">
             <div className="rounded-lg border border-border bg-surface/50 p-4">
-              <p className="text-sm text-foreground-subtle">Configurações gerais do sistema em breve.</p>
+              <p className="text-sm text-foreground">Configurações gerais do sistema em breve.</p>
             </div>
           </div>
         )}
