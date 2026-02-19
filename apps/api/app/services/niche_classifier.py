@@ -165,7 +165,7 @@ class NicheClassifier:
             text_parts.append(video.title.lower())
         
         # Adicionar descrição
-        if video.description:
+        if hasattr(video, 'description') and video.description:
             text_parts.append(video.description.lower())
         
         # Adicionar tags (se disponível)

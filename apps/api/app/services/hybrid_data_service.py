@@ -131,6 +131,24 @@ class YouTubeAPISource(DataSource):
             "status": "active" if self.api_key else "disabled",
             "message": "YouTube Data API pronta" if self.api_key else "API key não configurada"
         }
+    
+    async def fetch_channel_videos(self, channel_id: str, max_results: int = 50) -> List[Dict[str, Any]]:
+        """Busca vídeos de um canal usando YouTube Data API."""
+        try:
+            from app.services.youtube_videos import fetch_channel_videos as fetch_videos
+            # A função é síncrona, então precisamos executá-la em um executor
+            loop = asyncio.get_event_loop()
+            videos = await loop.run_in_executor(None, fetch_videos, channel_id, self.api_key, max_results)
+            return videos
+        except Exception as e:
+            logger.error(f"Erro ao buscar vídeos do canal {channel_id}: {e}")
+            return []
+    
+    async def fetch_video_metadata(self, video_id: str) -> Optional[Dict[str, Any]]:
+        """Busca metadados de um vídeo (não implementado para YouTube API)."""
+        # YouTube API não tem método direto para buscar metadados de um único vídeo
+        # Seria necessário usar videos.list, mas isso não está implementado aqui
+        return None
 
 
 class YTDLPSource(DataSource):
@@ -138,6 +156,15 @@ class YTDLPSource(DataSource):
     
     def __init__(self, use_proxy: bool = False):
         self.use_proxy = use_proxy
+        self._ytdlp_options = {
+            'quiet': True,
+            'no_warnings': True,
+            'extract_flat': False,
+        }
+        if use_proxy:
+            proxy_url = os.environ.get('PROXY_URL')
+            if proxy_url:
+                self._ytdlp_options['proxy'] = proxy_url
     
     async def test_connection(self) -> Dict[str, Any]:
         """Testa instalação do yt-dlp."""
@@ -168,6 +195,115 @@ class YTDLPSource(DataSource):
             "status": "active" if self.use_proxy else "disabled",
             "message": "yt-dlp pronto" if self.use_proxy else "yt-dlp desabilitado"
         }
+    
+    async def fetch_channel_videos(self, channel_id: str, max_results: int = 50) -> List[Dict[str, Any]]:
+        """Busca vídeos de um canal usando yt-dlp."""
+        try:
+            import yt_dlp
+            from datetime import datetime
+            
+            # Construir URL do canal
+            if channel_id.startswith('UC') or channel_id.startswith('@'):
+                channel_url = f"https://www.youtube.com/{channel_id}/videos"
+            else:
+                channel_url = f"https://www.youtube.com/channel/{channel_id}/videos"
+            
+            # Executar yt-dlp em executor para não bloquear
+            loop = asyncio.get_event_loop()
+            
+            def extract_videos():
+                with yt_dlp.YoutubeDL(self._ytdlp_options) as ydl:
+                    info = ydl.extract_info(channel_url, download=False)
+                    if not info or 'entries' not in info:
+                        return []
+                    
+                    videos = []
+                    for entry in info.get('entries', [])[:max_results]:
+                        if not entry:
+                            continue
+                        
+                        # Converter para formato padrão
+                        video_data = {
+                            'id': entry.get('id'),
+                            'title': entry.get('title'),
+                            'duration': entry.get('duration'),
+                            'view_count': entry.get('view_count', 0),
+                            'like_count': entry.get('like_count', 0),
+                            'url': entry.get('url') or entry.get('webpage_url'),
+                            'description': entry.get('description'),
+                            'tags': entry.get('tags', []),
+                            'categories': entry.get('categories', []),
+                            'is_live': entry.get('is_live', False),
+                            'was_live': entry.get('was_live', False),
+                        }
+                        
+                        # Adicionar data de publicação se disponível
+                        upload_date = entry.get('upload_date')
+                        if upload_date:
+                            try:
+                                video_data['published_at'] = datetime.strptime(upload_date, '%Y%m%d')
+                            except:
+                                pass
+                        
+                        videos.append(video_data)
+                    
+                    return videos
+            
+            videos = await loop.run_in_executor(None, extract_videos)
+            return videos
+            
+        except Exception as e:
+            logger.error(f"Erro ao buscar vídeos com yt-dlp para canal {channel_id}: {e}")
+            return []
+    
+    async def fetch_video_metadata(self, video_id: str) -> Optional[Dict[str, Any]]:
+        """Busca metadados de um vídeo usando yt-dlp."""
+        try:
+            import yt_dlp
+            from datetime import datetime
+            
+            video_url = f"https://www.youtube.com/watch?v={video_id}"
+            
+            loop = asyncio.get_event_loop()
+            
+            def extract_metadata():
+                with yt_dlp.YoutubeDL(self._ytdlp_options) as ydl:
+                    info = ydl.extract_info(video_url, download=False)
+                    if not info:
+                        return None
+                    
+                    # Extrair thumbnail
+                    thumbnail = info.get('thumbnail') or info.get('thumbnails', [{}])[0].get('url') if info.get('thumbnails') else None
+                    if not thumbnail:
+                        # Tentar construir URL padrão do YouTube
+                        video_id = info.get('id')
+                        if video_id:
+                            thumbnail = f'https://img.youtube.com/vi/{video_id}/default.jpg'
+                    
+                    return {
+                        'id': info.get('id'),
+                        'title': info.get('title'),
+                        'description': info.get('description'),
+                        'duration': info.get('duration'),
+                        'view_count': info.get('view_count', 0),
+                        'like_count': info.get('like_count', 0),
+                        'comment_count': info.get('comment_count', 0),
+                        'tags': info.get('tags', []),
+                        'categories': info.get('categories', []),
+                        'thumbnail': thumbnail,
+                        'uploader': info.get('uploader'),
+                        'uploader_id': info.get('uploader_id'),
+                        'webpage_url': info.get('webpage_url'),
+                        'channel': info.get('uploader') or info.get('channel'),
+                        'channel_id': info.get('uploader_id') or info.get('channel_id'),
+                    }
+            
+            metadata = await loop.run_in_executor(None, extract_metadata)
+            return metadata
+            
+        except Exception as e:
+            logger.error(f"Erro ao buscar metadados com yt-dlp para vídeo {video_id}: {e}")
+            return None
 
 
 class PlaywrightSource(DataSource):
@@ -175,6 +311,21 @@ class PlaywrightSource(DataSource):
     
     def __init__(self, use_proxy: bool = False):
         self.use_proxy = use_proxy
+    
+    async def fetch_channel_videos(self, channel_id: str, max_results: int = 50) -> List[Dict[str, Any]]:
+        """Busca vídeos de um canal usando Playwright (não implementado)."""
+        # Playwright scraping não está implementado ainda
+        return []
+    
+    async def fetch_video_metadata(self, video_id: str) -> Optional[Dict[str, Any]]:
+        """Busca metadados de um vídeo usando Playwright (não implementado)."""
+        # Playwright scraping não está implementado ainda
+        return None
+    
+    async def fetch_trending_videos(self, country: str = "US") -> List[Dict[str, Any]]:
+        """Busca vídeos trending usando Playwright (não implementado)."""
+        # Playwright scraping não está implementado ainda
+        return []
     
     async def test_connection(self) -> Dict[str, Any]:
         """Testa instalação do Playwright."""

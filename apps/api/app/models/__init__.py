@@ -10,10 +10,15 @@ from app.models.scraper_settings import ScraperSettings
 from app.models.scraper_runs import ScraperRun
 from app.models.scraped_youtube_video import ScrapedYouTubeVideo
 from app.models.youtube_category import YouTubeCategory
+from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
+from app.models.hybrid_config import HybridConfig
+from app.models.cpm_config import CPMConfig, CountryInfo
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
     "Video", "MetricsHistory", "YouTubeCache", "Niche", "Subniche", "NicheScore",
     "SubnicheScore", "VideoFormat", "ContentPlan", "UserProgress",
     "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo", "YouTubeCategory",
+    "LLMProvider", "UserLLMConfig", "LLMUsageLog", "HybridConfig",
+    "CPMConfig", "CountryInfo",
 ]

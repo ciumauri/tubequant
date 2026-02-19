@@ -36,7 +36,7 @@ class TestYouTubeAPISource:
         assert len(result) == 2
         assert result[0]["id"] == "vid1"
         assert result[1]["view_count"] == 2000
-        mock_fetch.assert_called_once_with("test_channel", 50)
+        mock_fetch.assert_called_once_with("test_channel", "test_api_key", 50)
     
     @pytest.mark.asyncio
     @patch('app.services.youtube_videos.fetch_channel_videos')
@@ -190,11 +190,10 @@ class TestPlaywrightSource:
     
     @pytest.fixture
     def source(self):
-        return PlaywrightSource(headless=True, use_proxy=False)
+        return PlaywrightSource(use_proxy=False)
     
     def test_initialization(self, source):
         """Testa inicialização."""
-        assert source.headless is True
         assert source.use_proxy is False
     
     @pytest.mark.asyncio
@@ -226,200 +225,107 @@ class TestPlaywrightSource:
 class TestHybridDataService:
     """Testes para HybridDataService."""
     
-    @patch.dict('os.environ', {}, clear=True)
-    def test_initialization_no_sources(self):
+    @pytest.fixture
+    def mock_db(self):
+        """Mock do banco de dados."""
+        db = Mock()
+        db.query.return_value.filter.return_value.first.return_value = None
+        return db
+    
+    @pytest.fixture
+    def user_id(self):
+        """ID do usuário para testes."""
+        return "user123"
+    
+    def test_initialization_no_sources(self, mock_db, user_id):
         """Testa inicialização sem fontes configuradas."""
-        service = HybridDataService()
+        service = HybridDataService(mock_db, user_id)
         
-        assert len(service.sources) == 0
-        assert service.get_source_status()['youtube_api'] is False
-        assert service.get_source_status()['ytdlp'] is False
-        assert service.get_source_status()['playwright'] is False
+        config = service.get_config()
+        assert config['youtube_api']['enabled'] is False
+        assert config['ytdlp']['enabled'] is False
+        assert config['playwright']['enabled'] is False
     
-    @patch.dict('os.environ', {'YOUTUBE_API_KEY': 'test_key'})
-    def test_initialization_with_youtube_api(self):
+    def test_initialization_with_youtube_api(self, mock_db, user_id):
         """Testa inicialização com YouTube API."""
-        service = HybridDataService(api_key='test_key')
+        service = HybridDataService(mock_db, user_id)
         
-        assert len(service.sources) == 1
-        assert isinstance(service.sources[0], YouTubeAPISource)
-        assert service.get_source_status()['youtube_api'] is True
+        # Configurar YouTube API
+        config = service.get_config()
+        config['youtube_api']['enabled'] = True
+        config['youtube_api']['api_key'] = 'test_key_1234567890'
+        service.save_config(config)
+        
+        # Verificar que a fonte pode ser criada
+        source = service._get_source('youtube_api', config['youtube_api'])
+        assert isinstance(source, YouTubeAPISource)
     
-    @patch.dict('os.environ', {'ENABLE_YTDLP': 'true'})
-    def test_initialization_with_ytdlp(self):
+    def test_initialization_with_ytdlp(self, mock_db, user_id):
         """Testa inicialização com yt-dlp."""
-        service = HybridDataService()
+        service = HybridDataService(mock_db, user_id)
         
-        assert len(service.sources) == 1
-        assert isinstance(service.sources[0], YTDLPSource)
-        assert service.get_source_status()['ytdlp'] is True
+        # Configurar yt-dlp
+        config = service.get_config()
+        config['ytdlp']['enabled'] = True
+        service.save_config(config)
+        
+        # Verificar que a fonte pode ser criada
+        source = service._get_source('ytdlp', config['ytdlp'])
+        assert isinstance(source, YTDLPSource)
     
-    @patch.dict('os.environ', {'ENABLE_PLAYWRIGHT': 'true'})
-    def test_initialization_with_playwright(self):
+    def test_initialization_with_playwright(self, mock_db, user_id):
         """Testa inicialização com Playwright."""
-        service = HybridDataService()
+        service = HybridDataService(mock_db, user_id)
         
-        assert len(service.sources) == 1
-        assert isinstance(service.sources[0], PlaywrightSource)
-        assert service.get_source_status()['playwright'] is True
+        # Configurar Playwright
+        config = service.get_config()
+        config['playwright']['enabled'] = True
+        service.save_config(config)
+        
+        # Verificar que a fonte pode ser criada
+        source = service._get_source('playwright', config['playwright'])
+        assert isinstance(source, PlaywrightSource)
     
     @pytest.mark.asyncio
-    async def test_fetch_channel_videos_fallback_success(self):
-        """Testa fallback com sucesso na primeira fonte."""
-        service = HybridDataService()
-        
-        # Mock da primeira fonte
-        mock_source1 = AsyncMock()
-        mock_source1.__class__.__name__ = "MockSource1"
-        mock_videos = [{"id": "vid1", "title": "Video 1"}]
-        mock_source1.fetch_channel_videos.return_value = mock_videos
-        
-        service.sources = [mock_source1]
-        
-        videos, source_name = await service.fetch_channel_videos_fallback("test_channel", 50)
-        
-        assert len(videos) == 1
-        assert videos[0]["id"] == "vid1"
-        assert source_name == "MockSource1"
-        mock_source1.fetch_channel_videos.assert_called_once_with("test_channel", 50)
-    
-    @pytest.mark.asyncio
-    async def test_fetch_channel_videos_fallback_second_source(self):
-        """Testa fallback para segunda fonte."""
-        service = HybridDataService()
-        
-        # Mock das fontes
-        mock_source1 = AsyncMock()
-        mock_source1.__class__.__name__ = "MockSource1"
-        mock_source1.fetch_channel_videos.side_effect = Exception("Source 1 failed")
-        
-        mock_source2 = AsyncMock()
-        mock_source2.__class__.__name__ = "MockSource2"
-        mock_videos = [{"id": "vid2", "title": "Video 2"}]
-        mock_source2.fetch_channel_videos.return_value = mock_videos
-        
-        service.sources = [mock_source1, mock_source2]
-        
-        videos, source_name = await service.fetch_channel_videos_fallback("test_channel", 50)
-        
-        assert len(videos) == 1
-        assert videos[0]["id"] == "vid2"
-        assert source_name == "MockSource2"
-        mock_source1.fetch_channel_videos.assert_called_once()
-        mock_source2.fetch_channel_videos.assert_called_once()
-    
-    @pytest.mark.asyncio
-    async def test_fetch_channel_videos_fallback_all_failed(self):
-        """Testa fallback quando todas as fontes falham."""
-        service = HybridDataService()
-        
-        # Mock das fontes falhando
-        mock_source1 = AsyncMock()
-        mock_source1.__class__.__name__ = "MockSource1"
-        mock_source1.fetch_channel_videos.side_effect = Exception("Source 1 failed")
-        
-        mock_source2 = AsyncMock()
-        mock_source2.__class__.__name__ = "MockSource2"
-        mock_source2.fetch_channel_videos.side_effect = Exception("Source 2 failed")
-        
-        service.sources = [mock_source1, mock_source2]
-        
-        videos, source_name = await service.fetch_channel_videos_fallback("test_channel", 50)
-        
-        assert videos == []
-        assert source_name == "none"
-    
-    @pytest.mark.asyncio
-    async def test_fetch_video_metadata_fallback_success(self):
-        """Testa fallback de metadados com sucesso."""
-        service = HybridDataService()
-        
-        mock_source = AsyncMock()
-        mock_source.__class__.__name__ = "MockSource"
-        mock_metadata = {"id": "vid1", "title": "Video 1", "duration": 300}
-        mock_source.fetch_video_metadata.return_value = mock_metadata
-        
-        service.sources = [mock_source]
-        
-        metadata, source_name = await service.fetch_video_metadata_fallback("vid1")
-        
-        assert metadata is not None
-        assert metadata["id"] == "vid1"
-        assert metadata["title"] == "Video 1"
-        assert source_name == "MockSource"
-    
-    @pytest.mark.asyncio
-    async def test_fetch_trending_videos_no_playwright(self):
-        """Testa busca de trending sem Playwright."""
-        service = HybridDataService()
-        
-        # Fonte que não é Playwright
-        mock_source = AsyncMock()
-        mock_source.__class__.__name__ = "MockSource"
-        service.sources = [mock_source]
-        
-        videos = await service.fetch_trending_videos("US")
-        
-        assert videos == []
-    
-    @pytest.mark.asyncio
-    @patch('yt_dlp.YoutubeDL')
-    async def test_fetch_video_comments_success(self, mock_ydl_class):
-        """Testa busca de comentários com sucesso."""
-        service = HybridDataService()
-        
-        # Mock do yt-dlp
-        mock_ydl = Mock()
-        mock_ydl_class.return_value.__enter__.return_value = mock_ydl
-        
-        mock_info = {
-            'comments': [
-                {
-                    'id': 'comment1',
-                    'text': 'Great video!',
-                    'author': 'User1',
-                    'timestamp': 1640995200,
-                    'like_count': 10,
-                    'reply_count': 2
-                },
-                {
-                    'id': 'comment2',
-                    'text': 'Nice content',
-                    'author': 'User2',
-                    'timestamp': 1640995300,
-                    'like_count': 5,
-                    'reply_count': 0
-                }
-            ]
-        }
-        mock_ydl.extract_info.return_value = mock_info
-        
-        comments = await service.fetch_video_comments("vid1", 100)
-        
-        assert len(comments) == 2
-        assert comments[0]['id'] == 'comment1'
-        assert comments[0]['text'] == 'Great video!'
-        assert comments[0]['author'] == 'User1'
-        assert comments[0]['like_count'] == 10
-        assert comments[1]['text'] == 'Nice content'
-    
-    def test_get_source_status(self):
+    async def test_get_sources_status(self, mock_db, user_id):
         """Testa obtenção de status das fontes."""
-        service = HybridDataService()
+        service = HybridDataService(mock_db, user_id)
         
-        # Mock das fontes
-        mock_youtube = Mock(spec=YouTubeAPISource)
-        mock_ytdlp = Mock(spec=YTDLPSource)
-        mock_playwright = Mock(spec=PlaywrightSource)
+        # Configurar todas as fontes
+        config = service.get_config()
+        config['youtube_api']['enabled'] = True
+        config['youtube_api']['api_key'] = 'test_key_1234567890'
+        config['ytdlp']['enabled'] = True
+        config['playwright']['enabled'] = True
+        service.save_config(config)
         
-        service.sources = [mock_youtube, mock_ytdlp, mock_playwright]
-        
-        status = service.get_source_status()
+        status = await service.get_sources_status()
         
         assert 'youtube_api' in status
         assert 'ytdlp' in status
         assert 'playwright' in status
-        assert 'proxy_enabled' in status
-        assert status['youtube_api'] is True
-        assert status['ytdlp'] is True
-        assert status['playwright'] is True
+        assert status['youtube_api']['status'] in ['active', 'disabled']
+        assert status['ytdlp']['status'] in ['active', 'disabled']
+        assert status['playwright']['status'] in ['active', 'disabled']
+    
+    @pytest.mark.asyncio
+    async def test_test_source(self, mock_db, user_id):
+        """Testa teste de uma fonte específica."""
+        service = HybridDataService(mock_db, user_id)
+        
+        # Configurar YouTube API
+        config = service.get_config()
+        config['youtube_api']['enabled'] = True
+        config['youtube_api']['api_key'] = 'test_key_1234567890'
+        service.save_config(config)
+        
+        # Mock do _get_source para evitar validação da API key e criação real do objeto
+        with patch.object(service, '_get_source') as mock_get_source:
+            mock_source = AsyncMock(spec=YouTubeAPISource)
+            mock_source.test_connection = AsyncMock(return_value={'status': 'success', 'message': 'Test OK'})
+            mock_get_source.return_value = mock_source
+            
+            result = await service.test_source('youtube_api')
+            
+            assert 'status' in result
+            assert result['status'] == 'success'

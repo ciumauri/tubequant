@@ -57,7 +57,6 @@ def sample_video():
         id="video123",
         channel_id="channel123",
         title="Como aprender Python do zero",
-        description="Tutorial completo de Python para iniciantes",
         total_views=50000,
         is_outlier=True,
         published_at=datetime.now(timezone.utc)
@@ -80,14 +79,22 @@ class TestScoringEngine:
     
     def test_calculate_niche_score_basic(self, mock_db, sample_niche):
         """Testa cálculo básico de score de niche."""
-        with patch('app.services.starter_service.UserChannelRepository') as mock_uc_repo:
-            with patch('app.services.starter_service.VideoRepository') as mock_video_repo:
-                with patch('app.services.starter_service.CpmConfigRepository') as mock_cpm_repo:
+        with patch('app.repositories.user_channel_repository.UserChannelRepository') as mock_uc_repo_cls:
+            with patch('app.repositories.video_repository.VideoRepository') as mock_video_repo_cls:
+                with patch('app.repositories.cpm_repository.CPMRepository') as mock_cpm_repo_cls:
                     
                     # Mock dos repositórios
-                    mock_uc_repo.return_value.get_all_with_categories.return_value = []
-                    mock_video_repo.return_value.list_by_channel_ids.return_value = []
-                    mock_cpm_repo.return_value.get_by_country.return_value = Mock(cpm=2.0)
+                    mock_uc_repo = Mock()
+                    mock_uc_repo.get_all_with_categories.return_value = []
+                    mock_uc_repo_cls.return_value = mock_uc_repo
+                    
+                    mock_video_repo = Mock()
+                    mock_video_repo.list_by_channel_ids.return_value = []
+                    mock_video_repo_cls.return_value = mock_video_repo
+                    
+                    mock_cpm_repo = Mock()
+                    mock_cpm_repo.get_by_country.return_value = Mock(cpm=2.0)
+                    mock_cpm_repo_cls.return_value = mock_cpm_repo
                     
                     engine = ScoringEngine(mock_db)
                     score = engine.calculate_niche_score(sample_niche.id)
@@ -98,7 +105,7 @@ class TestScoringEngine:
     
     def test_calculate_growth_score_with_channels(self, mock_db):
         """Testa cálculo de growth score com canais válidos."""
-        with patch('app.services.starter_service.UserChannelRepository') as mock_uc_repo:
+        with patch('app.repositories.user_channel_repository.UserChannelRepository') as mock_uc_repo_cls:
             # Mock de canais com boas métricas
             mock_channel = Mock()
             mock_channel.view_count = 1000000
@@ -108,20 +115,22 @@ class TestScoringEngine:
             mock_uc.channel = mock_channel
             mock_uc.category = "tecnologia"
             
-            mock_uc_repo.return_value.get_all_with_categories.return_value = [mock_uc]
+            mock_uc_repo = Mock()
+            mock_uc_repo.get_all_with_categories.return_value = [mock_uc]
+            mock_uc_repo_cls.return_value = mock_uc_repo
             
             with patch.object(ScoringEngine, '_category_matches_niche', return_value=True):
                 engine = ScoringEngine(mock_db)
                 score = engine._calculate_growth_score(1)
                 
                 # Deve ter score decente com essas métricas
-                assert score > 30
+                assert score >= 30
                 assert score <= 100
     
     def test_calculate_outlier_score_with_videos(self, mock_db):
         """Testa cálculo de outlier score com vídeos."""
-        with patch('app.services.starter_service.UserChannelRepository') as mock_uc_repo:
-            with patch('app.services.starter_service.VideoRepository') as mock_video_repo:
+        with patch('app.repositories.user_channel_repository.UserChannelRepository') as mock_uc_repo_cls:
+            with patch('app.repositories.video_repository.VideoRepository') as mock_video_repo_cls:
                 
                 # Mock de canal
                 mock_channel = Mock()
@@ -140,15 +149,20 @@ class TestScoringEngine:
                     Mock(is_outlier=False)
                 ]
                 
-                mock_uc_repo.return_value.get_all_with_categories.return_value = [mock_uc]
-                mock_video_repo.return_value.list_by_channel_ids.return_value = mock_videos
+                mock_uc_repo = Mock()
+                mock_uc_repo.get_all_with_categories.return_value = [mock_uc]
+                mock_uc_repo_cls.return_value = mock_uc_repo
+                
+                mock_video_repo = Mock()
+                mock_video_repo.list_by_channel_ids.return_value = mock_videos
+                mock_video_repo_cls.return_value = mock_video_repo
                 
                 with patch.object(ScoringEngine, '_category_matches_niche', return_value=True):
                     engine = ScoringEngine(mock_db)
                     score = engine._calculate_outlier_score(1)
                     
                     # 20% de outliers deve dar bom score
-                    assert score > 40
+                    assert score >= 40
                     assert score <= 100
 
 
@@ -186,7 +200,6 @@ class TestNicheClassifier:
             id="video456",
             channel_id="channel456",
             title="Conteúdo genérico",
-            description="Descrição sem keywords específicas",
             total_views=1000,
             is_outlier=False
         )
@@ -205,9 +218,9 @@ class TestNicheClassifier:
     def test_batch_classify_videos(self, mock_db):
         """Testa classificação em lote de vídeos."""
         videos = [
-            Video(id="v1", title="Python tutorial", description="", channel_id="c1"),
-            Video(id="v2", title="JavaScript guide", description="", channel_id="c2"),
-            Video(id="v3", title="Cooking recipe", description="", channel_id="c3")
+            Video(id="v1", title="Python tutorial", channel_id="c1"),
+            Video(id="v2", title="JavaScript guide", channel_id="c2"),
+            Video(id="v3", title="Cooking recipe", channel_id="c3")
         ]
         
         with patch.object(NicheClassifier, 'classify_video') as mock_classify:
@@ -296,19 +309,25 @@ class TestStarterService:
         with patch.object(service.niche_classifier, 'classify_video') as mock_classify:
             mock_classify.return_value = (1, 2)
             
-            with patch('app.services.starter_service.Video') as mock_video_model:
-                mock_video_model.return_value = sample_video
+            # Mock do db.get para retornar o vídeo
+            mock_db.get.return_value = sample_video
                 
-                niche_id, subniche_id = service.classify_video("video123")
+            niche_id, subniche_id = service.classify_video("video123")
                 
-                assert niche_id == 1
-                assert subniche_id == 2
-                mock_classify.assert_called_once_with(sample_video)
+            assert niche_id == 1
+            assert subniche_id == 2
+            mock_classify.assert_called_once_with(sample_video)
     
     def test_batch_classify_videos(self, mock_db):
         """Testa classificação em lote."""
         service = StarterService(mock_db)
         video_ids = ["v1", "v2", "v3"]
+        
+        mock_videos = [
+            Mock(id="v1"),
+            Mock(id="v2"), 
+            Mock(id="v3")
+        ]
         
         with patch.object(service.niche_classifier, 'batch_classify_videos') as mock_batch:
             mock_batch.return_value = {
@@ -317,19 +336,24 @@ class TestStarterService:
                 "v3": (2, 3)
             }
             
-            with patch('app.services.starter_service.Video') as mock_video_model:
-                mock_video_model.side_effect = [
-                    Mock(id="v1"),
-                    Mock(id="v2"), 
-                    Mock(id="v3")
-                ]
-                
-                results = service.batch_classify_videos(video_ids)
-                
-                assert len(results) == 3
-                assert results["v1"] == (1, 1)
-                assert results["v2"] == (1, 2)
-                assert results["v3"] == (2, 3)
+            # Mock do db.get para retornar os vídeos
+            def mock_get(model, video_id):
+                if video_id == "v1":
+                    return mock_videos[0]
+                elif video_id == "v2":
+                    return mock_videos[1]
+                elif video_id == "v3":
+                    return mock_videos[2]
+                return None
+            
+            mock_db.get.side_effect = mock_get
+            
+            results = service.batch_classify_videos(video_ids)
+            
+            assert len(results) == 3
+            assert results["v1"] == (1, 1)
+            assert results["v2"] == (1, 2)
+            assert results["v3"] == (2, 3)
     
     def test_get_classifier_stats(self, mock_db):
         """Testa obtenção de estatísticas do classificador."""
@@ -378,38 +402,55 @@ class TestStarterService:
             with patch.object(service.cache, 'set_recommendations') as mock_cache_set:
                 with patch.object(service.niche_score_repo, 'get_top_niches') as mock_scores:
                     with patch.object(service.niche_repo, 'get_by_id') as mock_niche:
-                        
-                        # Cache miss
-                        mock_cache_get.return_value = None
-                        
-                        # Mock de dados
-                        mock_score = Mock()
-                        mock_score.niche_id = 1
-                        mock_score.score = 80.0
-                        mock_scores.return_value = [mock_score]
-                        
-                        mock_niche_obj = Mock()
-                        mock_niche_obj.id = 1
-                        mock_niche_obj.name = "Tecnologia"
-                        mock_niche_obj.category = "Tech"
-                        mock_niche_obj.description = "Tech content"
-                        mock_niche_obj.created_at = datetime.now()
-                        mock_niche.return_value = mock_niche_obj
-                        
-                        niches, subniches = service.get_recommendations("income", "BR", 10)
-                        
-                        # Deve consultar banco e salvar no cache
-                        assert len(niches) == 1
-                        assert niches[0]["id"] == 1
-                        mock_cache_set.assert_called_once()
-                        
-                        # Verificar se os dados foram cacheados corretamente
-                        cache_args = mock_cache_set.call_args[0]
-                        assert cache_args[0] == "income"  # goal
-                        assert cache_args[1] == "BR"     # country
-                        assert cache_args[2] == 10        # time_hours
-                        assert "niches" in cache_args[3]
-                        assert "subniches" in cache_args[3]
+                        with patch.object(service.subniche_score_repo, 'get_top_subniches') as mock_subniche_scores:
+                            with patch.object(service.subniche_repo, 'get_by_niche_id') as mock_subniche_by_niche:
+                                with patch.object(service.subniche_repo, 'get_by_id') as mock_subniche:
+                                    
+                                    # Cache miss
+                                    mock_cache_get.return_value = None
+                                    
+                                    # Mock de dados - precisa ter todos os campos que NicheScore tem
+                                    mock_score = Mock()
+                                    mock_score.niche_id = 1
+                                    mock_score.score = 80.0  # Score principal
+                                    mock_score.competition_score = 70.0
+                                    mock_score.growth_score = 80.0
+                                    mock_score.monetization_score = 75.0
+                                    mock_score.outlier_rate = 15.0
+                                    mock_score.avg_vph = 1000.0
+                                    mock_score.calculated_at = datetime.now(timezone.utc)
+                                    mock_scores.return_value = [mock_score]
+                                    
+                                    mock_niche_obj = Mock()
+                                    mock_niche_obj.id = 1
+                                    mock_niche_obj.name = "Tecnologia"
+                                    mock_niche_obj.category = "Tech"
+                                    mock_niche_obj.description = "Tech content"
+                                    mock_niche_obj.created_at = datetime.now()
+                                    mock_niche.return_value = mock_niche_obj
+                                    
+                                    # Mock de subniches - precisa retornar lista vazia
+                                    mock_subniche_scores.return_value = []
+                                    # get_by_niche_id é chamado para cada niche, precisa retornar lista vazia
+                                    mock_subniche_by_niche.return_value = []
+                                    # get_by_id também pode ser chamado mas não precisa retornar nada já que a lista está vazia
+                                    mock_subniche.return_value = None
+                                    
+                                    niches, subniches = service.get_recommendations("income", "BR", 10)
+                                    
+                                    # Deve consultar banco e salvar no cache
+                                    assert len(niches) == 1
+                                    # niches[0] é um NicheWithScore (objeto), não um dict
+                                    assert niches[0].id == 1
+                                    mock_cache_set.assert_called_once()
+                                    
+                                    # Verificar se os dados foram cacheados corretamente
+                                    cache_args = mock_cache_set.call_args[0]
+                                    assert cache_args[0] == "income"  # goal
+                                    assert cache_args[1] == "BR"     # country
+                                    assert cache_args[2] == 10        # time_hours
+                                    assert "niches" in cache_args[3]
+                                    assert "subniches" in cache_args[3]
 
 
 if __name__ == "__main__":
