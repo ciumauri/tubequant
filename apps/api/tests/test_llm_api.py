@@ -1,0 +1,437 @@
+"""Testes de integração para endpoints da API LLM."""
+import pytest
+from fastapi.testclient import TestClient
+from unittest.mock import Mock, patch, MagicMock
+from datetime import datetime
+import uuid
+
+from app.main import app
+from app.api.dependencies import get_current_user
+from app.core.database import get_db
+from app.models.user import User
+
+
+@pytest.fixture
+def client():
+    """Cliente de teste FastAPI."""
+    from app.models.user import UserRole
+    import uuid
+    mock_user = User(
+        id=uuid.uuid4(),
+        email="test@example.com",
+        role=UserRole.USER
+    )
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    
+    # Override do get_db para retornar um mock
+    mock_db = Mock()
+    app.dependency_overrides[get_db] = lambda: mock_db
+    
+    yield TestClient(app)
+    
+    # Limpar override após o teste
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def mock_user():
+    """Usuário mock para autenticação."""
+    from app.models.user import UserRole
+    import uuid
+    return User(
+        id=uuid.uuid4(),
+        email="test@example.com",
+        role=UserRole.USER
+    )
+
+
+class TestLLMProviders:
+    """Testes para endpoints de provedores LLM."""
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_get_available_providers_success(self, mock_get_service, client):
+        """Testa listagem de provedores disponíveis."""
+        mock_service = MagicMock()
+        mock_service.get_available_providers.return_value = [
+            {
+                "name": "openai",
+                "display_name": "OpenAI",
+                "models": [{"name": "gpt-4o", "free": False}],
+                "max_tokens": 128000,
+                "supports_streaming": True,
+                "supports_functions": True
+            }
+        ]
+        mock_get_service.return_value = mock_service
+        
+        response = client.get("/api/llm/providers")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        assert len(data) > 0
+        assert "name" in data[0]
+        assert "display_name" in data[0]
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_get_available_providers_error(self, mock_get_service, client):
+        """Testa tratamento de erro ao buscar provedores."""
+        mock_service = MagicMock()
+        mock_service.get_available_providers.side_effect = Exception("Database error")
+        mock_get_service.return_value = mock_service
+        
+        response = client.get("/api/llm/providers")
+        
+        assert response.status_code == 500
+
+
+class TestLLMConfigs:
+    """Testes para endpoints de configuração LLM."""
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_create_llm_config_success(self, mock_get_service, client):
+        """Testa criação de configuração LLM."""
+        mock_service = MagicMock()
+        mock_config = Mock()
+        mock_config.id = uuid.uuid4()
+        mock_config.provider_id = "openai"
+        mock_config.model_name = "gpt-4o"
+        mock_config.custom_settings = None
+        mock_config.last_used_at = None
+        mock_config.created_at = datetime.utcnow()
+        
+        mock_service.save_user_llm_config.return_value = mock_config
+        mock_service.get_available_providers.return_value = [
+            {
+                "name": "openai",
+                "display_name": "OpenAI",
+                "models": [{"name": "gpt-4o", "free": False}]
+            }
+        ]
+        mock_get_service.return_value = mock_service
+        
+        config_data = {
+            "provider": "openai",
+            "api_key": "sk-test1234567890",
+            "model": "gpt-4o",
+            "custom_settings": None
+        }
+        
+        response = client.post("/api/llm/configs", json=config_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "id" in data
+        assert data["provider"] == "openai"
+        assert data["model"] == "gpt-4o"
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_create_llm_config_error(self, mock_get_service, client):
+        """Testa tratamento de erro ao criar configuração."""
+        mock_service = MagicMock()
+        mock_service.save_user_llm_config.side_effect = ValueError("Invalid API key")
+        mock_get_service.return_value = mock_service
+        
+        config_data = {
+            "provider": "openai",
+            "api_key": "invalid",
+            "model": "gpt-4o"
+        }
+        
+        response = client.post("/api/llm/configs", json=config_data)
+        
+        assert response.status_code == 400
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_get_user_llm_configs_success(self, mock_get_service, client):
+        """Testa listagem de configurações do usuário."""
+        mock_service = MagicMock()
+        mock_service.get_user_llm_configs.return_value = [
+            {
+                "id": str(uuid.uuid4()),
+                "provider": "openai",
+                "display_name": "OpenAI",
+                "model": "gpt-4o",
+                "available_models": ["gpt-4o", "gpt-3.5-turbo"],
+                "custom_settings": None,
+                "last_used_at": None,
+                "created_at": datetime.utcnow().isoformat()
+            }
+        ]
+        mock_get_service.return_value = mock_service
+        
+        response = client.get("/api/llm/configs")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        if len(data) > 0:
+            assert "id" in data[0]
+            assert "provider" in data[0]
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_get_llm_config_key_success(self, mock_get_service, client):
+        """Testa obtenção de configuração com API key."""
+        config_id = str(uuid.uuid4())
+        mock_service = MagicMock()
+        mock_service.get_user_llm_configs.return_value = [
+            {
+                "id": config_id,
+                "provider": "openai",
+                "display_name": "OpenAI",
+                "model": "gpt-4o",
+                "available_models": ["gpt-4o"],
+                "custom_settings": None,
+                "last_used_at": None,
+                "created_at": datetime.utcnow().isoformat()
+            }
+        ]
+        mock_service.get_user_api_key.return_value = "sk-test1234567890"
+        mock_get_service.return_value = mock_service
+        
+        response = client.get(f"/api/llm/configs/{config_id}/key")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "api_key" in data
+        assert data["id"] == config_id
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_get_llm_config_key_not_found(self, mock_get_service, client):
+        """Testa obtenção de configuração inexistente."""
+        mock_service = MagicMock()
+        mock_service.get_user_llm_configs.return_value = []
+        mock_get_service.return_value = mock_service
+        
+        response = client.get(f"/api/llm/configs/{uuid.uuid4()}/key")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_delete_llm_config_success(self, mock_get_service, client):
+        """Testa exclusão de configuração LLM."""
+        config_id = str(uuid.uuid4())
+        mock_service = MagicMock()
+        mock_service.delete_user_llm_config.return_value = True
+        mock_get_service.return_value = mock_service
+        
+        response = client.delete(f"/api/llm/configs/{config_id}")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "message" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_delete_llm_config_not_found(self, mock_get_service, client):
+        """Testa exclusão de configuração inexistente."""
+        config_id = str(uuid.uuid4())
+        mock_service = MagicMock()
+        mock_service.delete_user_llm_config.return_value = False
+        mock_get_service.return_value = mock_service
+        
+        response = client.delete(f"/api/llm/configs/{config_id}")
+        
+        assert response.status_code == 404
+
+
+class TestLLMGeneration:
+    """Testes para endpoints de geração de conteúdo."""
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_content_success(self, mock_get_service, client):
+        """Testa geração de conteúdo."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "Generated content",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "tokens_used": 100,
+            "response_time_ms": 500,
+            "cost_usd": "0.001"
+        }
+        mock_get_service.return_value = mock_service
+        
+        request_data = {
+            "prompt": "Generate a test content",
+            "request_type": "general",
+            "temperature": 0.7
+        }
+        
+        response = client.post("/api/llm/generate", json=request_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "content" in data
+        assert "provider" in data
+        assert "tokens_used" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_content_validation_error(self, mock_get_service, client):
+        """Testa erro de validação na geração."""
+        mock_service = MagicMock()
+        mock_service.generate_content.side_effect = ValueError("No LLM config found")
+        mock_get_service.return_value = mock_service
+        
+        request_data = {
+            "prompt": "Test",
+            "request_type": "general"
+        }
+        
+        response = client.post("/api/llm/generate", json=request_data)
+        
+        assert response.status_code == 400
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_get_llm_usage_success(self, mock_get_service, client):
+        """Testa obtenção de estatísticas de uso."""
+        mock_service = MagicMock()
+        mock_service.get_usage_stats.return_value = {
+            "total_requests": 100,
+            "total_tokens": 50000,
+            "total_cost_usd": "10.50"
+        }
+        mock_get_service.return_value = mock_service
+        
+        response = client.get("/api/llm/usage?days=30")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "stats" in data
+        assert "retrieved_at" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_test_llm_connection_success(self, mock_get_service, client):
+        """Testa conexão com LLM."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "Connection successful!",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "tokens_used": 10,
+            "response_time_ms": 200,
+            "cost_usd": "0.0001"
+        }
+        mock_get_service.return_value = mock_service
+        
+        config_data = {
+            "provider": "openai",
+            "api_key": "sk-test1234567890",
+            "model": "gpt-4o"
+        }
+        
+        response = client.post("/api/llm/test-connection", json=config_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert "provider" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_test_llm_connection_error(self, mock_get_service, client):
+        """Testa falha na conexão com LLM."""
+        mock_service = MagicMock()
+        mock_service.generate_content.side_effect = Exception("Connection failed")
+        mock_get_service.return_value = mock_service
+        
+        config_data = {
+            "provider": "openai",
+            "api_key": "invalid",
+            "model": "gpt-4o"
+        }
+        
+        response = client.post("/api/llm/test-connection", json=config_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is False
+        assert "error" in data
+
+
+class TestStarterAIEndpoints:
+    """Testes para endpoints específicos do Starter AI."""
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_script_success(self, mock_get_service, client):
+        """Testa geração de script de vídeo."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "Script content here",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "tokens_used": 500,
+            "response_time_ms": 1000,
+            "cost_usd": "0.005"
+        }
+        mock_get_service.return_value = mock_service
+        
+        request_data = {
+            "niche": "Technology",
+            "subniche": "AI",
+            "duration_minutes": 10,
+            "style": "educational",
+            "language": "pt-br"
+        }
+        
+        response = client.post("/api/llm/generate-script", json=request_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "script" in data
+        assert "metadata" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_titles_success(self, mock_get_service, client):
+        """Testa geração de títulos de vídeo."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "1. Title 1\n2. Title 2\n3. Title 3",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "tokens_used": 200,
+            "response_time_ms": 500,
+            "cost_usd": "0.002"
+        }
+        mock_get_service.return_value = mock_service
+        
+        request_data = {
+            "topic": "AI Technology",
+            "niche": "Technology",
+            "count": 5,
+            "language": "pt-br"
+        }
+        
+        response = client.post("/api/llm/generate-titles", json=request_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "titles" in data
+        assert "metadata" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_ideas_success(self, mock_get_service, client):
+        """Testa geração de ideias de vídeo."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "1. Idea 1\nDescription: Test description",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "tokens_used": 300,
+            "response_time_ms": 800,
+            "cost_usd": "0.003"
+        }
+        mock_get_service.return_value = mock_service
+        
+        request_data = {
+            "niche": "Technology",
+            "subniche": "AI",
+            "content_type": "video",
+            "count": 5,
+            "language": "pt-br"
+        }
+        
+        response = client.post("/api/llm/generate-ideas", json=request_data)
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "ideas" in data
+        assert "metadata" in data

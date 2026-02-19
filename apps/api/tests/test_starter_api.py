@@ -155,6 +155,48 @@ class TestNichesEndpoints:
         
         assert response.status_code == 404
         assert "Niche not found" in response.json()["detail"]
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_niches_sort_by_growth(self, mock_service_class, client, mock_niche_score, mock_niche):
+        """Testa ordenação por crescimento."""
+        mock_service = Mock()
+        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
+        mock_service.niche_repo.get_by_id.return_value = mock_niche
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches?sort_by=growth&order=desc")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "niches" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_niches_sort_by_monetization(self, mock_service_class, client, mock_niche_score, mock_niche):
+        """Testa ordenação por monetização."""
+        mock_service = Mock()
+        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
+        mock_service.niche_repo.get_by_id.return_value = mock_niche
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches?sort_by=monetization&order=asc")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "niches" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_niches_sort_by_competition(self, mock_service_class, client, mock_niche_score, mock_niche):
+        """Testa ordenação por competição."""
+        mock_service = Mock()
+        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
+        mock_service.niche_repo.get_by_id.return_value = mock_niche
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches?sort_by=competition&order=desc")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "niches" in data
 
 
 class TestSubnichesEndpoints:
@@ -178,6 +220,18 @@ class TestSubnichesEndpoints:
         assert len(data["subniches"]) == 1
         assert data["subniches"][0]["id"] == 1
         assert data["subniches"][0]["name"] == "Programação"
+    
+    @patch('app.api.dependencies.get_current_user')
+    @patch('app.api.starter.StarterService')
+    def test_get_niche_subniches_not_found(self, mock_service_class, mock_auth, client):
+        """Testa obtenção de subnichos de nicho inexistente."""
+        mock_service = Mock()
+        mock_service.niche_repo.get_by_id.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches/999/subniches")
+        
+        assert response.status_code == 404
     
     @patch('app.api.dependencies.get_current_user')
     @patch('app.api.starter.StarterService')
@@ -561,6 +615,323 @@ class TestErrorHandling:
         # O erro deve ser capturado e retornar 500
         assert response.status_code == 500
         assert "Database error" in response.json()["detail"] or "Erro ao classificar" in response.json()["detail"]
+
+
+class TestAdditionalEndpoints:
+    """Testes para endpoints adicionais não cobertos."""
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_niche_score_success(self, mock_service_class, client, mock_niche, mock_niche_score):
+        """Testa obtenção de score de nicho."""
+        mock_service = Mock()
+        mock_service.niche_repo.get_by_id.return_value = mock_niche
+        mock_service.niche_score_repo.get_latest_by_niche_id.return_value = mock_niche_score
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches/1/score")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "score" in data
+        assert data["niche_id"] == 1
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_niche_score_not_found(self, mock_service_class, client):
+        """Testa obtenção de score de nicho inexistente."""
+        mock_service = Mock()
+        mock_service.niche_repo.get_by_id.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches/999/score")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_niche_score_no_score(self, mock_service_class, client, mock_niche):
+        """Testa obtenção de score quando não há score calculado."""
+        mock_service = Mock()
+        mock_service.niche_repo.get_by_id.return_value = mock_niche
+        mock_service.niche_score_repo.get_latest_by_niche_id.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/niches/1/score")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_subniche_top_outliers_success(self, mock_service_class, client, mock_subniche):
+        """Testa obtenção de outliers de subnicho."""
+        from app.repositories.video_repository import VideoRepository
+        from unittest.mock import patch as mock_patch
+        
+        mock_service = Mock()
+        mock_service.subniche_repo.get_by_id.return_value = mock_subniche
+        mock_service_class.return_value = mock_service
+        
+        mock_video = Mock()
+        mock_video.id = "video123"
+        mock_video.title = "Test Video"
+        mock_video.channel_id = "channel123"
+        mock_video.last_vph = 1000.0
+        mock_video.total_views = 50000
+        mock_video.published_at = datetime.now(timezone.utc)
+        mock_video.thumbnail_url = "https://example.com/thumb.jpg"
+        
+        with mock_patch('app.api.starter.VideoRepository') as mock_video_repo_class:
+            mock_video_repo = Mock()
+            mock_video_repo.get_recent_outliers.return_value = [mock_video]
+            mock_video_repo_class.return_value = mock_video_repo
+            
+            response = client.get("/api/starter/subniches/1/top-outliers?limit=10&days=30")
+            
+            assert response.status_code == 200
+            data = response.json()
+            assert "outliers" in data
+            assert "total" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_subniche_top_outliers_not_found(self, mock_service_class, client):
+        """Testa obtenção de outliers de subnicho inexistente."""
+        mock_service = Mock()
+        mock_service.subniche_repo.get_by_id.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/subniches/999/top-outliers")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_content_plan_success(self, mock_service_class, client):
+        """Testa obtenção de plano de conteúdo."""
+        import uuid
+        from types import SimpleNamespace
+        
+        mock_plan_id = str(uuid.uuid4())
+        
+        # Obter user_id do mock_user do fixture
+        mock_user_func = app.dependency_overrides.get(get_current_user)
+        if mock_user_func:
+            mock_user = mock_user_func()
+            mock_user_id = mock_user.id
+        else:
+            mock_user_id = uuid.uuid4()
+        
+        # Usar SimpleNamespace para evitar recursão
+        mock_plan = SimpleNamespace()
+        mock_plan.id = mock_plan_id
+        mock_plan.user_id = mock_user_id
+        
+        mock_service = Mock()
+        mock_service.content_plan_repo.get_by_id.return_value = mock_plan
+        mock_service.get_plan_progress.return_value = ([], 0.0)
+        mock_service_class.return_value = mock_service
+        
+        response = client.get(f"/api/starter/content-plan/{mock_plan_id}")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "plan" in data
+        assert "progress" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_content_plan_not_found(self, mock_service_class, client):
+        """Testa obtenção de plano inexistente."""
+        import uuid
+        mock_service = Mock()
+        mock_service.content_plan_repo.get_by_id.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.get(f"/api/starter/content-plan/{uuid.uuid4()}")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_day_variation_success(self, mock_service_class, client):
+        """Testa geração de variação de dia."""
+        import uuid
+        mock_plan_id = str(uuid.uuid4())
+        
+        mock_service = Mock()
+        mock_service.generate_day_variation.return_value = {
+            "newTitle": "New Title",
+            "newHook": "New Hook",
+            "newScript": ["Line 1", "Line 2"],
+            "newCta": "New CTA"
+        }
+        mock_service_class.return_value = mock_service
+        
+        response = client.post(f"/api/starter/content-plan/{mock_plan_id}/days/1/variation")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "newTitle" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_day_variation_invalid_day(self, mock_service_class, client):
+        """Testa geração de variação com dia inválido."""
+        import uuid
+        mock_plan_id = str(uuid.uuid4())
+        
+        response = client.post(f"/api/starter/content-plan/{mock_plan_id}/days/0/variation")
+        
+        assert response.status_code == 400
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_day_variation_not_found(self, mock_service_class, client):
+        """Testa geração de variação de plano inexistente."""
+        import uuid
+        mock_plan_id = str(uuid.uuid4())
+        
+        mock_service = Mock()
+        mock_service.generate_day_variation.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.post(f"/api/starter/content-plan/{mock_plan_id}/days/1/variation")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.starter.StarterService')
+    def test_delete_content_plan_success(self, mock_service_class, client):
+        """Testa exclusão de plano de conteúdo."""
+        import uuid
+        mock_plan_id = str(uuid.uuid4())
+        
+        mock_service = Mock()
+        mock_plan = Mock()
+        mock_user_func = app.dependency_overrides.get(get_current_user)
+        if mock_user_func:
+            mock_user = mock_user_func()
+            mock_plan.user_id = mock_user.id
+        else:
+            mock_plan.user_id = uuid.uuid4()
+        mock_service.content_plan_repo.get_by_id.return_value = mock_plan
+        mock_service.content_plan_repo.delete = Mock()
+        mock_service_class.return_value = mock_service
+        
+        response = client.delete(f"/api/starter/content-plan/{mock_plan_id}")
+        
+        assert response.status_code == 204
+    
+    @patch('app.api.starter.StarterService')
+    def test_delete_content_plan_not_found(self, mock_service_class, client):
+        """Testa exclusão de plano inexistente."""
+        import uuid
+        mock_plan_id = str(uuid.uuid4())
+        
+        mock_service = Mock()
+        mock_service.content_plan_repo.get_by_id.return_value = None
+        mock_service_class.return_value = mock_service
+        
+        response = client.delete(f"/api/starter/content-plan/{mock_plan_id}")
+        
+        assert response.status_code == 404
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_video_script_success(self, mock_service_class, client):
+        """Testa geração de script de vídeo."""
+        mock_service = Mock()
+        mock_service.generate_video_script.return_value = {
+            "script": "Test script",
+            "metadata": {}
+        }
+        mock_service_class.return_value = mock_service
+        
+        response = client.post("/api/starter/generate-script?niche=Tech&subniche=AI&duration_minutes=10")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert "data" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_video_script_error(self, mock_service_class, client):
+        """Testa erro na geração de script."""
+        mock_service = Mock()
+        mock_service.generate_video_script.side_effect = Exception("LLM error")
+        mock_service_class.return_value = mock_service
+        
+        response = client.post("/api/starter/generate-script?niche=Tech&subniche=AI")
+        
+        assert response.status_code == 500
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_video_titles_success(self, mock_service_class, client):
+        """Testa geração de títulos de vídeo."""
+        mock_service = Mock()
+        mock_service.generate_video_titles.return_value = {
+            "titles": ["Title 1", "Title 2"],
+            "metadata": {}
+        }
+        mock_service_class.return_value = mock_service
+        
+        response = client.post("/api/starter/generate-titles?topic=AI&niche=Tech&count=5")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+    
+    @patch('app.api.starter.StarterService')
+    def test_generate_content_ideas_success(self, mock_service_class, client):
+        """Testa geração de ideias de conteúdo."""
+        mock_service = Mock()
+        mock_service.generate_content_ideas.return_value = {
+            "ideas": [{"title": "Idea 1"}],
+            "metadata": {}
+        }
+        mock_service_class.return_value = mock_service
+        
+        response = client.post("/api/starter/generate-ideas?niche=Tech&subniche=AI&count=10")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_llm_configs_success(self, mock_service_class, client):
+        """Testa obtenção de configurações LLM."""
+        mock_service = Mock()
+        mock_service.get_user_llm_configs.return_value = [
+            {"id": "config1", "provider": "openai"}
+        ]
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/llm-configs")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "configs" in data
+        assert "total" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_llm_usage_stats_success(self, mock_service_class, client):
+        """Testa obtenção de estatísticas de uso LLM."""
+        mock_service = Mock()
+        mock_service.get_llm_usage_stats.return_value = {
+            "total_requests": 100,
+            "total_tokens": 50000
+        }
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/llm-usage?days=30")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "stats" in data
+        assert "retrieved_at" in data
+    
+    @patch('app.api.starter.StarterService')
+    def test_get_user_content_plans_success(self, mock_service_class, client):
+        """Testa listagem de planos de conteúdo do usuário."""
+        mock_service = Mock()
+        mock_service.get_user_plans.return_value = []
+        mock_service_class.return_value = mock_service
+        
+        response = client.get("/api/starter/content-plan?limit=10")
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "plans" in data
+        assert "total" in data
 
 
 if __name__ == "__main__":

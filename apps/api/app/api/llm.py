@@ -4,6 +4,7 @@ from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
 from sqlalchemy.orm import Session
+import re
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -523,7 +524,9 @@ def generate_video_titles(
         for line in lines:
             line = line.strip()
             # Remover números no início e caracteres especiais
-            clean_title = line.replace(r'^\d+\.\s*', '').replace(r'^\*\s*', '').replace(r'^\-\s*', '').strip()
+            clean_title = re.sub(r'^\d+\.\s*', '', line)
+            clean_title = re.sub(r'^\*\s*', '', clean_title)
+            clean_title = re.sub(r'^\-\s*', '', clean_title).strip()
             if clean_title and len(clean_title) > 3:
                 titles.append(clean_title)
         
@@ -627,7 +630,7 @@ def generate_video_ideas(
                 continue
                 
             # Detectar início de nova ideia
-            if line.match(r'^\d+\.') or line.startswith('Título:'):
+            if re.match(r'^\d+\.', line) or line.startswith('Título:'):
                 if current_idea:
                     # Adicionar ideia anterior se existir
                     if current_idea.get('title'):
@@ -638,17 +641,17 @@ def generate_video_ideas(
                     current_idea['title'] = line.replace('Título:', '').strip()
                 else:
                     # Tentar extrair título da linha numerada
-                    title_match = line.match(r'^\d+\.\s*(.+)')
+                    title_match = re.match(r'^\d+\.\s*(.+)', line)
                     if title_match:
-                        current_idea['title'] = title_match[1]
+                        current_idea['title'] = title_match.group(1)
             
             # Extrair informações específicas
             elif line.startswith('Descrição:') or line.startswith('Description:'):
                 current_idea['description'] = line.replace('Descrição:', '').replace('Description:', '').strip()
             elif line.startswith('Potencial viral:') or line.startswith('Viral potential:'):
-                viral_match = line.match(r'(\d+)')
+                viral_match = re.search(r'(\d+)', line)
                 if viral_match:
-                    current_idea['viral_potential'] = int(viral_match[1])
+                    current_idea['viral_potential'] = int(viral_match.group(1))
             elif line.startswith('Visualizações:') or line.startswith('Views:'):
                 current_idea['estimated_views'] = line.replace('Visualizações:', '').replace('Views:', '').strip()
             elif line.startswith('Dificuldade:') or line.startswith('Difficulty:'):
