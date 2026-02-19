@@ -435,3 +435,184 @@ class TestStarterAIEndpoints:
         data = response.json()
         assert "ideas" in data
         assert "metadata" in data
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_script_different_languages(self, mock_get_service, client):
+        """Testa geração de script com diferentes idiomas."""
+        mock_service = Mock()
+        mock_service.generate_content.return_value = {
+            "content": "Script content",
+            "provider": "openai",
+            "model": "gpt-4",
+            "tokens_used": 500,
+            "response_time_ms": 1000,
+            "cost_usd": "0.01"
+        }
+        mock_get_service.return_value = mock_service
+        
+        # Testar pt-pt
+        response = client.post(
+            "/api/llm/generate-script",
+            json={
+                "niche": "Tech",
+                "subniche": "AI",
+                "duration_minutes": 10,
+                "language": "pt-pt"
+            }
+        )
+        assert response.status_code == 200
+        
+        # Testar es
+        response = client.post(
+            "/api/llm/generate-script",
+            json={
+                "niche": "Tech",
+                "subniche": "AI",
+                "duration_minutes": 10,
+                "language": "es"
+            }
+        )
+        assert response.status_code == 200
+        
+        # Testar en
+        response = client.post(
+            "/api/llm/generate-script",
+            json={
+                "niche": "Tech",
+                "subniche": "AI",
+                "duration_minutes": 10,
+                "language": "en"
+            }
+        )
+        assert response.status_code == 200
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_titles_different_languages(self, mock_get_service, client):
+        """Testa geração de títulos com diferentes idiomas."""
+        mock_service = Mock()
+        mock_service.generate_content.return_value = {
+            "content": "1. Title 1\n2. Title 2\n3. Title 3",
+            "provider": "openai",
+            "model": "gpt-4",
+            "tokens_used": 300,
+            "response_time_ms": 800,
+            "cost_usd": "0.005"
+        }
+        mock_get_service.return_value = mock_service
+        
+        # Testar pt-pt
+        response = client.post(
+            "/api/llm/generate-titles",
+            json={
+                "topic": "AI",
+                "niche": "Tech",
+                "language": "pt-pt"
+            }
+        )
+        assert response.status_code == 200
+        
+        # Testar es
+        response = client.post(
+            "/api/llm/generate-titles",
+            json={
+                "topic": "AI",
+                "niche": "Tech",
+                "language": "es"
+            }
+        )
+        assert response.status_code == 200
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_titles_no_formatted_list(self, mock_get_service, client):
+        """Testa geração de títulos quando não retorna lista formatada."""
+        mock_service = Mock()
+        mock_service.generate_content.return_value = {
+            "content": "Just a single title without formatting",
+            "provider": "openai",
+            "model": "gpt-4",
+            "tokens_used": 100,
+            "response_time_ms": 500,
+            "cost_usd": "0.002"
+        }
+        mock_get_service.return_value = mock_service
+        
+        response = client.post(
+            "/api/llm/generate-titles",
+            json={
+                "topic": "AI",
+                "niche": "Tech"
+            }
+        )
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "titles" in data
+        # Deve usar o conteúdo inteiro como título único
+        assert len(data["titles"]) >= 1
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_ideas_different_languages(self, mock_get_service, client):
+        """Testa geração de ideias com diferentes idiomas."""
+        mock_service = Mock()
+        mock_service.generate_content.return_value = {
+            "content": "1. Idea 1\nTítulo: Test\nDescrição: Test description",
+            "provider": "openai",
+            "model": "gpt-4",
+            "tokens_used": 400,
+            "response_time_ms": 900,
+            "cost_usd": "0.008"
+        }
+        mock_get_service.return_value = mock_service
+        
+        # Testar pt-pt
+        response = client.post(
+            "/api/llm/generate-ideas",
+            json={
+                "niche": "Tech",
+                "subniche": "AI",
+                "content_type": "video",
+                "language": "pt-pt"
+            }
+        )
+        assert response.status_code == 200
+        
+        # Testar es
+        response = client.post(
+            "/api/llm/generate-ideas",
+            json={
+                "niche": "Tech",
+                "subniche": "AI",
+                "content_type": "video",
+                "language": "es"
+            }
+        )
+        assert response.status_code == 200
+    
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_video_ideas_no_formatted_content(self, mock_get_service, client):
+        """Testa geração de ideias quando não retorna conteúdo formatado."""
+        mock_service = Mock()
+        mock_service.generate_content.return_value = {
+            "content": "Just plain text without formatting",
+            "provider": "openai",
+            "model": "gpt-4",
+            "tokens_used": 200,
+            "response_time_ms": 600,
+            "cost_usd": "0.004"
+        }
+        mock_get_service.return_value = mock_service
+        
+        response = client.post(
+            "/api/llm/generate-ideas",
+            json={
+                "niche": "Tech",
+                "subniche": "AI",
+                "content_type": "video"
+            }
+        )
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert "ideas" in data
+        # Deve criar ideia genérica
+        assert len(data["ideas"]) >= 1
