@@ -28,6 +28,7 @@ import { AjudaPage } from '@/components/dashboard/ajuda-page'
 import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
+import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
 import Link from 'next/link'
@@ -90,6 +91,18 @@ function PageContent() {
       return <NicheExplorer />
     case 'content-plans':
       return <ContentPlans />
+    case 'gerador-conteudo':
+      return (
+        <div className="space-y-6">
+          <LLMContentPanel
+            compact={false}
+            onContentGenerated={(type) => {
+              const label = type === 'script' ? 'Script' : type === 'titles' ? 'Títulos' : 'Ideias'
+              toast.success(`${label} gerado com sucesso!`)
+            }}
+          />
+        </div>
+      )
     case 'explorar-nichos':
       return <ExplorarNichos />
     case 'rastreador-canais':

@@ -153,56 +153,66 @@ export function HybridDataConfigPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-96 items-center justify-center" data-slot="hybrid-data-loading">
-        <Loader2 className="size-8 animate-spin" />
-        <span className="ml-2">Carregando configuração...</span>
+      <div className="flex flex-col gap-6">
+        <div
+          className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16"
+          data-slot="hybrid-data-loading"
+        >
+          <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+          <p className="mt-3 text-sm text-foreground-subtle">Carregando configuração...</p>
+        </div>
       </div>
     )
   }
 
   if (!config) {
     return (
-      <div className="flex min-h-96 items-center justify-center" data-slot="hybrid-data-error">
-        <Alert>
-          <AlertDescription>
-            Não foi possível carregar a configuração das fontes de dados.
-          </AlertDescription>
-        </Alert>
+      <div className="flex flex-col gap-6">
+        <div
+          className="rounded-xl border border-border bg-surface-raised p-6"
+          data-slot="hybrid-data-error"
+        >
+          <Alert variant="destructive">
+            <AlertDescription>
+              Não foi possível carregar a configuração das fontes de dados. Tente novamente mais tarde.
+            </AlertDescription>
+          </Alert>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="min-w-0 space-y-6" data-slot="hybrid-data-config-page">
-      <div className="flex min-w-0 items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <Database className="size-5 shrink-0 text-brand" />
-          <h1 className="truncate text-lg font-semibold text-foreground md:text-xl">
-            Configuração de Dados Híbridos
-          </h1>
+    <div className="flex min-w-0 flex-col gap-6" data-slot="hybrid-data-config-page">
+      <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Configuração de Dados Híbridos</h3>
+            <p className="mt-0.5 text-xs text-foreground-subtle">
+              Defina as fontes de dados (API do YouTube, yt-dlp, Playwright) e a ordem de prioridade para metadados.
+            </p>
+          </div>
+          <Button
+            onClick={handleSave}
+            disabled={saving}
+            size="sm"
+            className="shrink-0 gap-2"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Salvando…
+              </>
+            ) : (
+              <>
+                <CheckCircle className="size-4" />
+                Salvar configuração
+              </>
+            )}
+          </Button>
         </div>
-        
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          size="lg"
-          className="min-w-32"
-        >
-          {saving ? (
-            <>
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              Salvando...
-            </>
-          ) : (
-            <>
-              <CheckCircle className="mr-2 size-4" />
-              Salvar Configuração
-            </>
-          )}
-        </Button>
-      </div>
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+        <div className="grid min-w-0 gap-6 pt-2 lg:grid-cols-2">
         <SourceCard
           title="YouTube Data API"
           icon={<Globe className="size-4 text-foreground" />}
@@ -311,6 +321,7 @@ export function HybridDataConfigPage() {
             </div>
           </div>
         </SourceCard>
+        </div>
       </div>
 
       <PriorityList config={config} onConfigChange={setConfig} />

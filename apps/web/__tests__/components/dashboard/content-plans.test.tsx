@@ -8,7 +8,6 @@ jest.mock('@/lib/api/starter')
 const mockRouterPush = jest.fn()
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }) }))
 jest.mock('@/lib/utils/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
-jest.mock('@/components/dashboard/llm/llm-content-panel', () => ({ LLMContentPanel: () => <div data-testid="llm-panel" /> }))
 
 const mockGetContentPlans = starterApi.getContentPlans as jest.MockedFunction<typeof starterApi.getContentPlans>
 const mockGetContentPlanProgress = starterApi.getContentPlanProgress as jest.MockedFunction<typeof starterApi.getContentPlanProgress>
@@ -45,7 +44,7 @@ describe('ContentPlans', () => {
     await waitFor(() => {
       expect(mockGetContentPlans).toHaveBeenCalled()
     })
-    expect(screen.getByTestId('llm-panel') ?? document.body).toBeTruthy()
+    expect(screen.getByText('Planos de Conteúdo')).toBeInTheDocument()
   })
 
   it('shows empty state when no plans', async () => {

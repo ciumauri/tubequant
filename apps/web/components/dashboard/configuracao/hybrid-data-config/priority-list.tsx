@@ -31,7 +31,7 @@ const SOURCE_INFO: Record<DataSourceKey, PriorityItem> = {
   playwright: {
     key: 'playwright',
     label: 'Playwright',
-    subtitle: 'Browser automation',
+    subtitle: 'Automação de browser',
     icon: Play,
     badgeClass: 'bg-accent text-white'
   }

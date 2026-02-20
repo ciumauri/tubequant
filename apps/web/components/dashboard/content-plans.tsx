@@ -45,7 +45,6 @@ import {
   type ContentPlanGenerationRequest,
   type DayVariationResponse
 } from '@/lib/api/starter'
-import { LLMContentPanel } from './llm/llm-content-panel'
 import { toast } from '@/lib/utils/toast'
 
 function planTitle(plan: ContentPlan): string {
@@ -320,15 +319,6 @@ export function ContentPlans() {
           Novo Plano
         </Button>
       </div>
-
-      {/* LLM Content Generator */}
-      <LLMContentPanel 
-        compact={true}
-        onContentGenerated={(type, content) => {
-          console.log(`Conteúdo gerado via LLM: ${type}`, content)
-          toast.success(`${type === 'script' ? 'Script' : type === 'titles' ? 'Títulos' : 'Ideias'} gerado com sucesso!`)
-        }}
-      />
 
       {/* Fluxo leigo: escolhe 7 dias, Shorts, tempo, Gerar — tudo na mesma página */}
       {showQuickCreate && plans.length > 0 && (

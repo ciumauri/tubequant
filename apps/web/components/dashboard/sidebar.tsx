@@ -24,8 +24,8 @@ import {
   Target,
   RefreshCw,
   Flame,
-  Key,
   Shield,
+  Sparkles,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -56,19 +56,19 @@ const navGroups = [
       { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' as const },
       { label: 'Insights', icon: BarChart3, page: 'insights' as const },
       { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' as const },
-    ]
-  },
-  {
-    label: 'Suporte',
-    items: [
-      { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
+      { label: 'Gerador de Conteúdo', icon: Sparkles, page: 'gerador-conteudo' as const },
     ]
   },
   {
     label: 'Configurações',
     items: [
       { label: 'Configurações Gerais', icon: Settings, page: 'configuracoes' as const },
-      { label: 'Configurações LLM', icon: Key, page: 'llm-configs' as const },
+    ]
+  },
+  {
+    label: 'Suporte',
+    items: [
+      { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
     ]
   },
 ]
@@ -128,6 +128,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'starter-wizard': '/dashboard/starter-wizard',
   niches: '/dashboard/niches',
   'content-plans': '/dashboard/content-plans',
+  'gerador-conteudo': '/dashboard/gerador-conteudo',
   'explorar-nichos': '/dashboard/explorar-nichos',
   'rastreador-canais': '/dashboard/rastreador-canais',
   'banco-titulos': '/dashboard/banco-titulos',
@@ -139,7 +140,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   ajuda: '/dashboard/ajuda',
   'admin-scrapers': '/dashboard/admin-scrapers',
   configuracoes: '/dashboard/configuracoes',
-  'llm-configs': '/dashboard/llm-configs',
+  'llm-configs': '/dashboard/configuracoes',
 }
 
 type NavGroup = { label: string; items: { label: string; icon: typeof Zap; page: PageId }[] }

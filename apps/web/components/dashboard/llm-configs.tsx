@@ -1,31 +1,27 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
-import { 
-  Plus, 
-  Trash2, 
-  TestTube, 
+import {
+  Plus,
+  Trash2,
+  TestTube,
   Edit,
-  Settings, 
-  BarChart3, 
-  CheckCircle, 
+  Settings,
+  BarChart3,
+  CheckCircle,
   XCircle,
   Loader2,
   Key,
-  Zap,
   DollarSign,
   Eye,
   EyeOff,
-  Gift
 } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 
@@ -67,15 +63,13 @@ interface UsageStats {
 
 function SettingsSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        {children}
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        <p className="mt-0.5 text-xs text-foreground-subtle">{description}</p>
+      </div>
+      {children}
+    </div>
   )
 }
 
@@ -152,7 +146,7 @@ export function LLMConfigs() {
       }
 
     } catch (error) {
-      setMessage({ type: 'error', text: 'Failed to fetch data' })
+      setMessage({ type: 'error', text: 'Erro ao carregar configurações' })
     } finally {
       setLoading(false)
     }
@@ -174,10 +168,10 @@ export function LLMConfigs() {
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.detail || 'Failed to save configuration')
+        throw new Error(errorData.detail || 'Falha ao salvar configuração')
       }
 
-      setMessage({ type: 'success', text: 'LLM configuration saved successfully!' })
+      setMessage({ type: 'success', text: 'Configuração salva com sucesso!' })
       setShowAddForm(false)
       setNewConfig({ provider: '', api_key: '', model: '' })
       fetchData()
@@ -205,13 +199,13 @@ export function LLMConfigs() {
       const result = await response.json()
 
       if (result.success) {
-        setMessage({ type: 'success', text: `Connection test successful! Response time: ${result.response_time_ms}ms` })
+        setMessage({ type: 'success', text: `Conexão OK! Tempo de resposta: ${result.response_time_ms}ms` })
       } else {
-        setMessage({ type: 'error', text: `Connection test failed: ${result.error}` })
+        setMessage({ type: 'error', text: `Falha no teste: ${result.error}` })
       }
 
     } catch (error: any) {
-      setMessage({ type: 'error', text: `Connection test failed: ${error.message}` })
+      setMessage({ type: 'error', text: `Falha no teste de conexão: ${error.message}` })
     } finally {
       setTesting(null)
     }
@@ -239,10 +233,10 @@ export function LLMConfigs() {
       })
 
       if (!response.ok) {
-        throw new Error('Failed to delete configuration')
+        throw new Error('Falha ao excluir configuração')
       }
 
-      setMessage({ type: 'success', text: 'Configuration deleted successfully!' })
+      setMessage({ type: 'success', text: 'Configuração excluída com sucesso!' })
       setDeleteModalOpen(false)
       setConfigToDelete(null)
       fetchData()
@@ -306,10 +300,10 @@ export function LLMConfigs() {
       })
 
       if (!response.ok) {
-        throw new Error('Failed to update configuration')
+        throw new Error('Falha ao atualizar configuração')
       }
 
-      setMessage({ type: 'success', text: 'Configuration updated successfully!' })
+      setMessage({ type: 'success', text: 'Configuração atualizada com sucesso!' })
       setShowEditForm(false)
       setEditingConfig(null)
       fetchData()
@@ -339,7 +333,7 @@ export function LLMConfigs() {
       
     } catch (error) {
       console.error('Error fetching API key:', error)
-      setMessage({ type: 'error', text: 'Failed to fetch API key' })
+      setMessage({ type: 'error', text: 'Erro ao obter chave API' })
     }
   }
 
@@ -348,30 +342,17 @@ export function LLMConfigs() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin" />
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16">
+          <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+          <p className="mt-3 text-sm text-foreground-subtle">Carregando configurações...</p>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-semibold text-foreground md:text-xl">LLM Configurations</h1>
-          <p className="text-muted-foreground text-sm">
-            Manage your AI model configurations for content generation
-          </p>
-        </div>
-        <Button
-          onClick={() => setShowAddForm(true)}
-          className="flex items-center gap-2"
-        >
-          <Plus className="h-4 w-4" />
-          Add Configuration
-        </Button>
-      </div>
-
+    <div className="flex flex-col gap-6">
       {message && (
         <Alert variant={message.type === 'success' ? 'default' : 'destructive'}>
           <div className="flex items-center gap-2">
@@ -386,18 +367,18 @@ export function LLMConfigs() {
       )}
 
       {showAddForm && (
-        <SettingsSection title="Add New LLM Configuration" description="Configure a new AI provider for content generation">
+        <SettingsSection title="Nova configuração LLM" description="Adicione um provedor de IA para geração de conteúdo">
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">Provider</label>
+                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">Provedor</label>
                 <select
                   id="provider"
                   value={newConfig.provider}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Select a provider</option>
+                  <option value="">Selecione um provedor</option>
                   {providers.map((provider) => (
                     <option key={provider.name} value={provider.name}>
                       {provider.display_name}
@@ -407,7 +388,7 @@ export function LLMConfigs() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">Model</label>
+                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">Modelo</label>
                 <select
                   id="model"
                   value={newConfig.model}
@@ -415,23 +396,23 @@ export function LLMConfigs() {
                   disabled={!selectedProvider}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Select a model</option>
+                  <option value="">Selecione um modelo</option>
                   {selectedProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name}{model.free && " (GRÁTIS)"}
+                      {model.name}{model.free && ' (grátis)'}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="api_key">API Key</Label>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="api_key" className="text-xs font-medium text-foreground-subtle">Chave API</Label>
               <div className="relative">
                 <Input
                   id="api_key"
-                  type={showApiKey ? "text" : "password"}
-                  placeholder="Enter your API key"
+                  type={showApiKey ? 'text' : 'password'}
+                  placeholder="Sua chave API"
                   value={newConfig.api_key}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, api_key: e.target.value }))}
                   className="w-full pr-10"
@@ -439,7 +420,8 @@ export function LLMConfigs() {
                 <button
                   type="button"
                   onClick={() => setShowApiKey(!showApiKey)}
-                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label={showApiKey ? 'Ocultar chave' : 'Mostrar chave'}
                 >
                   {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -447,31 +429,31 @@ export function LLMConfigs() {
             </div>
 
             {selectedProvider && (
-              <div className="grid grid-cols-3 gap-4 p-4 bg-muted rounded-lg">
-                <div className="text-sm">
-                  <span className="font-medium">Max Tokens:</span> {selectedProvider.max_tokens.toLocaleString()}
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-surface/50 p-4 sm:grid-cols-3">
+                <div className="text-sm text-foreground-subtle">
+                  <span className="font-medium text-foreground">Máx. tokens:</span> {selectedProvider.max_tokens.toLocaleString('pt-BR')}
                 </div>
-                <div className="text-sm">
-                  <span className="font-medium">Streaming:</span> 
+                <div className="text-sm text-foreground-subtle">
+                  <span className="font-medium text-foreground">Streaming:</span>{' '}
                   <span className={selectedProvider.supports_streaming ? 'text-green-600' : 'text-destructive'}>
-                    {selectedProvider.supports_streaming ? ' ✓' : ' ✗'}
+                    {selectedProvider.supports_streaming ? 'Sim' : 'Não'}
                   </span>
                 </div>
-                <div className="text-sm">
-                  <span className="font-medium">Functions:</span>
+                <div className="text-sm text-foreground-subtle">
+                  <span className="font-medium text-foreground">Funções:</span>{' '}
                   <span className={selectedProvider.supports_functions ? 'text-green-600' : 'text-destructive'}>
-                    {selectedProvider.supports_functions ? ' ✓' : ' ✗'}
+                    {selectedProvider.supports_functions ? 'Sim' : 'Não'}
                   </span>
                 </div>
               </div>
             )}
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={handleAddConfig}
                 disabled={!newConfig.provider || !newConfig.model || !newConfig.api_key}
               >
-                Save Configuration
+                Salvar configuração
               </Button>
               <Button
                 variant="outline"
@@ -479,17 +461,14 @@ export function LLMConfigs() {
                 disabled={!newConfig.provider || !newConfig.model || !newConfig.api_key || testing === newConfig.provider}
               >
                 {testing === newConfig.provider ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
-                  <TestTube className="h-4 w-4 mr-2" />
+                  <TestTube className="mr-2 h-4 w-4" />
                 )}
-                Test Connection
+                Testar conexão
               </Button>
-              <Button
-                variant="ghost"
-                onClick={() => setShowAddForm(false)}
-              >
-                Cancel
+              <Button variant="ghost" onClick={() => setShowAddForm(false)}>
+                Cancelar
               </Button>
             </div>
           </div>
@@ -498,18 +477,18 @@ export function LLMConfigs() {
 
       {/* Edit Configuration Form */}
       {showEditForm && (
-        <SettingsSection title="Editar Configuração" description="Atualize os dados do provedor">
+        <SettingsSection title="Editar configuração" description="Atualize provedor, modelo e chave API">
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">Provider</label>
+                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">Provedor</label>
                 <select
                   id="edit-provider"
                   value={editConfig.provider}
                   onChange={(e) => setEditConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Select a provider</option>
+                  <option value="">Selecione um provedor</option>
                   {providers.map((provider) => (
                     <option key={provider.name} value={provider.name}>
                       {provider.display_name}
@@ -519,7 +498,7 @@ export function LLMConfigs() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">Model</label>
+                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">Modelo</label>
                 <select
                   id="edit-model"
                   value={editConfig.model}
@@ -527,10 +506,10 @@ export function LLMConfigs() {
                   disabled={!selectedEditProvider}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Select a model</option>
+                  <option value="">Selecione um modelo</option>
                   {selectedEditProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name}{model.free && " (GRÁTIS)"}
+                      {model.name}{model.free && ' (grátis)'}
                     </option>
                   ))}
                 </select>
@@ -538,34 +517,33 @@ export function LLMConfigs() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">API Key</label>
+              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">Chave API</label>
               <div className="relative">
                 <input
                   id="edit-api-key"
-                  type={showEditApiKey ? "text" : "password"}
+                  type={showEditApiKey ? 'text' : 'password'}
                   value={editConfig.api_key}
                   onChange={(e) => setEditConfig(prev => ({ ...prev, api_key: e.target.value }))}
-                  placeholder="Enter new API key"
-                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring w-full pr-10"
+                  placeholder="Nova chave API (deixe em branco para manter)"
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
                 <button
                   type="button"
                   onClick={() => setShowEditApiKey(!showEditApiKey)}
-                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label={showEditApiKey ? 'Ocultar chave' : 'Mostrar chave'}
                 >
                   {showEditApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={handleUpdateConfig}
                 disabled={!editConfig.provider || !editConfig.model || !editConfig.api_key}
-                className="flex items-center gap-2"
               >
-                <Plus className="h-4 w-4" />
-                Update Configuration
+                Atualizar configuração
               </Button>
               <Button
                 variant="outline"
@@ -575,7 +553,7 @@ export function LLMConfigs() {
                   setEditConfig({ provider: '', api_key: '', model: '' })
                 }}
               >
-                Cancel
+                Cancelar
               </Button>
             </div>
           </div>
@@ -583,239 +561,212 @@ export function LLMConfigs() {
       )}
 
       {!showEditForm && (
-        <div className="grid gap-4">
-          {configs.map((config) => (
-          <Card key={config.id}>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="flex items-center gap-3 text-base">
-                    <Settings className="h-4 w-4" />
-                    {config.display_name}
-                  </CardTitle>
-                  <CardDescription className="text-sm">
-                    Model: {config.model}
-                    {config.last_used_at && ` • Last used: ${new Date(config.last_used_at).toLocaleDateString()}`}
-                  </CardDescription>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleEditConfig(config)}
-                  >
-                    <Edit className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleTestConnection({
-                      provider: config.provider,
-                      model: config.model,
-                      api_key: '***'
-                    })}
-                    disabled={testing === config.provider}
-                  >
-                    {testing === config.provider ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <TestTube className="h-4 w-4" />
-                    )}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleDeleteConfig(config.id)}
-                    data-testid="delete-config-btn"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                <div className="flex gap-2">
-                  <Badge variant="secondary">{config.provider}</Badge>
-                  {config.last_used_at && (
-                    <Badge variant="outline">Active</Badge>
-                  )}
-                </div>
-                
-                <div className="space-y-2">
-                  <Label className="text-xs font-medium text-foreground-subtle">API Key</Label>
-                  <div className="relative">
-                    <Input
-                      type={visibleKeys[config.id] ? "text" : "password"}
-                      value={visibleKeys[config.id] && apiKeys[config.id] ? apiKeys[config.id] : "••••••••••••••••••••••••••••••••"}
-                      readOnly
-                      className="w-full pr-10 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisibleKeys(prev => ({ ...prev, [config.id]: !prev[config.id] }))
-                        if (!visibleKeys[config.id] && !apiKeys[config.id]) {
-                          fetchApiKey(config.id)
-                        }
-                      }}
-                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      title="Mostrar/ocultar chave"
-                    >
-                      {visibleKeys[config.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-
-        {configs.length === 0 && !showAddForm && (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-12">
-              <div className="text-muted-foreground mb-4">
-                <Key className="h-12 w-12 mx-auto" />
-              </div>
-              <h3 className="text-lg font-semibold text-foreground mb-2">No LLM Configurations</h3>
-              <p className="text-muted-foreground text-center mb-4 text-sm">
-                Add your first AI provider configuration to start generating content with different models.
-              </p>
-              <Button onClick={() => setShowAddForm(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add Configuration
+        <SettingsSection
+          title="Provedores LLM"
+          description="Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações."
+        >
+          <div className="flex flex-col gap-4">
+            <div className="flex justify-end">
+              <Button onClick={() => setShowAddForm(true)} className="gap-2" size="sm">
+                <Plus className="h-4 w-4" />
+                Adicionar configuração
               </Button>
-            </CardContent>
-          </Card>
-        )}
-        </div>
-      )}
+            </div>
 
-      {usageStats && (
-        <div className="mt-8">
-          <h2 className="text-xl font-semibold mb-6 flex items-center gap-2">
-            <BarChart3 className="h-5 w-5" />
-            Usage Statistics
-          </h2>
-          
-          <div className="grid grid-cols-4 gap-4 mb-6">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Total Requests</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">
-                  {usageStats?.total_requests?.toLocaleString() || '0'}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Last {usageStats?.period_days || 30} days
+            {configs.length === 0 && !showAddForm ? (
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface/30 py-12 text-center">
+                <Key className="mx-auto size-10 text-foreground-subtle" />
+                <h3 className="mt-4 text-sm font-medium text-foreground">Nenhuma configuração</h3>
+                <p className="mt-1 max-w-sm text-xs text-foreground-subtle">
+                  Adicione seu primeiro provedor de IA para usar o gerador de conteúdo.
                 </p>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Success Rate</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">
-                  {usageStats?.success_rate?.toFixed(1) || '0.0'}%
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {usageStats?.successful_requests || 0} successful
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Total Tokens</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">
-                  {usageStats?.total_tokens?.toLocaleString() || '0'}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Input + Output
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center gap-1">
-                  Total Cost
-                  <DollarSign className="h-3 w-3" />
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">${usageStats?.total_cost_usd || '0.000000'}</div>
-                <p className="text-xs text-muted-foreground">
-                  <DollarSign className="h-3 w-3 inline" />
-                  USD
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Usage by Provider</CardTitle>
-              <CardDescription>
-                Breakdown of usage across different AI providers
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {usageStats?.provider_breakdown && Object.keys(usageStats.provider_breakdown).length > 0 ? (
-                  Object.entries(usageStats.provider_breakdown).map(([provider, stats]) => (
-                  <div key={provider} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center gap-3">
-                      <Badge variant="outline">{provider}</Badge>
-                      <span className="text-sm">
-                        {stats.requests} requests • {stats.tokens.toLocaleString()} tokens
-                      </span>
+                <Button onClick={() => setShowAddForm(true)} className="mt-4 gap-2" size="sm">
+                  <Plus className="h-4 w-4" />
+                  Adicionar configuração
+                </Button>
+              </div>
+            ) : (
+              <div className="grid gap-4">
+                {configs.map((config) => (
+                  <div
+                    key={config.id}
+                    className="flex flex-col gap-3 rounded-xl border border-border bg-surface/50 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Settings className="size-4 text-foreground-subtle" />
+                          <span className="font-medium text-foreground">{config.display_name}</span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-foreground-subtle">
+                          Modelo: {config.model}
+                          {config.last_used_at &&
+                            ` • Último uso: ${new Date(config.last_used_at).toLocaleDateString('pt-BR')}`}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title="Editar">
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            handleTestConnection({
+                              provider: config.provider,
+                              model: config.model,
+                              api_key: '***',
+                            })
+                          }
+                          disabled={testing === config.provider}
+                          title="Testar conexão"
+                        >
+                          {testing === config.provider ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <TestTube className="h-4 w-4" />
+                          )}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDeleteConfig(config.id)}
+                          data-testid="delete-config-btn"
+                          title="Excluir"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <div className="font-semibold">${stats.cost.toFixed(6)}</div>
-                      <div className="text-xs text-muted-foreground">
-                        Avg: ${(stats.cost / stats.requests).toFixed(6)} per request
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary">{config.provider}</Badge>
+                      {config.last_used_at && (
+                        <Badge variant="outline" className="text-foreground-subtle">
+                          Ativo
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <Label className="text-xs font-medium text-foreground-subtle">Chave API</Label>
+                      <div className="relative">
+                        <Input
+                          type={visibleKeys[config.id] ? 'text' : 'password'}
+                          value={
+                            visibleKeys[config.id] && apiKeys[config.id] ? apiKeys[config.id] : '••••••••••••••••'
+                          }
+                          readOnly
+                          className="w-full pr-10 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVisibleKeys((prev) => ({ ...prev, [config.id]: !prev[config.id] }))
+                            if (!visibleKeys[config.id] && !apiKeys[config.id]) fetchApiKey(config.id)
+                          }}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                          title="Mostrar/ocultar chave"
+                        >
+                          {visibleKeys[config.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
                       </div>
                     </div>
                   </div>
-                ))
-                ) : (
-                  <div className="text-center py-8 text-muted-foreground">
-                    No usage data available yet
-                  </div>
-                )}
+                ))}
               </div>
-            </CardContent>
-          </Card>
+            )}
+          </div>
+        </SettingsSection>
+      )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Performance Metrics</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Average Response Time</Label>
-                  <div className="text-2xl font-bold">{usageStats?.avg_response_time_ms || 0}ms</div>
-                </div>
-                <div>
-                  <Label>Average Cost per Request</Label>
-                  <div className="text-2xl font-bold">
-                    {usageStats?.total_requests && usageStats?.total_cost_usd 
-                      ? (parseFloat(usageStats.total_cost_usd) / usageStats.total_requests).toFixed(6)
-                      : '0.000000'
-                    }
-                  </div>
+      {usageStats && (
+        <SettingsSection
+          title="Uso e estatísticas"
+          description={`Últimos ${usageStats?.period_days ?? 30} dias — requisições, tokens e custo por provedor`}
+        >
+          <div className="flex flex-col gap-6">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="rounded-lg border border-border bg-surface/50 p-4">
+                <p className="text-xs font-medium text-foreground-subtle">Total de requisições</p>
+                <p className="mt-1 text-2xl font-bold text-foreground">
+                  {usageStats?.total_requests?.toLocaleString('pt-BR') ?? '0'}
+                </p>
+                <p className="mt-0.5 text-xs text-foreground-subtle">
+                  Últimos {usageStats?.period_days ?? 30} dias
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-surface/50 p-4">
+                <p className="text-xs font-medium text-foreground-subtle">Taxa de sucesso</p>
+                <p className="mt-1 text-2xl font-bold text-foreground">
+                  {usageStats?.success_rate?.toFixed(1) ?? '0.0'}%
+                </p>
+                <p className="mt-0.5 text-xs text-foreground-subtle">
+                  {usageStats?.successful_requests ?? 0} com sucesso
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-surface/50 p-4">
+                <p className="text-xs font-medium text-foreground-subtle">Total de tokens</p>
+                <p className="mt-1 text-2xl font-bold text-foreground">
+                  {usageStats?.total_tokens?.toLocaleString('pt-BR') ?? '0'}
+                </p>
+                <p className="mt-0.5 text-xs text-foreground-subtle">Entrada + saída</p>
+              </div>
+              <div className="rounded-lg border border-border bg-surface/50 p-4">
+                <p className="flex items-center gap-1 text-xs font-medium text-foreground-subtle">
+                  Custo total
+                  <DollarSign className="size-3" />
+                </p>
+                <p className="mt-1 text-2xl font-bold text-foreground">
+                  ${usageStats?.total_cost_usd ?? '0.000000'}
+                </p>
+                <p className="mt-0.5 text-xs text-foreground-subtle">USD</p>
+              </div>
+            </div>
+
+            {usageStats?.provider_breakdown && Object.keys(usageStats.provider_breakdown).length > 0 && (
+              <div>
+                <h4 className="mb-3 text-sm font-semibold text-foreground">Uso por provedor</h4>
+                <div className="space-y-3">
+                  {Object.entries(usageStats.provider_breakdown).map(([provider, stats]) => (
+                    <div
+                      key={provider}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface/30 p-3"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">{provider}</Badge>
+                        <span className="text-sm text-foreground-subtle">
+                          {stats.requests} requisições • {stats.tokens.toLocaleString('pt-BR')} tokens
+                        </span>
+                      </div>
+                      <div className="text-right text-sm">
+                        <span className="font-semibold text-foreground">${stats.cost.toFixed(6)}</span>
+                        <p className="text-xs text-foreground-subtle">
+                          Média: ${(stats.cost / stats.requests).toFixed(6)} por requisição
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            </CardContent>
-          </Card>
-        </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-lg border border-border bg-surface/30 p-4">
+                <Label className="text-xs font-medium text-foreground-subtle">Tempo médio de resposta</Label>
+                <p className="mt-1 text-xl font-bold text-foreground">
+                  {usageStats?.avg_response_time_ms ?? 0} ms
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-surface/30 p-4">
+                <Label className="text-xs font-medium text-foreground-subtle">Custo médio por requisição</Label>
+                <p className="mt-1 text-xl font-bold text-foreground">
+                  {usageStats?.total_requests && usageStats?.total_cost_usd
+                    ? (parseFloat(usageStats.total_cost_usd) / usageStats.total_requests).toFixed(6)
+                    : '0.000000'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </SettingsSection>
       )}
 
       {/* Delete Confirmation Dialog */}

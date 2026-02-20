@@ -1,16 +1,21 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import Link from 'next/link'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { 
-  Zap, 
+import {
+  Zap,
   Settings,
   Loader2,
   CheckCircle,
-  XCircle
+  XCircle,
+  Sparkles,
+  FileText,
+  Type,
+  Lightbulb,
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -42,21 +47,15 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
     fetchLLMConfigs()
   }, [])
 
-  useEffect(() => {
-    if (niche) {
-      // Atualizar os componentes quando niche/subniche mudam
-    }
-  }, [niche, subniche])
-
   const fetchLLMConfigs = async () => {
     try {
       const token = getStoredToken()
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
-      
+
       const response = await fetch(`${API_BASE_URL}/api/starter/llm-configs`, {
         method: 'GET',
-        headers
+        headers,
       })
 
       if (response.ok) {
@@ -72,97 +71,163 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
   }
 
   const handleContentGenerated = (type: 'script' | 'titles' | 'ideas', content: any) => {
-    setMessage({ type: 'success', text: `Conteúdo gerado com sucesso!` })
+    setMessage({ type: 'success', text: 'Conteúdo gerado com sucesso!' })
     onContentGenerated?.(type, content)
   }
 
+  const pageHeader = (
+    <div>
+      <h1 className="flex items-center gap-2 text-lg font-semibold text-foreground md:text-xl">
+        <Sparkles className="size-5 text-brand" />
+        Gerador de Conteúdo AI
+      </h1>
+      <p className="mt-1 text-sm text-foreground-subtle">
+        Gere scripts, títulos e ideias com IA usando seus provedores configurados
+      </p>
+    </div>
+  )
+
   if (loading) {
+    if (compact) {
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-8">
+            <Loader2 className="mb-3 h-6 w-6 animate-spin text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">Carregando configurações...</p>
+          </CardContent>
+        </Card>
+      )
+    }
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mb-3" />
-          <p className="text-xs text-muted-foreground">Carregando configurações...</p>
-        </CardContent>
-      </Card>
+      <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
+        {pageHeader}
+        <div className="flex items-center justify-center rounded-xl border border-border bg-surface-raised py-12">
+          <div className="flex flex-col items-center gap-3">
+            <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+            <p className="text-sm text-foreground-subtle">Carregando configurações...</p>
+          </div>
+        </div>
+      </div>
     )
   }
 
   if (configs.length === 0) {
+    if (compact) {
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-8">
+            <Settings className="mb-3 h-8 w-8 text-muted-foreground" />
+            <h3 className="mb-2 text-sm font-medium">Nenhuma configuração LLM</h3>
+            <p className="mb-4 text-center text-xs text-muted-foreground">
+              Configure um provedor LLM para gerar conteúdo
+            </p>
+            <Button asChild size="sm">
+              <Link href="/dashboard/configuracoes">Configurar LLM</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )
+    }
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-8">
-          <Settings className="h-8 w-8 text-muted-foreground mb-3" />
-          <h3 className="text-sm font-medium mb-2">Nenhuma configuração LLM</h3>
-          <p className="text-xs text-muted-foreground text-center mb-4">
-            Configure um provedor LLM para gerar conteúdo
+      <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
+        {pageHeader}
+        <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
+          <Settings className="mx-auto size-10 text-foreground-subtle" />
+          <h3 className="mt-4 text-sm font-medium text-foreground">Nenhuma configuração LLM</h3>
+          <p className="mt-1 text-sm text-foreground-subtle">
+            Configure um provedor de IA em Configurações para usar o gerador de scripts, títulos e ideias.
           </p>
-          <Button onClick={() => window.location.href = '/dashboard/llm-configs'} className="h-8 text-xs">
-            Configurar LLM
+          <Button asChild className="mt-6">
+            <Link href="/dashboard/configuracoes">Ir para Configurações</Link>
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+    )
+  }
+
+  const tabsContent = (
+    <Tabs defaultValue="script" className="w-full">
+      <TabsList className={compact ? 'grid h-9 w-full grid-cols-3' : 'grid h-10 w-full grid-cols-3'} role="tablist">
+        <TabsTrigger value="script" className="gap-2" role="tab">
+          <FileText className="size-4 shrink-0" />
+          Script
+        </TabsTrigger>
+        <TabsTrigger value="titles" className="gap-2" role="tab">
+          <Type className="size-4 shrink-0" />
+          Títulos
+        </TabsTrigger>
+        <TabsTrigger value="ideas" className="gap-2" role="tab">
+          <Lightbulb className="size-4 shrink-0" />
+          Ideias
+        </TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="script" className="mt-5">
+        <ScriptGenerator
+          configs={configs}
+          niche={niche}
+          subniche={subniche}
+          onScriptGenerated={(content) => handleContentGenerated('script', content)}
+        />
+      </TabsContent>
+
+      <TabsContent value="titles" className="mt-5">
+        <TitleGenerator
+          configs={configs}
+          niche={niche}
+          onTitlesGenerated={(content) => handleContentGenerated('titles', content)}
+        />
+      </TabsContent>
+
+      <TabsContent value="ideas" className="mt-5">
+        <IdeaGenerator
+          configs={configs}
+          niche={niche}
+          subniche={subniche}
+          onIdeasGenerated={(content) => handleContentGenerated('ideas', content)}
+        />
+      </TabsContent>
+    </Tabs>
+  )
+
+  if (compact) {
+    return (
+      <div className="space-y-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Zap className="h-4 w-4" />
+              Gerador de Conteúdo AI
+            </CardTitle>
+          </CardHeader>
+          <CardContent>{tabsContent}</CardContent>
+        </Card>
+        {message && (
+          <Alert variant={message.type === 'success' ? 'default' : 'destructive'}>
+            <div className="flex items-center gap-2">
+              {message.type === 'success' ? (
+                <CheckCircle className="h-4 w-4 text-green-600" />
+              ) : (
+                <XCircle className="h-4 w-4" />
+              )}
+              <AlertDescription>{message.text}</AlertDescription>
+            </div>
+          </Alert>
+        )}
+      </div>
     )
   }
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className={compact ? "pb-3" : ""}>
-          <CardTitle className={compact ? "flex items-center gap-2 text-sm" : "flex items-center gap-2"}>
-            <Zap className={compact ? "h-4 w-4" : "h-5 w-5"} />
-            Gerador de Conteúdo AI
-          </CardTitle>
-          {!compact && (
-            <CardDescription className="text-xs">
-              Use seus provedores LLM configurados para gerar scripts, títulos e ideias
-            </CardDescription>
-          )}
-        </CardHeader>
-        <CardContent>
-          <Tabs defaultValue="script" className="w-full">
-            <TabsList className={compact ? "grid w-full grid-cols-3 h-8" : "grid w-full grid-cols-3"}>
-              <TabsTrigger value="script" className={compact ? "text-xs" : ""}>
-                Script
-              </TabsTrigger>
-              <TabsTrigger value="titles" className={compact ? "text-xs" : ""}>
-                Títulos
-              </TabsTrigger>
-              <TabsTrigger value="ideas" className={compact ? "text-xs" : ""}>
-                Ideias
-              </TabsTrigger>
-            </TabsList>
+    <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
+      {pageHeader}
 
-            <TabsContent value="script" className="mt-4">
-              <ScriptGenerator 
-                configs={configs}
-                niche={niche}
-                subniche={subniche}
-                onScriptGenerated={(content) => handleContentGenerated('script', content)}
-              />
-            </TabsContent>
-
-            <TabsContent value="titles" className="mt-4">
-              <TitleGenerator 
-                configs={configs}
-                niche={niche}
-                onTitlesGenerated={(content) => handleContentGenerated('titles', content)}
-              />
-            </TabsContent>
-
-            <TabsContent value="ideas" className="mt-4">
-              <IdeaGenerator 
-                configs={configs}
-                niche={niche}
-                subniche={subniche}
-                onIdeasGenerated={(content) => handleContentGenerated('ideas', content)}
-              />
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+      <div className="rounded-xl border border-border bg-surface-raised p-5 sm:p-6">
+        {tabsContent}
+      </div>
 
       {message && (
-        <Alert variant={message.type === 'success' ? 'default' : 'destructive'}>
+        <Alert variant={message.type === 'success' ? 'default' : 'destructive'} className="mt-2">
           <div className="flex items-center gap-2">
             {message.type === 'success' ? (
               <CheckCircle className="h-4 w-4 text-green-600" />

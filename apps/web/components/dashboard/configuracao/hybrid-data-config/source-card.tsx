@@ -1,12 +1,10 @@
 'use client'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Shield } from 'lucide-react'
-import type { DataSourceConfig } from './types'
 import { getStatusIcon } from './utils'
 
 export interface SourceCardProps {
@@ -35,14 +33,15 @@ export function SourceCard({
   'data-slot': dataSlot,
 }: SourceCardProps) {
   return (
-    <Card className="border-border" data-slot={dataSlot}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {icon}
-          <span className="text-sm font-medium text-foreground">{title}</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div
+      className="rounded-xl border border-border bg-surface/50 p-5"
+      data-slot={dataSlot}
+    >
+      <div className="flex items-center gap-2">
+        {icon}
+        <span className="text-sm font-medium text-foreground">{title}</span>
+      </div>
+      <div className="mt-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label htmlFor={`enabled-${title.replace(/\s+/g, '-').toLowerCase()}`} className="min-w-0">
             Habilitar {title}
@@ -89,7 +88,7 @@ export function SourceCard({
             </AlertDescription>
           </Alert>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

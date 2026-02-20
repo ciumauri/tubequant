@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'niches' | 'content-plans' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'ajuda' | 'configuracoes' | 'llm-configs'
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'ajuda' | 'configuracoes' | 'llm-configs'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
@@ -11,6 +11,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/starter-wizard': 'starter-wizard',
   '/dashboard/niches': 'niches',
   '/dashboard/content-plans': 'content-plans',
+  '/dashboard/gerador-conteudo': 'gerador-conteudo',
   '/dashboard/explorar-nichos': 'explorar-nichos',
   '/dashboard/rastreador-canais': 'rastreador-canais',
   '/dashboard/banco-titulos': 'banco-titulos',
@@ -31,6 +32,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'starter-wizard': { title: 'Starter AI', subtitle: 'Encontre o nicho perfeito para você' },
   niches: { title: 'Explorador de Nichos', subtitle: 'Descubra oportunidades com scores em tempo real' },
   'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
+  'gerador-conteudo': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },
   'explorar-nichos': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
   'rastreador-canais': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
   'banco-titulos': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
