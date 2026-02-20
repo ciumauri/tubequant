@@ -121,16 +121,25 @@ class PlannerService:
         return max(1, int(period_days * videos_per_day))
 
     @staticmethod
+    def _score_value(s: Optional[Any]) -> float:
+        """Extrai valor numérico de score (objeto com .score ou número). Suporta mocks em testes."""
+        if s is None:
+            return 50.0
+        if isinstance(s, (int, float)):
+            return float(s)
+        v = getattr(s, "score", s)
+        try:
+            return float(v) if v is not None else 50.0
+        except (TypeError, ValueError):
+            return 50.0
+
+    @staticmethod
     def calculate_difficulty_level(
         niche_score: Optional[Any],
         subniche_score: Optional[Any],
     ) -> str:
         """Calcula nível de dificuldade baseado nos scores (objetos com .score ou float)."""
-        score = 50.0
-        if subniche_score is not None:
-            score = getattr(subniche_score, "score", subniche_score) if not isinstance(subniche_score, (int, float)) else subniche_score
-        elif niche_score is not None:
-            score = getattr(niche_score, "score", niche_score) if not isinstance(niche_score, (int, float)) else niche_score
+        score = PlannerService._score_value(subniche_score) if subniche_score is not None else PlannerService._score_value(niche_score)
         if score >= 80:
             return "easy"
         if score >= 60:
@@ -146,12 +155,16 @@ class PlannerService:
         goal: Optional[str],
     ) -> float:
         """Calcula probabilidade de sucesso (objetos com .score, .monetization_score, .competition_score)."""
-        def _score(s, attr: str, default: float = 50.0) -> float:
+        def _score(s: Optional[Any], attr: str, default: float = 50.0) -> float:
             if s is None:
                 return default
             if isinstance(s, (int, float)):
                 return float(s)
-            return getattr(s, attr, default)
+            v = getattr(s, attr, default)
+            try:
+                return float(v) if v is not None else default
+            except (TypeError, ValueError):
+                return default
 
         base_score = _score(subniche_score, "score") if subniche_score is not None else _score(niche_score, "score")
         monetization = _score(subniche_score, "monetization_score") if subniche_score is not None else _score(niche_score, "monetization_score")

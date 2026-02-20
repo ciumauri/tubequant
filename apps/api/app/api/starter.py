@@ -18,6 +18,13 @@ from app.schemas.starter import (
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
 )
 from app.services.starter_service import StarterService
+from app.starter.application.use_cases import (
+    GetNicheRankingUseCase,
+    GetRecommendationsUseCase,
+    GenerateContentPlanUseCase,
+    GetSubnicheFormatsUseCase,
+    UpdateUserProgressUseCase,
+)
 from app.core.database import get_db
 from app.repositories.video_repository import VideoRepository
 from sqlalchemy.orm import Session
@@ -40,45 +47,8 @@ def get_niches(
     - **sort_by**: campo de ordenação (score, growth, monetization, competition)
     - **order**: ordem (asc, desc)
     """
-    service = StarterService(db)
-    
-    # Obter nichos com scores
-    niche_scores = service.niche_score_repo.get_all_latest()
-    niches_with_score = []
-    
-    for score in niche_scores:
-        niche = service.niche_repo.get_by_id(score.niche_id)
-        if niche:
-            niche_with_score = NicheWithScore(
-                id=niche.id,
-                name=niche.name,
-                category=niche.category,
-                description=niche.description,
-                created_at=niche.created_at,
-                score=score.score,
-                competition_score=score.competition_score,
-                growth_score=score.growth_score,
-                monetization_score=score.monetization_score,
-                outlier_rate=score.outlier_rate,
-                avg_vph=score.avg_vph,
-                score_calculated_at=score.calculated_at
-            )
-            niches_with_score.append(niche_with_score)
-    
-    # Aplicar ordenação
-    if sort_by == "score":
-        niches_with_score.sort(key=lambda x: x.score or 0, reverse=(order == "desc"))
-    elif sort_by == "growth":
-        niches_with_score.sort(key=lambda x: x.growth_score or 0, reverse=(order == "desc"))
-    elif sort_by == "monetization":
-        niches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=(order == "desc"))
-    elif sort_by == "competition":
-        niches_with_score.sort(key=lambda x: x.competition_score or 100, reverse=(order != "desc"))
-    
-    return NichesResponse(
-        niches=niches_with_score[:limit],
-        total=len(niches_with_score)
-    )
+    use_case = GetNicheRankingUseCase(db)
+    return use_case.execute(limit=limit, sort_by=sort_by, order=order)
 
 
 @router.get("/niches/{niche_id}", response_model=NicheWithScore)
@@ -172,11 +142,11 @@ def get_subniche_formats(
     """
     Lista formatos de vídeo recomendados para um subnicho.
     """
-    service = StarterService(db)
-    subniche = service.subniche_repo.get_by_id(subniche_id)
-    if not subniche:
+    use_case = GetSubnicheFormatsUseCase(db)
+    try:
+        formats = use_case.execute(subniche_id)
+    except ValueError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
-    formats = service.get_subniche_formats(subniche_id)
     return VideoFormatsResponse(formats=formats, total=len(formats))
 
 
@@ -230,14 +200,12 @@ def get_recommendations(
     - **time_available_hours**: horas disponíveis por semana
     - **limit**: número máximo de resultados
     """
-    service = StarterService(db)
-    
-    niches, subniches = service.get_recommendations(
+    use_case = GetRecommendationsUseCase(db)
+    niches, subniches = use_case.execute(
         goal=goal,
         country=country,
-        time_available_hours=time_available_hours
+        time_available_hours=time_available_hours,
     )
-    
     filters_applied = {
         "goal": goal,
         "country": country,
@@ -268,10 +236,9 @@ def generate_content_plan(
     - **goal**: objetivo principal (opcional)
     - **time_available_hours**: tempo disponível (opcional)
     """
-    service = StarterService(db)
-    
+    use_case = GenerateContentPlanUseCase(db)
     try:
-        response = service.generate_content_plan(request, current_user.id)
+        response = use_case.execute(request, current_user.id)
         return response
     except ValueError as e:
         raise HTTPException(
@@ -372,16 +339,12 @@ def update_plan_progress(
     - **status**: novo status (pending, completed, skipped)
     """
     service = StarterService(db)
-    
-    # Verificar se o plano existe e pertence ao usuário
     plan = service.content_plan_repo.get_by_id(plan_id)
     if not plan:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Content plan not found"
         )
-    
-    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
     plan_user_id_str = str(plan.user_id) if plan.user_id else None
     current_user_id_str = str(current_user.id) if current_user.id else None
     if plan_user_id_str != current_user_id_str:
@@ -389,9 +352,9 @@ def update_plan_progress(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
         )
-    
     try:
-        completion_rate = service.update_progress(
+        update_uc = UpdateUserProgressUseCase(db)
+        completion_rate = update_uc.execute(
             current_user.id, plan_id, request.step, request.status
         )
         

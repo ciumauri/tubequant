@@ -90,19 +90,23 @@ def mock_niche_score():
 
 class TestNichesEndpoints:
     """Testes para endpoints de nichos."""
-    
-    @patch('app.api.starter.StarterService')
-    def test_get_niches_success(self, mock_service_class, client, mock_niche_score, mock_niche):
+
+    @patch('app.api.starter.GetNicheRankingUseCase')
+    def test_get_niches_success(self, mock_uc_class, client, mock_niche_score, mock_niche):
         """Testa obtenção de nichos com sucesso."""
-        
-        # Mock serviço
-        mock_service = Mock()
-        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
-        mock_service.niche_repo.get_by_id.return_value = mock_niche
-        mock_service_class.return_value = mock_service
-        
+        from app.schemas.starter import NicheWithScore, NichesResponse
+        mock_uc = Mock()
+        nws = NicheWithScore(
+            id=mock_niche.id, name=mock_niche.name, category=mock_niche.category,
+            description=mock_niche.description, created_at=mock_niche.created_at,
+            score=mock_niche_score.score, competition_score=mock_niche_score.competition_score,
+            growth_score=mock_niche_score.growth_score, monetization_score=mock_niche_score.monetization_score,
+            outlier_rate=mock_niche_score.outlier_rate, avg_vph=mock_niche_score.avg_vph,
+            score_calculated_at=mock_niche_score.calculated_at,
+        )
+        mock_uc.execute.return_value = NichesResponse(niches=[nws], total=1)
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/niches")
-        
         assert response.status_code == 200
         data = response.json()
         assert "niches" in data
@@ -112,16 +116,22 @@ class TestNichesEndpoints:
         assert data["niches"][0]["name"] == "Tecnologia"
         assert data["niches"][0]["score"] == 85.5
     
-    @patch('app.api.starter.StarterService')
-    def test_get_niches_with_sorting(self, mock_service_class, client, mock_niche_score, mock_niche):
+    @patch('app.api.starter.GetNicheRankingUseCase')
+    def test_get_niches_with_sorting(self, mock_uc_class, client, mock_niche_score, mock_niche):
         """Testa ordenação de nichos."""
-        mock_service = Mock()
-        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
-        mock_service.niche_repo.get_by_id.return_value = mock_niche
-        mock_service_class.return_value = mock_service
-        
+        from app.schemas.starter import NicheWithScore, NichesResponse
+        mock_uc = Mock()
+        nws = NicheWithScore(
+            id=mock_niche.id, name=mock_niche.name, category=mock_niche.category,
+            description=mock_niche.description, created_at=mock_niche.created_at,
+            score=mock_niche_score.score, competition_score=mock_niche_score.competition_score,
+            growth_score=mock_niche_score.growth_score, monetization_score=mock_niche_score.monetization_score,
+            outlier_rate=mock_niche_score.outlier_rate, avg_vph=mock_niche_score.avg_vph,
+            score_calculated_at=mock_niche_score.calculated_at,
+        )
+        mock_uc.execute.return_value = NichesResponse(niches=[nws], total=1)
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/niches?sort_by=growth&order=desc")
-        
         assert response.status_code == 200
         data = response.json()
         assert len(data["niches"]) == 1
@@ -156,47 +166,38 @@ class TestNichesEndpoints:
         assert response.status_code == 404
         assert "Niche not found" in response.json()["detail"]
     
-    @patch('app.api.starter.StarterService')
-    def test_get_niches_sort_by_growth(self, mock_service_class, client, mock_niche_score, mock_niche):
-        """Testa ordenação por crescimento."""
-        mock_service = Mock()
-        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
-        mock_service.niche_repo.get_by_id.return_value = mock_niche
-        mock_service_class.return_value = mock_service
-        
+    @patch('app.api.starter.GetNicheRankingUseCase')
+    def test_get_niches_sort_by_growth(self, mock_uc_class, client, mock_niche_score, mock_niche):
+        from app.schemas.starter import NicheWithScore, NichesResponse
+        mock_uc = Mock()
+        nws = NicheWithScore(id=1, name="T", category="C", description="D", created_at=mock_niche.created_at, score=85.0, competition_score=30.0, growth_score=90.0, monetization_score=80.0, outlier_rate=25.0, avg_vph=1500.0, score_calculated_at=mock_niche_score.calculated_at)
+        mock_uc.execute.return_value = NichesResponse(niches=[nws], total=1)
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/niches?sort_by=growth&order=desc")
-        
         assert response.status_code == 200
-        data = response.json()
-        assert "niches" in data
-    
-    @patch('app.api.starter.StarterService')
-    def test_get_niches_sort_by_monetization(self, mock_service_class, client, mock_niche_score, mock_niche):
-        """Testa ordenação por monetização."""
-        mock_service = Mock()
-        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
-        mock_service.niche_repo.get_by_id.return_value = mock_niche
-        mock_service_class.return_value = mock_service
-        
+        assert "niches" in response.json()
+
+    @patch('app.api.starter.GetNicheRankingUseCase')
+    def test_get_niches_sort_by_monetization(self, mock_uc_class, client, mock_niche_score, mock_niche):
+        from app.schemas.starter import NicheWithScore, NichesResponse
+        mock_uc = Mock()
+        nws = NicheWithScore(id=1, name="T", category="C", description="D", created_at=mock_niche.created_at, score=85.0, competition_score=30.0, growth_score=90.0, monetization_score=80.0, outlier_rate=25.0, avg_vph=1500.0, score_calculated_at=mock_niche_score.calculated_at)
+        mock_uc.execute.return_value = NichesResponse(niches=[nws], total=1)
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/niches?sort_by=monetization&order=asc")
-        
         assert response.status_code == 200
-        data = response.json()
-        assert "niches" in data
-    
-    @patch('app.api.starter.StarterService')
-    def test_get_niches_sort_by_competition(self, mock_service_class, client, mock_niche_score, mock_niche):
-        """Testa ordenação por competição."""
-        mock_service = Mock()
-        mock_service.niche_score_repo.get_all_latest.return_value = [mock_niche_score]
-        mock_service.niche_repo.get_by_id.return_value = mock_niche
-        mock_service_class.return_value = mock_service
-        
+        assert "niches" in response.json()
+
+    @patch('app.api.starter.GetNicheRankingUseCase')
+    def test_get_niches_sort_by_competition(self, mock_uc_class, client, mock_niche_score, mock_niche):
+        from app.schemas.starter import NicheWithScore, NichesResponse
+        mock_uc = Mock()
+        nws = NicheWithScore(id=1, name="T", category="C", description="D", created_at=mock_niche.created_at, score=85.0, competition_score=30.0, growth_score=90.0, monetization_score=80.0, outlier_rate=25.0, avg_vph=1500.0, score_calculated_at=mock_niche_score.calculated_at)
+        mock_uc.execute.return_value = NichesResponse(niches=[nws], total=1)
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/niches?sort_by=competition&order=desc")
-        
         assert response.status_code == 200
-        data = response.json()
-        assert "niches" in data
+        assert "niches" in response.json()
 
 
 class TestSubnichesEndpoints:
@@ -234,26 +235,16 @@ class TestSubnichesEndpoints:
         assert response.status_code == 404
     
     @patch('app.api.dependencies.get_current_user')
-    @patch('app.api.starter.StarterService')
-    def test_get_subniche_formats_success(self, mock_service_class, mock_auth, client, mock_subniche):
+    @patch('app.api.starter.GetSubnicheFormatsUseCase')
+    def test_get_subniche_formats_success(self, mock_uc_class, mock_auth, client):
         """Testa obtenção de formatos de subnicho."""
-        mock_service = Mock()
-        mock_service.subniche_repo.get_by_id.return_value = mock_subniche
         from datetime import datetime, timezone
-        mock_service.get_subniche_formats.return_value = [
-            {
-                "id": 1,
-                "name": "Tutorial Rápido",
-                "recommended_duration_seconds": 300,
-                "subniche_id": 1,
-                "niche_id": 1,
-                "created_at": datetime.now(timezone.utc)
-            }
+        mock_uc = Mock()
+        mock_uc.execute.return_value = [
+            {"id": 1, "name": "Tutorial Rápido", "recommended_duration_seconds": 300, "subniche_id": 1, "niche_id": 1, "created_at": datetime.now(timezone.utc)}
         ]
-        mock_service_class.return_value = mock_service
-        
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/subniches/1/formats")
-        
         assert response.status_code == 200
         data = response.json()
         assert "formats" in data
@@ -266,13 +257,15 @@ class TestRecommendationsEndpoints:
     """Testes para endpoints de recomendações."""
     
     @patch('app.api.dependencies.get_current_user')
-    @patch('app.api.starter.StarterService')
-    def test_get_recommendations_success(self, mock_service_class, mock_auth, client, mock_niche, mock_subniche):
+    @patch('app.api.starter.GetRecommendationsUseCase')
+    def test_get_recommendations_success(self, mock_uc_class, mock_auth, client, mock_niche, mock_subniche):
         """Testa obtenção de recomendações com sucesso."""
-        mock_service = Mock()
-        mock_service.get_recommendations.return_value = ([mock_niche], [mock_subniche])
-        mock_service_class.return_value = mock_service
-        
+        from app.schemas.starter import NicheWithScore, SubnicheWithScore
+        mock_uc = Mock()
+        nws = NicheWithScore(id=mock_niche.id, name=mock_niche.name, category=mock_niche.category, description=mock_niche.description, created_at=mock_niche.created_at, score=None, competition_score=None, growth_score=None, monetization_score=None, outlier_rate=None, avg_vph=None, score_calculated_at=None)
+        sws = SubnicheWithScore(id=mock_subniche.id, name=mock_subniche.name, description=mock_subniche.description, niche_id=mock_subniche.niche_id, created_at=mock_subniche.created_at, score=None, competition_score=None, growth_score=None, monetization_score=None, outlier_rate=None, avg_vph=None, score_calculated_at=None)
+        mock_uc.execute.return_value = ([nws], [sws])
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/recommendations?goal=income&country=BR")
         
         assert response.status_code == 200
@@ -287,13 +280,12 @@ class TestRecommendationsEndpoints:
         assert data["filters_applied"]["country"] == "BR"
     
     @patch('app.api.dependencies.get_current_user')
-    @patch('app.api.starter.StarterService')
-    def test_get_recommendations_with_time_filter(self, mock_service_class, mock_auth, client):
+    @patch('app.api.starter.GetRecommendationsUseCase')
+    def test_get_recommendations_with_time_filter(self, mock_uc_class, mock_auth, client):
         """Testa recomendações com filtro de tempo."""
-        mock_service = Mock()
-        mock_service.get_recommendations.return_value = ([], [])
-        mock_service_class.return_value = mock_service
-        
+        mock_uc = Mock()
+        mock_uc.execute.return_value = ([], [])
+        mock_uc_class.return_value = mock_uc
         response = client.get("/api/starter/recommendations?goal=personal&time_available_hours=10")
         
         assert response.status_code == 200
@@ -305,15 +297,14 @@ class TestContentPlanEndpoints:
     """Testes para endpoints de planos de conteúdo."""
     
     @patch('app.api.dependencies.get_current_user')
-    @patch('app.api.starter.StarterService')
-    def test_generate_content_plan_success(self, mock_service_class, mock_auth, client):
+    @patch('app.api.starter.GenerateContentPlanUseCase')
+    def test_generate_content_plan_success(self, mock_uc_class, mock_auth, client):
         """Testa geração de plano de conteúdo com sucesso."""
         mock_auth.return_value = Mock()
-        
         from datetime import datetime, timezone
         import uuid
-        mock_service = Mock()
-        mock_service.generate_content_plan.return_value = {
+        mock_uc = Mock()
+        mock_uc.execute.return_value = {
             "plan": {
                 "id": str(uuid.uuid4()),
                 "user_id": str(uuid.uuid4()),
@@ -331,8 +322,7 @@ class TestContentPlanEndpoints:
             "difficulty_level": "medium",
             "success_probability": 0.75
         }
-        mock_service_class.return_value = mock_service
-        
+        mock_uc_class.return_value = mock_uc
         plan_data = {
             "niche_id": "1",  # Schema espera string
             "subniche_id": 1,
@@ -373,26 +363,27 @@ class TestContentPlanEndpoints:
         assert data["has_session"] is True
         assert data["last_plan_id"] == "plan123"
     
+    @patch('app.api.starter.UpdateUserProgressUseCase')
     @patch('app.api.starter.StarterService')
-    def test_update_plan_progress_success(self, mock_service_class, client):
+    def test_update_plan_progress_success(self, mock_service_class, mock_uc_class, client):
         """Testa atualização de progresso do plano."""
-        # Obter o user_id do mock_user criado no fixture client
         mock_user_func = app.dependency_overrides.get(get_current_user)
         if mock_user_func:
             mock_user = mock_user_func()
-            mock_user_id = mock_user.id  # Manter como UUID, não string
+            mock_user_id = mock_user.id
         else:
             from app.models.user import UserRole
             import uuid
             mock_user_id = uuid.uuid4()
             mock_user = User(id=mock_user_id, email="test@example.com", role=UserRole.USER)
             app.dependency_overrides[get_current_user] = lambda: mock_user
-        
         mock_service = Mock()
         mock_plan = Mock()
-        mock_plan.user_id = mock_user_id  # UUID, não string
+        mock_plan.user_id = mock_user_id
         mock_service.content_plan_repo.get_by_id.return_value = mock_plan
-        mock_service.update_progress.return_value = 0.5
+        mock_uc = Mock()
+        mock_uc.execute.return_value = 0.5
+        mock_uc_class.return_value = mock_uc
         
         # Mock do progress_list com objetos que têm os atributos corretos
         # O progresso deve ter o step "day1" para que seja encontrado no loop
@@ -585,20 +576,14 @@ class TestErrorHandling:
         assert response.status_code in [401, 403]
     
     @patch('app.api.starter.StarterService')
-    def test_service_error_handling(self, mock_service_class, client):
+    @patch('app.api.starter.GenerateContentPlanUseCase')
+    def test_service_error_handling(self, mock_uc_class, mock_service_class, client):
         """Testa tratamento de erros do serviço."""
-        mock_service = Mock()
-        mock_service.generate_content_plan.side_effect = ValueError("Invalid niche")
-        mock_service_class.return_value = mock_service
-        
-        plan_data = {
-            "niche_id": "999",  # Schema espera string
-            "period_days": 7
-        }
-        
+        mock_uc = Mock()
+        mock_uc.execute.side_effect = ValueError("Invalid niche")
+        mock_uc_class.return_value = mock_uc
+        plan_data = {"niche_id": "999", "period_days": 7}
         response = client.post("/api/starter/content-plan", json=plan_data)
-        
-        # Pode ser 400 (Bad Request) ou 422 (Unprocessable Entity) dependendo da validação
         assert response.status_code in [400, 422]
         if response.status_code == 400:
             assert "Invalid niche" in response.json()["detail"]
