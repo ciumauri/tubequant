@@ -30,6 +30,7 @@ from app.services.cache_service import CacheService, StarterCacheService
 from app.starter.domain.services.classifier_service import NicheClassifier
 from app.services.hybrid_llm_service import HybridLLMService
 from app.starter.domain.services.scoring_service import ScoringEngine
+from app.starter.domain.services.planner_service import PlannerService
 
 logger = logging.getLogger(__name__)
 
@@ -268,24 +269,28 @@ class StarterService:
         if request.subniche_id:
             subniche_score = self.subniche_score_repo.get_latest_by_subniche_id(request.subniche_id)
         
-        # Calcular métricas do plano
-        estimated_videos = self._calculate_estimated_videos(request.period_days, request.time_available_hours)
-        difficulty_level = self._calculate_difficulty_level(niche_score, subniche_score)
-        success_probability = self._calculate_success_probability(niche_score, subniche_score, request.goal)
-        
-        # Gerar os 7 (ou period_days) dias com tarefas prontas: topic, title, hook, script (array), CTA, etc.
+        # Calcular métricas do plano (domínio Starter)
+        estimated_videos = PlannerService.calculate_estimated_videos(
+            request.period_days, request.time_available_hours
+        )
+        difficulty_level = PlannerService.calculate_difficulty_level(niche_score, subniche_score)
+        success_probability = PlannerService.calculate_success_probability(
+            niche_score, subniche_score, request.goal
+        )
+
         format_type = request.format or "shorts"
         effort_type = request.effort or "30min"
         mode_type = request.mode or "viral"
-        days = self._generate_plan_days(
-            niche=niche,
-            subniche=subniche,
+        subniche_name = subniche.name if subniche else None
+        days = PlannerService.build_plan_days(
+            niche_name=niche.name,
+            subniche_name=subniche_name,
             period_days=request.period_days,
             format_type=format_type,
             effort_type=effort_type,
             mode_type=mode_type,
         )
-        milestones = self._generate_milestones(request.period_days)
+        milestones = PlannerService.build_milestones(request.period_days)
         plan_data = {
             "niche": niche.name,
             "subniche": subniche.name if subniche else None,
@@ -344,56 +349,6 @@ class StarterService:
             success_probability=success_probability
         )
 
-    def _calculate_estimated_videos(self, period_days: int, time_available_hours: Optional[int]) -> int:
-        """Calcula número estimado de vídeos baseado no tempo disponível."""
-        if not time_available_hours:
-            # Padrão: 1 vídeo a cada 3 dias
-            return max(1, period_days // 3)
-        
-        # Estimativa: 4 horas por vídeo (roteiro, gravação, edição)
-        videos_per_day = time_available_hours / 24 / 4
-        return max(1, int(period_days * videos_per_day))
-
-    def _calculate_difficulty_level(self, niche_score, subniche_score) -> str:
-        """Calcula nível de dificuldade baseado nos scores."""
-        score = 50.0
-        if subniche_score is not None:
-            score = subniche_score.score
-        elif niche_score is not None:
-            score = niche_score.score
-        
-        if score >= 80:
-            return "easy"
-        elif score >= 60:
-            return "medium"
-        elif score >= 40:
-            return "hard"
-        else:
-            return "expert"
-
-    def _calculate_success_probability(self, niche_score, subniche_score, goal: Optional[str]) -> float:
-        """Calcula probabilidade de sucesso baseado nos scores e objetivo."""
-        base_score = 50.0
-        monetization = 50.0
-        competition = 50.0
-        if subniche_score is not None:
-            base_score = subniche_score.score
-            monetization = subniche_score.monetization_score
-            competition = subniche_score.competition_score
-        elif niche_score is not None:
-            base_score = niche_score.score
-            monetization = niche_score.monetization_score
-            competition = niche_score.competition_score
-
-        if goal == "income":
-            monetization_factor = monetization / 100
-            return min(95, base_score * 0.7 + monetization_factor * 30)
-        elif goal == "personal":
-            competition_factor = 1 - (competition / 100)
-            return min(95, base_score * 0.6 + competition_factor * 40)
-        else:
-            return min(95, base_score * 0.8 + 10)
-
     def _generate_plan_structure(self, niche, subniche, period_days: int, 
                                time_available_hours: Optional[int], goal: Optional[str]) -> Dict:
         """Gera estrutura JSON do plano de conteúdo."""
@@ -422,7 +377,7 @@ class StarterService:
                 for f in formats[:3]  # Top 3 formatos
             ],
             "content_calendar": self._generate_content_calendar(period_days, formats),
-            "milestones": self._generate_milestones(period_days),
+            "milestones": PlannerService.build_milestones(period_days),
             "tips": self._generate_tips(niche, subniche, goal)
         }
         
@@ -454,97 +409,6 @@ class StarterService:
                     })
         
         return calendar
-
-    def _generate_plan_days(
-        self,
-        niche,
-        subniche,
-        period_days: int,
-        format_type: str = "shorts",
-        effort_type: str = "30min",
-        mode_type: str = "viral",
-    ) -> List[Dict]:
-        """
-        Gera os dias do plano com tarefas prontas por dia: topic, title, hook, script (array), CTA, etc.
-        mode: safe (fácil) | viral (crescer rápido) | authority (sólido).
-        """
-        niche_name = niche.name if niche else "Seu nicho"
-        subniche_name = subniche.name if subniche else niche_name
-        days_list = []
-        topic_templates = [
-            f"Por que {subniche_name} importa?",
-            f"O maior erro em {subniche_name} (e como evitar)",
-            f"3 dicas rápidas sobre {niche_name}",
-            f"O que ninguém te conta sobre {subniche_name}",
-            f"Como começar em {subniche_name} hoje",
-            f"Resultados reais em {niche_name}",
-            f"Próximos passos em {subniche_name}",
-        ]
-        duration = "45-60s" if format_type == "shorts" else "8-12 min" if format_type == "long" else "45s ou 8 min"
-        publishing_default = "18:00" if effort_type == "15min" else "19:00" if effort_type == "30min" else "20:00"
-        estimated_sec = 45 if format_type == "shorts" else 600
-
-        for day_num in range(1, min(period_days + 1, 31)):
-            topic = topic_templates[(day_num - 1) % len(topic_templates)]
-            title = f"Isso aqui vai mudar como você vê {subniche_name} (Dia {day_num})"
-            hook = f"Você tá cometendo esse erro em {niche_name} e nem percebe. Nesse vídeo você descobre."
-            # script como array de blocos (spec)
-            script_blocks = [
-                hook,
-                f"Hoje a gente fala de {topic.lower()}.",
-                f"O que a maioria não sabe sobre {subniche_name}: vale a pena focar no básico antes de avançar.",
-                "Se inscreve, ativa o sininho e comenta qual sua maior dúvida sobre o assunto.",
-            ]
-            cta = "Se inscreve e ativa o sininho para não perder os próximos vídeos."
-            hashtags = [f"#{niche_name.replace(' ', '')}", f"#{subniche_name.replace(' ', '')}", "#shorts", "#dica"]
-            if format_type == "long":
-                hashtags = [h for h in hashtags if h != "#shorts"] + ["#youtube"]
-            retention_tip = "Comece forte nos primeiros 3 segundos. Mantenha o ritmo e recapitule o gancho no final."
-            difficulty = "easy" if mode_type == "safe" else "medium" if mode_type == "authority" else "easy"
-            days_list.append({
-                "day": day_num,
-                "topic": topic,
-                "title": title,
-                "hook": hook,
-                "script": script_blocks,
-                "cta": cta,
-                "hashtags": hashtags,
-                "duration": duration,
-                "publishing_time": publishing_default,
-                "estimatedDurationSec": estimated_sec,
-                "bestPostingTime": publishing_default,
-                "difficulty": difficulty,
-                "retention_tip": retention_tip,
-                "thumbnail_prompt": f"Thumbnail sobre {topic}: rosto expressivo, texto de impacto.",
-                "retention_tips": [retention_tip],
-            })
-        return days_list
-
-    def _generate_milestones(self, period_days: int) -> List[Dict]:
-        """Gera marcos de progresso para o plano."""
-        milestones = []
-        
-        # Marcos baseados no período
-        if period_days >= 30:
-            milestones.extend([
-                {"day": 7, "title": "Primeiro Vídeo Publicado", "description": "Publique seu primeiro vídeo no nicho"},
-                {"day": 14, "title": "Análise Inicial", "description": "Analise as métricas do primeiro vídeo"},
-                {"day": 30, "title": "Consolidação", "description": "Consolide sua estratégia baseado nos resultados"}
-            ])
-        elif period_days >= 14:
-            milestones.extend([
-                {"day": 3, "title": "Primeiro Vídeo", "description": "Publique seu primeiro vídeo"},
-                {"day": 7, "title": "Ajustes", "description": "Faça ajustes baseado no feedback"},
-                {"day": 14, "title": "Resultados", "description": "Analise os resultados do período"}
-            ])
-        else:
-            milestones.extend([
-                {"day": 1, "title": "Planejamento", "description": "Planeje seu primeiro vídeo"},
-                {"day": period_days // 2, "title": "Execução", "description": "Publique seu vídeo"},
-                {"day": period_days, "title": "Análise", "description": "Analise os resultados"}
-            ])
-        
-        return milestones
 
     def _generate_tips(self, niche, subniche, goal: Optional[str]) -> List[str]:
         """Gera dicas personalizadas baseadas no nicho e objetivo."""
@@ -659,23 +523,12 @@ class StarterService:
             return None
         niche_name = plan_data.get("niche", "Nicho")
         subniche_name = plan_data.get("subniche", niche_name)
-        # Variação simples (template alternativo)
-        title = f"Outra versão: {day_entry.get('topic', '')} — Dia {day_number}"
-        hook = f"A maioria erra isso em {niche_name}. No vídeo de hoje você acerta."
-        script = [
-            hook,
-            day_entry.get("topic", ""),
-            f"Dica prática para {subniche_name}: foque em um ponto por vídeo.",
-            "Se inscreve e ativa o sininho para não perder os próximos.",
-        ]
-        cta = "Comenta aqui qual sua dúvida que a gente responde nos próximos vídeos."
-        return {
-            "dayNumber": day_number,
-            "newTitle": title,
-            "newHook": hook,
-            "newScript": script,
-            "newCta": cta,
-        }
+        return PlannerService.build_day_variation(
+            day_entry=day_entry,
+            niche_name=niche_name,
+            subniche_name=subniche_name,
+            day_number=day_number,
+        )
 
     def get_plan_progress(self, user_id: UUID, plan_id: str) -> Tuple[List[UserProgress], float]:
         """Retorna progresso detalhado de um plano."""
