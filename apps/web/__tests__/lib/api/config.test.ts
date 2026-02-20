@@ -57,13 +57,13 @@ describe('config API', () => {
       expect(result).toBe('https://server.example.com')
     })
 
-    it('returns same origin when window is non-localhost (production) and no env set', () => {
+    it('returns empty string (same origin) when window is non-localhost (production) and no env set', () => {
       const env = { NODE_ENV: 'test' as const }
       const mockWindow = {
         location: { hostname: 'tubequant.vercel.app', origin: 'https://tubequant.vercel.app' },
       } as Window
       const result = getApiBaseUrlFromEnv(env, mockWindow)
-      expect(result).toBe('https://tubequant.vercel.app')
+      expect(result).toBe('')
     })
 
     it('returns localhost:8001 when window is localhost', () => {

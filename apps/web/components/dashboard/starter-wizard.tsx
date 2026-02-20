@@ -127,18 +127,30 @@ const experienceLevels = [
   { value: 'advanced', label: 'Avançado', description: 'Criador experiente' },
 ]
 
-export function StarterWizard() {
+export type StarterWizardTestState = {
+  step?: number
+  country?: string
+  language?: string
+  experienceLevel?: string
+  timeAvailable?: string
+  goal?: 'income' | 'growth' | 'engagement'
+  scrapedNiches?: ScrapedNicheItem[]
+  recommendations?: RecommendationResponse | null
+}
+
+export function StarterWizard(props?: { testInitialState?: StarterWizardTestState }) {
+  const testState = props?.testInitialState
   const router = useRouter()
-  const [currentStep, setCurrentStep] = useState(1)
+  const [currentStep, setCurrentStep] = useState(testState?.step ?? 1)
   const [isGenerating, setIsGenerating] = useState(false)
-  const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null)
+  const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(testState?.recommendations ?? null)
   const [selectedNiche, setSelectedNiche] = useState<string | null>(null)
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
-  const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>([])
+  const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>(testState?.scrapedNiches ?? [])
   const [scrapedSubniches, setScrapedSubniches] = useState<ScrapedSubnicheItem[]>([])
-  const [loadingNiches, setLoadingNiches] = useState(true)
+  const [loadingNiches, setLoadingNiches] = useState(!testState?.scrapedNiches)
 
   useEffect(() => {
     if (currentStep === 6 && selectedSubniche !== null) {
@@ -149,7 +161,10 @@ export function StarterWizard() {
   }, [currentStep, selectedSubniche])
 
   useEffect(() => {
-    // Carregar nichos raspados ao iniciar
+    if (testState?.scrapedNiches) {
+      setLoadingNiches(false)
+      return
+    }
     getScrapedNiches()
       .then((niches) => {
         setScrapedNiches(niches)
@@ -217,11 +232,11 @@ export function StarterWizard() {
   }, [selectedNiche, scrapedNiches])
 
   // Form data — sem valor inicial para obrigar conclusão de cada passo
-  const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(undefined)
-  const [timeAvailable, setTimeAvailable] = useState<string>('')
-  const [country, setCountry] = useState<string>('')
-  const [language, setLanguage] = useState<string>('')
-  const [experienceLevel, setExperienceLevel] = useState<string>('')
+  const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(testState?.goal ?? undefined)
+  const [timeAvailable, setTimeAvailable] = useState<string>(testState?.timeAvailable ?? '')
+  const [country, setCountry] = useState<string>(testState?.country ?? '')
+  const [language, setLanguage] = useState<string>(testState?.language ?? '')
+  const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
 
   const canProceed = () => {
     switch (currentStep) {

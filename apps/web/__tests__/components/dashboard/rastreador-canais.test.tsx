@@ -272,9 +272,6 @@ describe('RastreadorCanais', () => {
   })
 
   it('removes channel after confirmation', async () => {
-    // Mock do confirm
-    window.confirm = jest.fn(() => true)
-
     render(<RastreadorCanais />)
 
     await waitFor(() => {
@@ -284,7 +281,13 @@ describe('RastreadorCanais', () => {
     const removeButton = screen.getAllByLabelText('Remover canal')[0]
     fireEvent.click(removeButton)
 
-    expect(window.confirm).toHaveBeenCalledWith('Remover este canal do rastreamento?')
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(screen.getByText('Remover Canal')).toBeInTheDocument()
+    })
+
+    const confirmRemoveButton = screen.getByRole('button', { name: 'Remover' })
+    fireEvent.click(confirmRemoveButton)
 
     await waitFor(() => {
       expect(mockRemoveChannel).toHaveBeenCalledWith('UC123')
@@ -293,9 +296,6 @@ describe('RastreadorCanais', () => {
   })
 
   it('does not remove channel when confirmation is cancelled', async () => {
-    // Mock do confirm returning false
-    window.confirm = jest.fn(() => false)
-
     render(<RastreadorCanais />)
 
     await waitFor(() => {
@@ -305,7 +305,15 @@ describe('RastreadorCanais', () => {
     const removeButton = screen.getAllByLabelText('Remover canal')[0]
     fireEvent.click(removeButton)
 
-    expect(window.confirm).toHaveBeenCalledWith('Remover este canal do rastreamento?')
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
     expect(mockRemoveChannel).not.toHaveBeenCalled()
   })
 
@@ -433,7 +441,6 @@ describe('RastreadorCanais', () => {
   it('handles error when removing channel', async () => {
     const errorMessage = 'Erro ao remover'
     mockRemoveChannel.mockRejectedValue(new Error(errorMessage))
-    window.confirm = jest.fn(() => true)
 
     render(<RastreadorCanais />)
 
@@ -443,6 +450,11 @@ describe('RastreadorCanais', () => {
 
     const removeButton = screen.getAllByLabelText('Remover canal')[0]
     fireEvent.click(removeButton)
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Remover' })).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
 
     await waitFor(() => {
       expect(mockToast.error).toHaveBeenCalledWith('Erro ao remover canal', {
@@ -485,7 +497,6 @@ describe('RastreadorCanais', () => {
 
   it('displays loading spinner when removing channel', async () => {
     mockRemoveChannel.mockImplementation(() => new Promise(() => { }))
-    window.confirm = jest.fn(() => true)
 
     render(<RastreadorCanais />)
 
@@ -496,8 +507,15 @@ describe('RastreadorCanais', () => {
     const removeButton = screen.getAllByLabelText('Remover canal')[0]
     fireEvent.click(removeButton)
 
-    // Check that remove button is disabled during loading
-    expect(removeButton).toBeDisabled()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Remover' })).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
+
+    // While request is in flight, the row remove button shows spinner and is disabled
+    await waitFor(() => {
+      expect(removeButton).toBeDisabled()
+    })
   })
 
   it('displays channels with missing data correctly', async () => {

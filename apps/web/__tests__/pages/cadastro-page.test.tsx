@@ -210,7 +210,7 @@ describe('CadastroPage', () => {
     fireEvent.click(submitButton);
     
     // Check loading state
-    expect(screen.getByRole('button')).toBeDisabled();
+    expect(submitButton).toBeDisabled();
     expect(emailInput).toBeDisabled();
     expect(passwordInput).toBeDisabled();
     expect(confirmPasswordInput).toBeDisabled();
@@ -279,7 +279,7 @@ describe('CadastroPage', () => {
     fireEvent.click(submitButton);
     
     // Check that button is disabled during loading
-    expect(screen.getByRole('button')).toBeDisabled();
+    expect(submitButton).toBeDisabled();
   });
 
   it('handles non-Error objects in registration error', async () => {

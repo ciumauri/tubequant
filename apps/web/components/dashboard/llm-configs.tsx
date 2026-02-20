@@ -626,6 +626,7 @@ export function LLMConfigs() {
                     variant="outline"
                     size="sm"
                     onClick={() => handleDeleteConfig(config.id)}
+                    data-testid="delete-config-btn"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

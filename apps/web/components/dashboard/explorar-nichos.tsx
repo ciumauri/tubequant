@@ -19,40 +19,7 @@ import { Sparkline } from './sparkline'
 import { Dialog, DialogHeader, DialogContent } from '@/components/ui/dialog'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
-import { API_BASE_URL } from '@/lib/api/config'
-import { getStoredToken } from '@/lib/api/auth'
-
-interface NicheItem {
-  id: string
-  name: string
-  category: string
-  avg_vph: number
-  total_channels: number
-  total_videos: string
-  growth: number
-  saturation: 'low' | 'medium' | 'high'
-  trend: number[]
-  trend_color_var: string
-  hot: boolean
-}
-
-// Função para buscar nichos do backend
-async function getNichesExplore() {
-  const token = getStoredToken()
-  const headers: HeadersInit = { 'Content-Type': 'application/json' }
-  if (token) headers['Authorization'] = `Bearer ${token}`
-  
-  const response = await fetch(`${API_BASE_URL}/api/niches/explore`, {
-    method: 'GET',
-    headers,
-  })
-  
-  if (!response.ok) {
-    throw new Error('Erro ao buscar nichos')
-  }
-  
-  return response.json()
-}
+import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',

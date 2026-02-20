@@ -3,8 +3,22 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { HybridDataConfigPage } from '@/components/dashboard/configuracao/hybrid-data-config-page'
 import { toast } from '@/lib/utils/toast'
+import type { HybridConfig } from '@/lib/api/hybrid-config'
 
-// Mock do toast
+const mockGetHybridConfig = jest.fn()
+const mockSaveHybridConfig = jest.fn()
+
+jest.mock('@/lib/api/hybrid-config', () => ({
+  getHybridConfig: (...args: unknown[]) => mockGetHybridConfig(...args),
+  saveHybridConfig: (...args: unknown[]) => mockSaveHybridConfig(...args),
+  getSourcesStatus: jest.fn().mockResolvedValue({
+    youtube_api: { status: 'unknown', message: '' },
+    ytdlp: { status: 'unknown', message: '' },
+    playwright: { status: 'unknown', message: '' },
+  }),
+  testDataSource: jest.fn(),
+}))
+
 jest.mock('@/lib/utils/toast', () => ({
   toast: {
     success: jest.fn(),
@@ -12,9 +26,30 @@ jest.mock('@/lib/utils/toast', () => ({
   },
 }))
 
+const defaultConfig: HybridConfig = {
+  youtube_api: {
+    enabled: true,
+    api_key: '',
+    quota_limit: 10000,
+    priority: 1,
+  },
+  ytdlp: {
+    enabled: true,
+    use_proxy: false,
+    priority: 2,
+  },
+  playwright: {
+    enabled: false,
+    use_proxy: false,
+    priority: 3,
+  },
+}
+
 describe('HybridDataConfigPage', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockGetHybridConfig.mockResolvedValue(defaultConfig)
+    mockSaveHybridConfig.mockResolvedValue({ success: true, message: 'OK' })
   })
 
   it('renders the hybrid data config page', async () => {
@@ -53,6 +88,7 @@ describe('HybridDataConfigPage', () => {
     fireEvent.click(saveButton)
 
     await waitFor(() => {
+      expect(mockSaveHybridConfig).toHaveBeenCalled()
       expect(toast.success).toHaveBeenCalledWith('Configuração salva com sucesso!')
     })
   })

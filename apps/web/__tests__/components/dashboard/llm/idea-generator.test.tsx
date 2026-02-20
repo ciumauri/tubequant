@@ -1,0 +1,95 @@
+import React from 'react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import '@testing-library/jest-dom'
+import { IdeaGenerator } from '@/components/dashboard/llm/idea-generator'
+import * as starterApi from '@/lib/api/starter'
+
+jest.mock('@/lib/api/starter')
+const mockGenerateVideoIdeas = starterApi.generateVideoIdeas as jest.MockedFunction<typeof starterApi.generateVideoIdeas>
+
+const mockConfigs = [
+  {
+    id: 'cfg1',
+    provider: 'openai',
+    display_name: 'OpenAI',
+    model: 'gpt-4',
+    available_models: ['gpt-4', 'gpt-3.5'],
+  },
+]
+
+describe('IdeaGenerator', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('renders empty state when no configs', () => {
+    render(<IdeaGenerator configs={[]} />)
+    expect(screen.getByText('Nenhuma configuração LLM')).toBeInTheDocument()
+    expect(screen.getByText(/Configure um provedor LLM para gerar ideias/)).toBeInTheDocument()
+  })
+
+  it('renders form when configs provided', () => {
+    render(<IdeaGenerator configs={mockConfigs} />)
+    expect(screen.getByText('Gerar Ideias Virais')).toBeInTheDocument()
+    expect(screen.getByText(/Descubra ideias de conteúdo com potencial viral/)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Ex: Tecnologia')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Ex: Programação')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gerar Ideias/i })).toBeInTheDocument()
+  })
+
+  it('shows validation error when generating without niche and subniche', async () => {
+    render(<IdeaGenerator configs={mockConfigs} />)
+    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/Preencha niche, subniche e tipo de conteúdo/)).toBeInTheDocument()
+    })
+    expect(mockGenerateVideoIdeas).not.toHaveBeenCalled()
+  })
+
+  it('calls API and shows success when form is valid', async () => {
+    mockGenerateVideoIdeas.mockResolvedValue({
+      ideas: [
+        {
+          title: 'Idea 1',
+          description: 'Desc',
+          viral_potential: 8,
+          estimated_views: '10k',
+          difficulty: 'easy' as const,
+        },
+      ],
+      metadata: { tokens_used: 100, niche: '', subniche: '', content_type: '', count_requested: 5, provider: '', model: '', cost_usd: '' },
+    } as any)
+
+    render(<IdeaGenerator configs={mockConfigs} />)
+    fireEvent.change(screen.getByPlaceholderText('Ex: Tecnologia'), { target: { value: 'Tech' } })
+    fireEvent.change(screen.getByPlaceholderText('Ex: Programação'), { target: { value: 'Dev' } })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+
+    await waitFor(() => {
+      expect(mockGenerateVideoIdeas).toHaveBeenCalled()
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Ideias geradas com sucesso!')).toBeInTheDocument()
+    })
+  })
+
+  it('calls onIdeasGenerated when generation succeeds', async () => {
+    const payload = {
+      ideas: [
+        { title: 'I1', description: 'D1', viral_potential: 7, estimated_views: '5k', difficulty: 'medium' as const },
+      ],
+      metadata: { tokens_used: 50, niche: '', subniche: '', content_type: '', count_requested: 5, provider: '', model: '', cost_usd: '' },
+    }
+    mockGenerateVideoIdeas.mockResolvedValue(payload as any)
+    const onIdeasGenerated = jest.fn()
+
+    render(<IdeaGenerator configs={mockConfigs} onIdeasGenerated={onIdeasGenerated} />)
+    fireEvent.change(screen.getByPlaceholderText('Ex: Tecnologia'), { target: { value: 'N' } })
+    fireEvent.change(screen.getByPlaceholderText('Ex: Programação'), { target: { value: 'S' } })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+
+    await waitFor(() => {
+      expect(onIdeasGenerated).toHaveBeenCalledWith(payload)
+    })
+  })
+})

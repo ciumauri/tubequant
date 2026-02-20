@@ -33,9 +33,9 @@ export function getApiBaseUrlFromEnv(
     if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL: http://localhost:8000 (backend:8000)');
     return 'http://localhost:8000';
   }
-  if (envUrl && isBrowser && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+  if (envUrl && !envUrl.includes('backend:')) {
     const url = envUrl.replace(/\/$/, '');
-    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL (local env):', url);
+    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL (env):', url);
     return url;
   }
   if (isBrowser && hostname !== 'localhost' && hostname !== '127.0.0.1') {

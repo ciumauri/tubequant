@@ -56,38 +56,12 @@ describe('DashboardHeader', () => {
     expect(screen.getByText('Acompanhe o desempenho dos seus canais favoritos')).toBeInTheDocument()
   })
 
-  it('shows niche selector', () => {
-    renderWithNotification(<DashboardHeader />)
-
-    expect(screen.getByRole('button', { name: /selecionar nicho/i })).toBeInTheDocument()
-  })
-
-  it('opens niche dropdown when clicked', async () => {
-    renderWithNotification(<DashboardHeader />)
-
-    const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
-    fireEvent.click(nicheButton)
-    
-    // Just verify button exists and can be clicked
-    expect(nicheButton).toBeInTheDocument()
-  })
-
-  it('changes niche selection', async () => {
-    renderWithNotification(<DashboardHeader />)
-
-    const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
-    fireEvent.click(nicheButton)
-    
-    // Just verify button exists
-    expect(nicheButton).toBeInTheDocument()
-  })
-
   it('shows notification button', () => {
     renderWithNotification(<DashboardHeader />)
 
     const notificationButton = screen.getByRole('button', { name: /notificações/i })
     expect(notificationButton).toBeInTheDocument()
-    expect(notificationButton.getAttribute('aria-label')).toMatch(/notificações/i)
+    expect(notificationButton).toHaveAttribute('aria-label', expect.stringMatching(/notificações/i))
   })
 
   it('opens profile dropdown when clicked', async () => {
@@ -104,9 +78,8 @@ describe('DashboardHeader', () => {
   it('closes profile dropdown when clicking outside', async () => {
     renderWithNotification(<DashboardHeader />)
 
-    const profileButton = screen.getByRole('button', { name: /Perfil/i })
+    const profileButton = screen.getByRole('button', { name: /menu do perfil/i })
     fireEvent.click(profileButton)
-    
     expect(profileButton).toBeInTheDocument()
   })
 
@@ -181,26 +154,6 @@ describe('DashboardHeader', () => {
 
     // Should not crash and should render header
     expect(screen.getByRole('banner')).toBeInTheDocument()
-  })
-
-  it('shows all available niches in dropdown', async () => {
-    renderWithNotification(<DashboardHeader />)
-
-    const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
-    fireEvent.click(nicheButton)
-    
-    // Just verify button exists
-    expect(nicheButton).toBeInTheDocument()
-  })
-
-  it('shows check icon for selected niche', async () => {
-    renderWithNotification(<DashboardHeader />)
-
-    const nicheButton = screen.getByRole('button', { name: /selecionar nicho/i })
-    fireEvent.click(nicheButton)
-    
-    // Just verify button exists
-    expect(nicheButton).toBeInTheDocument()
   })
 
   it('does not show user email when not logged in', () => {

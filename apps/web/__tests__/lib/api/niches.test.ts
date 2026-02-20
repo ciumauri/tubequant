@@ -41,6 +41,10 @@ describe('niches API', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockGetStoredToken.mockReturnValue('test-token')
+    // getAuthHeaders() in config reads from localStorage, not getStoredToken
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('access_token', 'test-token')
+    }
   })
 
   describe('SUGGESTED_CATEGORIES', () => {
@@ -78,10 +82,11 @@ describe('niches API', () => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/api/niches/explore'),
         {
-          headers: {
+          method: 'GET',
+          headers: expect.objectContaining({
             'Content-Type': 'application/json',
             Authorization: 'Bearer test-token',
-          },
+          }),
         }
       )
       expect(result).toEqual(mockNichesResponse)
@@ -107,6 +112,9 @@ describe('niches API', () => {
 
     it('works without token', async () => {
       mockGetStoredToken.mockReturnValue(null)
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('access_token')
+      }
 
       ;(fetch as jest.Mock).mockResolvedValueOnce({
         ok: true,
@@ -118,9 +126,10 @@ describe('niches API', () => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/api/niches/explore'),
         {
-          headers: {
+          method: 'GET',
+          headers: expect.objectContaining({
             'Content-Type': 'application/json',
-          },
+          }),
         }
       )
     })
@@ -143,7 +152,10 @@ describe('niches API', () => {
       expect(result).toEqual(emptyResponse)
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/api/niches/explore'),
-        expect.any(Object)
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.any(Object),
+        })
       )
     })
 
