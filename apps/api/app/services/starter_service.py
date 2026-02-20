@@ -24,481 +24,14 @@ from app.schemas.starter import (
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     ContentPlan as ContentPlanSchema,
 )
+from app.repositories.user_channel_repository import UserChannelRepository
+from app.repositories.cpm_repository import CPMRepository
 from app.services.niche_classifier import NicheClassifier
 from app.services.cache_service import CacheService, StarterCacheService
 from app.services.hybrid_llm_service import HybridLLMService
+from app.starter.domain.services.scoring_service import ScoringEngine
 
 logger = logging.getLogger(__name__)
-
-
-class ScoringEngine:
-    """Motor de cálculo de scores de oportunidade para nichos e subnichos."""
-    
-    def __init__(self, db: Session):
-        self.db = db
-        self.channel_repo = ChannelRepository(db)
-        self.video_repo = VideoRepository(db)
-        self.niche_repo = NicheRepository(db)
-        self.subniche_repo = SubnicheRepository(db)
-        self.niche_score_repo = NicheScoreRepository(db)
-        self.subniche_score_repo = SubnicheScoreRepository(db)
-
-    def calculate_niche_score(self, niche_id: int) -> float:
-        """
-        Calcula score de oportunidade para um nicho.
-        
-        Fórmula: OpportunityScore = (GrowthScore * 0.35) + (OutlierRateScore * 0.25) + 
-                   (MonetizationScore * 0.25) + (LowCompetitionScore * 0.15)
-        """
-        growth_score = self._calculate_growth_score(niche_id)
-        outlier_score = self._calculate_outlier_score(niche_id)
-        monetization_score = self._calculate_monetization_score(niche_id)
-        competition_score = self._calculate_competition_score(niche_id)
-        
-        # Inverter competition score (menor competição = maior score)
-        competition_score_normalized = 100 - competition_score
-        
-        final_score = (
-            growth_score * 0.35 +
-            outlier_score * 0.25 +
-            monetization_score * 0.25 +
-            competition_score_normalized * 0.15
-        )
-        
-        return min(100, max(0, final_score))
-
-    def _calculate_growth_score(self, niche_id: int) -> float:
-        """Score baseado no crescimento médio dos canais do nicho."""
-        try:
-            # Buscar canais do nicho através de UserChannel categories
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
-            
-            niche_channels = [uc.channel for uc in user_channels if uc.category and 
-                           self._category_matches_niche(uc.category, niche_id)]
-            
-            if len(niche_channels) < 3:
-                return 30.0  # Score baixo para nichos com poucos canais
-            
-            # Calcular crescimento médio baseado em subs/views
-            total_growth_score = 0
-            valid_channels = 0
-            
-            for channel in niche_channels:
-                # Crescimento baseado em view_count e subscriber_count
-                if channel.view_count and channel.sub_count:
-                    # Score simples: (views/100k + subs/10k) * 10
-                    views_score = min(50, (channel.view_count / 100000) * 10)
-                    subs_score = min(50, (channel.sub_count / 10000) * 10)
-                    channel_growth = views_score + subs_score
-                    total_growth_score += channel_growth
-                    valid_channels += 1
-            
-            if valid_channels == 0:
-                return 30.0
-            
-            avg_growth = total_growth_score / valid_channels
-            return min(100, max(0, avg_growth))
-            
-        except Exception as e:
-            logger.error(f"Error calculating growth score for niche {niche_id}: {e}")
-            return 50.0
-
-    def _calculate_outlier_score(self, niche_id: int) -> float:
-        """Score baseado na taxa de vídeos outliers no nicho."""
-        try:
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
-            
-            niche_channels = [uc.channel for uc in user_channels if uc.category and 
-                           self._category_matches_niche(uc.category, niche_id)]
-            
-            if len(niche_channels) == 0:
-                return 20.0
-            
-            channel_ids = [ch.id for ch in niche_channels]
-            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
-            
-            if len(videos) < 10:
-                return 25.0  # Score baixo para nichos com poucos vídeos
-            
-            outlier_count = len([v for v in videos if v.is_outlier])
-            outlier_rate = (outlier_count / len(videos)) * 100
-            
-            # Score base: taxa de outliers * 2 (max 100)
-            # Nichos com 10-30% de outliers têm melhor score
-            if 10 <= outlier_rate <= 30:
-                return min(100, outlier_rate * 3)
-            elif outlier_rate < 10:
-                return min(100, outlier_rate * 2)
-            else:  # > 30%
-                return min(100, 90 - (outlier_rate - 30))
-                
-        except Exception as e:
-            logger.error(f"Error calculating outlier score for niche {niche_id}: {e}")
-            return 40.0
-
-    def _calculate_monetization_score(self, niche_id: int) -> float:
-        """Score baseado no potencial de monetização (CPM * views)."""
-        try:
-            from app.repositories.user_channel_repository import UserChannelRepository
-            from app.repositories.cpm_config_repository import CpmConfigRepository
-            
-            uc_repo = UserChannelRepository(self.db)
-            cpm_repo = CpmConfigRepository(self.db)
-            
-            user_channels = uc_repo.get_all_with_categories()
-            niche_channels = [uc.channel for uc in user_channels if uc.category and 
-                           self._category_matches_niche(uc.category, niche_id)]
-            
-            if len(niche_channels) == 0:
-                return 30.0
-            
-            # Obter CPM médio para o nicho (usar Brasil como padrão)
-            try:
-                cpm_config = cpm_repo.get_by_country("BR")
-                base_cpm = cpm_config.cpm if cpm_config else 2.0  # Default $2.00
-            except:
-                base_cpm = 2.0
-            
-            # Calcular potencial baseado em views médias
-            channel_ids = [ch.id for ch in niche_channels]
-            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
-            
-            if len(videos) == 0:
-                return 30.0
-            
-            # Calcular views médias por vídeo
-            total_views = sum([v.total_views or 0 for v in videos])
-            avg_views_per_video = total_views / len(videos)
-            
-            # Score: baseado em potencial de earnings por vídeo
-            # (avg_views / 1000) * CPM * 10
-            potential_earnings_per_video = (avg_views_per_video / 1000) * base_cpm
-            
-            # Normalizar para 0-100
-            if potential_earnings_per_video >= 100:  # $100+ por vídeo
-                return 95.0
-            elif potential_earnings_per_video >= 50:  # $50-100
-                return 80.0
-            elif potential_earnings_per_video >= 20:  # $20-50
-                return 65.0
-            elif potential_earnings_per_video >= 10:  # $10-20
-                return 50.0
-            elif potential_earnings_per_video >= 5:   # $5-10
-                return 35.0
-            else:
-                return 20.0
-                
-        except Exception as e:
-            logger.error(f"Error calculating monetization score for niche {niche_id}: {e}")
-            return 50.0
-
-    def _calculate_competition_score(self, niche_id: int) -> float:
-        """Score de competição (0-100, onde 100 é alta competição)."""
-        try:
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
-            
-            niche_channels = [uc.channel for uc in user_channels if uc.category and 
-                           self._category_matches_niche(uc.category, niche_id)]
-            
-            # Fatores de competição
-            channel_count = len(niche_channels)
-            
-            if channel_count == 0:
-                return 10.0  # Baixa competição (sem canais)
-            
-            # Calcular densidade de conteúdo
-            channel_ids = [ch.id for ch in niche_channels]
-            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
-            video_count = len(videos)
-            
-            # Score baseado em número de canais e densidade de vídeos
-            # Mais canais = mais competição
-            if channel_count >= 50:
-                channel_score = 80.0
-            elif channel_count >= 20:
-                channel_score = 60.0
-            elif channel_count >= 10:
-                channel_score = 40.0
-            elif channel_count >= 5:
-                channel_score = 25.0
-            else:
-                channel_score = 15.0
-            
-            # Ajustar baseado na densidade de vídeos
-            if video_count >= 1000:
-                density_bonus = 15.0
-            elif video_count >= 500:
-                density_bonus = 10.0
-            elif video_count >= 100:
-                density_bonus = 5.0
-            else:
-                density_bonus = 0.0
-            
-            competition_score = min(100, channel_score + density_bonus)
-            return competition_score
-            
-        except Exception as e:
-            logger.error(f"Error calculating competition score for niche {niche_id}: {e}")
-            return 50.0
-    
-    def _category_matches_niche(self, category: str, niche_id: int) -> bool:
-        """Verifica se a categoria do canal corresponde ao niche_id."""
-        try:
-            niche = self.niche_repo.get_by_id(niche_id)
-            if not niche:
-                return False
-            
-            # Matching simples por nome e categoria
-            category_lower = category.lower()
-            niche_name_lower = niche.name.lower()
-            niche_category_lower = (niche.category or "").lower()
-            
-            # Verificar correspondências
-            return (
-                category_lower == niche_name_lower or
-                category_lower == niche_category_lower or
-                niche_name_lower in category_lower or
-                category_lower in niche_name_lower
-            )
-        except:
-            return False
-
-    def calculate_subniche_score(self, subniche_id: int) -> float:
-        """Calcula score de oportunidade para um subnicho."""
-        # Similar ao niche score mas mais específico
-        growth_score = self._calculate_subniche_growth_score(subniche_id)
-        outlier_score = self._calculate_subniche_outlier_score(subniche_id)
-        monetization_score = self._calculate_subniche_monetization_score(subniche_id)
-        competition_score = self._calculate_subniche_competition_score(subniche_id)
-        
-        competition_score_normalized = 100 - competition_score
-        
-        final_score = (
-            growth_score * 0.35 +
-            outlier_score * 0.25 +
-            monetization_score * 0.25 +
-            competition_score_normalized * 0.15
-        )
-        
-        return min(100, max(0, final_score))
-
-    def _calculate_subniche_growth_score(self, subniche_id: int) -> float:
-        """Score de crescimento para subnicho (mais específico que nicho)."""
-        try:
-            subniche = self.subniche_repo.get_by_id(subniche_id)
-            if not subniche:
-                return 25.0
-            
-            # Usar lógica similar ao nicho mas mais focada
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
-            
-            # Filtrar canais que correspondem ao subnicho
-            subniche_channels = [uc.channel for uc in user_channels if uc.category and 
-                               self._category_matches_subniche(uc.category, subniche_id)]
-            
-            if len(subniche_channels) < 2:
-                return 25.0  # Score baixo para subnichos com poucos canais
-            
-            # Calcular crescimento (similar ao nicho mas mais conservador)
-            total_growth_score = 0
-            valid_channels = 0
-            
-            for channel in subniche_channels:
-                if channel.view_count and channel.sub_count:
-                    # Score mais conservador para subnichos
-                    views_score = min(40, (channel.view_count / 150000) * 8)
-                    subs_score = min(40, (channel.sub_count / 15000) * 8)
-                    channel_growth = views_score + subs_score
-                    total_growth_score += channel_growth
-                    valid_channels += 1
-            
-            if valid_channels == 0:
-                return 25.0
-            
-            avg_growth = total_growth_score / valid_channels
-            return min(100, max(0, avg_growth))
-            
-        except Exception as e:
-            logger.error(f"Error calculating subniche growth score for {subniche_id}: {e}")
-            return 45.0
-
-    def _calculate_subniche_outlier_score(self, subniche_id: int) -> float:
-        """Score de outliers para subnicho."""
-        try:
-            subniche = self.subniche_repo.get_by_id(subniche_id)
-            if not subniche:
-                return 20.0
-            
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
-            
-            subniche_channels = [uc.channel for uc in user_channels if uc.category and 
-                               self._category_matches_subniche(uc.category, subniche_id)]
-            
-            if len(subniche_channels) == 0:
-                return 15.0
-            
-            channel_ids = [ch.id for ch in subniche_channels]
-            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
-            
-            if len(videos) < 5:
-                return 20.0  # Score baixo para subnichos com poucos vídeos
-            
-            outlier_count = len([v for v in videos if v.is_outlier])
-            outlier_rate = (outlier_count / len(videos)) * 100
-            
-            # Subnichos com taxas mais altas de outliers tendem a ser melhores
-            # Faixa ideal: 15-35%
-            if 15 <= outlier_rate <= 35:
-                return min(100, outlier_rate * 2.5)
-            elif outlier_rate < 15:
-                return min(100, outlier_rate * 2)
-            else:  # > 35%
-                return min(100, 85 - (outlier_rate - 35))
-                
-        except Exception as e:
-            logger.error(f"Error calculating subniche outlier score for {subniche_id}: {e}")
-            return 40.0
-
-    def _calculate_subniche_monetization_score(self, subniche_id: int) -> float:
-        """Score de monetização para subnicho."""
-        try:
-            subniche = self.subniche_repo.get_by_id(subniche_id)
-            if not subniche:
-                return 25.0
-            
-            from app.repositories.user_channel_repository import UserChannelRepository
-            from app.repositories.cpm_config_repository import CpmConfigRepository
-            
-            uc_repo = UserChannelRepository(self.db)
-            cpm_repo = CpmConfigRepository(self.db)
-            
-            subniche_channels = [uc.channel for uc in user_channels if uc.category and 
-                               self._category_matches_subniche(uc.category, subniche_id)]
-            
-            if len(subniche_channels) == 0:
-                return 20.0
-            
-            # CPM (usar Brasil como padrão)
-            try:
-                cpm_config = cpm_repo.get_by_country("BR")
-                base_cpm = cpm_config.cpm if cpm_config else 2.0
-            except:
-                base_cpm = 2.0
-            
-            channel_ids = [ch.id for ch in subniche_channels]
-            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
-            
-            if len(videos) == 0:
-                return 20.0
-            
-            # Calcular views médias por vídeo
-            total_views = sum([v.total_views or 0 for v in videos])
-            avg_views_per_video = total_views / len(videos)
-            
-            # Potencial de earnings (subnichos geralmente têm CPM mais alto)
-            potential_earnings_per_video = (avg_views_per_video / 1000) * base_cpm * 1.2
-            
-            # Normalizar para 0-100 (thresholds mais baixos para subnichos)
-            if potential_earnings_per_video >= 50:   # $50+ por vídeo
-                return 90.0
-            elif potential_earnings_per_video >= 25:  # $25-50
-                return 75.0
-            elif potential_earnings_per_video >= 15:  # $15-25
-                return 60.0
-            elif potential_earnings_per_video >= 8:   # $8-15
-                return 45.0
-            elif potential_earnings_per_video >= 4:   # $4-8
-                return 30.0
-            else:
-                return 18.0
-                
-        except Exception as e:
-            logger.error(f"Error calculating subniche monetization score for {subniche_id}: {e}")
-            return 55.0
-
-    def _calculate_subniche_competition_score(self, subniche_id: int) -> float:
-        """Score de competição para subnicho."""
-        try:
-            subniche = self.subniche_repo.get_by_id(subniche_id)
-            if not subniche:
-                return 15.0
-            
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
-            
-            subniche_channels = [uc.channel for uc in user_channels if uc.category and 
-                               self._category_matches_subniche(uc.category, subniche_id)]
-            
-            channel_count = len(subniche_channels)
-            
-            if channel_count == 0:
-                return 5.0  # Muito baixa competição
-            
-            # Calcular densidade de conteúdo
-            channel_ids = [ch.id for ch in subniche_channels]
-            videos = self.video_repo.list_by_channel_ids(channel_ids, outliers_only=False)
-            video_count = len(videos)
-            
-            # Score mais granulado para subnichos
-            if channel_count >= 30:
-                channel_score = 70.0
-            elif channel_count >= 15:
-                channel_score = 55.0
-            elif channel_count >= 8:
-                channel_score = 40.0
-            elif channel_count >= 4:
-                channel_score = 25.0
-            elif channel_count >= 2:
-                channel_score = 15.0
-            else:
-                channel_score = 8.0
-            
-            # Ajustar baseado na densidade de vídeos
-            if video_count >= 500:
-                density_bonus = 12.0
-            elif video_count >= 200:
-                density_bonus = 8.0
-            elif video_count >= 50:
-                density_bonus = 4.0
-            else:
-                density_bonus = 0.0
-            
-            competition_score = min(100, channel_score + density_bonus)
-            return competition_score
-            
-        except Exception as e:
-            logger.error(f"Error calculating subniche competition score for {subniche_id}: {e}")
-            return 40.0
-    
-    def _category_matches_subniche(self, category: str, subniche_id: int) -> bool:
-        """Verifica se a categoria do canal corresponde ao subniche_id."""
-        try:
-            subniche = self.subniche_repo.get_by_id(subniche_id)
-            if not subniche:
-                return False
-            
-            category_lower = category.lower()
-            subniche_name_lower = subniche.name.lower()
-            
-            # Matching mais específico para subnichos
-            return (
-                category_lower == subniche_name_lower or
-                subniche_name_lower in category_lower or
-                category_lower in subniche_name_lower
-            )
-        except:
-            return False
 
 
 class StarterService:
@@ -506,30 +39,46 @@ class StarterService:
     
     def __init__(self, db: Session, redis_client=None, encryption_key: str = None):
         self.db = db
-        self.scoring_engine = ScoringEngine(db)
+        # Repositórios (infra) — ScoringEngine do domínio Starter recebe apenas repos, sem Session
+        channel_repo = ChannelRepository(db)
+        video_repo = VideoRepository(db)
+        niche_repo = NicheRepository(db)
+        subniche_repo = SubnicheRepository(db)
+        niche_score_repo = NicheScoreRepository(db)
+        subniche_score_repo = SubnicheScoreRepository(db)
+        user_channel_repo = UserChannelRepository(db)
+        cpm_repo = CPMRepository(db)
+        self.scoring_engine = ScoringEngine(
+            channel_repo=channel_repo,
+            video_repo=video_repo,
+            niche_repo=niche_repo,
+            subniche_repo=subniche_repo,
+            niche_score_repo=niche_score_repo,
+            subniche_score_repo=subniche_score_repo,
+            user_channel_repo=user_channel_repo,
+            cpm_repo=cpm_repo,
+        )
         self.niche_classifier = NicheClassifier(db)
-        
+        self.niche_repo = niche_repo
+        self.subniche_repo = subniche_repo
+        self.niche_score_repo = niche_score_repo
+        self.subniche_score_repo = subniche_score_repo
+        self.video_format_repo = VideoFormatRepository(db)
+        self.content_plan_repo = ContentPlanRepository(db)
+        self.progress_repo = UserProgressRepository(db)
+
         # Cache
         if redis_client:
             from app.services.cache_service import CacheService
             cache_service = CacheService(redis_client)
         else:
             cache_service = None
-            
         self.cache = StarterCacheService(cache_service)
-        
+
         # Inicializar serviço LLM híbrido
         from app.core.config import settings
         key = encryption_key or settings.encryption_key or "default-encryption-key-change-in-production"
         self.llm_service = HybridLLMService(db, key)
-        
-        self.niche_repo = NicheRepository(db)
-        self.subniche_repo = SubnicheRepository(db)
-        self.niche_score_repo = NicheScoreRepository(db)
-        self.subniche_score_repo = SubnicheScoreRepository(db)
-        self.video_format_repo = VideoFormatRepository(db)
-        self.content_plan_repo = ContentPlanRepository(db)
-        self.progress_repo = UserProgressRepository(db)
 
     def get_recommendations(self, goal: str, country: Optional[str] = None, 
                            time_available_hours: Optional[int] = None) -> Tuple[List[NicheWithScore], List[SubnicheWithScore]]:

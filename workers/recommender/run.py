@@ -25,13 +25,14 @@ if _API_PATH not in sys.path:
 
 from app.core.database import SessionLocal
 from app.repositories.niche_repository import (
-    NicheRepository, SubnicheRepository, 
+    NicheRepository, SubnicheRepository,
     NicheScoreRepository, SubnicheScoreRepository
 )
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.user_channel_repository import UserChannelRepository
 from app.repositories.video_repository import VideoRepository
-from app.services.starter_service import ScoringEngine
+from app.repositories.cpm_repository import CPMRepository
+from app.starter.domain.services.scoring_service import ScoringEngine
 
 # Configuração de logging
 logging.basicConfig(
@@ -58,7 +59,17 @@ class RecommenderWorker:
         self.channel_repo = ChannelRepository(db)
         self.video_repo = VideoRepository(db)
         self.user_channel_repo = UserChannelRepository(db)
-        self.scoring_engine = ScoringEngine(db)
+        cpm_repo = CPMRepository(db)
+        self.scoring_engine = ScoringEngine(
+            channel_repo=self.channel_repo,
+            video_repo=self.video_repo,
+            niche_repo=self.niche_repo,
+            subniche_repo=self.subniche_repo,
+            niche_score_repo=self.niche_score_repo,
+            subniche_score_repo=self.subniche_score_repo,
+            user_channel_repo=self.user_channel_repo,
+            cpm_repo=cpm_repo,
+        )
 
     def calculate_niche_metrics(self, niche_id: int) -> Dict[str, Any]:
         """Calcula métricas brutas para um nicho."""

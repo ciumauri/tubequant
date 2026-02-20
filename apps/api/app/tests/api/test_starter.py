@@ -260,12 +260,12 @@ class TestStarterService:
     """Test class for StarterService business logic."""
 
     def test_scoring_engine_calculation(self, db_session: Session, test_niche: Niche):
-        """Test scoring engine calculation."""
-        from app.services.starter_service import ScoringEngine
-        
-        engine = ScoringEngine(db_session)
-        score = engine.calculate_niche_score(test_niche.id)
-        
+        """Test scoring engine calculation (ScoringEngine do domínio Starter)."""
+        from app.services.starter_service import StarterService
+
+        service = StarterService(db_session)
+        score = service.scoring_engine.calculate_niche_score(test_niche.id)
+
         assert isinstance(score, float)
         assert 0 <= score <= 100
 

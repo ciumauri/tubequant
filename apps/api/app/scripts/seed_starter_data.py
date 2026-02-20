@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from app.core.database import get_db, Base
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat
 from app.repositories.niche_repository import NicheRepository, SubnicheRepository, NicheScoreRepository, SubnicheScoreRepository, VideoFormatRepository
-from app.services.starter_service import ScoringEngine
+from app.starter.domain.services.scoring_service import ScoringEngine  # noqa: F401 (pode ser usado em extensões do seed)
 
 
 def seed_niches_and_subniches(db: Session):
