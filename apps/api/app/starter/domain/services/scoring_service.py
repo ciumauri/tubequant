@@ -1,17 +1,18 @@
 """
 Motor de cálculo de scores de oportunidade para nichos e subnichos (domínio Starter).
 Sem dependência de FastAPI nem de Session: recebe repositórios via injeção.
+Fórmula e pesos centralizados em OpportunityScoreCalculator (starter.domain.opportunity_score).
 """
 import logging
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from app.starter.domain.opportunity_score import (
+    OpportunityScore,
+    OpportunityScoreCalculator,
+    default_calculator,
+)
 
-# Pesos da fórmula (único local para alteração — Fase 3 do plano)
-WEIGHT_GROWTH = 0.35
-WEIGHT_OUTLIER = 0.25
-WEIGHT_MONETIZATION = 0.25
-WEIGHT_COMPETITION = 0.15
+logger = logging.getLogger(__name__)
 
 
 class ScoringEngine:
@@ -40,20 +41,20 @@ class ScoringEngine:
         self.subniche_score_repo = subniche_score_repo
         self.user_channel_repo = user_channel_repo
         self.cpm_repo = cpm_repo
+        self._calculator = default_calculator
 
-    def calculate_niche_score(self, niche_id: int) -> float:
+    def calculate_niche_opportunity_score(self, niche_id: int) -> OpportunityScore:
+        """Retorna o value object com total e componentes (para persistência no worker)."""
         growth_score = self._calculate_growth_score(niche_id)
         outlier_score = self._calculate_outlier_score(niche_id)
         monetization_score = self._calculate_monetization_score(niche_id)
         competition_score = self._calculate_competition_score(niche_id)
-        competition_score_normalized = 100 - competition_score
-        final_score = (
-            growth_score * WEIGHT_GROWTH
-            + outlier_score * WEIGHT_OUTLIER
-            + monetization_score * WEIGHT_MONETIZATION
-            + competition_score_normalized * WEIGHT_COMPETITION
+        return self._calculator.compute(
+            growth_score, outlier_score, monetization_score, competition_score
         )
-        return min(100, max(0, final_score))
+
+    def calculate_niche_score(self, niche_id: int) -> float:
+        return self.calculate_niche_opportunity_score(niche_id).total
 
     def _calculate_growth_score(self, niche_id: int) -> float:
         try:
@@ -196,19 +197,18 @@ class ScoringEngine:
         except Exception:
             return False
 
-    def calculate_subniche_score(self, subniche_id: int) -> float:
+    def calculate_subniche_opportunity_score(self, subniche_id: int) -> OpportunityScore:
+        """Retorna o value object com total e componentes (para persistência no worker)."""
         growth_score = self._calculate_subniche_growth_score(subniche_id)
         outlier_score = self._calculate_subniche_outlier_score(subniche_id)
         monetization_score = self._calculate_subniche_monetization_score(subniche_id)
         competition_score = self._calculate_subniche_competition_score(subniche_id)
-        competition_score_normalized = 100 - competition_score
-        final_score = (
-            growth_score * WEIGHT_GROWTH
-            + outlier_score * WEIGHT_OUTLIER
-            + monetization_score * WEIGHT_MONETIZATION
-            + competition_score_normalized * WEIGHT_COMPETITION
+        return self._calculator.compute(
+            growth_score, outlier_score, monetization_score, competition_score
         )
-        return min(100, max(0, final_score))
+
+    def calculate_subniche_score(self, subniche_id: int) -> float:
+        return self.calculate_subniche_opportunity_score(subniche_id).total
 
     def _calculate_subniche_growth_score(self, subniche_id: int) -> float:
         try:

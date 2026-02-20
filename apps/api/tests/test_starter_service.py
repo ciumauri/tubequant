@@ -6,6 +6,15 @@ from sqlalchemy.orm import Session
 
 from app.services.starter_service import StarterService
 from app.starter.domain.services.scoring_service import ScoringEngine
+from app.starter.domain.opportunity_score import (
+    OpportunityScore,
+    OpportunityScoreCalculator,
+    default_calculator,
+    WEIGHT_GROWTH,
+    WEIGHT_OUTLIER,
+    WEIGHT_MONETIZATION,
+    WEIGHT_COMPETITION,
+)
 from app.services.niche_classifier import NicheClassifier
 from app.services.cache_service import CacheService, StarterCacheService
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore
@@ -98,9 +107,27 @@ def sample_channel():
     )
 
 
+class TestOpportunityScoreCalculator:
+    """Testes para value object e calculator centralizado de scoring."""
+
+    def test_compute_returns_opportunity_score(self):
+        score = default_calculator.compute(50, 50, 50, 50)
+        assert isinstance(score, OpportunityScore)
+        assert 0 <= score.total <= 100
+        assert score.growth == 50 and score.outlier == 50
+        assert score.monetization == 50 and score.competition == 50
+
+    def test_compute_formula_weights(self):
+        # growth=100, resto 0 -> total = 100 * 0.35 = 35; competition 100 -> low = 0 -> + 0*0.15
+        score = default_calculator.compute(100, 0, 0, 100)
+        expected = 100 * WEIGHT_GROWTH + 0 * WEIGHT_OUTLIER + 0 * WEIGHT_MONETIZATION + 0 * WEIGHT_COMPETITION
+        assert abs(score.total - expected) < 0.01
+        assert score.total == 35.0
+
+
 class TestScoringEngine:
     """Testes para ScoringEngine."""
-    
+
     def test_calculate_niche_score_basic(self, mock_db, sample_niche):
         """Testa cálculo básico de score de niche."""
         mock_uc_repo = Mock()

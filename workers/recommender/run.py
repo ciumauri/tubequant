@@ -33,6 +33,7 @@ from app.repositories.user_channel_repository import UserChannelRepository
 from app.repositories.video_repository import VideoRepository
 from app.repositories.cpm_repository import CPMRepository
 from app.starter.domain.services.scoring_service import ScoringEngine
+from app.starter.domain.opportunity_score import default_calculator
 
 # Configuração de logging
 logging.basicConfig(
@@ -169,31 +170,26 @@ class RecommenderWorker:
         
         for niche in niches:
             try:
-                # Usar ScoringEngine real para calcular score
-                final_score = self.scoring_engine.calculate_niche_score(niche.id)
-                
-                # Obter métricas detalhadas para logging
-                growth_score = self.scoring_engine._calculate_growth_score(niche.id)
-                outlier_score = self.scoring_engine._calculate_outlier_score(niche.id)
-                monetization_score = self.scoring_engine._calculate_monetization_score(niche.id)
-                competition_score = self.scoring_engine._calculate_competition_score(niche.id)
-                
-                # Criar novo registro de score
+                # Um único cálculo via OpportunityScoreCalculator (pesos centralizados)
+                os = self.scoring_engine.calculate_niche_opportunity_score(niche.id)
+                # outlier_rate no modelo = percentual; manter escala compatível
+                outlier_rate = round(os.outlier / 4, 2) if os.outlier else 0
+
                 from app.models.niche import NicheScore
                 niche_score = NicheScore(
                     niche_id=niche.id,
-                    score=round(final_score, 1),
-                    competition_score=round(competition_score, 1),
-                    growth_score=round(growth_score, 1),
-                    monetization_score=round(monetization_score, 1),
-                    outlier_rate=round(outlier_score / 4, 2) if outlier_score else 0,  # Reverter normalização
+                    score=round(os.total, 1),
+                    competition_score=round(os.competition, 1),
+                    growth_score=round(os.growth, 1),
+                    monetization_score=round(os.monetization, 1),
+                    outlier_rate=outlier_rate,
                     avg_vph=self._get_avg_vph_for_niche(niche.id)
                 )
-                
+
                 self.niche_score_repo.create(niche_score)
                 updated_count += 1
-                
-                logger.info(f"Niche '{niche.name}' (ID: {niche.id}) - Score: {final_score:.1f}")
+
+                logger.info(f"Niche '{niche.name}' (ID: {niche.id}) - Score: {os.total:.1f}")
                 
             except Exception as e:
                 logger.error(f"Error processing niche {niche.id}: {e}")
@@ -250,17 +246,12 @@ class RecommenderWorker:
                 outlier_score = min(100, max(0, niche_metrics['outlier_rate'] * 4 + variance))
                 monetization_score = min(100, max(0, niche_metrics['monetization_score'] + variance))
                 competition_score = min(100, max(0, niche_metrics['competition_score'] - variance))
-                
-                competition_score_normalized = 100 - competition_score
-                
-                final_score = (
-                    growth_score * 0.35 +
-                    outlier_score * 0.25 +
-                    monetization_score * 0.25 +
-                    competition_score_normalized * 0.15
+
+                # Fórmula centralizada (mesmo calculator que API e niche scores)
+                os = default_calculator.compute(
+                    growth_score, outlier_score, monetization_score, competition_score
                 )
-                
-                final_score = min(100, max(0, final_score))
+                final_score = os.total
                 
                 # Criar novo registro de score
                 from app.models.niche import SubnicheScore
