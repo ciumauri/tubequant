@@ -1,3 +1,6 @@
+from datetime import datetime
+from uuid import UUID
+
 from pydantic import BaseModel, EmailStr, field_validator
 
 from app.models.user import UserRole
@@ -48,3 +51,17 @@ class DeleteAccountRequest(BaseModel):
 
     password: str | None = None
     confirm: bool = False
+
+
+class AdminUserResponse(BaseModel):
+    """Resposta de usuário para painel admin."""
+
+    id: UUID
+    email: str
+    role: UserRole
+    subscription_plan: str = "starter"
+    trial_ends_at: datetime | None = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

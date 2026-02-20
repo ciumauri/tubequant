@@ -76,6 +76,7 @@ const navGroups = [
 const adminNavGroup = {
   label: 'Admin',
   items: [
+    { label: 'Usuários', icon: Shield, page: 'admin-users' as const },
     { label: 'Scrapers', icon: RefreshCw, page: 'admin-scrapers' as const },
   ]
 }
@@ -139,6 +140,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'earnings-estimator': '/dashboard/earnings-estimator',
   ajuda: '/dashboard/ajuda',
   'admin-scrapers': '/dashboard/admin-scrapers',
+  'admin-users': '/dashboard/admin-users',
   configuracoes: '/dashboard/configuracoes',
   'llm-configs': '/dashboard/configuracoes',
 }

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'ajuda' | 'configuracoes' | 'llm-configs'
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
@@ -21,6 +21,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/insights': 'insights',
   '/dashboard/earnings-estimator': 'earnings-estimator',
   '/dashboard/admin-scrapers': 'admin-scrapers',
+  '/dashboard/admin-users': 'admin-users',
   '/dashboard/ajuda': 'ajuda',
   '/dashboard/configuracoes': 'configuracoes',
   '/dashboard/llm-configs': 'llm-configs',
@@ -42,6 +43,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
   'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
   'admin-scrapers': { title: 'Admin – Scrapers', subtitle: 'Status e execução manual dos scrapers' },
+  'admin-users': { title: 'Admin – Usuários', subtitle: 'Controle de usuários do sistema' },
   ajuda: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
   configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
   'llm-configs': { title: 'Configurações LLM', subtitle: 'Gerencie seus provedores de IA e chaves API' },

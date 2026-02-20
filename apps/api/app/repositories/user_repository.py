@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
-from app.models.user import User
+from app.models.user import User, UserRole
 
 
 class UserRepository:
@@ -23,6 +23,32 @@ class UserRepository:
         """Retorna todos os usuários ativos (não deletados). Usado por workers."""
         stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.created_at)
         return list(self.db.scalars(stmt).all())
+
+    def list_all(
+        self,
+        skip: int = 0,
+        limit: int = 50,
+        role: str | None = None,
+        search_email: str | None = None,
+    ) -> tuple[list[User], int]:
+        """Lista usuários com paginação e filtros. Retorna (lista, total). Exclui deletados."""
+        q = select(User).where(User.deleted_at.is_(None))
+        count_q = select(func.count()).select_from(User).where(User.deleted_at.is_(None))
+        if role:
+            try:
+                role_enum = UserRole(role)
+                q = q.where(User.role == role_enum)
+                count_q = count_q.where(User.role == role_enum)
+            except ValueError:
+                pass
+        if search_email and search_email.strip():
+            term = f"%{search_email.strip().lower()}%"
+            q = q.where(func.lower(User.email).like(term))
+            count_q = count_q.where(func.lower(User.email).like(term))
+        total = self.db.scalar(count_q) or 0
+        q = q.order_by(User.created_at.desc()).offset(skip).limit(limit)
+        users = list(self.db.scalars(q).all())
+        return users, total
 
     def create(self, user: User) -> User:
         self.db.add(user)

@@ -30,6 +30,7 @@ import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
+import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
 import Link from 'next/link'
 import { Flame } from 'lucide-react'
@@ -127,6 +128,8 @@ function PageContent() {
       return <LLMConfigs />
     case 'admin-scrapers':
       return <AdminScrapersPage />
+    case 'admin-users':
+      return <AdminUsersPage />
     default:
       return null
   }
