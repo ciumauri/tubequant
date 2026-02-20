@@ -229,19 +229,21 @@ class TestNicheClassifier:
             assert subniche_id is None
     
     def test_batch_classify_videos(self, mock_db):
-        """Testa classificação em lote de vídeos."""
+        """Testa classificação em lote de vídeos (wrapper delega ao domínio)."""
+        from app.starter.domain.services.classifier_service import NicheClassifier as DomainClassifier
+
         videos = [
             Video(id="v1", title="Python tutorial", channel_id="c1"),
             Video(id="v2", title="JavaScript guide", channel_id="c2"),
             Video(id="v3", title="Cooking recipe", channel_id="c3")
         ]
-        
-        with patch.object(NicheClassifier, 'classify_video') as mock_classify:
+
+        with patch.object(DomainClassifier, 'classify_video') as mock_classify:
             mock_classify.side_effect = [(1, 1), (1, 2), (2, 3)]
-            
+
             classifier = NicheClassifier(mock_db)
             results = classifier.batch_classify_videos(videos)
-            
+
             assert len(results) == 3
             assert results["v1"] == (1, 1)
             assert results["v2"] == (1, 2)

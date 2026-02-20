@@ -26,8 +26,8 @@ from app.schemas.starter import (
 )
 from app.repositories.user_channel_repository import UserChannelRepository
 from app.repositories.cpm_repository import CPMRepository
-from app.services.niche_classifier import NicheClassifier
 from app.services.cache_service import CacheService, StarterCacheService
+from app.starter.domain.services.classifier_service import NicheClassifier
 from app.services.hybrid_llm_service import HybridLLMService
 from app.starter.domain.services.scoring_service import ScoringEngine
 
@@ -58,7 +58,7 @@ class StarterService:
             user_channel_repo=user_channel_repo,
             cpm_repo=cpm_repo,
         )
-        self.niche_classifier = NicheClassifier(db)
+        self.niche_classifier = NicheClassifier(niche_repo=niche_repo, subniche_repo=subniche_repo)
         self.niche_repo = niche_repo
         self.subniche_repo = subniche_repo
         self.niche_score_repo = niche_score_repo
