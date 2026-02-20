@@ -62,7 +62,7 @@ export interface ScrapedSubnicheItem {
 }
 
 export interface NicheWithScore {
-  id: string // Mudar para string para usar source como ID
+  id: string | number // API retorna number; compatível com string (source)
   name: string
   category?: string
   description?: string

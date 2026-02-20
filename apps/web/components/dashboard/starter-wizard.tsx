@@ -29,7 +29,7 @@ import {
   getRecommendations,
   generateContentPlan,
   getVideoFormatsBySubnicheId,
-  getNiches,
+  getSubnichesByNicheId,
   getScrapedNiches,
   getScrapedSubniches,
   type RecommendationRequest,
@@ -38,6 +38,7 @@ import {
   type ContentPlanGenerationResponse,
   type VideoFormat,
   type NicheWithScore,
+  type SubnicheWithScore,
   type ScrapedNicheItem,
   type ScrapedSubnicheItem,
 } from '@/lib/api/starter'
@@ -144,12 +145,13 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [currentStep, setCurrentStep] = useState(testState?.step ?? 1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(testState?.recommendations ?? null)
-  const [selectedNiche, setSelectedNiche] = useState<string | null>(null)
+  const [selectedNiche, setSelectedNiche] = useState<string | number | null>(null)
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
   const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>(testState?.scrapedNiches ?? [])
   const [scrapedSubniches, setScrapedSubniches] = useState<ScrapedSubnicheItem[]>([])
+  const [subnichesForSelectedNiche, setSubnichesForSelectedNiche] = useState<SubnicheWithScore[]>([])
   const [loadingNiches, setLoadingNiches] = useState(!testState?.scrapedNiches)
 
   useEffect(() => {
@@ -176,58 +178,39 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   }, [])
 
   useEffect(() => {
-    // Carregar subnichos quando nicho é selecionado
-    console.log('=== EFFECT DISPARADO - selectedNiche:', selectedNiche)
-    console.log('=== EFFECT DISPARADO - scrapedNiches.length:', scrapedNiches.length)
-    
-    if (selectedNiche !== null) {
-      console.log('=== TENTANDO CARREGAR SUBNICHOS ===')
-      console.log('selectedNiche:', selectedNiche)
-      console.log('scrapedNiches disponíveis:', scrapedNiches)
-      
-      // Encontrar o objeto do nicho selecionado para obter o índice como ID
-      const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
-      console.log('selectedNicheIndex encontrado:', selectedNicheIndex)
-      
-      if (selectedNicheIndex >= 0) {
-        console.log('Chamando getScrapedSubniches com ID:', selectedNicheIndex)
-        // Usar a API para carregar subnichos passando o índice como ID
-        getScrapedSubniches(selectedNicheIndex)
-          .then((subnichesResponse) => {
-            console.log('✅ RESPOSTA COMPLETA DA API subniches:', subnichesResponse)
-            console.log('✅ TIPO DA RESPOSTA:', typeof subnichesResponse)
-            console.log('✅ CHAVES DA RESPOSTA:', Object.keys(subnichesResponse || {}))
-            
-            // A API retorna { subniches: ScrapedSubnicheItem[], total: number }
-            const subnichesData = subnichesResponse.subniches || []
-            console.log('subniches array:', subnichesData)
-            console.log('subniches array length:', subnichesData.length)
-            
-            // Filtrar subnichos que pertencem ao nicho selecionado
-            const subnichesForNiche = subnichesData.filter((s: ScrapedSubnicheItem) => 
-              s.parent_niche === selectedNiche
-            )
-            console.log('subniches filtrados para o nicho:', subnichesForNiche)
-            
-            const subnichesMapped = subnichesForNiche.map((s: ScrapedSubnicheItem, index: number) => ({
-              id: index + 1000, // ID único para subnichos
-              name: s.source.replace(`${selectedNiche} › `, ''),
-              source: s.source, // manter campo source
-              parent_niche: selectedNiche,
-              video_count: s.video_count
-            }))
-            console.log('subniches mapeados:', subnichesMapped)
-            console.log('setScrapedSubniches com:', subnichesMapped.length, 'itens')
-            setScrapedSubniches(subnichesMapped)
-          })
-          .catch((error) => {
-            console.error('Erro ao carregar subnichos:', error)
-            setScrapedSubniches([])
-          })
-      } else {
-        console.log('Nicho não encontrado no array!')
-        setScrapedSubniches([])
-      }
+    if (selectedNiche === null) {
+      setSubnichesForSelectedNiche([])
+      setScrapedSubniches([])
+      return
+    }
+    // Fluxo API real: nicho com id numérico → subnichos via Starter API
+    if (typeof selectedNiche === 'number') {
+      getSubnichesByNicheId(selectedNiche)
+        .then((r) => setSubnichesForSelectedNiche(r.subniches ?? []))
+        .catch(() => setSubnichesForSelectedNiche([]))
+      return
+    }
+    // Fallback: fluxo com scraped (nome/source como id)
+    const selectedNicheIndex = scrapedNiches.findIndex((n) => n.source === selectedNiche)
+    if (selectedNicheIndex >= 0) {
+      getScrapedSubniches(selectedNicheIndex)
+        .then((subnichesResponse) => {
+          const subnichesData = subnichesResponse.subniches ?? []
+          const subnichesForNiche = subnichesData.filter(
+            (s: ScrapedSubnicheItem) => s.parent_niche === selectedNiche
+          )
+          const mapped = subnichesForNiche.map((s: ScrapedSubnicheItem, index: number) => ({
+            id: index + 1000,
+            name: s.source.replace(`${selectedNiche} › `, ''),
+            source: s.source,
+            parent_niche: selectedNiche,
+            video_count: s.video_count
+          }))
+          setScrapedSubniches(mapped)
+        })
+        .catch(() => setScrapedSubniches([]))
+    } else {
+      setScrapedSubniches([])
     }
   }, [selectedNiche, scrapedNiches])
 
@@ -279,31 +262,23 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   }
 
   const createContentPlan = async () => {
-    if (!selectedNiche) {
+    if (selectedNiche == null) {
       throw new Error('Nenhum nicho selecionado')
     }
-    
     setIsGenerating(true)
     try {
-      // Encontrar o índice do nicho selecionado para passar como ID numérico
-      const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
-      console.log('Criando plano para niche_index:', selectedNicheIndex)
-      
-      // Validar que o nicho foi encontrado
-      if (selectedNicheIndex === -1) {
-        throw new Error('Nicho selecionado não encontrado')
-      }
-      
+      // Backend espera niche_id como nome do nicho (get_by_name)
+      const nicheName =
+        recommendations?.niches?.find((n) => n.id === selectedNiche)?.name ?? String(selectedNiche)
       const request: ContentPlanGenerationRequest = {
-        niche_id: selectedNiche!, // Passar source como string
-        subniche_id: selectedSubniche ? parseInt(selectedSubniche.toString()) : undefined, // Converter para número
+        niche_id: nicheName,
+        subniche_id: selectedSubniche ?? undefined,
         period_days: 7,
-        goal: goal as any,
-        time_available_hours: timeAvailable === 'low' ? 10 : timeAvailable === 'medium' ? 20 : 30,
-        format: 'mixed', // Corrigir: usar 'mixed' que está no padrão ^(shorts|long|mixed)$
-        effort: '15min' // Correto: está no padrão
+        goal: goal as 'income' | 'growth' | 'engagement',
+        time_available_hours: timeAvailableHours,
+        format: 'mixed',
+        effort: '15min'
       }
-      console.log('Request para createContentPlan:', request)
       const res = await generateContentPlan(request)
       setContentPlan(res)
       setCurrentStep(7)
@@ -323,46 +298,27 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
     }
   }
 
+  const timeAvailableHours = timeAvailable === 'low' ? 5 : timeAvailable === 'medium' ? 15 : 30
+
   const generateRecommendations = async () => {
     setIsGenerating(true)
+    setSubnichesForSelectedNiche([])
+    setSelectedNiche(null)
+    setSelectedSubniche(null)
     try {
-      // Usar dados raspados já carregados em vez de API
-      if (scrapedNiches.length === 0) {
-        throw new Error('Nenhum nicho disponível')
+      const request: RecommendationRequest = {
+        goal,
+        time_available: timeAvailable as 'low' | 'medium' | 'high',
+        country: country || undefined,
+        language: language || undefined,
+        experience_level: (experienceLevel || 'beginner') as 'beginner' | 'intermediate' | 'advanced'
       }
-      
-      // Simular resposta da API com dados raspados
-      const response = {
-        niches: scrapedNiches.map((n, index) => {
-          const nicheId = n.source // Usar source como ID
-          console.log(`Mapeando nicho: ${n.source} -> ID: ${nicheId}`)
-          return {
-            id: nicheId, // ID único baseado no source
-            name: n.source,
-            category: n.source,
-            description: `Nicho: ${n.source}`,
-            created_at: new Date().toISOString(),
-            score: Math.random() * 100, // Score mock
-            competition_score: Math.random() * 100,
-            growth_score: Math.random() * 100,
-            monetization_score: Math.random() * 100,
-            outlier_rate: Math.random() * 100,
-            avg_vph: Math.random() * 1000,
-            score_calculated_at: new Date().toISOString(),
-            source: n.source, // Adicionar campo source
-            video_count: n.video_count // Adicionar campo video_count
-          }
-        }),
-        subniches: [],
-        total_results: scrapedNiches.length,
-        filters_applied: { goal, country, time_available: timeAvailable, experience_level: experienceLevel }
-      }
-      
+      const response = await getRecommendations(request)
       setRecommendations(response)
       setCurrentStep(4)
-      
+      const count = (response.niches?.length ?? 0) + (response.subniches?.length ?? 0)
       toast.success('Recomendações geradas!', {
-        description: `Encontramos ${response.niches.length} nichos perfeitos para você.`,
+        description: count > 0 ? `Encontramos ${response.niches?.length ?? 0} nichos para você.` : 'Recomendações carregadas.',
       })
     } catch (error) {
       toast.error('Erro ao gerar recomendações', {
@@ -480,83 +436,111 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               <>
                 <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
                   <h3 className="font-semibold text-lg mb-2">
-                    {recommendations.total_results} nichos encontrados para você!
+                    {recommendations.total_results > 0
+                      ? `${recommendations.total_results} nichos encontrados para você!`
+                      : 'Recomendações'}
                   </h3>
                   <p className="text-muted-foreground">
-                    Baseado nos seus filtros: {Object.values(recommendations.filters_applied).filter(Boolean).join(', ')}
+                    Baseado nos seus filtros: {Object.values(recommendations.filters_applied || {}).filter(Boolean).join(', ') || 'objetivo, tempo e localização'}
                   </p>
                 </div>
 
                 <div className="grid gap-4">
                   <h4 className="font-medium">Escolha um Nicho</h4>
-                  {recommendations.niches.map((niche) => (
-                    <Card 
-                      key={niche.id} 
-                      className={`p-4 cursor-pointer transition-all ${
-                        selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                      }`}
-                      onClick={() => {
-                      console.log(`Clicou no nicho: ${niche.name}, ID: ${niche.id}`)
-                      setSelectedNiche(niche.id)
-                    }}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <h5 className="font-medium">{niche.name}</h5>
-                          {niche.score && (
-                            <div className="flex items-center gap-2 mt-2">
-                              <Badge variant="secondary">
-                                Score: {niche.score.toFixed(1)}
-                              </Badge>
-                              <Badge variant="outline">
-                                Crescimento: {niche.growth_score?.toFixed(1) || 'N/A'}
-                              </Badge>
-                            </div>
-                          )}
+                  {!recommendations.niches?.length ? (
+                    <p className="text-sm text-muted-foreground">
+                      Nenhum nicho com score disponível no momento. Execute o worker de recomendações ou confira os filtros.
+                    </p>
+                  ) : (
+                    recommendations.niches.map((niche) => (
+                      <Card
+                        key={niche.id}
+                        className={`p-4 cursor-pointer transition-all ${selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'}`}
+                        onClick={() => setSelectedNiche(niche.id)}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <h5 className="font-medium">{niche.name}</h5>
+                            {(niche.score != null || niche.growth_score != null) && (
+                              <div className="flex flex-wrap items-center gap-2 mt-2">
+                                {niche.score != null && (
+                                  <Badge variant="secondary">Score: {niche.score.toFixed(1)}</Badge>
+                                )}
+                                {niche.growth_score != null && (
+                                  <Badge variant="outline">Crescimento: {niche.growth_score.toFixed(1)}</Badge>
+                                )}
+                                {niche.competition_score != null && (
+                                  <Badge variant="outline">Competição: {niche.competition_score.toFixed(1)}</Badge>
+                                )}
+                                {niche.monetization_score != null && (
+                                  <Badge variant="outline">Monetização: {niche.monetization_score.toFixed(1)}</Badge>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          {selectedNiche === niche.id && <Check className="h-5 w-5 text-brand" />}
                         </div>
-                        {selectedNiche === niche.id && (
-                          <Check className="h-5 w-5 text-brand" />
-                        )}
-                      </div>
-                    </Card>
-                  ))}
+                      </Card>
+                    ))
+                  )}
                 </div>
               </>
             )}
           </div>
         )
 
-      case 5:
-        const subnichesToShow = scrapedSubniches.length > 0 ? scrapedSubniches.slice(0, 5) : []
+      case 5: {
+        const fromApi = typeof selectedNiche === 'number' && subnichesForSelectedNiche.length > 0
+        const apiSubniches = subnichesForSelectedNiche
+        const scrapedOnly = !fromApi ? scrapedSubniches.slice(0, 5) : []
+        const empty = fromApi ? apiSubniches.length === 0 : scrapedOnly.length === 0
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
-            {subnichesToShow.map((subniche) => (
-              <Card 
-                key={subniche.id} 
-                className={`p-4 cursor-pointer transition-all ${
-                  selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                }`}
-                onClick={() => subniche.id && setSelectedSubniche(subniche.id)}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <h5 className="font-medium">{subniche.name}</h5>
-                    <p className="text-sm text-muted-foreground">{subniche.parent_niche}</p>
-                    {subniche.video_count && (
-                      <Badge variant="outline" className="mt-1">
-                        {subniche.video_count} vídeos
-                      </Badge>
-                    )}
+            {empty ? (
+              <p className="text-sm text-muted-foreground">Nenhum subnicho disponível para este nicho.</p>
+            ) : fromApi ? (
+              apiSubniches.map((sub) => (
+                <Card
+                  key={sub.id}
+                  className={`p-4 cursor-pointer transition-all ${selectedSubniche === sub.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'}`}
+                  onClick={() => setSelectedSubniche(sub.id)}
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <h5 className="font-medium">{sub.name}</h5>
+                      {(sub.score != null || sub.growth_score != null) && (
+                        <div className="flex items-center gap-2 mt-2">
+                          {sub.score != null && <Badge variant="secondary">Score: {sub.score.toFixed(1)}</Badge>}
+                          {sub.growth_score != null && <Badge variant="outline">Crescimento: {sub.growth_score.toFixed(1)}</Badge>}
+                        </div>
+                      )}
+                    </div>
+                    {selectedSubniche === sub.id && <Check className="h-5 w-5 text-brand" />}
                   </div>
-                  {selectedSubniche === subniche.id && (
-                    <Check className="h-5 w-5 text-brand" />
-                  )}
-                </div>
-              </Card>
-            ))}
+                </Card>
+              ))
+            ) : (
+              scrapedOnly.map((s) => (
+                <Card
+                  key={s.id ?? s.source}
+                  className={`p-4 cursor-pointer transition-all ${selectedSubniche === s.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'}`}
+                  onClick={() => s.id != null && setSelectedSubniche(s.id)}
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <h5 className="font-medium">{s.name}</h5>
+                      <p className="text-sm text-muted-foreground">{s.parent_niche}</p>
+                      {s.video_count != null && <Badge variant="outline" className="mt-1">{s.video_count} vídeos</Badge>}
+                    </div>
+                    {selectedSubniche === s.id && <Check className="h-5 w-5 text-brand" />}
+                  </div>
+                </Card>
+              ))
+            )}
           </div>
         )
+      }
 
       case 6:
         const formatList = formats.length > 0

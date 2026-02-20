@@ -11,9 +11,10 @@ const mockRouterPush = jest.fn()
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }) }))
 jest.mock('@/lib/utils/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
-const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>
+const mockGetRecommendations = starterApi.getRecommendations as jest.MockedFunction<typeof starterApi.getRecommendations>
 const mockGetScrapedNiches = starterApi.getScrapedNiches as jest.MockedFunction<typeof starterApi.getScrapedNiches>
 const mockGetScrapedSubniches = starterApi.getScrapedSubniches as jest.MockedFunction<typeof starterApi.getScrapedSubniches>
+const mockGetSubnichesByNicheId = starterApi.getSubnichesByNicheId as jest.MockedFunction<typeof starterApi.getSubnichesByNicheId>
 const mockGetVideoFormatsBySubnicheId = starterApi.getVideoFormatsBySubnicheId as jest.MockedFunction<typeof starterApi.getVideoFormatsBySubnicheId>
 const mockGenerateContentPlan = starterApi.generateContentPlan as jest.MockedFunction<typeof starterApi.generateContentPlan>
 
@@ -21,9 +22,15 @@ describe('StarterWizard', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockRouterPush.mockClear()
-    mockGetNiches.mockResolvedValue([])
+    mockGetRecommendations.mockResolvedValue({
+      niches: [],
+      subniches: [],
+      total_results: 0,
+      filters_applied: {},
+    })
     mockGetScrapedNiches.mockResolvedValue([])
-    mockGetScrapedSubniches.mockResolvedValue([])
+    mockGetScrapedSubniches.mockResolvedValue({ subniches: [], total: 0 })
+    mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
     mockGetVideoFormatsBySubnicheId.mockResolvedValue({ formats: [], total: 0 })
     mockGenerateContentPlan.mockResolvedValue({
       plan: { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 7, plan_json: JSON.stringify({ niche: 'Gaming', daily_tasks: ['Task 1'] }), created_at: '' },
@@ -141,26 +148,16 @@ describe('StarterWizard', () => {
     })
   })
 
-  it('advances to step 4 when step 3 is pre-filled via testInitialState', async () => {
-    const testInitialState = {
-      step: 3,
-      goal: 'income' as const,
-      timeAvailable: 'low',
-      country: 'BR',
-      language: 'pt-BR',
-      scrapedNiches: [{ source: 'Gaming', video_count: 100 }],
-    }
-    render(<StarterWizard testInitialState={testInitialState} />)
-    await waitFor(() => expect(screen.getByText('Localização')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: /Ver Recomendações/i }))
-    await waitFor(() => {
-      expect(screen.getByText(/nichos encontrados/i)).toBeInTheDocument()
+  it('advances to step 4 when step 3 is pre-filled and getRecommendations returns niches', async () => {
+    mockGetRecommendations.mockResolvedValueOnce({
+      niches: [
+        { id: 1, name: 'Gaming', category: 'Gaming', created_at: new Date().toISOString(), score: 72.5, growth_score: 68 },
+        { id: 2, name: 'Tech', category: 'Tech', created_at: new Date().toISOString(), score: 65, growth_score: 70 },
+      ],
+      subniches: [],
+      total_results: 2,
+      filters_applied: { goal: 'income', country: 'BR' },
     })
-    expect(screen.getByText('Gaming')).toBeInTheDocument()
-  })
-
-  it('shows error when generating recommendations with no niches (testInitialState)', async () => {
-    const toast = require('@/lib/utils/toast').toast
     const testInitialState = {
       step: 3,
       goal: 'income' as const,
@@ -173,7 +170,39 @@ describe('StarterWizard', () => {
     await waitFor(() => expect(screen.getByText('Localização')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Ver Recomendações/i }))
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('Erro ao gerar recomendações', expect.any(Object))
+      expect(mockGetRecommendations).toHaveBeenCalled()
+    })
+    await waitFor(() => {
+      expect(screen.getByText(/nichos encontrados/i)).toBeInTheDocument()
+    })
+    expect(screen.getByText('Gaming')).toBeInTheDocument()
+    expect(screen.getByText('Tech')).toBeInTheDocument()
+    expect(screen.getByText(/72\.5/)).toBeInTheDocument()
+  })
+
+  it('shows empty state when getRecommendations returns no niches', async () => {
+    mockGetRecommendations.mockResolvedValueOnce({
+      niches: [],
+      subniches: [],
+      total_results: 0,
+      filters_applied: {},
+    })
+    const testInitialState = {
+      step: 3,
+      goal: 'income' as const,
+      timeAvailable: 'low',
+      country: 'BR',
+      language: 'pt-BR',
+      scrapedNiches: [],
+    }
+    render(<StarterWizard testInitialState={testInitialState} />)
+    await waitFor(() => expect(screen.getByText('Localização')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Ver Recomendações/i }))
+    await waitFor(() => {
+      expect(mockGetRecommendations).toHaveBeenCalled()
+    })
+    await waitFor(() => {
+      expect(screen.getByText(/Nenhum nicho com score disponível/i)).toBeInTheDocument()
     })
   })
 })

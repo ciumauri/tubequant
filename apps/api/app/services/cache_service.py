@@ -126,13 +126,15 @@ class CacheService:
 
 
 class StarterCacheService:
-    """Cache especializado para o Starter AI."""
-    
-    def __init__(self, cache_service: CacheService):
+    """Cache especializado para o Starter AI. Funciona sem Redis (cache_service=None)."""
+
+    def __init__(self, cache_service: Optional[CacheService] = None):
         self.cache = cache_service
-    
+
     def get_niches_ranking(self, country: str = "BR", limit: int = 20) -> Optional[List[Dict]]:
         """Obtém ranking de nichos do cache."""
+        if self.cache is None:
+            return None
         key = self.cache._generate_key(
             "niches_ranking",
             country=country,
@@ -142,6 +144,8 @@ class StarterCacheService:
     
     def set_niches_ranking(self, country: str, niches: List[Dict], ttl: int = 21600) -> bool:
         """Define ranking de nichos no cache (6 horas)."""
+        if self.cache is None:
+            return False
         key = self.cache._generate_key(
             "niches_ranking",
             country=country,
@@ -151,6 +155,8 @@ class StarterCacheService:
     
     def get_subniches_ranking(self, niche_id: int, country: str = "BR", limit: int = 20) -> Optional[List[Dict]]:
         """Obtém ranking de subnichos do cache."""
+        if self.cache is None:
+            return None
         key = self.cache._generate_key(
             "subniches_ranking",
             niche_id=niche_id,
@@ -161,6 +167,8 @@ class StarterCacheService:
     
     def set_subniches_ranking(self, niche_id: int, country: str, subniches: List[Dict], ttl: int = 21600) -> bool:
         """Define ranking de subnichos no cache (6 horas)."""
+        if self.cache is None:
+            return False
         key = self.cache._generate_key(
             "subniches_ranking",
             niche_id=niche_id,
@@ -171,6 +179,8 @@ class StarterCacheService:
     
     def get_recommendations(self, goal: str, country: str = "BR", time_hours: Optional[int] = None) -> Optional[Dict]:
         """Obtém recomendações do cache."""
+        if self.cache is None:
+            return None
         key = self.cache._generate_key(
             "recommendations",
             goal=goal,
@@ -181,6 +191,8 @@ class StarterCacheService:
     
     def set_recommendations(self, goal: str, country: str, time_hours: Optional[int], recommendations: Dict, ttl: int = 3600) -> bool:
         """Define recomendações no cache (1 hora)."""
+        if self.cache is None:
+            return False
         key = self.cache._generate_key(
             "recommendations",
             goal=goal,
@@ -191,6 +203,8 @@ class StarterCacheService:
     
     def get_video_formats(self, subniche_id: int) -> Optional[List[Dict]]:
         """Obtém formatos de vídeo do cache."""
+        if self.cache is None:
+            return None
         key = self.cache._generate_key(
             "video_formats",
             subniche_id=subniche_id
@@ -199,6 +213,8 @@ class StarterCacheService:
     
     def set_video_formats(self, subniche_id: int, formats: List[Dict], ttl: int = 7200) -> bool:
         """Define formatos de vídeo no cache (2 horas)."""
+        if self.cache is None:
+            return False
         key = self.cache._generate_key(
             "video_formats",
             subniche_id=subniche_id
@@ -207,6 +223,8 @@ class StarterCacheService:
     
     def invalidate_niche_cache(self, niche_id: Optional[int] = None) -> int:
         """Invalida cache relacionado a nichos."""
+        if self.cache is None:
+            return 0
         if niche_id:
             # Invalidar cache específico do niche
             pattern = f"niche_{niche_id}"
@@ -218,10 +236,14 @@ class StarterCacheService:
     
     def invalidate_recommendations_cache(self) -> int:
         """Invalida todo cache de recomendações."""
+        if self.cache is None:
+            return 0
         return self.cache.clear_pattern("recommendations")
     
     def get_cache_stats(self) -> Dict[str, Any]:
         """Retorna estatísticas do cache."""
+        if self.cache is None:
+            return {"type": "none", "message": "Cache desabilitado (Redis não disponível)"}
         try:
             if self.cache.redis_client:
                 info = self.cache.redis_client.info()
