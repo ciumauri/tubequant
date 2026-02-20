@@ -4,18 +4,22 @@ Worker recommender: calcula scores de oportunidade para nichos e subnichos.
 Executa a cada 12h para atualizar rankings com base em dados recentes.
 
 Fórmula OpportunityScore:
-  (GrowthScore * 0.35) + (OutlierRateScore * 0.25) + 
+  (GrowthScore * 0.35) + (OutlierRateScore * 0.25) +
   (MonetizationScore * 0.25) + (LowCompetitionScore * 0.15)
 
 Uso (na raiz do repositório):
   PYTHONPATH=apps/api python workers/recommender/run.py
 Requer DATABASE_URL no ambiente (ou .env).
+
+Idempotência: lock de arquivo evita execuções concorrentes (RECOMMENDER_LOCK_PATH opcional).
 """
 import os
 import sys
 import logging
+import errno
+from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional, Generator
 
 # Permite importar app quando rodando da raiz do repo
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -35,17 +39,62 @@ from app.repositories.cpm_repository import CPMRepository
 from app.starter.domain.services.scoring_service import ScoringEngine
 from app.starter.domain.opportunity_score import default_calculator
 
-# Configuração de logging
+# Configuração de logging (logs estruturados: worker=recommender key=value)
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+WORKER_NAME = "recommender"
+
+def log_structured(level: str, event: str, **kwargs: Any) -> None:
+    """Log com campos fixos para parsing (worker, event, ...)."""
+    parts = [f"worker={WORKER_NAME}", f"event={event}"]
+    for k, v in kwargs.items():
+        if v is not None:
+            parts.append(f"{k}={v}")
+    msg = " ".join(parts)
+    getattr(logger, level)(msg)
 
 # Parâmetros de configuração
 MIN_VIDEOS_FOR_ANALYSIS = 10
 MIN_CHANNELS_FOR_ANALYSIS = 3
 DAYS_FOR_ANALYSIS = 30
+LOCK_PATH = os.environ.get("RECOMMENDER_LOCK_PATH", "/tmp/tubequant_recommender.lock")
+
+
+@contextmanager
+def run_lock(lock_path: str) -> Generator[bool, None, None]:
+    """
+    Lock de arquivo para evitar execuções duplicadas.
+    Se não for possível obter o lock (outra instância rodando), yield False; senão yield True.
+    """
+    try:
+        import fcntl
+    except ImportError:
+        # Windows ou ambiente sem fcntl: não aplica lock
+        yield True
+        return
+    fd = None
+    try:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield True
+    except BlockingIOError:
+        yield False
+    except OSError as e:
+        if e.errno == errno.EAGAIN:
+            yield False
+        else:
+            raise
+    finally:
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+            except Exception:
+                pass
 
 
 class RecommenderWorker:
@@ -188,11 +237,9 @@ class RecommenderWorker:
 
                 self.niche_score_repo.create(niche_score)
                 updated_count += 1
-
-                logger.info(f"Niche '{niche.name}' (ID: {niche.id}) - Score: {os.total:.1f}")
-                
+                logger.debug("worker=%s niche_id=%s niche_name=%s score=%s", WORKER_NAME, niche.id, niche.name, round(os.total, 1))
             except Exception as e:
-                logger.error(f"Error processing niche {niche.id}: {e}")
+                log_structured("error", "niche_failed", niche_id=niche.id, error=str(e))
         
         return updated_count
     
@@ -267,12 +314,9 @@ class RecommenderWorker:
                 
                 self.subniche_score_repo.create(subniche_score)
                 updated_count += 1
-                
-                logger.info(f"Subniche '{subniche.name}' (ID: {subniche.id}) - Score: {final_score:.1f}")
-                
+                logger.debug("worker=%s subniche_id=%s subniche_name=%s score=%s", WORKER_NAME, subniche.id, subniche.name, round(final_score, 1))
             except Exception as e:
-                logger.error(f"Error processing subniche {subniche.id}: {e}")
-                continue
+                log_structured("error", "subniche_failed", subniche_id=subniche.id, error=str(e))
         
         return updated_count
     
@@ -289,43 +333,43 @@ class RecommenderWorker:
         except Exception as e:
             logger.error(f"Error cleaning up old scores: {e}")
     
-    def run(self):
-        """Executa o processo completo de recomendação."""
-        logger.info("Starting recommender worker...")
+    def run(self) -> None:
+        """Executa o processo completo de recomendação (com lock e logs estruturados)."""
         start_time = datetime.now(timezone.utc)
-        
+        log_structured("info", "start")
+
         try:
-            # Calcular scores de nichos
-            logger.info("Calculating niche scores...")
             niche_updates = self.calculate_and_save_niche_scores()
-            
-            # Calcular scores de subnichos
-            logger.info("Calculating subniche scores...")
+            log_structured("info", "niches_done", niches_updated=niche_updates)
+
             subniche_updates = self.calculate_and_save_subniche_scores()
-            
-            # Limpar scores antigos (opcional)
-            # self.cleanup_old_scores()
-            
-            duration = (datetime.now(timezone.utc) - start_time).total_seconds()
-            
-            logger.info(f"Recommender worker completed successfully!")
-            logger.info(f"- Niches updated: {niche_updates}")
-            logger.info(f"- Subniches updated: {subniche_updates}")
-            logger.info(f"- Duration: {duration:.2f} seconds")
-            
+            log_structured("info", "subniches_done", subniches_updated=subniche_updates)
+
+            duration_sec = round((datetime.now(timezone.utc) - start_time).total_seconds(), 2)
+            log_structured(
+                "info", "complete",
+                niches_updated=niche_updates,
+                subniches_updated=subniche_updates,
+                duration_sec=duration_sec,
+            )
         except Exception as e:
-            logger.error(f"Error in recommender worker: {e}")
+            duration_sec = round((datetime.now(timezone.utc) - start_time).total_seconds(), 2)
+            log_structured("error", "failed", error=str(e), duration_sec=duration_sec)
             raise
 
 
-def main():
-    """Função principal do worker."""
-    db = SessionLocal()
-    try:
-        worker = RecommenderWorker(db)
-        worker.run()
-    finally:
-        db.close()
+def main() -> None:
+    """Função principal do worker (com lock para evitar execuções duplicadas)."""
+    with run_lock(LOCK_PATH) as acquired:
+        if not acquired:
+            log_structured("warning", "skip", reason="another_instance_running")
+            return
+        db = SessionLocal()
+        try:
+            worker = RecommenderWorker(db)
+            worker.run()
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":
