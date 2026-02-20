@@ -1,0 +1,656 @@
+"""Serviço híbrido de LLMs com suporte a múltiplos provedores BYOK."""
+import json
+import logging
+import time
+from typing import Dict, List, Optional, Any, Union
+from enum import Enum
+import hashlib
+from cryptography.fernet import Fernet
+
+from sqlalchemy.orm import Session
+from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
+from app.models.user import User
+
+logger = logging.getLogger(__name__)
+
+
+class LLMProvider(Enum):
+    """Enum de provedores LLM suportados."""
+    OPENAI = "openai"
+    GEMINI = "gemini"
+    GROQ = "groq"
+    ANTHROPIC = "anthropic"
+
+
+class HybridLLMService:
+    """Serviço híbrido que gerencia múltiplos provedores LLM."""
+    
+    def __init__(self, db: Session, encryption_key: str):
+        self.db = db
+        
+        # Validate and initialize encryption key
+        if not encryption_key or encryption_key == "default-encryption-key-change-in-production":
+            raise ValueError("Fernet key must be 32 url-safe base64-encoded bytes. Please set ENCRYPTION_KEY in your environment variables.")
+        
+        try:
+            self.cipher_suite = Fernet(encryption_key.encode())
+        except Exception as e:
+            raise ValueError(f"Invalid Fernet key: {e}. Please generate a valid key with: python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'")
+        
+        self.providers_cache = {}
+        self._initialize_providers()
+    
+    def _initialize_providers(self):
+        """Inicializa configurações dos provedores."""
+        try:
+            # OpenAI (já existente no sistema)
+            self.providers_cache[LLMProvider.OPENAI.value] = {
+                "display_name": "OpenAI",
+                "models": [
+                    {"name": "gpt-4o", "free": False},
+                    {"name": "gpt-4o-mini", "free": False},
+                    {"name": "gpt-4-turbo", "free": False},
+                    {"name": "gpt-3.5-turbo", "free": False}
+                ],
+                "max_tokens": 128000,  # GPT-4o suporta até 128k tokens
+                "supports_streaming": True,
+                "supports_functions": True
+            }
+            
+            # Google Gemini
+            self.providers_cache[LLMProvider.GEMINI.value] = {
+                "display_name": "Google Gemini",
+                "models": [
+                    {"name": "gemini-2.0-flash-exp", "free": False},
+                    {"name": "gemini-1.5-pro", "free": False},
+                    {"name": "gemini-1.5-flash", "free": True},
+                    {"name": "gemini-1.0-pro", "free": False}
+                ],
+                "max_tokens": 2097152,  # Gemini 2.0 suporta até 2M tokens
+                "supports_streaming": True,
+                "supports_functions": False,
+                "base_url": "https://generativelanguage.googleapis.com"
+            }
+            
+            # Groq
+            self.providers_cache[LLMProvider.GROQ.value] = {
+                "display_name": "Groq",
+                "models": [
+                    {"name": "llama-3.3-70b-versatile", "free": False},     # Pago
+                    {"name": "llama-3.1-8b-instant", "free": False},        # Pago
+                    {"name": "groq/compound", "free": True},                # GRÁTIS
+                    {"name": "groq/compound-mini", "free": True},          # GRÁTIS
+                    {"name": "meta-llama/llama-4-scout-17b-16e-instruct", "free": False},  # Pago
+                    {"name": "meta-llama/llama-4-maverick-17b-128e-instruct", "free": False}, # Pago
+                    {"name": "qwen/qwen3-32b", "free": False},               # Pago
+                    {"name": "moonshotai/kimi-k2-instruct", "free": False},  # Pago
+                    {"name": "openai/gpt-oss-20b", "free": False},           # Pago
+                    {"name": "openai/gpt-oss-120b", "free": False},          # Pago
+                    {"name": "whisper-large-v3", "free": False},             # Pago
+                    {"name": "whisper-large-v3-turbo", "free": False}        # Pago
+                ],
+                "max_tokens": 131072,  # Groq suporta até 131k tokens
+                "supports_streaming": True,
+                "supports_functions": True,
+                "base_url": "https://api.groq.com/openai/v1"
+            }
+            
+            # Anthropic Claude
+            self.providers_cache[LLMProvider.ANTHROPIC.value] = {
+                "display_name": "Anthropic Claude",
+                "models": [
+                    {"name": "claude-3-5-sonnet-20241022", "free": False},
+                    {"name": "claude-3-5-haiku-20241022", "free": False},
+                    {"name": "claude-3-opus-20240229", "free": False},
+                    {"name": "claude-3-sonnet-20240229", "free": False},
+                    {"name": "claude-3-haiku-20240307", "free": False}
+                ],
+                "max_tokens": 200000,  # Claude 3.5 suporta até 200k tokens
+                "supports_streaming": True,
+                "supports_functions": True,
+                "base_url": "https://api.anthropic.com"
+            }
+            
+        except Exception as e:
+            logger.error(f"Error initializing providers: {e}")
+    
+    def get_available_providers(self) -> List[Dict[str, Any]]:
+        """Retorna lista de provedores disponíveis."""
+        return [
+            {
+                "name": provider,
+                "display_name": config["display_name"],
+                "models": config["models"],
+                "max_tokens": config["max_tokens"],
+                "supports_streaming": config["supports_streaming"],
+                "supports_functions": config["supports_functions"]
+            }
+            for provider, config in self.providers_cache.items()
+        ]
+    
+    def encrypt_api_key(self, api_key: str) -> str:
+        """Criptografa a chave de API."""
+        return self.cipher_suite.encrypt(api_key.encode()).decode()
+    
+    def decrypt_api_key(self, encrypted_key: str) -> str:
+        """Descriptografa a chave de API."""
+        return self.cipher_suite.decrypt(encrypted_key.encode()).decode()
+    
+    def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str, 
+                           custom_settings: Optional[Dict] = None) -> UserLLMConfig:
+        """Salva configuração de LLM do usuário."""
+        try:
+            # Verificar se já existe configuração para este provedor
+            existing_config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.provider_id == provider
+            ).first()
+            
+            encrypted_key = self.encrypt_api_key(api_key)
+            
+            if existing_config:
+                # Atualizar configuração existente
+                existing_config.api_key = encrypted_key
+                existing_config.model_name = model
+                existing_config.custom_settings = custom_settings
+                existing_config.is_active = True
+                config = existing_config
+            else:
+                # Criar nova configuração
+                config = UserLLMConfig(
+                    user_id=user_id,
+                    provider_id=provider,
+                    api_key=encrypted_key,
+                    model_name=model,
+                    custom_settings=custom_settings
+                )
+                self.db.add(config)
+            
+            self.db.commit()
+            return config
+            
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error saving user LLM config: {e}")
+            raise
+    
+    def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
+        """Retorna configurações LLM do usuário."""
+        try:
+            configs = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True
+            ).all()
+            
+            result = []
+            for config in configs:
+                provider_info = self.providers_cache.get(config.provider_id, {})
+                result.append({
+                    "id": str(config.id),
+                    "provider": config.provider_id,
+                    "display_name": provider_info.get("display_name", config.provider_id),
+                    "model": config.model_name,
+                    "available_models": [model["name"] for model in provider_info.get("models", [])],
+                    "custom_settings": config.custom_settings,
+                    "last_used_at": config.last_used_at,
+                    "created_at": config.created_at
+                })
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error getting user LLM configs: {e}")
+            return []
+    
+    def get_user_api_key(self, user_id: str, config_id: str) -> str:
+        """Retorna a API key descriptografada de uma configuração específica."""
+        try:
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.id == config_id,
+                UserLLMConfig.is_active == True
+            ).first()
+            
+            if not config:
+                raise ValueError("Config not found")
+            
+            return self.decrypt_api_key(config.api_key)
+            
+        except Exception as e:
+            logger.error(f"Error getting user API key: {e}")
+            raise
+    
+    def delete_user_llm_config(self, user_id: str, config_id: str) -> bool:
+        """Remove configuração LLM do usuário."""
+        try:
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.id == config_id,
+                UserLLMConfig.user_id == user_id
+            ).first()
+            
+            if config:
+                config.is_active = False
+                self.db.commit()
+                return True
+            
+            return False
+            
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error deleting user LLM config: {e}")
+            return False
+    
+    def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Retorna configuração LLM primária do usuário."""
+        try:
+            # Buscar configuração mais recentemente usada
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True
+            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).first()
+            
+            if not config:
+                # Fallback para primeira configuração ativa
+                config = self.db.query(UserLLMConfig).filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True
+                ).first()
+            
+            if not config:
+                return None
+            
+            provider_info = self.providers_cache.get(config.provider_id, {})
+            return {
+                "config_id": str(config.id),
+                "provider": config.provider_id,
+                "api_key": self.decrypt_api_key(config.api_key),
+                "model": config.model_name,
+                "base_url": provider_info.get("base_url"),
+                "custom_settings": config.custom_settings or {}
+            }
+            
+        except Exception as e:
+            logger.error(f"Error getting primary LLM config: {e}")
+            return None
+    
+    def generate_content(self, user_id: str, prompt: str, request_type: str = "general",
+                        provider: Optional[str] = None, model: Optional[str] = None,
+                        max_tokens: Optional[int] = None, temperature: float = 0.7) -> Dict[str, Any]:
+        """
+        Gera conteúdo usando LLM configurada do usuário.
+        
+        Args:
+            user_id: ID do usuário
+            prompt: Prompt para geração
+            request_type: Tipo de requisição (script_generation, title_generation, etc.)
+            provider: Provedor específico (opcional)
+            model: Modelo específico (opcional)
+            max_tokens: Tokens máximos (opcional)
+            temperature: Temperatura de geração
+            
+        Returns:
+            Dict com conteúdo gerado e metadados
+        """
+        start_time = time.time()
+        
+        try:
+            # Obter configuração LLM
+            if provider and model:
+                # Usar provedor/modelo específico
+                config = self._get_specific_config(user_id, provider, model)
+            else:
+                # Usar configuração primária
+                config = self.get_primary_llm_config(user_id)
+            
+            if not config:
+                raise ValueError("No LLM configuration found for user")
+            
+            # Gerar conteúdo baseado no provedor
+            if config["provider"] == LLMProvider.OPENAI.value:
+                result = self._generate_openai_content(config, prompt, max_tokens, temperature)
+            elif config["provider"] == LLMProvider.GEMINI.value:
+                result = self._generate_gemini_content(config, prompt, max_tokens, temperature)
+            elif config["provider"] == LLMProvider.GROQ.value:
+                result = self._generate_groq_content(config, prompt, max_tokens, temperature)
+            elif config["provider"] == LLMProvider.ANTHROPIC.value:
+                result = self._generate_anthropic_content(config, prompt, max_tokens, temperature)
+            else:
+                raise ValueError(f"Unsupported provider: {config['provider']}")
+            
+            # Calcular métricas
+            response_time = int((time.time() - start_time) * 1000)
+            
+            # Log de uso
+            self._log_usage(
+                user_id=user_id,
+                provider=config["provider"],
+                model=config["model"],
+                request_type=request_type,
+                response_time=response_time,
+                success=True,
+                metadata=result.get("metadata", {})
+            )
+            
+            # Atualizar last_used_at
+            self._update_last_used(config["config_id"])
+            
+            return {
+                "content": result["content"],
+                "provider": config["provider"],
+                "model": config["model"],
+                "tokens_used": result.get("tokens_used", 0),
+                "response_time_ms": response_time,
+                "cost_usd": result.get("cost_usd", "0.00")
+            }
+            
+        except Exception as e:
+            response_time = int((time.time() - start_time) * 1000)
+            
+            # Log de erro
+            self._log_usage(
+                user_id=user_id,
+                provider=provider or "unknown",
+                model=model or "unknown",
+                request_type=request_type,
+                response_time=response_time,
+                success=False,
+                error_message=str(e)
+            )
+            
+            logger.error(f"Error generating content: {e}")
+            raise
+    
+    def _generate_openai_content(self, config: Dict, prompt: str, max_tokens: Optional[int], 
+                               temperature: float) -> Dict[str, Any]:
+        """Gera conteúdo usando OpenAI."""
+        try:
+            from openai import OpenAI
+            
+            client = OpenAI(api_key=config["api_key"])
+            
+            response = client.chat.completions.create(
+                model=config["model"],
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=max_tokens or 1000,
+                temperature=temperature
+            )
+            
+            content = response.choices[0].message.content
+            tokens_used = response.usage.total_tokens if response.usage else 0
+            
+            return {
+                "content": content,
+                "tokens_used": tokens_used,
+                "cost_usd": self._calculate_openai_cost(config["model"], tokens_used),
+                "metadata": {
+                    "finish_reason": response.choices[0].finish_reason
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"OpenAI generation error: {e}")
+            raise
+    
+    def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
+                               temperature: float) -> Dict[str, Any]:
+        """Gera conteúdo usando Google Gemini."""
+        try:
+            import google.generativeai as genai
+            
+            genai.configure(api_key=config["api_key"])
+            model = genai.GenerativeModel(config["model"])
+            
+            response = model.generate_content(
+                prompt,
+                generation_config={
+                    "max_output_tokens": max_tokens or 1000,
+                    "temperature": temperature
+                }
+            )
+            
+            content = response.text
+            tokens_used = len(content.split()) * 1.3  # Estimativa aproximada
+            
+            return {
+                "content": content,
+                "tokens_used": int(tokens_used),
+                "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
+                "metadata": {
+                    "finish_reason": response.candidates[0].finish_reason if response.candidates else "unknown"
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Gemini generation error: {e}")
+            raise
+    
+    def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
+                             temperature: float) -> Dict[str, Any]:
+        """Gera conteúdo usando Groq."""
+        try:
+            from openai import OpenAI
+            
+            # Groq usa API compatível com OpenAI
+            client = OpenAI(
+                api_key=config["api_key"],
+                base_url=config["base_url"]
+            )
+            
+            response = client.chat.completions.create(
+                model=config["model"],
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=max_tokens or 1000,
+                temperature=temperature
+            )
+            
+            content = response.choices[0].message.content
+            tokens_used = response.usage.total_tokens if response.usage else 0
+            
+            return {
+                "content": content,
+                "tokens_used": tokens_used,
+                "cost_usd": self._calculate_groq_cost(config["model"], tokens_used),
+                "metadata": {
+                    "finish_reason": response.choices[0].finish_reason
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Groq generation error: {e}")
+            raise
+    
+    def _generate_anthropic_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
+                                  temperature: float) -> Dict[str, Any]:
+        """Gera conteúdo usando Anthropic Claude."""
+        try:
+            import anthropic
+            
+            client = anthropic.Anthropic(api_key=config["api_key"])
+            
+            response = client.messages.create(
+                model=config["model"],
+                max_tokens=max_tokens or 1000,
+                temperature=temperature,
+                messages=[{"role": "user", "content": prompt}]
+            )
+            
+            content = response.content[0].text
+            tokens_used = response.usage.input_tokens + response.usage.output_tokens
+            
+            return {
+                "content": content,
+                "tokens_used": tokens_used,
+                "cost_usd": self._calculate_anthropic_cost(config["model"], tokens_used),
+                "metadata": {
+                    "stop_reason": response.stop_reason
+                }
+            }
+            
+        except Exception as e:
+            logger.error(f"Anthropic generation error: {e}")
+            raise
+    
+    def _calculate_openai_cost(self, model: str, tokens: int) -> str:
+        """Calcula custo OpenAI baseado no modelo e tokens."""
+        # Preços aproximados por 1K tokens (input+output médio)
+        pricing = {
+            "gpt-4": 0.09,
+            "gpt-4-turbo": 0.03,
+            "gpt-3.5-turbo": 0.002
+        }
+        
+        price_per_1k = pricing.get(model, 0.01)
+        cost = (tokens / 1000) * price_per_1k
+        return f"{cost:.6f}"
+    
+    def _calculate_gemini_cost(self, model: str, tokens: int) -> str:
+        """Calcula custo Gemini baseado no modelo e tokens."""
+        # Preços aproximados por 1K tokens
+        pricing = {
+            "gemini-1.5-pro": 0.0035,
+            "gemini-1.0-pro": 0.0005,
+            "gemini-pro-vision": 0.0025
+        }
+        
+        price_per_1k = pricing.get(model, 0.001)
+        cost = (tokens / 1000) * price_per_1k
+        return f"{cost:.6f}"
+    
+    def _calculate_groq_cost(self, model: str, tokens: int) -> str:
+        """Calcula custo Groq baseado no modelo e tokens."""
+        # Groq geralmente mais barato
+        pricing = {
+            "llama-3.1-70b-versatile": 0.0006,
+            "llama-3.1-8b-instant": 0.00005,
+            "mixtral-8x7b-32768": 0.0003
+        }
+        
+        price_per_1k = pricing.get(model, 0.0001)
+        cost = (tokens / 1000) * price_per_1k
+        return f"{cost:.6f}"
+    
+    def _calculate_anthropic_cost(self, model: str, tokens: int) -> str:
+        """Calcula custo Anthropic baseado no modelo e tokens."""
+        # Preços aproximados por 1K tokens
+        pricing = {
+            "claude-3-opus-20240229": 0.075,
+            "claude-3-sonnet-20240229": 0.015,
+            "claude-3-haiku-20240307": 0.00025
+        }
+        
+        price_per_1k = pricing.get(model, 0.01)
+        cost = (tokens / 1000) * price_per_1k
+        return f"{cost:.6f}"
+    
+    def _get_specific_config(self, user_id: str, provider: str, model: str) -> Optional[Dict]:
+        """Obtém configuração específica de provedor/modelo."""
+        try:
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.provider_id == provider,
+                UserLLMConfig.model_name == model,
+                UserLLMConfig.is_active == True
+            ).first()
+            
+            if not config:
+                return None
+            
+            provider_info = self.providers_cache.get(config.provider_id, {})
+            return {
+                "config_id": str(config.id),
+                "provider": config.provider_id,
+                "api_key": self.decrypt_api_key(config.api_key),
+                "model": config.model_name,
+                "base_url": provider_info.get("base_url"),
+                "custom_settings": config.custom_settings or {}
+            }
+            
+        except Exception as e:
+            logger.error(f"Error getting specific config: {e}")
+            return None
+    
+    def _log_usage(self, user_id: str, provider: str, model: str, request_type: str,
+                  response_time: int, success: bool, error_message: Optional[str] = None,
+                  metadata: Optional[Dict] = None):
+        """Registra uso da LLM para analytics."""
+        try:
+            usage_log = LLMUsageLog(
+                user_id=user_id,
+                provider_name=provider,
+                model_name=model,
+                request_type=request_type,
+                response_time_ms=response_time,
+                success=success,
+                error_message=error_message,
+                metadata=metadata
+            )
+            
+            self.db.add(usage_log)
+            self.db.commit()
+            
+        except Exception as e:
+            logger.error(f"Error logging usage: {e}")
+    
+    def _update_last_used(self, config_id: str):
+        """Atualiza timestamp de último uso."""
+        try:
+            from datetime import datetime, timezone
+            
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.id == config_id
+            ).first()
+            
+            if config:
+                config.last_used_at = datetime.now(timezone.utc)
+                self.db.commit()
+                
+        except Exception as e:
+            logger.error(f"Error updating last used: {e}")
+    
+    def get_usage_stats(self, user_id: str, days: int = 30) -> Dict[str, Any]:
+        """Retorna estatísticas de uso do usuário."""
+        try:
+            from datetime import datetime, timezone, timedelta
+            
+            start_date = datetime.now(timezone.utc) - timedelta(days=days)
+            
+            logs = self.db.query(LLMUsageLog).filter(
+                LLMUsageLog.user_id == user_id,
+                LLMUsageLog.created_at >= start_date
+            ).all()
+            
+            total_requests = len(logs)
+            successful_requests = len([log for log in logs if log.success])
+            total_tokens = sum([log.tokens_used for log in logs])
+            total_cost = sum([float(log.cost_usd or "0") for log in logs])
+            avg_response_time = sum([log.response_time_ms for log in logs]) / total_requests if total_requests > 0 else 0
+            
+            # Uso por provedor
+            provider_usage = {}
+            for log in logs:
+                provider = log.provider_name
+                if provider not in provider_usage:
+                    provider_usage[provider] = {
+                        "requests": 0,
+                        "tokens": 0,
+                        "cost": 0.0
+                    }
+                
+                provider_usage[provider]["requests"] += 1
+                provider_usage[provider]["tokens"] += log.tokens_used
+                provider_usage[provider]["cost"] += float(log.cost_usd or "0")
+            
+            return {
+                "period_days": days,
+                "total_requests": total_requests,
+                "successful_requests": successful_requests,
+                "success_rate": (successful_requests / total_requests * 100) if total_requests > 0 else 0,
+                "total_tokens": total_tokens,
+                "total_cost_usd": f"{total_cost:.6f}",
+                "avg_response_time_ms": int(avg_response_time),
+                "provider_breakdown": provider_usage
+            }
+            
+        except Exception as e:
+            logger.error(f"Error getting usage stats: {e}")
+            return {}

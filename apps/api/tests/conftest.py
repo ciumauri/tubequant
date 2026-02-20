@@ -21,10 +21,13 @@ from app.core.database import Base, get_db
 from app.main import app
 from fastapi.testclient import TestClient
 
-from app.models import User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory  # noqa: F401 - registra modelos no Base
-from app.models.cpm_config import CPMConfig, CountryInfo  # noqa: F401
-from app.models.scraper_settings import ScraperSettings  # noqa: F401
-from app.models.scraper_runs import ScraperRun  # noqa: F401
+from app.models import (  # noqa: F401 - registra modelos no Base
+    User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory,
+    YouTubeCache, Niche, Subniche, NicheScore, SubnicheScore, VideoFormat,
+    ContentPlan, UserProgress, ScraperSettings, ScraperRun, ScrapedYouTubeVideo,
+    YouTubeCategory, LLMProvider, UserLLMConfig, LLMUsageLog, HybridConfig,
+    CPMConfig, CountryInfo
+)
 
 
 @pytest.fixture
@@ -173,8 +176,8 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as c:
-        yield c
+    c = TestClient(app)
+    yield c
     app.dependency_overrides.clear()
 
 

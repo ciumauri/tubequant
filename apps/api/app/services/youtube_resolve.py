@@ -4,6 +4,7 @@ Cache opcional em Redis (24h) para reduzir chamadas à API.
 """
 import json
 import logging
+from typing import Optional
 
 import httpx
 from fastapi import HTTPException, status
@@ -46,10 +47,10 @@ def normalize_handle(handle: str) -> str:
     return s
 
 
-def resolve_handle_to_channel_id(handle: str) -> str:
+def resolve_handle_to_channel_id(handle: str, api_key: Optional[str] = None) -> str:
     """
     Resolve um handle do YouTube (ex: codigofontetv ou @codigofontetv) para o Channel ID (UC...).
-    Requer YOUTUBE_API_KEY configurado.
+    Requer API key válida.
     """
     handle = normalize_handle(handle)
     if not handle:
@@ -58,14 +59,17 @@ def resolve_handle_to_channel_id(handle: str) -> str:
             detail="Handle do canal não pode ser vazio",
         )
 
-    api_key = (settings.youtube_api_key or "").strip()
+    # Se não foi passada API key, usa a do settings (fallback)
     if not api_key:
+        api_key = (settings.youtube_api_key or "").strip()
+
+    if not api_key or len(api_key.strip()) < 10:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Resolução de handle não disponível (YOUTUBE_API_KEY não configurada)",
+            detail="API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.",
         )
 
-    params = {"part": "id", "forHandle": handle, "key": api_key}
+    params = {"part": "id", "forHandle": handle, "key": api_key.strip()}
     with httpx.Client(timeout=15.0) as client:
         resp = client.get(CHANNELS_URL, params=params)
 
@@ -108,7 +112,7 @@ def resolve_handle_to_channel_id(handle: str) -> str:
     return channel_id
 
 
-def fetch_channel_details(channel_id: str) -> dict:
+def get_channel_details(channel_id: str, api_key: Optional[str] = None) -> dict:
     """
     Busca título, thumbnail, custom_url, sub_count, view_count, video_count na YouTube Data API v3.
     Usa cache Redis (24h) se REDIS_URL estiver configurado.
@@ -116,6 +120,18 @@ def fetch_channel_details(channel_id: str) -> dict:
     if not is_channel_id(channel_id):
         raise ValueError("channel_id inválido")
 
+    # Se não foi passada API key, usa a do settings (fallback)
+    if not api_key:
+        api_key = (settings.youtube_api_key or "").strip()
+    
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.",
+        )
+    
+    # Tentar cache Redis primeiro
     client = _get_redis_client()
     if client:
         try:
@@ -124,13 +140,7 @@ def fetch_channel_details(channel_id: str) -> dict:
                 return json.loads(cached)
         except Exception as e:
             logger.debug("Cache Redis get falhou: %s", e)
-
-    api_key = (settings.youtube_api_key or "").strip()
-    if not api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="YOUTUBE_API_KEY não configurada",
-        )
+    
     params = {
         "part": "snippet,statistics",
         "id": channel_id,

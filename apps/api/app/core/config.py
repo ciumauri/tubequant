@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     enable_redis_cache: bool = False
     enable_trends_scraping: bool = True
 
+    # Encryption key for API keys (Fernet)
+    encryption_key: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

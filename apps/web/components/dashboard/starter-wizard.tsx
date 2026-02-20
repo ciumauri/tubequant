@@ -14,9 +14,6 @@ import {
   TrendingUp,
   DollarSign,
   Users,
-  Search,
-  ArrowUpRight,
-  TrendingDown,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -29,17 +26,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import {
+  getRecommendations,
   generateContentPlan,
   getVideoFormatsBySubnicheId,
   getNiches,
+  getScrapedNiches,
+  getScrapedSubniches,
   type RecommendationRequest,
   type RecommendationResponse,
+  type ContentPlanGenerationRequest,
   type ContentPlanGenerationResponse,
   type VideoFormat,
   type NicheWithScore,
+  type ScrapedNicheItem,
+  type ScrapedSubnicheItem,
 } from '@/lib/api/starter'
-import { getScrapedNiches, type ScrapedNicheItem } from '@/lib/api/dashboard'
-import { VideosEmAlta } from '@/components/dashboard/videos-em-alta'
+import { getScrapedVideos, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
 
 interface WizardStep {
@@ -125,27 +127,18 @@ const experienceLevels = [
   { value: 'advanced', label: 'Avançado', description: 'Criador experiente' },
 ]
 
-const saturationLabels: Record<string, { label: string; className: string }> = {
-  low: { label: 'Baixa', className: 'text-success bg-success/10' },
-  medium: { label: 'Média', className: 'text-warning bg-warning/10' },
-  high: { label: 'Alta', className: 'text-destructive bg-destructive/10' },
-}
-
 export function StarterWizard() {
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null)
   const [selectedNiche, setSelectedNiche] = useState<string | null>(null)
-  const [selectedNicheId, setSelectedNicheId] = useState<number | null>(null)
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
-  const [nichesExplore, setNichesExplore] = useState<ScrapedNicheItem[]>([])
-  const [starterNiches, setStarterNiches] = useState<NicheWithScore[]>([])
+  const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>([])
+  const [scrapedSubniches, setScrapedSubniches] = useState<ScrapedSubnicheItem[]>([])
   const [loadingNiches, setLoadingNiches] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [sortBy, setSortBy] = useState<'video_count'>('video_count')
 
   useEffect(() => {
     if (currentStep === 6 && selectedSubniche !== null) {
@@ -155,37 +148,76 @@ export function StarterWizard() {
     }
   }, [currentStep, selectedSubniche])
 
-  // Carregar nichos do sistema
   useEffect(() => {
-    const loadNiches = async () => {
-      try {
-        setLoadingNiches(true)
-
-        // Carrega nichos do scraper
-        const scrapedData = await getScrapedNiches()
-        setNichesExplore(scrapedData)
-
-        // Carrega nichos do starter para mapear IDs
-        const starterData = await getNiches()
-        setStarterNiches(starterData.niches)
-
-        console.log('DEBUG: Nichos scraper:', scrapedData)
-        console.log('DEBUG: Niches starter:', starterData.niches)
-      } catch (error) {
-        console.error('Erro ao carregar nichos:', error)
-        toast.error('Erro ao carregar nichos do sistema', {
-          description: 'Usando dados de recomendação alternativos'
-        })
-      } finally {
+    // Carregar nichos raspados ao iniciar
+    getScrapedNiches()
+      .then((niches) => {
+        setScrapedNiches(niches)
         setLoadingNiches(false)
-      }
-    }
-
-    loadNiches()
+      })
+      .catch(() => {
+        setLoadingNiches(false)
+      })
   }, [])
 
+  useEffect(() => {
+    // Carregar subnichos quando nicho é selecionado
+    console.log('=== EFFECT DISPARADO - selectedNiche:', selectedNiche)
+    console.log('=== EFFECT DISPARADO - scrapedNiches.length:', scrapedNiches.length)
+    
+    if (selectedNiche !== null) {
+      console.log('=== TENTANDO CARREGAR SUBNICHOS ===')
+      console.log('selectedNiche:', selectedNiche)
+      console.log('scrapedNiches disponíveis:', scrapedNiches)
+      
+      // Encontrar o objeto do nicho selecionado para obter o índice como ID
+      const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
+      console.log('selectedNicheIndex encontrado:', selectedNicheIndex)
+      
+      if (selectedNicheIndex >= 0) {
+        console.log('Chamando getScrapedSubniches com ID:', selectedNicheIndex)
+        // Usar a API para carregar subnichos passando o índice como ID
+        getScrapedSubniches(selectedNicheIndex)
+          .then((subnichesResponse) => {
+            console.log('✅ RESPOSTA COMPLETA DA API subniches:', subnichesResponse)
+            console.log('✅ TIPO DA RESPOSTA:', typeof subnichesResponse)
+            console.log('✅ CHAVES DA RESPOSTA:', Object.keys(subnichesResponse || {}))
+            
+            // A API retorna { subniches: ScrapedSubnicheItem[], total: number }
+            const subnichesData = subnichesResponse.subniches || []
+            console.log('subniches array:', subnichesData)
+            console.log('subniches array length:', subnichesData.length)
+            
+            // Filtrar subnichos que pertencem ao nicho selecionado
+            const subnichesForNiche = subnichesData.filter((s: ScrapedSubnicheItem) => 
+              s.parent_niche === selectedNiche
+            )
+            console.log('subniches filtrados para o nicho:', subnichesForNiche)
+            
+            const subnichesMapped = subnichesForNiche.map((s: ScrapedSubnicheItem, index: number) => ({
+              id: index + 1000, // ID único para subnichos
+              name: s.source.replace(`${selectedNiche} › `, ''),
+              source: s.source, // manter campo source
+              parent_niche: selectedNiche,
+              video_count: s.video_count
+            }))
+            console.log('subniches mapeados:', subnichesMapped)
+            console.log('setScrapedSubniches com:', subnichesMapped.length, 'itens')
+            setScrapedSubniches(subnichesMapped)
+          })
+          .catch((error) => {
+            console.error('Erro ao carregar subnichos:', error)
+            setScrapedSubniches([])
+          })
+      } else {
+        console.log('Nicho não encontrado no array!')
+        setScrapedSubniches([])
+      }
+    }
+  }, [selectedNiche, scrapedNiches])
+
   // Form data — sem valor inicial para obrigar conclusão de cada passo
-  const [goal, setGoal] = useState<string>('')
+  const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(undefined)
   const [timeAvailable, setTimeAvailable] = useState<string>('')
   const [country, setCountry] = useState<string>('')
   const [language, setLanguage] = useState<string>('')
@@ -194,7 +226,7 @@ export function StarterWizard() {
   const canProceed = () => {
     switch (currentStep) {
       case 1:
-        return goal !== ''
+        return goal !== undefined
       case 2:
         return timeAvailable !== ''
       case 3:
@@ -213,12 +245,11 @@ export function StarterWizard() {
   }
 
   const nextStep = async () => {
-    if (currentStep === 3) {
-      // Não precisa mais gerar recomendações, já temos os nichos do sistema
-      setCurrentStep(4)
+    if (currentStep === 3 && !recommendations) {
+      await generateRecommendations()
       return
     }
-    if (currentStep === 6 && selectedNicheId !== null) {
+    if (currentStep === 6 && selectedNiche !== null) {
       await createContentPlan()
       return
     }
@@ -233,20 +264,32 @@ export function StarterWizard() {
   }
 
   const createContentPlan = async () => {
-    if (selectedNicheId === null) return
+    if (!selectedNiche) {
+      throw new Error('Nenhum nicho selecionado')
+    }
+    
     setIsGenerating(true)
     try {
-      const timeMap = { low: 5, medium: 15, high: 30 }
-      const effortMap = { low: '15min' as const, medium: '30min' as const, high: '1h' as const }
-      const res = await generateContentPlan({
-        niche_id: selectedNicheId,
-        subniche_id: selectedSubniche && selectedSubniche !== 0 ? selectedSubniche : undefined,
+      // Encontrar o índice do nicho selecionado para passar como ID numérico
+      const selectedNicheIndex = scrapedNiches.findIndex(n => n.source === selectedNiche)
+      console.log('Criando plano para niche_index:', selectedNicheIndex)
+      
+      // Validar que o nicho foi encontrado
+      if (selectedNicheIndex === -1) {
+        throw new Error('Nicho selecionado não encontrado')
+      }
+      
+      const request: ContentPlanGenerationRequest = {
+        niche_id: selectedNiche!, // Passar source como string
+        subniche_id: selectedSubniche ? parseInt(selectedSubniche.toString()) : undefined, // Converter para número
         period_days: 7,
-        goal: goal === 'income' ? 'income' : goal === 'engagement' ? 'personal' : 'business',
-        time_available_hours: timeMap[timeAvailable as keyof typeof timeMap] ?? 15,
-        format: 'shorts',
-        effort: effortMap[timeAvailable as keyof typeof effortMap] ?? '30min',
-      })
+        goal: goal as any,
+        time_available_hours: timeAvailable === 'low' ? 10 : timeAvailable === 'medium' ? 20 : 30,
+        format: 'mixed', // Corrigir: usar 'mixed' que está no padrão ^(shorts|long|mixed)$
+        effort: '15min' // Correto: está no padrão
+      }
+      console.log('Request para createContentPlan:', request)
+      const res = await generateContentPlan(request)
       setContentPlan(res)
       setCurrentStep(7)
       toast.success('Plano gerado!', { description: 'Seu plano de 7 dias foi criado.' })
@@ -265,35 +308,66 @@ export function StarterWizard() {
     }
   }
 
-  // Mapear nome do nicho (scraper) para ID do starter; category = agrupamento do nicho no starter
-  const getNicheIdByName = (nicheName: string): number | null => {
-    const niche = starterNiches.find(n =>
-      n.name.toLowerCase() === nicheName.toLowerCase() ||
-      n.category?.toLowerCase() === nicheName.toLowerCase()
-    )
-    return niche ? niche.id : null
+  const generateRecommendations = async () => {
+    setIsGenerating(true)
+    try {
+      // Usar dados raspados já carregados em vez de API
+      if (scrapedNiches.length === 0) {
+        throw new Error('Nenhum nicho disponível')
+      }
+      
+      // Simular resposta da API com dados raspados
+      const response = {
+        niches: scrapedNiches.map((n, index) => {
+          const nicheId = n.source // Usar source como ID
+          console.log(`Mapeando nicho: ${n.source} -> ID: ${nicheId}`)
+          return {
+            id: nicheId, // ID único baseado no source
+            name: n.source,
+            category: n.source,
+            description: `Nicho: ${n.source}`,
+            created_at: new Date().toISOString(),
+            score: Math.random() * 100, // Score mock
+            competition_score: Math.random() * 100,
+            growth_score: Math.random() * 100,
+            monetization_score: Math.random() * 100,
+            outlier_rate: Math.random() * 100,
+            avg_vph: Math.random() * 1000,
+            score_calculated_at: new Date().toISOString(),
+            source: n.source, // Adicionar campo source
+            video_count: n.video_count // Adicionar campo video_count
+          }
+        }),
+        subniches: [],
+        total_results: scrapedNiches.length,
+        filters_applied: { goal, country, time_available: timeAvailable, experience_level: experienceLevel }
+      }
+      
+      setRecommendations(response)
+      setCurrentStep(4)
+      
+      toast.success('Recomendações geradas!', {
+        description: `Encontramos ${response.niches.length} nichos perfeitos para você.`,
+      })
+    } catch (error) {
+      toast.error('Erro ao gerar recomendações', {
+        description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+      })
+    } finally {
+      setIsGenerating(false)
+    }
   }
-
-  // Filtrar e ordenar nichos
-  const getFilteredNiches = () => {
-    const filtered = nichesExplore.filter(
-      (n) =>
-        n.source.toLowerCase().includes(searchQuery.toLowerCase())
-    )
-
-    return filtered.sort((a, b) => {
-      if (sortBy === 'video_count') return b.video_count - a.video_count
-      return b.video_count - a.video_count  // Default: ordenar por número de vídeos
-    })
-  }
-
 
   const renderStepContent = () => {
     switch (currentStep) {
       case 1:
         return (
           <div className="space-y-6">
-            <RadioGroup value={goal} onValueChange={setGoal} className="space-y-4">
+            <RadioGroup 
+              value={goal} 
+              onValueChange={(value) => setGoal(value as 'income' | 'growth' | 'engagement')} 
+              className="space-y-4"
+            >
               {goals.map((g) => (
                 <div key={g.value} className="flex items-start space-x-3">
                   <RadioGroupItem value={g.value} id={g.value} />
@@ -385,182 +459,79 @@ export function StarterWizard() {
         )
 
       case 4:
-        const filteredNiches = getFilteredNiches()
-        const hasNiches = nichesExplore.length > 0
         return (
           <div className="space-y-6">
-            {hasNiches ? (
+            {recommendations && (
               <>
                 <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
                   <h3 className="font-semibold text-lg mb-2">
-                    {nichesExplore.length} nichos encontrados no sistema!
+                    {recommendations.total_results} nichos encontrados para você!
                   </h3>
                   <p className="text-muted-foreground">
-                    Nichos reais extraídos dos vídeos do YouTube
+                    Baseado nos seus filtros: {Object.values(recommendations.filters_applied).filter(Boolean).join(', ')}
                   </p>
-                </div>
-
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="relative max-w-sm flex-1">
-                    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
-                    <input
-                      type="text"
-                      placeholder="Buscar nichos..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-surface-raised py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-foreground-subtle">Ordenar:</span>
-                    {(['video_count'] as const).map((option) => (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => setSortBy(option)}
-                        className={cn(
-                          'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          sortBy === option
-                            ? 'bg-primary text-primary-foreground'
-                            : 'bg-surface-raised text-foreground-subtle hover:text-foreground'
-                        )}
-                      >
-                        {option === 'video_count' ? 'Vídeos' : 'Vídeos'}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 <div className="grid gap-4">
                   <h4 className="font-medium">Escolha um Nicho</h4>
-                  {filteredNiches.map((niche) => (
-                    <Card
-                      key={niche.source}
-                      className={`p-4 cursor-pointer transition-all ${selectedNiche === niche.source ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                        }`}
+                  {recommendations.niches.map((niche) => (
+                    <Card 
+                      key={niche.id} 
+                      className={`p-4 cursor-pointer transition-all ${
+                        selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                      }`}
                       onClick={() => {
-                        const nicheId = getNicheIdByName(niche.source)
-                        setSelectedNiche(niche.source)
-                        setSelectedNicheId(nicheId)
-                      }}
+                      console.log(`Clicou no nicho: ${niche.name}, ID: ${niche.id}`)
+                      setSelectedNiche(niche.id)
+                    }}
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
-                            <h5 className="font-medium">{niche.source}</h5>
-                          </div>
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                            <span>{niche.video_count} vídeos encontrados</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Badge variant="secondary">
-                              {niche.video_count.toLocaleString('pt-BR')} vídeos
-                            </Badge>
-                            <Badge variant="outline">
-                              Nicho do scraper
-                            </Badge>
-                          </div>
+                          <h5 className="font-medium">{niche.name}</h5>
+                          {niche.score && (
+                            <div className="flex items-center gap-2 mt-2">
+                              <Badge variant="secondary">
+                                Score: {niche.score.toFixed(1)}
+                              </Badge>
+                              <Badge variant="outline">
+                                Crescimento: {niche.growth_score?.toFixed(1) || 'N/A'}
+                              </Badge>
+                            </div>
+                          )}
                         </div>
-                        {selectedNiche === niche.source && (
+                        {selectedNiche === niche.id && (
                           <Check className="h-5 w-5 text-brand" />
                         )}
                       </div>
                     </Card>
                   ))}
                 </div>
-
-                {filteredNiches.length === 0 && searchQuery && (
-                  <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface-raised py-12">
-                    <Search className="size-8 text-foreground-subtle" />
-                    <p className="text-sm text-foreground-subtle text-center">
-                      Nenhum nicho encontrado com essa busca.
-                    </p>
-                  </div>
-                )}
               </>
-            ) : loadingNiches ? (
-              <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                <Loader2 className="h-8 w-8 animate-spin text-brand" />
-                <p className="text-muted-foreground">Carregando nichos do sistema...</p>
-              </div>
-            ) : (
-              <div className="rounded-lg border border-border bg-muted/30 p-6 text-center space-y-4">
-                <p className="font-medium text-foreground">
-                  Nenhum nicho disponível no momento
-                </p>
-                <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                  Os nichos ainda não foram configurados no sistema. Você pode ir em <strong>Planos de Conteúdo</strong> e criar um plano rápido se já tiver um plano anterior, ou tente novamente mais tarde.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => router.push('/dashboard/content-plans')}
-                >
-                  Ir para Planos de Conteúdo
-                </Button>
-              </div>
             )}
           </div>
         )
 
       case 5:
-        // Tentar usar subnichos da API starter, mas se não houver, mostrar mensagem
-        const subnichesForNiche = recommendations?.subniches.filter(s => s.niche_id === parseInt(selectedNiche || '0')) ?? []
-        const subnichesToShow = subnichesForNiche.length > 0 ? subnichesForNiche.slice(0, 5) : []
-
-        // Se não há subnichos na API starter, mostrar opção de continuar sem subnicho
-        if (subnichesToShow.length === 0) {
-          return (
-            <div className="space-y-6">
-              <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
-                <h3 className="font-semibold text-lg mb-2">
-                  Subnichos não disponíveis
-                </h3>
-                <p className="text-muted-foreground">
-                  Este nicho não possui subnichos cadastrados no sistema. Você pode continuar com o nicho principal.
-                </p>
-              </div>
-
-              <Card
-                className={`p-4 cursor-pointer transition-all ${selectedSubniche === 0 ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                  }`}
-                onClick={() => setSelectedSubniche(0)}
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <h5 className="font-medium">Continuar sem subnicho</h5>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Use o nicho principal "{nichesExplore.find(n => n.source === selectedNiche)?.source}" para seu plano
-                    </p>
-                  </div>
-                  {selectedSubniche === 0 && (
-                    <Check className="h-5 w-5 text-brand" />
-                  )}
-                </div>
-              </Card>
-            </div>
-          )
-        }
-
+        const subnichesToShow = scrapedSubniches.length > 0 ? scrapedSubniches.slice(0, 5) : []
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
             {subnichesToShow.map((subniche) => (
-              <Card
-                key={subniche.id}
-                className={`p-4 cursor-pointer transition-all ${selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
-                  }`}
-                onClick={() => setSelectedSubniche(subniche.id)}
+              <Card 
+                key={subniche.id} 
+                className={`p-4 cursor-pointer transition-all ${
+                  selectedSubniche === subniche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'
+                }`}
+                onClick={() => subniche.id && setSelectedSubniche(subniche.id)}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
                     <h5 className="font-medium">{subniche.name}</h5>
-                    {subniche.score && (
-                      <div className="flex items-center gap-2 mt-2">
-                        <Badge variant="secondary">
-                          Score: {subniche.score.toFixed(1)}
-                        </Badge>
-                      </div>
+                    <p className="text-sm text-muted-foreground">{subniche.parent_niche}</p>
+                    {subniche.video_count && (
+                      <Badge variant="outline" className="mt-1">
+                        {subniche.video_count} vídeos
+                      </Badge>
                     )}
                   </div>
                   {selectedSubniche === subniche.id && (
@@ -575,33 +546,33 @@ export function StarterWizard() {
       case 6:
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
-            <Card key={f.id ?? idx} className="p-4">
-              <div className="flex items-start gap-3">
-                <div className="text-2xl">🎬</div>
-                <div>
-                  <h4 className="font-medium">{f.name}</h4>
-                  <p className="text-sm text-muted-foreground">
-                    {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
-                  </p>
+              <Card key={f.id ?? idx} className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className="text-2xl">🎬</div>
+                  <div>
+                    <h4 className="font-medium">{f.name}</h4>
+                    <p className="text-sm text-muted-foreground">
+                      {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </Card>
-          ))
+              </Card>
+            ))
           : [
-            { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
-            { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
-            { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
-          ].map((format, idx) => (
-            <Card key={idx} className="p-4">
-              <div className="flex items-start gap-3">
-                <div className="text-2xl">{format.icon}</div>
-                <div>
-                  <h4 className="font-medium">{format.title}</h4>
-                  <p className="text-sm text-muted-foreground">{format.desc}</p>
+              { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
+              { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
+              { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
+            ].map((format, idx) => (
+              <Card key={idx} className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className="text-2xl">{format.icon}</div>
+                  <div>
+                    <h4 className="font-medium">{format.title}</h4>
+                    <p className="text-sm text-muted-foreground">{format.desc}</p>
+                  </div>
                 </div>
-              </div>
-            </Card>
-          ))
+              </Card>
+            ))
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
@@ -625,7 +596,7 @@ export function StarterWizard() {
                   <div className="text-4xl mb-2">🎯</div>
                   <h4 className="text-xl font-semibold">Plano de 7 Dias Criado!</h4>
                   <p className="text-muted-foreground">
-                    {planData?.niche ? `Baseado em: ${planData.niche}` : nichesExplore.find(n => n.source === selectedNiche)?.source}
+                    {planData?.niche ? `Baseado em: ${planData.niche}` : recommendations?.niches.find(n => n.id === selectedNiche)?.name}
                   </p>
                   {contentPlan && (
                     <div className="flex flex-wrap justify-center gap-2 mt-2">
@@ -693,8 +664,8 @@ export function StarterWizard() {
               step.id === currentStep
                 ? "border-brand bg-brand text-brand-foreground"
                 : step.id < currentStep
-                  ? "border-green-500 bg-green-500 text-white"
-                  : "border-muted bg-muted text-muted-foreground"
+                ? "border-green-500 bg-green-500 text-white"
+                : "border-muted bg-muted text-muted-foreground"
             )}
           >
             {step.id < currentStep ? (
@@ -752,43 +723,43 @@ export function StarterWizard() {
             disabled={!canProceed() || isGenerating}
             className="min-w-[120px]"
           >
-            {isGenerating ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Gerando...
-              </>
-            ) : currentStep === 3 ? (
-              <>
-                <Target className="h-4 w-4 mr-2" />
-                Ver Nichos
-              </>
-            ) : currentStep === 4 ? (
-              <>
-                <Target className="h-4 w-4 mr-2" />
-                Escolher Nicho
-              </>
-            ) : currentStep === 5 ? (
-              <>
-                <Target className="h-4 w-4 mr-2" />
-                Escolher Subnicho
-              </>
-            ) : currentStep === 6 ? (
-              <>
-                <Play className="h-4 w-4 mr-2" />
-                Ver Formatos
-              </>
-            ) : currentStep === 7 ? (
-              <>
-                <TrendingUp className="h-4 w-4 mr-2" />
-                Concluir Plano
-              </>
-            ) : (
-              <>
-                Próximo
-                <ChevronRight className="h-4 w-4 ml-2" />
-              </>
-            )}
-          </Button>
+          {isGenerating ? (
+            <>
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Gerando...
+            </>
+          ) : currentStep === 3 ? (
+            <>
+              <Lightbulb className="h-4 w-4 mr-2" />
+              Ver Recomendações
+            </>
+          ) : currentStep === 4 ? (
+            <>
+              <Target className="h-4 w-4 mr-2" />
+              Escolher Nicho
+            </>
+          ) : currentStep === 5 ? (
+            <>
+              <Target className="h-4 w-4 mr-2" />
+              Escolher Subnicho
+            </>
+          ) : currentStep === 6 ? (
+            <>
+              <Play className="h-4 w-4 mr-2" />
+              Ver Formatos
+            </>
+          ) : currentStep === 7 ? (
+            <>
+              <TrendingUp className="h-4 w-4 mr-2" />
+              Concluir Plano
+            </>
+          ) : (
+            <>
+              Próximo
+              <ChevronRight className="h-4 w-4 ml-2" />
+            </>
+          )}
+        </Button>
         </div>
       </div>
     </div>

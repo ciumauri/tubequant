@@ -1,6 +1,10 @@
 """API endpoints para Starter AI - recomendações e planos de conteúdo."""
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import logging
+from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from typing import List, Optional
+from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -274,11 +278,7 @@ def generate_content_plan(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to generate content plan"
-        )
+    # Remove generic exception handler to see detailed errors
 
 
 @router.get("/content-plan/status", response_model=ContentPlanStatusResponse)
@@ -339,7 +339,10 @@ def get_content_plan(
             detail="Content plan not found"
         )
     
-    if str(plan.user_id) != str(current_user.id):
+    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
+    plan_user_id_str = str(plan.user_id) if plan.user_id else None
+    current_user_id_str = str(current_user.id) if current_user.id else None
+    if plan_user_id_str != current_user_id_str:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
@@ -378,7 +381,10 @@ def update_plan_progress(
             detail="Content plan not found"
         )
     
-    if str(plan.user_id) != str(current_user.id):
+    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
+    plan_user_id_str = str(plan.user_id) if plan.user_id else None
+    current_user_id_str = str(current_user.id) if current_user.id else None
+    if plan_user_id_str != current_user_id_str:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
@@ -404,6 +410,21 @@ def update_plan_progress(
                 updated_progress = progress
                 break
         
+        # Se updated_progress for None, criar um novo progresso
+        if updated_progress is None:
+            from app.models.niche import UserProgress
+            import uuid
+            # Converter plan_id para UUID se necessário
+            plan_id_uuid = uuid.UUID(plan_id) if isinstance(plan_id, str) else plan_id
+            updated_progress = UserProgress(
+                user_id=current_user.id,
+                plan_id=plan_id_uuid,
+                step=request.step,
+                status=request.status
+            )
+            service.db.add(updated_progress)
+            service.db.commit()
+        
         return ProgressUpdateResponse(
             progress=updated_progress,
             completion_rate=completion_rate,
@@ -411,9 +432,10 @@ def update_plan_progress(
         )
         
     except Exception as e:
+        logger.exception(f"Error updating plan progress: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to update progress"
+            detail=f"Failed to update progress: {str(e)}"
         )
 
 
@@ -436,7 +458,10 @@ def get_plan_progress(
             detail="Content plan not found"
         )
     
-    if str(plan.user_id) != str(current_user.id):
+    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
+    plan_user_id_str = str(plan.user_id) if plan.user_id else None
+    current_user_id_str = str(current_user.id) if current_user.id else None
+    if plan_user_id_str != current_user_id_str:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
@@ -493,10 +518,311 @@ def delete_content_plan(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Content plan not found"
         )
-    if str(plan.user_id) != str(current_user.id):
+    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
+    plan_user_id_str = str(plan.user_id) if plan.user_id else None
+    current_user_id_str = str(current_user.id) if current_user.id else None
+    if plan_user_id_str != current_user_id_str:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this content plan"
         )
     service.content_plan_repo.delete(plan)
     return None
+
+
+@router.post("/classify/batch")
+def batch_classify_videos(
+    video_ids: List[str] = Body(..., embed=True),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Classifica múltiplos vídeos em batch.
+    
+    Retorna um dicionário com video_id -> (niche_id, subniche_id).
+    """
+    if len(video_ids) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Maximum 100 videos per batch"
+        )
+    
+    service = StarterService(db)
+    results = service.batch_classify_videos(video_ids)
+    
+    return {
+        "results": results,
+        "total_videos": len(video_ids),
+        "classified_count": len([r for r in results.values() if r[0] is not None]),
+        "processed_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.post("/classify/{video_id}")
+def classify_video(
+    video_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Classifica um vídeo em niche e subnicho.
+    
+    Retorna os IDs do niche e subnicho classificados.
+    """
+    try:
+        service = StarterService(db)
+        niche_id, subniche_id = service.classify_video(video_id)
+        
+        return {
+            "video_id": video_id,
+            "niche_id": niche_id,
+            "subniche_id": subniche_id,
+            "classified_at": datetime.utcnow().isoformat()
+        }
+    except Exception as e:
+        logger.exception(f"Error classifying video {video_id}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao classificar vídeo: {str(e)}"
+        )
+    if len(video_ids) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Maximum 100 videos per batch"
+        )
+    
+    service = StarterService(db)
+    results = service.batch_classify_videos(video_ids)
+    
+    return {
+        "results": results,
+        "total_videos": len(video_ids),
+        "classified_count": len([r for r in results.values() if r[0] is not None]),
+        "processed_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.get("/classifier/stats")
+def get_classifier_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna estatísticas do classificador de nichos.
+    """
+    service = StarterService(db)
+    stats = service.get_classifier_stats()
+    
+    return {
+        "stats": stats,
+        "retrieved_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.get("/cache/stats")
+def get_cache_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna estatísticas do cache de recomendações.
+    """
+    service = StarterService(db)
+    stats = service.cache.get_cache_stats()
+    
+    return {
+        "cache_stats": stats,
+        "retrieved_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.post("/cache/clear")
+def clear_cache(
+    pattern: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Limpa o cache de recomendações.
+    
+    Args:
+        pattern: Padrão específico para limpar (opcional). Se None, limpa tudo.
+    """
+    service = StarterService(db)
+    
+    if pattern:
+        cleared_count = service.cache.cache.clear_pattern(pattern)
+        message = f"Cache cleared for pattern: {pattern}"
+    else:
+        # Limpar todo cache de recomendações
+        cleared_count = service.cache.invalidate_recommendations_cache()
+        message = "All recommendation cache cleared"
+    
+    return {
+        "message": message,
+        "cleared_keys": cleared_count,
+        "cleared_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.post("/generate-script")
+def generate_video_script(
+    niche: str = Query(..., description="Video niche"),
+    subniche: str = Query(..., description="Video subniche"),
+    duration_minutes: int = Query(default=10, description="Target duration in minutes"),
+    style: str = Query(default="educational", description="Video style"),
+    provider: Optional[str] = Query(None, description="LLM provider to use"),
+    model: Optional[str] = Query(None, description="LLM model to use"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera script para vídeo usando LLM configurada do usuário.
+    """
+    try:
+        service = StarterService(db)
+        result = service.generate_video_script(
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            duration_minutes=duration_minutes,
+            style=style,
+            provider=provider,
+            model=model
+        )
+        
+        return {
+            "success": True,
+            "data": result,
+            "generated_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating script: {str(e)}"
+        )
+
+
+@router.post("/generate-titles")
+def generate_video_titles(
+    topic: str = Query(..., description="Video topic"),
+    niche: str = Query(..., description="Video niche"),
+    count: int = Query(default=5, ge=1, le=20, description="Number of titles to generate"),
+    provider: Optional[str] = Query(None, description="LLM provider to use"),
+    model: Optional[str] = Query(None, description="LLM model to use"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera títulos para vídeo usando LLM configurada do usuário.
+    """
+    try:
+        service = StarterService(db)
+        result = service.generate_video_titles(
+            user_id=str(current_user.id),
+            topic=topic,
+            niche=niche,
+            count=count,
+            provider=provider,
+            model=model
+        )
+        
+        return {
+            "success": True,
+            "data": result,
+            "generated_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating titles: {str(e)}"
+        )
+
+
+@router.post("/generate-ideas")
+def generate_content_ideas(
+    niche: str = Query(..., description="Content niche"),
+    subniche: str = Query(..., description="Content subniche"),
+    count: int = Query(default=10, ge=1, le=30, description="Number of ideas to generate"),
+    provider: Optional[str] = Query(None, description="LLM provider to use"),
+    model: Optional[str] = Query(None, description="LLM model to use"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera ideias de conteúdo usando LLM configurada do usuário.
+    """
+    try:
+        service = StarterService(db)
+        result = service.generate_content_ideas(
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            count=count,
+            provider=provider,
+            model=model
+        )
+        
+        return {
+            "success": True,
+            "data": result,
+            "generated_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating ideas: {str(e)}"
+        )
+
+
+@router.get("/llm-configs")
+def get_llm_configs(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna configurações LLM do usuário.
+    """
+    try:
+        service = StarterService(db)
+        configs = service.get_user_llm_configs(str(current_user.id))
+        
+        return {
+            "configs": configs,
+            "total": len(configs),
+            "retrieved_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching LLM configs: {str(e)}"
+        )
+
+
+@router.get("/llm-usage")
+def get_llm_usage_stats(
+    days: int = Query(default=30, ge=1, le=365, description="Period in days"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna estatísticas de uso das LLMs do usuário.
+    """
+    try:
+        service = StarterService(db)
+        stats = service.get_llm_usage_stats(str(current_user.id), days)
+        
+        return {
+            "stats": stats,
+            "retrieved_at": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error fetching LLM usage stats: {str(e)}"
+        )

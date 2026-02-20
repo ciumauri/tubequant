@@ -26,7 +26,7 @@ export function EarningsEstimatorResults({ estimate }: EarningsEstimatorResultsP
       <CardContent className="space-y-6">
         <div className="grid gap-4 md:grid-cols-3">
           <div className="rounded-lg border border-border bg-surface p-4 text-center">
-            <div className="text-2xl font-bold text-brand">
+            <div className="text-xl font-bold text-brand">
               {formatEarningsCurrency(estimate.earnings.avg_usd)}
             </div>
             <div className="text-sm text-muted-foreground">
@@ -56,7 +56,7 @@ export function EarningsEstimatorResults({ estimate }: EarningsEstimatorResultsP
         </div>
 
         <div className="space-y-4">
-          <h3 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+          <h3 className="text-sm font-semibold text-foreground">
             <DollarSign className="size-4 text-foreground" />
             <span className="text-foreground">Detalhes dos Ganhos</span>
           </h3>
@@ -93,7 +93,7 @@ export function EarningsEstimatorResults({ estimate }: EarningsEstimatorResultsP
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-lg font-semibold text-foreground">CPM Utilizado</h3>
+          <h3 className="text-sm font-semibold text-foreground">CPM Utilizado</h3>
           <div className="grid gap-2 md:grid-cols-3">
             <div className="rounded-lg border border-border bg-surface p-3 text-center">
               <div className="text-sm text-muted-foreground">Mínimo</div>

@@ -277,6 +277,7 @@ def get_channel_ranking(
         ranking_service = RankingService(db)
         
         channels, total = ranking_service.get_channel_ranking(
+            user_id=str(current_user.id),  # ADICIONADO user_id
             category=effective_category,
             country=country,
             min_subscribers=min_subscribers,
@@ -378,7 +379,7 @@ def get_similar_channels(
             )
         
         # Buscar canais similares
-        similar_channels = ranking_service.get_similar_channels(channel_id, limit or 10)
+        similar_channels = ranking_service.get_similar_channels(channel_id, str(current_user.id), limit or 10)
         
         return similar_channels
         

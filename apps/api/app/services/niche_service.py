@@ -23,8 +23,12 @@ class NicheService:
         channel_tuples = self.channel_repo.list_by_user_id(user_id)
         aggregates = self.channel_repo.aggregate_by_category(user_id)
 
-        # Buscar todas as categorias únicas dos UserChannels no banco (categorias reais do scrape)
-        stmt = select(distinct(UserChannel.category)).where(UserChannel.category.isnot(None)).where(UserChannel.category != "")
+        # Buscar todas as categorias únicas dos UserChannels do usuário (categorias reais do scrape)
+        stmt = select(distinct(UserChannel.category)).where(
+            UserChannel.user_id == user_id,
+            UserChannel.category.isnot(None), 
+            UserChannel.category != ""
+        )
         all_categories_result = self.db.execute(stmt).all()
         all_categories = []
         for row in all_categories_result:

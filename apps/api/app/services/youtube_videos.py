@@ -3,6 +3,7 @@ Busca vídeos recentes de um canal via YouTube Data API v3.
 Usado pelo worker scraper para popular videos e metrics_history.
 """
 from datetime import datetime
+from typing import List, Optional
 
 import httpx
 
@@ -13,7 +14,7 @@ SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 
 
-def fetch_channel_videos(channel_id: str, max_results: int = 50) -> list[dict]:
+def fetch_channel_videos(channel_id: str, api_key: Optional[str] = None, max_results: int = 50) -> List[dict]:
     """
     Busca os vídeos mais recentes de um canal (ordenados por data de publicação).
     Retorna lista de dicts com: id, title, published_at (datetime), thumbnail_url, view_count.
@@ -22,9 +23,13 @@ def fetch_channel_videos(channel_id: str, max_results: int = 50) -> list[dict]:
     if not is_channel_id(channel_id):
         raise ValueError("channel_id inválido")
 
-    api_key = (settings.youtube_api_key or "").strip()
+    # Se não foi passada API key, usa a do settings (fallback)
     if not api_key:
-        raise RuntimeError("YOUTUBE_API_KEY não configurada")
+        api_key = (settings.youtube_api_key or "").strip()
+
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise ValueError("API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.")
 
     # 1) search.list: vídeos do canal ordenados por data
     search_params = {

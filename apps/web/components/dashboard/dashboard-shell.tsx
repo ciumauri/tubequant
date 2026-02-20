@@ -24,12 +24,12 @@ import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
 import { RankingPage } from '@/components/dashboard/ranking-page'
 import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
 import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
-import { HybridDataConfigPage } from '@/components/dashboard/hybrid-data-config-page'
 import { AjudaPage } from '@/components/dashboard/ajuda-page'
 import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
+import { LLMConfigs } from '@/components/dashboard/llm-configs'
 import Link from 'next/link'
 import { Flame } from 'lucide-react'
 
@@ -81,6 +81,7 @@ function PageContent() {
             </button>
           </div>
           <SummaryCards refreshTrigger={refreshTrigger} />
+          <OutlierTable refreshTrigger={refreshTrigger} />
         </div>
       )
     case 'starter-wizard':
@@ -105,12 +106,12 @@ function PageContent() {
       return <InsightsDashboard />
     case 'earnings-estimator':
       return <EarningsEstimatorPage />
-    case 'hybrid-data-config':
-      return <HybridDataConfigPage />
     case 'ajuda':
       return <AjudaPage />
     case 'configuracoes':
       return <Configuracoes />
+    case 'llm-configs':
+      return <LLMConfigs />
     case 'admin-scrapers':
       return <AdminScrapersPage />
     default:

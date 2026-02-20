@@ -187,13 +187,13 @@ class ContentPlanStatusResponse(BaseModel):
 
 # Content Plan generation
 class ContentPlanGenerationRequest(BaseModel):
-    niche_id: int
+    niche_id: str  # Mudar para string para aceitar source
     subniche_id: Optional[int] = None
     period_days: int = Field(7, ge=1, le=90)
     goal: Optional[str] = None
     time_available_hours: Optional[int] = None
     format: Optional[str] = Field(
-        "shorts", pattern="^(shorts|long|mixed)$"
+        "mixed", pattern="^(shorts|long|mixed)$"
     )  # shorts | long | mixed
     effort: Optional[str] = Field("30min", pattern="^(15min|30min|1h)$")  # 15min | 30min | 1h
     mode: Optional[str] = Field(

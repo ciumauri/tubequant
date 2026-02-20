@@ -95,7 +95,7 @@ export function EarningsEstimatorPage() {
     <div className="min-w-0 space-y-6" data-slot="earnings-estimator-page">
       <div className="flex min-w-0 items-center gap-2">
         <DollarSign className="size-5 shrink-0 text-brand" />
-        <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
+        <h1 className="truncate text-lg font-semibold text-foreground md:text-xl">
           Estimativa de Ganhos Avançada
         </h1>
       </div>

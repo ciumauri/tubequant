@@ -46,7 +46,27 @@ export interface SubnicheScore {
   calculated_at: string
 }
 
-export interface NicheWithScore extends Niche {
+export interface ScrapedNicheItem {
+  source: string
+  video_count: number
+  is_subniche?: boolean
+  // Removendo campos id e name pois API não retorna
+}
+
+export interface ScrapedSubnicheItem {
+  source: string
+  parent_niche: string
+  video_count: number
+  id?: number // Adicionar campo ID opcional
+  name?: string // Adicionar campo name opcional
+}
+
+export interface NicheWithScore {
+  id: string // Mudar para string para usar source como ID
+  name: string
+  category?: string
+  description?: string
+  created_at: string
   score?: number
   competition_score?: number
   growth_score?: number
@@ -117,19 +137,19 @@ export interface ContentPlanStatusResponse {
   has_session: boolean
   has_plan: boolean
   session_id?: string
-  selected_niche?: string
-  selected_subniche?: string
+  selected_niche?: string // Mudar para string
+  selected_subniche?: string // Mudar para string
   last_plan_id?: string
 }
 
 export interface ContentPlanGenerationRequest {
-  niche_id: number
-  subniche_id?: number
+  niche_id: string // Mudar para string para corresponder ao backend
+  subniche_id?: number // Manter como número
   period_days?: number
-  goal?: string
+  goal?: 'income' | 'growth' | 'engagement'
   time_available_hours?: number
-  format?: 'shorts' | 'long' | 'mixed'
-  effort?: '15min' | '30min' | '1h'
+  format?: 'shorts' | 'long' | 'mixed' // Corrigir para corresponder ao schema
+  effort?: '15min' | '30min' | '1h' // Corrigir para corresponder ao schema
   mode?: 'safe' | 'viral' | 'authority'
 }
 
@@ -232,6 +252,35 @@ export async function getVideoFormatsBySubnicheId(
   })
   if (!response.ok) throw new Error('Failed to fetch video formats')
   return response.json()
+}
+
+export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
+  const token = getStoredToken()
+  
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
+    headers: {} // Removido temporariamente para testar
+  })
+  if (!response.ok) throw new Error('Failed to fetch scraped niches')
+  const data = await response.json()
+  console.log('Resposta da API niches:', data)
+  return data
+}
+
+export async function getScrapedSubniches(nicheId?: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
+  const token = getStoredToken()
+  
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/subniches`, {
+    headers: {} // Removido temporariamente para testar
+  })
+  if (!response.ok) throw new Error('Failed to fetch scraped subniches')
+  const data = await response.json()
+  console.log('Resposta da API subniches:', data)
+  
+  // A API retorna array direto, precisamos transformar no formato esperado
+  return {
+    subniches: data,
+    total: data.length
+  }
 }
 
 export async function getRecommendations(
@@ -392,5 +441,146 @@ export async function generateDayVariation(
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
   )
   if (!response.ok) throw new Error('Falha ao gerar variação')
+  return response.json()
+}
+
+// Types para geração de conteúdo com LLM
+export interface ScriptGenerationRequest {
+  niche: string
+  subniche: string
+  duration_minutes: number
+  style: string
+  language?: string
+  provider?: string
+  model?: string
+  max_tokens?: number
+  temperature?: number
+}
+
+export interface ScriptGenerationResponse {
+  script: string
+  metadata: {
+    niche: string
+    subniche: string
+    duration_minutes: number
+    style: string
+    provider: string
+    model: string
+    tokens_used: number
+    cost_usd: string
+  }
+}
+
+export interface TitleGenerationRequest {
+  topic: string
+  niche: string
+  target_audience?: string
+  keywords?: string[]
+  count?: number
+  language?: string
+  provider?: string
+  model?: string
+  max_tokens?: number
+  temperature?: number
+}
+
+export interface TitleGenerationResponse {
+  titles: string[]
+  metadata: {
+    topic: string
+    niche: string
+    count_requested: number
+    provider: string
+    model: string
+    tokens_used: number
+    cost_usd: string
+  }
+}
+
+export interface IdeaGenerationRequest {
+  niche: string
+  subniche: string
+  content_type: string
+  target_audience?: string
+  count?: number
+  language?: string
+  provider?: string
+  model?: string
+  max_tokens?: number
+  temperature?: number
+}
+
+export interface IdeaGenerationResponse {
+  ideas: Array<{
+    title: string
+    description: string
+    viral_potential: number
+    estimated_views: string
+    difficulty: 'easy' | 'medium' | 'hard'
+  }>
+  metadata: {
+    niche: string
+    subniche: string
+    content_type: string
+    count_requested: number
+    provider: string
+    model: string
+    tokens_used: number
+    cost_usd: string
+  }
+}
+
+// API Functions para geração de conteúdo com LLM
+export async function generateVideoScript(
+  request: ScriptGenerationRequest
+): Promise<ScriptGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-script`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Falha ao gerar script')
+  return response.json()
+}
+
+export async function generateVideoTitles(
+  request: TitleGenerationRequest
+): Promise<TitleGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-titles`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Falha ao gerar títulos')
+  return response.json()
+}
+
+export async function generateVideoIdeas(
+  request: IdeaGenerationRequest
+): Promise<IdeaGenerationResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-ideas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(request)
+  })
+  if (!response.ok) throw new Error('Falha ao gerar ideias')
   return response.json()
 }

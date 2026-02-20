@@ -19,15 +19,16 @@ async def search_channels_by_keyword(
     max_results: int = 50,
     min_subscribers: int = 10000,
     max_subscribers: Optional[int] = None,
-    country: str = "BR"
+    country: str = "BR",
+    api_key: str = None
 ) -> List[Dict]:
     """
     Busca canais por palavra-chave com filtros de inscritos.
     Retorna lista de canais com métricas básicas.
     """
-    api_key = (settings.youtube_api_key or "").strip()
-    if not api_key:
-        raise RuntimeError("YOUTUBE_API_KEY não configurada")
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise ValueError("API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.")
 
     # 1) search.list para encontrar canais
     search_params = {
@@ -60,18 +61,21 @@ async def search_channels_by_keyword(
         return []
 
     # 2) channels.list para obter estatísticas detalhadas
-    return await get_channels_details(channel_ids, min_subscribers, max_subscribers)
+    return await get_channels_details(channel_ids, api_key, min_subscribers, max_subscribers)
 
 
 async def get_channels_details(
     channel_ids: List[str],
+    api_key: str,
     min_subscribers: int = 10000,
     max_subscribers: Optional[int] = None
 ) -> List[Dict]:
     """
     Obtém detalhes completos dos canais (estatísticas, uploads recentes).
     """
-    api_key = (settings.youtube_api_key or "").strip()
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise ValueError("API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.")
     
     results = []
     
@@ -146,12 +150,15 @@ async def get_channels_details(
 async def get_trending_channels(
     category_id: Optional[str] = None,
     country: str = "BR",
-    max_results: int = 50
+    max_results: int = 50,
+    api_key: str = None
 ) -> List[Dict]:
     """
     Busca canais em alta (trending) por categoria/país.
     """
-    api_key = (settings.youtube_api_key or "").strip()
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise ValueError("API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.")
     
     # Usa search com order="viewCount" para encontrar canais populares
     search_params = {
@@ -208,14 +215,16 @@ async def get_trending_channels(
             if channel_id:
                 channel_ids.append(channel_id)
         
-        return await get_channels_details(channel_ids)
+        return await get_channels_details(channel_ids, api_key)
 
 
-async def analyze_channel_performance(channel_id: str) -> Dict:
+async def analyze_channel_performance(channel_id: str, api_key: str) -> Dict:
     """
     Análise detalhada do desempenho de um canal específico.
     """
-    api_key = (settings.youtube_api_key or "").strip()
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise ValueError("API key do YouTube não configurada. Configure em Configuração de Dados Híbridos.")
     
     # Busca vídeos recentes do canal
     videos_params = {

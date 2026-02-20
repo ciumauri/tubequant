@@ -1,7 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { HybridDataConfigPage } from '@/components/dashboard/hybrid-data-config-page'
+import { HybridDataConfigPage } from '@/components/dashboard/configuracao/hybrid-data-config-page'
 import { toast } from '@/lib/utils/toast'
 
 // Mock do toast

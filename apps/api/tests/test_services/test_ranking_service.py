@@ -1,4 +1,5 @@
 """Testes unitários do RankingService."""
+
 from datetime import datetime
 from decimal import Decimal
 from unittest.mock import Mock, patch
@@ -28,7 +29,7 @@ def sample_channel():
         sub_count=10000,
         view_count=1000000,
         video_count=100,
-        last_updated="2024-01-01T00:00:00Z"
+        last_updated="2024-01-01T00:00:00Z",
     )
 
 
@@ -44,18 +45,18 @@ class TestRankingService:
     def test_calculate_channel_grade_perfect_score(self, sample_channel):
         """Testa cálculo de nota para canal com métricas altas e crescimento positivo."""
         service = RankingService(Mock())
-        
+
         channel = Channel(
             id="UCperfect",
             title="Perfect Channel",
             sub_count=1000000,
             view_count=100000000,
             video_count=1000,
-            last_updated="2024-01-01T00:00:00Z"
+            last_updated="2024-01-01T00:00:00Z",
         )
-        
+
         grade_data = service.calculate_channel_grade(channel, growth_7d=15.5, growth_30d=120.3)
-        
+
         valid_grades = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F"]
         assert grade_data["grade"] in valid_grades
         assert 0 <= grade_data["score"] <= 100
@@ -65,18 +66,18 @@ class TestRankingService:
     def test_calculate_channel_grade_low_score(self, sample_channel):
         """Testa cálculo de nota baixa para canal com métricas ruins."""
         service = RankingService(Mock())
-        
+
         channel = Channel(
             id="UCbad",
             title="Bad Channel",
             sub_count=100,
             view_count=1000,
             video_count=5,
-            last_updated="2024-01-01T00:00:00Z"
+            last_updated="2024-01-01T00:00:00Z",
         )
-        
+
         grade_data = service.calculate_channel_grade(channel, growth_7d=-5.2, growth_30d=-15.8)
-        
+
         assert grade_data["grade"] in ["D", "D-", "F"]
         assert grade_data["score"] <= 50
         assert "factors" in grade_data
@@ -104,17 +105,20 @@ class TestRankingService:
 
         mock_query.offset.return_value.limit.return_value.all.return_value = [mock_result]
 
-        with patch("app.repositories.channel_snapshot_repository.ChannelSnapshotRepository") as mock_snap_repo_cls:
+        with patch(
+            "app.repositories.channel_snapshot_repository.ChannelSnapshotRepository"
+        ) as mock_snap_repo_cls:
             mock_snap_repo = Mock()
             mock_snap_repo.get_growth_7d.return_value = (1000.0, 50)
             mock_snap_repo_cls.return_value = mock_snap_repo
 
             channels, total = ranking_service.get_channel_ranking(
+                user_id=str(uuid4()),
                 limit=50,
                 offset=0,
                 category="Tecnologia",
                 sort_by="subscribers",
-                order="desc"
+                order="desc",
             )
 
         assert len(channels) == 1
@@ -132,7 +136,7 @@ class TestRankingService:
             title="Target Channel",
             sub_count=10000,
             view_count=1000000,
-            video_count=100
+            video_count=100,
         )
         channel_query = Mock()
         channel_query.filter.return_value.first.return_value = target_channel
@@ -141,11 +145,13 @@ class TestRankingService:
         uc_query.filter.return_value.first.return_value = Mock(category="Tecnologia")
 
         similar_query = Mock()
-        similar_query.join.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = []
+        similar_query.join.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = (
+            []
+        )
 
         mock_db.query.side_effect = [channel_query, uc_query, similar_query]
 
-        similar = ranking_service.get_similar_channels("UCtarget123", limit=5)
+        similar = ranking_service.get_similar_channels("UCtarget123", str(uuid4()), limit=5)
         assert isinstance(similar, list)
 
     def test_estimate_monthly_earnings(self, ranking_service):
@@ -155,20 +161,18 @@ class TestRankingService:
         assert earnings is not None
         assert isinstance(earnings, float)
         assert earnings > 0
-        
+
         # Teste com valores zero
         earnings_zero = ranking_service._estimate_monthly_earnings(0, 0)
         assert earnings_zero is None
-        
+
         # Teste com valores None
         earnings_none = ranking_service._estimate_monthly_earnings(None, 100)
         assert earnings_none is None
 
     def test_generate_grade_explanation(self, ranking_service):
         """Testa geração de explicação da nota (final_score, growth, engagement, consistency, quality)."""
-        explanation = ranking_service._generate_grade_explanation(
-            85.0, 80.0, 80.0, 80.0, 80.0
-        )
+        explanation = ranking_service._generate_grade_explanation(85.0, 80.0, 80.0, 80.0, 80.0)
         assert isinstance(explanation, str)
         assert "A" in explanation or "B" in explanation or "C" in explanation
         assert "Ponto forte" in explanation

@@ -50,33 +50,13 @@ export const getApiBaseUrl = (): string => {
 /** Usado por auth/discovery: valor no carregamento do módulo. Em produção a URL vem do layout (runtime). */
 export const API_BASE_URL = getApiBaseUrl();
 
-/** Headers padrão para requisições JSON à API */
-export const API_JSON_HEADERS: HeadersInit = {
-  'Content-Type': 'application/json',
-  Accept: 'application/json',
+export const getAuthHeaders = () => {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
+  return {
+    'Content-Type': 'application/json',
+    ...(token && { 'Authorization': `Bearer ${token}` })
+  };
 };
-
-/**
- * Em caso de falha de rede (fetch), loga dicas no console para SSL/Mixed Content ou certificado.
- * Chamar no catch das requisições à API.
- */
-export function logApiConnectionError(err: unknown, apiUrl: string): void {
-  const msg = err instanceof Error ? err.message : String(err);
-  const isNetwork =
-    err instanceof TypeError ||
-    /failed to fetch|network|load failed/i.test(msg) ||
-    /certificate|ssl|mixed content|cors/i.test(msg);
-
-  if (typeof console !== 'undefined' && isNetwork) {
-    console.warn(
-      '[TubeQuant API] Falha ao conectar:',
-      msg,
-      '\n→ Se o front está em HTTPS e a API em IP sem certificado válido, use um túnel (ex: Cloudflare Tunnel) e defina NEXT_PUBLIC_API_URL com a URL HTTPS do túnel.',
-      '\n→ URL da API usada:',
-      apiUrl
-    );
-  }
-}
 
 export const API_ENDPOINTS = {
   auth: {

@@ -103,7 +103,8 @@ class TestYouTubeCacheService:
         """Testa busca de dados da API quando não estão no cache."""
         with patch.object(cache_service, 'get_cached_channel_data') as mock_get:
             with patch.object(cache_service, 'cache_channel_data') as mock_cache:
-                with patch('app.services.youtube_cache_service.fetch_channel_details') as mock_fetch:
+                # Patch no módulo onde é usado, não onde é importado
+                with patch('app.services.youtube_cache_service.get_channel_details') as mock_fetch:
                     mock_get.return_value = None
                     mock_fetch.return_value = sample_channel_data
                     

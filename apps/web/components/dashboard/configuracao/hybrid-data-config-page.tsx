@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, Database, Globe, CheckCircle } from 'lucide-react'
+import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/utils/toast'
 import {
@@ -13,43 +13,60 @@ import {
   type DataSourceConfig,
   type SourceStatus,
   type DataSourceKey,
-} from '@/components/dashboard/hybrid-data-config'
+} from '@/components/dashboard/configuracao/hybrid-data-config'
+import {
+  getHybridConfig,
+  saveHybridConfig,
+  testDataSource,
+  getSourcesStatus,
+  type HybridConfig,
+  type SourcesStatus
+} from '@/lib/api/hybrid-config'
 
-const MOCK_CONFIG: DataSourceConfig = {
-  youtube_api: {
-    enabled: true,
-    api_key: 'mock_key_123',
-    quota_limit: 10000,
-  },
-  ytdlp: {
-    enabled: false,
-    use_proxy: false,
-  },
-  playwright: {
-    enabled: false,
-    use_proxy: false,
-  },
+// Usar os tipos locais para compatibilidade
+type LocalSourceStatus = {
+  youtube_api: { status: string; message?: string }
+  ytdlp: { status: string; message?: string }
+  playwright: { status: string; message?: string }
 }
 
 export function HybridDataConfigPage() {
-  const [config, setConfig] = useState<DataSourceConfig | null>(null)
+  const [config, setConfig] = useState<HybridConfig | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
-  const [sourceStatus, setSourceStatus] = useState<SourceStatus>({
-    youtube_api: { status: 'unknown' },
-    ytdlp: { status: 'unknown' },
-    playwright: { status: 'unknown' },
+  const [showApiKey, setShowApiKey] = useState(false)
+  const [sourceStatus, setSourceStatus] = useState<LocalSourceStatus>({
+    youtube_api: { status: 'unknown', message: '' },
+    ytdlp: { status: 'unknown', message: '' },
+    playwright: { status: 'unknown', message: '' },
   })
 
   useEffect(() => {
     loadConfig()
+    // Removido loadStatus() para não sobrescrever o status do teste
   }, [])
 
   const loadConfig = async () => {
     setLoading(true)
     try {
-      setConfig(MOCK_CONFIG)
+      const data = await getHybridConfig()
+      // Garantir que priority tenha valores default
+      const configWithDefaults = {
+        youtube_api: {
+          ...data.youtube_api,
+          priority: data.youtube_api.priority ?? 1
+        },
+        ytdlp: {
+          ...data.ytdlp,
+          priority: data.ytdlp.priority ?? 2
+        },
+        playwright: {
+          ...data.playwright,
+          priority: data.playwright.priority ?? 3
+        }
+      }
+      setConfig(configWithDefaults)
     } catch (error) {
       console.error('Error loading config:', error)
       toast.error('Erro ao carregar configuração')
@@ -58,11 +75,22 @@ export function HybridDataConfigPage() {
     }
   }
 
+  const loadStatus = async () => {
+    try {
+      const status = await getSourcesStatus()
+      setSourceStatus(status)
+    } catch (error) {
+      console.error('Error loading status:', error)
+    }
+  }
+
   const handleSave = async () => {
     if (!config) return
     setSaving(true)
     try {
+      await saveHybridConfig(config)
       toast.success('Configuração salva com sucesso!')
+      // Não recarregar status aqui para não sobrescrever o status do teste
     } catch (error) {
       console.error('Error saving config:', error)
       toast.error('Erro ao salvar configuração')
@@ -72,18 +100,41 @@ export function HybridDataConfigPage() {
   }
 
   const handleTest = async (source: DataSourceKey) => {
+    console.log(`=== Iniciando teste para ${source} ===`)
     setTesting(source)
+    
     try {
-      setSourceStatus((prev) => ({
-        ...prev,
-        [source]: { status: 'success', message: 'Teste bem-sucedido!' },
-      }))
-      toast.success(`${source} testado com sucesso!`)
+      const result = await testDataSource(source)
+      console.log(`=== Resultado do teste ${source}:`, result)
+      
+      // Forçar atualização do estado de forma explícita
+      const newSourceStatus = {
+        status: result.status,
+        message: result.status === 'success' ? '' : result.message
+      }
+      
+      console.log(`=== Novo status para ${source}:`, newSourceStatus)
+      
+      setSourceStatus(prev => {
+        const updated = {
+          ...prev,
+          [source]: newSourceStatus
+        }
+        console.log('=== Estado completo após update:', updated)
+        return updated
+      })
+      
+      // Mostrar toast apenas se realmente for sucesso
+      if (result.status === 'success') {
+        toast.success(`${source} testado com sucesso!`)
+      } else {
+        toast.error(`Falha no teste de ${source}: ${result.message}`)
+      }
     } catch (error) {
       console.error('Error testing source:', error)
-      setSourceStatus((prev) => ({
+      setSourceStatus(prev => ({
         ...prev,
-        [source]: { status: 'error', message: 'Erro ao testar fonte' },
+        [source]: { status: 'error', message: 'Erro ao testar fonte' }
       }))
       toast.error(`Erro ao testar ${source}`)
     } finally {
@@ -123,11 +174,32 @@ export function HybridDataConfigPage() {
 
   return (
     <div className="min-w-0 space-y-6" data-slot="hybrid-data-config-page">
-      <div className="flex min-w-0 items-center gap-2">
-        <Database className="size-5 shrink-0 text-brand" />
-        <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
-          Configuração de Dados Híbridos
-        </h1>
+      <div className="flex min-w-0 items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Database className="size-5 shrink-0 text-brand" />
+          <h1 className="truncate text-lg font-semibold text-foreground md:text-xl">
+            Configuração de Dados Híbridos
+          </h1>
+        </div>
+        
+        <Button
+          onClick={handleSave}
+          disabled={saving}
+          size="lg"
+          className="min-w-32"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="mr-2 size-4 animate-spin" />
+              Salvando...
+            </>
+          ) : (
+            <>
+              <CheckCircle className="mr-2 size-4" />
+              Salvar Configuração
+            </>
+          )}
+        </Button>
       </div>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
@@ -146,19 +218,31 @@ export function HybridDataConfigPage() {
         >
           <div className="space-y-2">
             <Label htmlFor="api-key">Chave da API</Label>
-            <input
-              id="api-key"
-              type="password"
-              value={config.youtube_api.api_key ?? ''}
-              onChange={(e) =>
-                updateConfig('youtube_api', (prev) => ({
-                  ...prev,
-                  api_key: e.target.value,
-                }))
-              }
-              placeholder="AIza..."
-              className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
-            />
+            <div className="relative">
+              <input
+                id="api-key"
+                type={showApiKey ? "text" : "password"}
+                value={config.youtube_api.api_key ?? ''}
+                onChange={(e) => {
+                  const apiKey = e.target.value
+                  updateConfig('youtube_api', (prev) => ({ ...prev, api_key: apiKey }))
+                }}
+                placeholder="AIza..."
+                className="w-full rounded-md border border-border bg-surface p-2 pr-10 font-mono text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey(!showApiKey)}
+                className="absolute right-2 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                tabIndex={-1}
+              >
+                {showApiKey ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
             <div className="text-sm text-muted-foreground">
               Limite de cota: {config.youtube_api.quota_limit ?? 10000}{' '}
               unidades/dia
@@ -229,28 +313,7 @@ export function HybridDataConfigPage() {
         </SourceCard>
       </div>
 
-      <PriorityList />
-
-      <div className="flex justify-end">
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          size="lg"
-          className="min-w-32"
-        >
-          {saving ? (
-            <>
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              Salvando...
-            </>
-          ) : (
-            <>
-              <CheckCircle className="mr-2 size-4" />
-              Salvar Configuração
-            </>
-          )}
-        </Button>
-      </div>
+      <PriorityList config={config} onConfigChange={setConfig} />
     </div>
   )
 }

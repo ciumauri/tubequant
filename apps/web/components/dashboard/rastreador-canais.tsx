@@ -15,6 +15,8 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
 import {
   listChannels,
   addChannel,
@@ -56,6 +58,9 @@ export function RastreadorCanais() {
   const [addInput, setAddInput] = useState('')
   const [addCategory, setAddCategory] = useState<string>('')
   const [addLoading, setAddLoading] = useState(false)
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [channelToDelete, setChannelToDelete] = useState<string | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
@@ -170,73 +175,61 @@ export function RastreadorCanais() {
     }
   }
 
-  const handleRemove = async (channelId: string) => {
-    if (!confirm('Remover este canal do rastreamento?')) return
-    setRemovingId(channelId)
+  const handleRemove = (channelId: string) => {
+    setChannelToDelete(channelId)
+    setDeleteModalOpen(true)
+  }
+
+  const confirmRemove = async () => {
+    if (!channelToDelete) return
+    
+    setDeleteLoading(true)
+    setRemovingId(channelToDelete)
     try {
-      await removeChannel(channelId)
+      await removeChannel(channelToDelete)
       toast.success('Canal removido')
       fetchChannels()
+      setDeleteModalOpen(false)
+      setChannelToDelete(null)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao remover'
       toast.error('Erro ao remover canal', { description: msg })
     } finally {
       setRemovingId(null)
+      setDeleteLoading(false)
     }
   }
 
   return (
     <div data-slot="rastreador-canais-page" className="flex flex-col gap-6">
       {/* Modal Adicionar Canal */}
-      {modalOpen && (
-        <div
-          data-slot="modal-overlay"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => !addLoading && setModalOpen(false)}
-          onKeyDown={(e) => e.key === 'Escape' && !addLoading && setModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-title"
-        >
-          <div
-            data-slot="modal-content"
-            className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="modal-title" className="text-lg font-semibold text-foreground">
-                Adicionar canal
-              </h2>
-              <button
-                type="button"
-                onClick={() => !addLoading && setModalOpen(false)}
-                className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground"
-                aria-label="Fechar"
+      <Dialog
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        title="Adicionar canal"
+        description="Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube."
+        preventCloseOnLoading={true}
+        loading={addLoading}
+      >
+        <DialogContent>
+          <form onSubmit={handleAddChannel} className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="add-category" className="text-xs font-medium text-foreground-subtle">
+                Nicho do canal (opcional)
+              </label>
+              <select
+                id="add-category"
+                value={addCategory}
+                onChange={(e) => setAddCategory(e.target.value)}
+                className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                disabled={addLoading}
               >
-                <X className="size-5" />
-              </button>
+                <option value="">Nenhuma</option>
+                {allCategories.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
             </div>
-            <p className="mt-1 text-sm text-foreground-subtle">
-              Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube.
-            </p>
-            <form onSubmit={handleAddChannel} className="mt-4 flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="add-category" className="text-xs font-medium text-foreground-subtle">
-                  Nicho do canal (opcional)
-                </label>
-                <select
-                  id="add-category"
-                  value={addCategory}
-                  onChange={(e) => setAddCategory(e.target.value)}
-                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  disabled={addLoading}
-                >
-                  <option value="">Nenhuma</option>
-                  {allCategories.map((cat) => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
-              </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="add-input" className="text-xs font-medium text-foreground-subtle">
                   ID ou URL do canal
@@ -277,9 +270,8 @@ export function RastreadorCanais() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </DialogContent>
+        </Dialog>
 
       <div data-slot="tracker-stats" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
@@ -291,7 +283,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Canais Rastreados</p>
-            <p className="text-2xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
+            <p className="text-xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
           </div>
         </div>
         <div
@@ -317,7 +309,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Views Semanais</p>
-            <p className="text-2xl font-bold text-foreground">
+            <p className="text-xl font-bold text-foreground">
               {loading ? '—' : formatViewCount(totalViews7d)}
             </p>
           </div>
@@ -331,7 +323,7 @@ export function RastreadorCanais() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Em Crescimento</p>
-            <p className="text-2xl font-bold text-foreground">
+            <p className="text-xl font-bold text-foreground">
               {loading ? '—' : channelsGrowing}
             </p>
           </div>
@@ -546,6 +538,48 @@ export function RastreadorCanais() {
           </div>
         )}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={deleteModalOpen}
+        onOpenChange={setDeleteModalOpen}
+        title="Remover Canal"
+        description="Tem certeza que deseja remover este canal?"
+        preventCloseOnLoading={true}
+        loading={deleteLoading}
+      >
+        <DialogContent>
+          <p className="text-sm text-foreground-subtle">
+            Esta ação não pode ser desfeita.
+          </p>
+        </DialogContent>
+        
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteModalOpen(false)}
+            disabled={deleteLoading}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={confirmRemove}
+            disabled={deleteLoading}
+          >
+            {deleteLoading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Removendo...
+              </>
+            ) : (
+              'Remover'
+            )}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </div>
   )
 }

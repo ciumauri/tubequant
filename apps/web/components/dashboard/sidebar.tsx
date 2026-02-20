@@ -24,6 +24,8 @@ import {
   Target,
   RefreshCw,
   Flame,
+  Key,
+  Shield,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -46,22 +48,27 @@ const navGroups = [
     label: 'TubeQuant Pro',
     items: [
       { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
-      { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' as const },
-      { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' as const },
-      { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' as const },
       { label: 'Descoberta de Canais', icon: Search, page: 'channel-discovery' as const },
+      { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' as const },
       { label: 'Ranking', icon: Trophy, page: 'ranking' as const },
+      { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' as const },
+      { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' as const },
       { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' as const },
       { label: 'Insights', icon: BarChart3, page: 'insights' as const },
       { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' as const },
-      { label: 'Hybrid Data Config', icon: Database, page: 'hybrid-data-config' as const },
     ]
   },
   {
     label: 'Suporte',
     items: [
       { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
-      { label: 'Configurações', icon: Settings, page: 'configuracoes' as const },
+    ]
+  },
+  {
+    label: 'Configurações',
+    items: [
+      { label: 'Configurações Gerais', icon: Settings, page: 'configuracoes' as const },
+      { label: 'Configurações LLM', icon: Key, page: 'llm-configs' as const },
     ]
   },
 ]
@@ -129,10 +136,10 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'channel-stats': '/dashboard/estatisticas',
   insights: '/dashboard/insights',
   'earnings-estimator': '/dashboard/earnings-estimator',
-  'hybrid-data-config': '/dashboard/hybrid-data-config',
   ajuda: '/dashboard/ajuda',
   'admin-scrapers': '/dashboard/admin-scrapers',
   configuracoes: '/dashboard/configuracoes',
+  'llm-configs': '/dashboard/llm-configs',
 }
 
 type NavGroup = { label: string; items: { label: string; icon: typeof Zap; page: PageId }[] }
@@ -221,7 +228,7 @@ function SidebarContent({
               
               {/* Items do grupo */}
               <div className={cn(
-                'space-y-1',
+                'space-y-0.5',
                 !collapsed && isExpanded && 'px-2'
               )}>
                 {group.items.map((item) => {
@@ -241,7 +248,7 @@ function SidebarContent({
                       data-active={isActive ? '' : undefined}
                       onClick={() => closeMobile()}
                       className={cn(
-                        'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 text-left',
+                        'group flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200 text-left',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                         'hover:translate-x-0.5',
                         isActive

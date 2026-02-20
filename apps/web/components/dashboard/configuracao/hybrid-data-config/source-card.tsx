@@ -39,7 +39,7 @@ export function SourceCard({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {icon}
-          <span className="text-foreground">{title}</span>
+          <span className="text-sm font-medium text-foreground">{title}</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -80,9 +80,11 @@ export function SourceCard({
             <AlertDescription className="flex items-center gap-2">
               {getStatusIcon(status)}
               <span>
-                {status === 'success'
+                {status === 'success' || status === 'active'
                   ? `${title} conectado com sucesso!`
-                  : statusMessage ?? 'Erro na conexão'}
+                  : status === 'error'
+                  ? statusMessage || 'Erro na conexão'
+                  : statusMessage || status}
               </span>
             </AlertDescription>
           </Alert>

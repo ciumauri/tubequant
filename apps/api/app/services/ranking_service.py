@@ -187,6 +187,7 @@ class RankingService:
     
     def get_channel_ranking(
         self,
+        user_id: str,
         category: Optional[str] = None,
         country: Optional[str] = None,
         min_subscribers: Optional[int] = None,
@@ -203,6 +204,7 @@ class RankingService:
                 UserChannel.channel_id,
                 func.max(UserChannel.category).label("category"),
             )
+            .filter(UserChannel.user_id == user_id)  # FILTRO DE USUÁRIO ADICIONADO
             .group_by(UserChannel.channel_id)
         )
         if category:
@@ -359,7 +361,7 @@ class RankingService:
         
         return round(monthly_earnings, 2)
     
-    def get_similar_channels(self, channel_id: str, limit: int = 10) -> List[dict]:
+    def get_similar_channels(self, channel_id: str, user_id: str, limit: int = 10) -> List[dict]:
         """Busca canais similares baseado em categoria e tamanho."""
         
         # Buscar canal alvo
@@ -369,7 +371,8 @@ class RankingService:
         
         # Buscar categoria do canal
         user_channel = self.db.query(UserChannel).filter(
-            UserChannel.channel_id == channel_id
+            UserChannel.channel_id == channel_id,
+            UserChannel.user_id == user_id  # FILTRO DE USUÁRIO ADICIONADO
         ).first()
         
         if not user_channel or not user_channel.category:
@@ -389,6 +392,7 @@ class RankingService:
         ).join(
             UserChannel, Channel.id == UserChannel.channel_id
         ).filter(
+            UserChannel.user_id == user_id,  # FILTRO DE USUÁRIO ADICIONADO
             UserChannel.category == user_channel.category,
             Channel.id != channel_id
         ).order_by('size_diff')
