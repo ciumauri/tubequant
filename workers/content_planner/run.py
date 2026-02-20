@@ -12,16 +12,18 @@ Idempotência: lock de arquivo evita execuções concorrentes (CONTENT_PLANNER_L
 import os
 import sys
 import logging
-import errno
-from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
-from typing import List, Dict, Any, Generator
+from typing import List, Dict, Any
 
-# Permite importar app quando rodando da raiz do repo
+# Permite importar app e workers quando rodando da raiz do repo
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _API_PATH = os.path.join(_REPO_ROOT, "apps", "api")
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 if _API_PATH not in sys.path:
     sys.path.insert(0, _API_PATH)
+
+from workers.worker_utils import run_lock, log_structured as _log_structured
 
 from app.core.database import SessionLocal
 from app.repositories.niche_repository import (
@@ -44,45 +46,7 @@ LOCK_PATH = os.environ.get("CONTENT_PLANNER_LOCK_PATH", "/tmp/tubequant_content_
 
 
 def log_structured(level: str, event: str, **kwargs: Any) -> None:
-    """Log com campos fixos para parsing (worker, event, ...)."""
-    parts = [f"worker={WORKER_NAME}", f"event={event}"]
-    for k, v in kwargs.items():
-        if v is not None:
-            parts.append(f"{k}={v}")
-    msg = " ".join(parts)
-    getattr(logger, level)(msg)
-
-
-@contextmanager
-def run_lock(lock_path: str) -> Generator[bool, None, None]:
-    """
-    Lock de arquivo para evitar execuções duplicadas.
-    Se não for possível obter o lock (outra instância rodando), yield False; senão yield True.
-    """
-    try:
-        import fcntl
-    except ImportError:
-        yield True
-        return
-    fd = None
-    try:
-        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield True
-    except BlockingIOError:
-        yield False
-    except OSError as e:
-        if e.errno == errno.EAGAIN:
-            yield False
-        else:
-            raise
-    finally:
-        if fd is not None:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-                os.close(fd)
-            except Exception:
-                pass
+    _log_structured(WORKER_NAME, level, event, **kwargs)
 
 
 class ContentPlannerWorker:
