@@ -3,8 +3,7 @@
  */
 
 import { CPMBenchmark, EarningsEstimate, EarningsComparison, DataSourceConfig, ProxyStatus, GrowthProjection, ChannelComparison, TimescaleDBStatus, InfrastructureHealth } from '@tubequant/shared-types'
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'
+import { getApiBaseUrl } from './config'
 
 // Auth
 async function getAuthHeaders(): Promise<HeadersInit> {
@@ -19,7 +18,7 @@ async function getAuthHeaders(): Promise<HeadersInit> {
 export async function getEarningsEstimate(channelId: string, countryCode?: string): Promise<EarningsEstimate> {
   const headers = await getAuthHeaders()
   const params = countryCode ? `?country_code=${countryCode}` : ''
-  const response = await fetch(`${API_BASE_URL}/api/earnings/${channelId}/estimate${params}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/earnings/${channelId}/estimate${params}`, {
     headers
   })
   
@@ -36,7 +35,7 @@ export async function getCPMBenchmarks(niche?: string, countryCode?: string): Pr
   if (niche) params.append('niche', niche)
   if (countryCode) params.append('country_code', countryCode)
   
-  const response = await fetch(`${API_BASE_URL}/api/earnings/benchmarks?${params}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/earnings/benchmarks?${params}`, {
     headers
   })
   
@@ -49,7 +48,7 @@ export async function getCPMBenchmarks(niche?: string, countryCode?: string): Pr
 
 export async function getTopChannels(limit: number = 10): Promise<Array<{ channel: any; earnings: EarningsEstimate }>> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/earnings/top-channels?limit=${limit}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/earnings/top-channels?limit=${limit}`, {
     headers
   })
   
@@ -62,7 +61,7 @@ export async function getTopChannels(limit: number = 10): Promise<Array<{ channe
 
 export async function getBulkEarningsEstimates(channelIds: string[]): Promise<{ channel_id: string; earnings: EarningsEstimate }[]> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/earnings/bulk-estimate`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/earnings/bulk-estimate`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ channel_ids: channelIds })
@@ -77,7 +76,7 @@ export async function getBulkEarningsEstimates(channelIds: string[]): Promise<{ 
 
 export async function getChannelEarningsComparison(channel1Id: string, channel2Id: string): Promise<EarningsComparison> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/earnings/comparison/${channel1Id}/${channel2Id}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/earnings/comparison/${channel1Id}/${channel2Id}`, {
     headers
   })
   
@@ -91,7 +90,7 @@ export async function getChannelEarningsComparison(channel1Id: string, channel2I
 // Scraping & Dados Híbridos
 export async function getDataSourceConfig(): Promise<DataSourceConfig> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/hybrid-data/config`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/hybrid-data/config`, {
     headers
   })
   
@@ -104,7 +103,7 @@ export async function getDataSourceConfig(): Promise<DataSourceConfig> {
 
 export async function updateDataSourceConfig(config: Partial<DataSourceConfig>): Promise<DataSourceConfig> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/hybrid-data/config`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/hybrid-data/config`, {
     method: 'PUT',
     headers,
     body: JSON.stringify(config)
@@ -119,7 +118,7 @@ export async function updateDataSourceConfig(config: Partial<DataSourceConfig>):
 
 export async function testDataSource(source: 'youtube_api' | 'ytdlp' | 'playwright'): Promise<{ status: string; message?: string }> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/hybrid-data/test/${source}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/hybrid-data/test/${source}`, {
     headers
   })
   
@@ -134,7 +133,7 @@ export async function testDataSource(source: 'youtube_api' | 'ytdlp' | 'playwrig
 export async function getGrowthProjection(channelId: string, targetSubscribers?: number): Promise<GrowthProjection> {
   const headers = await getAuthHeaders()
   const params = targetSubscribers ? `?target_subscribers=${targetSubscribers}` : ''
-  const response = await fetch(`${API_BASE_URL}/api/growth-projection/${channelId}/project${params}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/growth-projection/${channelId}/project${params}`, {
     headers
   })
   
@@ -147,7 +146,7 @@ export async function getGrowthProjection(channelId: string, targetSubscribers?:
 
 export async function getChannelComparison(channel1Id: string, channel2Id: string, periodDays: number = 30): Promise<ChannelComparison> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/channels/compare/${channel1Id}/${channel2Id}?period_days=${periodDays}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/channels/compare/${channel1Id}/${channel2Id}?period_days=${periodDays}`, {
     headers
   })
   
@@ -161,7 +160,7 @@ export async function getChannelComparison(channel1Id: string, channel2Id: strin
 // Infraestrutura
 export async function getProxyStatus(): Promise<ProxyStatus> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/proxy/status`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/proxy/status`, {
     headers
   })
   
@@ -174,7 +173,7 @@ export async function getProxyStatus(): Promise<ProxyStatus> {
 
 export async function testProxies(): Promise<{ status: string; results: any[] }> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/proxy/test`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/proxy/test`, {
     method: 'POST',
     headers
   })
@@ -188,7 +187,7 @@ export async function testProxies(): Promise<{ status: string; results: any[] }>
 
 export async function getTimescaleDBStatus(): Promise<TimescaleDBStatus> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/timescaledb/status`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/timescaledb/status`, {
     headers
   })
   
@@ -201,7 +200,7 @@ export async function getTimescaleDBStatus(): Promise<TimescaleDBStatus> {
 
 export async function setupTimescaleDB(): Promise<{ status: string; message?: string }> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/timescaledb/setup`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/timescaledb/setup`, {
     method: 'POST',
     headers
   })
@@ -215,7 +214,7 @@ export async function setupTimescaleDB(): Promise<{ status: string; message?: st
 
 export async function getChannelTrends(channelId: string, days: number = 30): Promise<any> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/timescaledb/channel/${channelId}/trends?days=${days}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/timescaledb/channel/${channelId}/trends?days=${days}`, {
     headers
   })
   
@@ -228,7 +227,7 @@ export async function getChannelTrends(channelId: string, days: number = 30): Pr
 
 export async function getVideoPerformance(videoId: string): Promise<any> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/timescaledb/video/${videoId}/performance`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/timescaledb/video/${videoId}/performance`, {
     headers
   })
   
@@ -241,7 +240,7 @@ export async function getVideoPerformance(videoId: string): Promise<any> {
 
 export async function getInfrastructureHealth(): Promise<InfrastructureHealth> {
   const headers = await getAuthHeaders()
-  const response = await fetch(`${API_BASE_URL}/api/infrastructure/health`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/infrastructure/health`, {
     headers
   })
   

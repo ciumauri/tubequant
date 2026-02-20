@@ -1,11 +1,10 @@
-# Docker Compose para produção - TubeQuant (servidor)
-# Frontend (Next.js) fica no Vercel; aqui só API, workers e jobs.
+# Docker Compose para producao - TubeQuant (servidor)
+# Frontend (Next.js) fica no Vercel; aqui so API, workers e jobs.
 # Uso: docker compose -f docker-compose.tubequant.yml up -d --build
 #
-# Mesmo padrão do photo-events-platform: compose próprio (-f) e nomes prefixados
-# para não afetar outros sistemas no servidor. API_PORT no .env (padrão 8002).
-# Se der "port is already allocated": pare containers antigos (down --remove-orphans)
-# ou defina API_PORT para outra porta livre no .env do servidor.
+# Mesmo padrão do photo-events-platform: compose próprio (-f) e nomes prefixados.
+# TubeQuant expõe 8002 (HTTP) e 8444 (HTTPS) via nginx. Se der "port is already allocated":
+# pare containers antigos (down --remove-orphans) ou use outra porta no .env.
 
 services:
   postgres:
@@ -39,9 +38,11 @@ services:
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001}
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - USD_BRL_EXCHANGE_RATE=${USD_BRL_EXCHANGE_RATE:-5.0}
       - PYTHONUNBUFFERED=1
-    ports:
-      - "${API_PORT:-8002}:8000"
+    expose:
+      - "8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -64,6 +65,7 @@ services:
     restart: always
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
     volumes:
       - .:/workspace
     working_dir: /workspace
@@ -76,7 +78,7 @@ services:
           PYTHONPATH=/workspace/apps/api python workers/scrapers/run.py || true
           echo '--- Analyzer ---'
           PYTHONPATH=/workspace/apps/api python workers/analyzer/run.py || true
-          echo 'Próxima execução em 2h.'
+          echo 'Proxima execucao em 2h.'
           sleep 7200
         done
       "
@@ -104,11 +106,35 @@ services:
         while true; do
           echo "Executando update-snapshots..."
           curl -sf -X POST -H "X-Jobs-Token: $${JOBS_TOKEN}" "$${API_URL}/api/channels/jobs/update-snapshots" || true
-          echo "Próxima execução em 24h."
+          echo "Proxima execucao em 24h."
           sleep 86400
         done
     networks:
       - tubequant-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: tubequant-nginx
+    restart: always
+    ports:
+      - "8002:80"
+      - "8444:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/certbot/conf:/etc/letsencrypt:ro
+      - ./nginx/certbot/www:/var/www/certbot:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - tubequant-network
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
 
 volumes:
   tubequant_postgres_data:

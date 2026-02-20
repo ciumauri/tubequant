@@ -1,8 +1,10 @@
 """
 Estimativa de ganhos por views (CPM médio por nicho).
-Valores em USD, baseados em médias de mercado (Brasil/mundo).
+CPM em reais (Brasil); resultado convertido para USD dividindo pela cotação USD_BRL.
 """
 from typing import Tuple
+
+from app.core.config import settings
 
 # CPM médio em USD (por 1000 views) por categoria/nicho.
 # Intervalo (min, max) para dar faixa de ganhos estimados.
@@ -40,21 +42,32 @@ def estimate_earnings(
 ) -> tuple[float, float] | None:
     """
     Estima ganho mensal em USD (min, max) a partir de views.
-    Se monthly_views for passado, usa esse valor; senão estima como view_count/12.
-    Retorna (min_usd, max_usd) ou None se view_count for None/0.
+    - Se monthly_views for passado, usa esse valor (recomendado: views reais do mês ou extrapoladas de 7d).
+    - Senão, usa view_count como total acumulado do canal e divide por MESES_LIFETIME (ex.: 60)
+      para obter uma média mensal conservadora. Não usar view_count/12: view_count é total
+      histórico, não "views do último ano", o que inflaria a estimativa.
+    Retorna (min_usd, max_usd) ou None se não houver views.
     """
-    if view_count is None or view_count <= 0:
-        return None
     if monthly_views is not None:
         if monthly_views <= 0:
             return None
         views_30d = monthly_views
+    elif view_count is not None and view_count > 0:
+        # Total de views do canal (lifetime). Assumir ~5 anos para média mensal conservadora.
+        MESES_LIFETIME = 60
+        views_30d = view_count // MESES_LIFETIME
+        if views_30d <= 0:
+            return None
     else:
-        views_30d = view_count // 12  # aproximação: total/12 meses
-    if views_30d <= 0:
         return None
     key = normalize_category(category)
     cpm_min, cpm_max = CPM_BY_CATEGORY.get(key, CPM_BY_CATEGORY["default"])
-    min_usd = (views_30d / 1000.0) * cpm_min
-    max_usd = (views_30d / 1000.0) * cpm_max
+    # CPM em reais (BRL); converter para USD dividindo pela cotação (ex.: 5.5 BRL/USD)
+    min_val = (views_30d / 1000.0) * cpm_min
+    max_val = (views_30d / 1000.0) * cpm_max
+    rate = getattr(settings, "usd_brl_exchange_rate", None) or 5.0
+    if rate <= 0:
+        rate = 5.0
+    min_usd = min_val / rate
+    max_usd = max_val / rate
     return (round(min_usd, 2), round(max_usd, 2))

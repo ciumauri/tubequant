@@ -34,13 +34,18 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
 
-    # CORS: em produção defina CORS_ORIGINS com a URL do front (ex: https://tubequant.vercel.app)
+    # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
+    # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
     # Opcional: uma única origem do front (é acrescentada à lista). Ex: FRONTEND_ORIGIN=https://tubequant.vercel.app
     frontend_origin: str = ""
 
     # Token para endpoints de jobs agendados (cron, etc)
     jobs_token: str = ""
+
+    # Cotação BRL/USD para converter ganhos estimados (em reais) para dólar. Ex.: 5.5 = 1 USD = 5.5 BRL.
+    # Ganhos são calculados em BRL e divididos por este valor para exibir em USD. Padrão 5.0 se não definido.
+    usd_brl_exchange_rate: float = 5.0
 
     # Quando a API está atrás de um proxy com prefixo (ex: nginx /api), defina ex: root_path="/api"
     # para /docs e /redoc carregarem o openapi.json no caminho correto
