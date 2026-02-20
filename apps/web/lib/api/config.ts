@@ -2,69 +2,52 @@ const LOG_PREFIX = '[TubeQuant API]';
 
 /**
  * Configuração da API TubeQuant.
- * Em produção (Vercel): o front usa SEMPRE a mesma origem (''). As requisições
- * vão para /api/* e o next.config.js (rewrites) encaminha para o backend.
- * Defina NEXT_PUBLIC_API_URL no Vercel = URL do backend e faça redeploy.
+ * Base URL: no browser prioriza window.__TUBEQUANT_API_URL__ (injetado pelo layout em runtime na Vercel),
+ * depois NEXT_PUBLIC_API_URL / NEXT_PUBLIC_SERVER_URL. Em produção, rewrites /api/* encaminham ao backend.
  */
+
+declare global {
+  interface Window {
+    __TUBEQUANT_API_URL__?: string;
+  }
+}
 
 export function getApiBaseUrlFromEnv(
   env: NodeJS.ProcessEnv,
   win: Window | undefined
 ): string {
-  const envUrl = (env.NEXT_PUBLIC_SERVER_URL || env.NEXT_PUBLIC_API_URL || '').trim();
-  const hostname = typeof win !== 'undefined' ? win?.location?.hostname : undefined;
-  const isBrowser = typeof win !== 'undefined';
-
-  if (typeof console !== 'undefined' && console.info) {
-    console.info(LOG_PREFIX, 'getApiBaseUrlFromEnv', {
-      NEXT_PUBLIC_API_URL: env.NEXT_PUBLIC_API_URL ?? '(não definido)',
-      NEXT_PUBLIC_SERVER_URL: env.NEXT_PUBLIC_SERVER_URL ?? '(não definido)',
-      envUrl: envUrl || '(vazio)',
-      hostname: hostname ?? '(SSR)',
-      isBrowser,
-    });
+  // No browser: prioridade para o valor injetado pelo servidor (layout), que enxerga a env em runtime na Vercel
+  if (typeof win !== 'undefined' && win.__TUBEQUANT_API_URL__) {
+    const injected = win.__TUBEQUANT_API_URL__.trim().replace(/\/$/, '');
+    if (injected) return injected;
   }
 
-  if (envUrl && envUrl.includes('backend:8001')) {
-    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL: http://localhost:8001 (backend:8001)');
-    return 'http://localhost:8001';
-  }
-  if (envUrl && envUrl.includes('backend:8000')) {
-    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL: http://localhost:8000 (backend:8000)');
-    return 'http://localhost:8000';
-  }
-  if (envUrl && isBrowser && (hostname === 'localhost' || hostname === '127.0.0.1')) {
-    const url = envUrl.replace(/\/$/, '');
-    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL (local env):', url);
-    return url;
-  }
-  if (isBrowser && hostname !== 'localhost' && hostname !== '127.0.0.1') {
-    if (typeof console !== 'undefined') {
-      console.info(LOG_PREFIX, '→ base URL: "" (produção, mesma origem, rewrite /api/*)');
-      if (!envUrl && console.warn) {
-        console.warn(
-          LOG_PREFIX,
-          'NEXT_PUBLIC_API_URL não está definido no Vercel. Defina em Settings → Environment Variables e faça redeploy, senão /api/* não será encaminhado ao backend.'
-        );
-      }
+  const envUrl = (env.NEXT_PUBLIC_API_URL || env.NEXT_PUBLIC_SERVER_URL || '').trim();
+
+  if (envUrl && envUrl.includes('backend:8001')) return 'http://localhost:8001';
+  if (envUrl && envUrl.includes('backend:8000')) return 'http://localhost:8000';
+  if (envUrl) return envUrl.replace(/\/$/, '');
+
+  if (typeof win !== 'undefined') {
+    const hostname = win.location.hostname;
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:8001';
     }
-    return '';
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1') return '';
   }
-  if (isBrowser) {
-    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL: http://localhost:8001 (browser local)');
-    return 'http://localhost:8001';
-  }
-  if (env.NODE_ENV === 'production') {
-    if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL: "" (SSR production)');
-    return '';
-  }
-  if (typeof console !== 'undefined' && console.info) console.info(LOG_PREFIX, '→ base URL: http://localhost:8001 (SSR default)');
-  return 'http://localhost:8001';
+  if (env.NODE_ENV === 'development') return 'http://localhost:8001';
+  return '';
 }
 
-export const getApiBaseUrl = () =>
-  getApiBaseUrlFromEnv(process.env, typeof window !== 'undefined' ? window : undefined);
+export const getApiBaseUrl = (): string => {
+  const url = getApiBaseUrlFromEnv(process.env, typeof window !== 'undefined' ? window : undefined);
+  if (typeof window !== 'undefined' && !url && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    console.warn('[TubeQuant] NEXT_PUBLIC_API_URL não definida no build. Defina em Vercel (Production) e faça redeploy.');
+  }
+  return url;
+};
 
+/** Usado por auth/discovery: valor no carregamento do módulo. Em produção a URL vem do layout (runtime). */
 export const API_BASE_URL = getApiBaseUrl();
 
 export const getAuthHeaders = () => {

@@ -1,7 +1,7 @@
 /**
  * API de autenticação — mesmo padrão do photo-events-platform
  */
-import { API_BASE_URL, getApiBaseUrl } from './config';
+import { API_BASE_URL, API_JSON_HEADERS, getApiBaseUrl, logApiConnectionError } from './config';
 
 export interface LoginData {
   email: string;
@@ -43,11 +43,18 @@ export function isAuthenticated(): boolean {
 }
 
 export async function login(data: LoginData): Promise<AuthResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
+  const url = `${API_BASE_URL}/api/auth/login`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: API_JSON_HEADERS,
+      body: JSON.stringify(data),
+    });
+  } catch (err) {
+    logApiConnectionError(err, API_BASE_URL);
+    throw err;
+  }
 
   if (!response.ok) {
     let errorMessage = 'Email ou senha incorretos';
@@ -72,11 +79,18 @@ export async function login(data: LoginData): Promise<AuthResponse> {
 }
 
 export async function register(data: RegisterData): Promise<{ id: string; email: string }> {
-  const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
+  const url = `${API_BASE_URL}/api/auth/register`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: API_JSON_HEADERS,
+      body: JSON.stringify(data),
+    });
+  } catch (err) {
+    logApiConnectionError(err, API_BASE_URL);
+    throw err;
+  }
 
   if (!response.ok) {
     let errorMessage = 'Erro ao registrar usuário';

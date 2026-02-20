@@ -21,9 +21,13 @@ app = FastAPI(
     root_path=_root_path or None,
 )
 
+# CORS: aceita origens da lista e qualquer subdomínio *.trycloudflare.com (túnel Cloudflare).
+# OPTIONS (preflight) é respondido automaticamente pelo CORSMiddleware.
+_origins = settings.cors_origins_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
+    allow_origins=_origins,
+    allow_origin_regex=r"https://.*\.trycloudflare\.com",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],

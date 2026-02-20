@@ -1,0 +1,40 @@
+# Copiar este arquivo para o projeto gameprophet no servidor:
+#   /opt/repositories/gameprophet/docker-data/nginx/conf.d/api.tubequant.com.br.conf
+# (renomeie para o domínio que você usar) e reinicie o nginx do gameprophet.
+# Certificados SSL devem estar em /opt/repositories/gameprophet/docker-data/certs/live/SEU_DOMINIO/
+# Veja NGINX_SSL_SETUP.md para criar os certificados.
+
+# Proxy para TubeQuant - mesmo padrão que api.registraae.com (photo-events)
+server {
+    listen 80;
+    server_name api.tubequant.com.br;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/static;
+    }
+
+    location / {
+        return 301 https://$server_name$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    server_name api.tubequant.com.br;
+
+    ssl_certificate /etc/letsencrypt/live/api.tubequant.com.br/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.tubequant.com.br/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location / {
+        proxy_pass http://tubequant-nginx:80;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 300s;
+    }
+}
