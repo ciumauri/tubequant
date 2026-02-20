@@ -31,6 +31,7 @@ from app.starter.domain.services.classifier_service import NicheClassifier
 from app.services.hybrid_llm_service import HybridLLMService
 from app.starter.domain.services.scoring_service import ScoringEngine
 from app.starter.domain.services.planner_service import PlannerService
+from app.starter.domain.services.recommender_service import sort_recommendations_by_goal
 
 logger = logging.getLogger(__name__)
 
@@ -187,34 +188,14 @@ class StarterService:
                 if len(subniches_with_score) >= 15:
                     break
 
-        # Aplicar filtros adicionais baseado no goal e tempo disponível
-        if goal == "income":
-            # Priorizar nichos com maior monetization_score
-            niches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=True)
-            subniches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=True)
-        elif goal == "personal":
-            # Priorizar nichos com menor competição
-            niches_with_score.sort(key=lambda x: x.competition_score or 100)
-            subniches_with_score.sort(key=lambda x: x.competition_score or 100)
-        elif goal == "business":
-            # Balance entre crescimento e monetização
-            niches_with_score.sort(
-                key=lambda x: ((x.growth_score or 0) + (x.monetization_score or 0)) / 2, 
-                reverse=True
-            )
-            subniches_with_score.sort(
-                key=lambda x: ((x.growth_score or 0) + (x.monetization_score or 0)) / 2, 
-                reverse=True
-            )
-        
-        # Salvar no cache antes de retornar
-        recommendations_data = {
-            "niches": niches_with_score[:10],
-            "subniches": subniches_with_score[:15]
-        }
+        # Ordenar e limitar por goal (domínio Starter)
+        niches_sorted, subniches_sorted = sort_recommendations_by_goal(
+            niches_with_score, subniches_with_score, goal,
+            niche_limit=10, subniche_limit=15,
+        )
+        recommendations_data = {"niches": niches_sorted, "subniches": subniches_sorted}
         self.cache.set_recommendations(goal, country, time_available_hours, recommendations_data)
-        
-        return niches_with_score[:10], subniches_with_score[:15]
+        return niches_sorted, subniches_sorted
 
     def get_niche_subniches(self, niche_id: int) -> List[SubnicheWithScore]:
         """Retorna subnichos de um nicho específico com seus scores."""
