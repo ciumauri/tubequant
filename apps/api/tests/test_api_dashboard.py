@@ -305,8 +305,8 @@ def test_dashboard_insights_com_snapshots_e_crescimento(client, user_with_channe
 def test_dashboard_timeline_exception_retorna_data_vazia(client, auth_headers_dashboard):
     """Se get_timeline lançar exceção, retorna { data: [], error: ... }."""
     from unittest.mock import patch
-    with patch("app.api.dashboard.ChannelRepository") as mock_repo_cls:
-        mock_repo_cls.return_value.list_by_user_id.side_effect = RuntimeError("DB error")
+    with patch("app.pro.application.use_cases.GetTimelineUseCase") as mock_uc:
+        mock_uc.return_value.execute.side_effect = RuntimeError("DB error")
         response = client.get("/api/dashboard/timeline?days=7", headers=auth_headers_dashboard)
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
@@ -317,8 +317,8 @@ def test_dashboard_timeline_exception_retorna_data_vazia(client, auth_headers_da
 def test_dashboard_channel_comparison_exception_retorna_data_vazia(client, auth_headers_dashboard):
     """Se get_channel_comparison lançar exceção, retorna { data: [], error: ... }."""
     from unittest.mock import patch
-    with patch("app.api.dashboard.ChannelRepository") as mock_repo_cls:
-        mock_repo_cls.return_value.list_by_user_id.side_effect = RuntimeError("DB error")
+    with patch("app.pro.application.use_cases.GetChannelComparisonUseCase") as mock_uc:
+        mock_uc.return_value.execute.side_effect = RuntimeError("DB error")
         response = client.get("/api/dashboard/channel-comparison", headers=auth_headers_dashboard)
         assert response.status_code == status.HTTP_200_OK
         data = response.json()

@@ -35,80 +35,70 @@ def client():
 
 class TestChannelRanking:
     """Testes para endpoint de ranking."""
-    
-    @patch('app.api.channels.RankingService')
-    def test_get_channel_ranking_success(self, mock_ranking_service_class, client):
+
+    @patch('app.api.channels.GetChannelRankingUseCase')
+    def test_get_channel_ranking_success(self, mock_uc_class, client):
         """Testa obtenção de ranking de canais."""
-        mock_service = Mock()
-        mock_service.get_channel_ranking.return_value = ([], 0)
-        mock_ranking_service_class.return_value = mock_service
-        
+        mock_uc = Mock()
+        mock_uc.execute.return_value = {"channels": [], "total": 0, "has_more": False, "filters_applied": {}}
+        mock_uc_class.return_value = mock_uc
+
         response = client.get("/api/channels/ranking")
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "channels" in data
         assert "total" in data
-    
-    @patch('app.api.channels.RankingService')
-    def test_get_channel_ranking_with_filters(self, mock_ranking_service_class, client):
+
+    @patch('app.api.channels.GetChannelRankingUseCase')
+    def test_get_channel_ranking_with_filters(self, mock_uc_class, client):
         """Testa ranking com filtros."""
-        mock_service = Mock()
-        mock_service.get_channel_ranking.return_value = ([], 0)
-        mock_ranking_service_class.return_value = mock_service
-        
+        mock_uc = Mock()
+        mock_uc.execute.return_value = {"channels": [], "total": 0, "has_more": False, "filters_applied": {"category": "Tech"}}
+        mock_uc_class.return_value = mock_uc
+
         response = client.get("/api/channels/ranking?category=Tech&min_subscribers=1000&sort_by=growth")
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "filters_applied" in data
-    
-    @patch('app.api.channels.RankingService')
-    def test_get_channel_ranking_error(self, mock_ranking_service_class, client):
+
+    @patch('app.api.channels.GetChannelRankingUseCase')
+    def test_get_channel_ranking_error(self, mock_uc_class, client):
         """Testa tratamento de erro no ranking."""
-        mock_service = Mock()
-        mock_service.get_channel_ranking.side_effect = Exception("Database error")
-        mock_ranking_service_class.return_value = mock_service
-        
+        mock_uc = Mock()
+        mock_uc.execute.side_effect = Exception("Database error")
+        mock_uc_class.return_value = mock_uc
+
         response = client.get("/api/channels/ranking")
-        
+
         assert response.status_code == 500
 
 
 class TestChannelGrade:
     """Testes para endpoint de grade."""
-    
-    # Nota: Teste de grade removido - já coberto em test_api_channels_extended.py
-    
-    @patch('app.api.channels.ChannelService')
-    def test_get_channel_grade_not_found(self, mock_channel_service_class, client):
+
+    @patch('app.api.channels.GetChannelGradeUseCase')
+    def test_get_channel_grade_not_found(self, mock_uc_class, client):
         """Testa grade de canal inexistente."""
-        mock_channel_service = Mock()
-        mock_channel_service.get_channel.return_value = None
-        mock_channel_service_class.return_value = mock_channel_service
-        
+        from app.shared.exceptions import ChannelNotFoundError
+        mock_uc = Mock()
+        mock_uc.execute.side_effect = ChannelNotFoundError("Canal não encontrado")
+        mock_uc_class.return_value = mock_uc
+
         response = client.get("/api/channels/channel999/grade")
-        
+
         assert response.status_code == 404
-    
-    @patch('app.api.channels.ChannelService')
-    @patch('app.api.channels.RankingService')
-    def test_get_channel_grade_error(self, mock_ranking_service_class, mock_channel_service_class, client):
+
+    @patch('app.api.channels.GetChannelGradeUseCase')
+    def test_get_channel_grade_error(self, mock_uc_class, client):
         """Testa tratamento de erro na grade."""
-        mock_channel = Mock()
-        mock_channel.id = "channel123"
-        
-        mock_channel_service = Mock()
-        mock_channel_service.get_channel.return_value = mock_channel
-        mock_channel_service.get_growth_7d.return_value = None
-        mock_channel_service_class.return_value = mock_channel_service
-        
-        mock_ranking_service = Mock()
-        mock_ranking_service.calculate_channel_grade.side_effect = Exception("Error")
-        mock_ranking_service_class.return_value = mock_ranking_service
-        
+        mock_uc = Mock()
+        mock_uc.execute.side_effect = Exception("Error")
+        mock_uc_class.return_value = mock_uc
+
         response = client.get("/api/channels/channel123/grade")
-        
+
         assert response.status_code == 500
 
 
