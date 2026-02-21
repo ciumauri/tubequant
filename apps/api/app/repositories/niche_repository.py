@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from sqlalchemy import select, desc, and_
+from sqlalchemy import select, desc, and_, func
 from sqlalchemy.orm import Session
 
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
@@ -88,11 +88,15 @@ class NicheScoreRepository:
         return self.db.scalar(stmt)
 
     def get_all_latest(self) -> List[NicheScore]:
-        # Get latest score for each niche
+        # Get latest score for each niche (portable: subquery + join, no DISTINCT ON)
+        subq = (
+            select(NicheScore.niche_id, func.max(NicheScore.calculated_at).label("max_calc"))
+            .group_by(NicheScore.niche_id)
+            .subquery()
+        )
         stmt = (
             select(NicheScore)
-            .distinct(NicheScore.niche_id)
-            .order_by(NicheScore.niche_id, desc(NicheScore.calculated_at))
+            .join(subq, and_(NicheScore.niche_id == subq.c.niche_id, NicheScore.calculated_at == subq.c.max_calc))
         )
         return list(self.db.scalars(stmt).all())
 
@@ -103,22 +107,19 @@ class NicheScoreRepository:
         return score
 
     def get_top_niches(self, limit: int = 10) -> List[NicheScore]:
+        # Latest score per niche (portable), then sort by score and limit
+        subq = (
+            select(NicheScore.niche_id, func.max(NicheScore.calculated_at).label("max_calc"))
+            .group_by(NicheScore.niche_id)
+            .subquery()
+        )
         stmt = (
             select(NicheScore)
-            .distinct(NicheScore.niche_id)
-            .order_by(NicheScore.niche_id, desc(NicheScore.calculated_at))
-            .limit(limit * 2)  # Get more to filter latest per niche
+            .join(subq, and_(NicheScore.niche_id == subq.c.niche_id, NicheScore.calculated_at == subq.c.max_calc))
+            .order_by(desc(NicheScore.score))
+            .limit(limit)
         )
-        scores = list(self.db.scalars(stmt).all())
-        
-        # Group by niche and keep only latest
-        latest_scores = {}
-        for score in scores:
-            if score.niche_id not in latest_scores or score.calculated_at > latest_scores[score.niche_id].calculated_at:
-                latest_scores[score.niche_id] = score
-        
-        # Sort by score and return top N
-        return sorted(latest_scores.values(), key=lambda x: x.score, reverse=True)[:limit]
+        return list(self.db.scalars(stmt).all())
 
 
 class SubnicheScoreRepository:
@@ -135,22 +136,19 @@ class SubnicheScoreRepository:
         return self.db.scalar(stmt)
 
     def get_latest_by_niche_id(self, niche_id: int) -> List[SubnicheScore]:
-        stmt = (
-            select(SubnicheScore)
+        # Latest score per subniche (portable: subquery + join, no DISTINCT ON)
+        subq = (
+            select(SubnicheScore.subniche_id, func.max(SubnicheScore.calculated_at).label("max_calc"))
             .join(Subniche)
             .where(Subniche.niche_id == niche_id)
-            .distinct(SubnicheScore.subniche_id)
-            .order_by(SubnicheScore.subniche_id, desc(SubnicheScore.calculated_at))
+            .group_by(SubnicheScore.subniche_id)
+            .subquery()
         )
-        scores = list(self.db.scalars(stmt).all())
-        
-        # Group by subniche and keep only latest
-        latest_scores = {}
-        for score in scores:
-            if score.subniche_id not in latest_scores or score.calculated_at > latest_scores[score.subniche_id].calculated_at:
-                latest_scores[score.subniche_id] = score
-        
-        return list(latest_scores.values())
+        stmt = (
+            select(SubnicheScore)
+            .join(subq, and_(SubnicheScore.subniche_id == subq.c.subniche_id, SubnicheScore.calculated_at == subq.c.max_calc))
+        )
+        return list(self.db.scalars(stmt).all())
 
     def create(self, score: SubnicheScore) -> SubnicheScore:
         self.db.add(score)
@@ -159,30 +157,22 @@ class SubnicheScoreRepository:
         return score
 
     def get_top_subniches(self, limit: int = 10, niche_id: Optional[int] = None) -> List[SubnicheScore]:
+        # Latest score per subniche (portable: subquery + join)
+        subq = (
+            select(SubnicheScore.subniche_id, func.max(SubnicheScore.calculated_at).label("max_calc"))
+            .join(Subniche)
+            .group_by(SubnicheScore.subniche_id)
+        )
+        if niche_id:
+            subq = subq.where(Subniche.niche_id == niche_id)
+        subq = subq.subquery()
         stmt = (
             select(SubnicheScore)
-            .join(Subniche)
+            .join(subq, and_(SubnicheScore.subniche_id == subq.c.subniche_id, SubnicheScore.calculated_at == subq.c.max_calc))
+            .order_by(desc(SubnicheScore.score))
+            .limit(limit)
         )
-        
-        if niche_id:
-            stmt = stmt.where(Subniche.niche_id == niche_id)
-        
-        stmt = (
-            stmt.distinct(SubnicheScore.subniche_id)
-            .order_by(SubnicheScore.subniche_id, desc(SubnicheScore.calculated_at))
-            .limit(limit * 2)  # Get more to filter latest per subniche
-        )
-        
-        scores = list(self.db.scalars(stmt).all())
-        
-        # Group by subniche and keep only latest
-        latest_scores = {}
-        for score in scores:
-            if score.subniche_id not in latest_scores or score.calculated_at > latest_scores[score.subniche_id].calculated_at:
-                latest_scores[score.subniche_id] = score
-        
-        # Sort by score and return top N
-        return sorted(latest_scores.values(), key=lambda x: x.score, reverse=True)[:limit]
+        return list(self.db.scalars(stmt).all())
 
 
 class VideoFormatRepository:
