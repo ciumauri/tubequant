@@ -127,7 +127,7 @@ Próximos passos técnicos:
 | **P2** | CTA “Próximo passo” após wizard | Após gerar plano: “Abrir meu plano de X dias” / “Ver exemplos de vídeos” com redirect correto (em implementação). |
 | **P2** | Canais de exemplo por nicho | ✅ Implementado: `GET /api/starter/niches/example-channels?niche=Name`, dados em `app/data/niche_example_channels.json`; passo “Modelo de Vídeo” do wizard exibe “Canais de referência neste nicho” com links. |
 | **P3** | Template “21 dias” | Opcional: preset de plano de 21 dias (Choose Niche → Channel Setup → First 30 Videos → Upload) como variante do plano de conteúdo. |
-| **P3** | Channel Optimization Checklist | Checklist “Configurar canal” no onboarding ou como página estática/guia (sem integração YouTube no v1). |
+| **P3** | Channel Optimization Checklist | ✅ Implementado: bloco “Checklist: configurar seu canal” na página Ajuda do dashboard (15 itens do curso). |
 
 ### 3.2 Pro
 
