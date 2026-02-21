@@ -1,11 +1,11 @@
 """Use case: calcula grade/nota do canal."""
-from typing import Optional
 from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.schemas.ranking import ChannelGradeResponse
 from app.services.channel_service import ChannelService
 from app.services.ranking_service import RankingService
+from app.shared.exceptions import ChannelNotFoundError
 
 
 class GetChannelGradeUseCase:
@@ -13,10 +13,10 @@ class GetChannelGradeUseCase:
         self._channel_service = ChannelService(db)
         self._ranking_service = RankingService(db)
 
-    def execute(self, channel_id: str, user_id: UUID) -> Optional[ChannelGradeResponse]:
+    def execute(self, channel_id: str, user_id: UUID) -> ChannelGradeResponse:
         channel = self._channel_service.get_channel(channel_id, user_id)
         if not channel:
-            return None  # caller raises 404
+            raise ChannelNotFoundError("Canal não encontrado ou não rastreado")
         growth_7d = None
         growth_30d = None
         growth_data = self._channel_service.get_growth_7d(channel_id)

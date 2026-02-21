@@ -270,11 +270,6 @@ def get_content_plan(
     """
     plan_uc = GetContentPlanByIdUseCase(db)
     plan = plan_uc.execute(plan_id, current_user.id)
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
     progress_uc = GetPlanProgressUseCase(db)
     progress_result = progress_uc.execute(current_user.id, plan_id)
     progress_list, completion_rate = progress_result if progress_result else ([], 0.0)
@@ -300,11 +295,6 @@ def update_plan_progress(
     """
     plan_uc = GetContentPlanByIdUseCase(db)
     plan = plan_uc.execute(plan_id, current_user.id)
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
     try:
         update_uc = UpdateUserProgressUseCase(db)
         completion_rate = update_uc.execute(

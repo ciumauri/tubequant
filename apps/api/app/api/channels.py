@@ -24,6 +24,7 @@ from app.pro.application.use_cases import (
 )
 from app.core.database import get_db
 from app.core.config import settings
+from app.shared.exceptions import DomainException
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
 
@@ -209,11 +210,8 @@ def get_channel_grade(
     """Calcula grade/nota do canal baseado em múltiplos fatores."""
     try:
         use_case = GetChannelGradeUseCase(db)
-        result = use_case.execute(channel_id, current_user.id)
-        if result is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
-        return result
-    except HTTPException:
+        return use_case.execute(channel_id, current_user.id)
+    except (HTTPException, DomainException):
         raise
     except Exception as e:
         raise HTTPException(

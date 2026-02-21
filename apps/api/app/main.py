@@ -5,8 +5,16 @@ TubeQuant API - Monitoramento estratégico de YouTube (VPH e outliers).
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.shared.exceptions import (
+    DomainException,
+    ResourceNotFoundError,
+    AccessDeniedError,
+    ValidationError,
+    NotEligibleError,
+)
 from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm
 
 _root_path = (settings.root_path or "").strip() or ""
@@ -33,6 +41,29 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],
 )
+
+
+def _domain_exception_handler(request, exc: DomainException) -> JSONResponse:
+    """Traduz exceções de domínio para resposta HTTP."""
+    if isinstance(exc, ResourceNotFoundError):
+        status_code = 404
+    elif isinstance(exc, AccessDeniedError):
+        status_code = 403
+    elif isinstance(exc, (ValidationError, NotEligibleError)):
+        status_code = 400
+    else:
+        status_code = 400
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": exc.message or exc.code},
+    )
+
+
+app.add_exception_handler(ResourceNotFoundError, _domain_exception_handler)
+app.add_exception_handler(AccessDeniedError, _domain_exception_handler)
+app.add_exception_handler(ValidationError, _domain_exception_handler)
+app.add_exception_handler(NotEligibleError, _domain_exception_handler)
+app.add_exception_handler(DomainException, _domain_exception_handler)
 
 app.include_router(auth.router)
 app.include_router(google_oauth.router)

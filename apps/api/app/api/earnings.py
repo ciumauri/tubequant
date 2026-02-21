@@ -87,10 +87,7 @@ def bulk_estimate_channels(
     - **country_code**: Código ISO 2 do país (opcional)
     """
     use_case = BulkEstimateChannelsUseCase(db)
-    try:
-        return use_case.execute(current_user.id, channel_ids, country_code)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return use_case.execute(current_user.id, channel_ids, country_code)
 
 
 @router.get("/comparison/{channel1_id}/{channel2_id}")
