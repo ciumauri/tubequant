@@ -168,8 +168,7 @@ export function AdminScrapersPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold md:text-xl">Admin – Scrapers</h1>
+      <div className="flex items-center justify-end">
         <Button variant="outline" size="sm" onClick={loadStatus}>
           <RefreshCw className="mr-2 size-4" />
           Atualizar

@@ -110,27 +110,15 @@ export function BancoTitulos() {
 
   return (
     <div data-slot="banco-titulos-page" className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-lg font-semibold text-foreground md:text-xl flex items-center gap-2">
-            <BookOpen className="size-5 text-brand" />
-            Banco de Títulos Outliers
-          </h1>
-          <p className="mt-1 text-sm text-foreground-subtle">
-            Inspire-se com títulos de vídeos que viralizaram
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-foreground-subtle bg-surface-raised px-2 py-1 rounded">
-            {titles.length} títulos
-          </span>
-        </div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-end">
+        <span className="text-xs text-foreground-subtle bg-surface-raised px-2 py-1 rounded">
+          {titles.length} títulos
+        </span>
       </div>
 
       {/* Filtros Avançados */}
       <OutlierFiltersPanel
-        channels={channels.map(c => ({ id: c.id, title: c.title || 'Canal sem título' }))}
+        channels={(Array.isArray(channels) ? channels : []).map(c => ({ id: c.id, title: c.title || 'Canal sem título' }))}
         filters={filters}
         onFiltersChange={setFilters}
         onApplyFilters={handleApplyFilters}

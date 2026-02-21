@@ -1,7 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
+import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator'
 import { toast } from '@/lib/utils/toast'
 
 // Mock do toast
@@ -20,7 +20,7 @@ describe('EarningsEstimatorPage', () => {
   it('renders page title and form', () => {
     render(<EarningsEstimatorPage />)
 
-    expect(screen.getByText('Estimativa de Ganhos Avançada')).toBeInTheDocument()
+    expect(screen.getByText('Estimativa de Ganhos')).toBeInTheDocument()
     expect(screen.getByText('ID do Canal do YouTube')).toBeInTheDocument()
     expect(screen.getByText('País')).toBeInTheDocument()
     expect(screen.getByText('Período')).toBeInTheDocument()

@@ -1,16 +1,11 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { DollarSign } from 'lucide-react'
 import { toast } from '@/lib/utils/toast'
-import {
-  EarningsEstimatorForm,
-  EarningsEstimatorResults,
-  EarningsEstimatorBenchmarks,
-  type CPMBenchmark,
-  type EarningsEstimate,
-  type EarningsData,
-} from '@/components/dashboard/earnings-estimator'
+import { EarningsEstimatorForm } from './earnings-estimator-form'
+import { EarningsEstimatorResults } from './earnings-estimator-results'
+import { EarningsEstimatorBenchmarks } from './earnings-estimator-benchmarks'
+import type { CPMBenchmark, EarningsEstimate, EarningsData } from './types'
 
 export function EarningsEstimatorPage() {
   const [channelId, setChannelId] = useState('')
@@ -92,14 +87,7 @@ export function EarningsEstimatorPage() {
   }, [countryCode])
 
   return (
-    <div className="min-w-0 space-y-6" data-slot="earnings-estimator-page">
-      <div className="flex min-w-0 items-center gap-2">
-        <DollarSign className="size-5 shrink-0 text-brand" />
-        <h1 className="truncate text-lg font-semibold text-foreground md:text-xl">
-          Estimativa de Ganhos Avançada
-        </h1>
-      </div>
-
+    <div className="flex min-w-0 flex-col gap-6" data-slot="earnings-estimator-page">
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <EarningsEstimatorForm
           channelId={channelId}

@@ -121,19 +121,7 @@ export function RankingPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Trophy className="size-6 shrink-0 text-brand" />
-          <h1 className="truncate text-lg font-semibold text-foreground sm:text-xl">Ranking de Canais</h1>
-        </div>
-
-        <p className="text-xs text-foreground-subtle sm:text-sm">
-          Explore os melhores canais do YouTube por nicho, crescimento e desempenho
-        </p>
-      </div>
-
+    <div data-slot="ranking-page" className="flex min-w-0 flex-col gap-6">
       {/* Filtros: Global, Crescimento, Ordem (refetch imediato com parâmetros corretos) */}
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Button
@@ -217,7 +205,7 @@ export function RankingPage() {
 
       {/* Painel de Filtros Expandido */}
       {showFilters && (
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-2 block text-sm font-medium text-foreground">Nicho</label>
@@ -272,7 +260,7 @@ export function RankingPage() {
 
       {/* Estatísticas */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Users className="size-4 text-brand" />
             <span className="text-sm text-foreground-subtle">Total</span>
@@ -282,7 +270,7 @@ export function RankingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Trophy className="size-4 text-yellow-500" />
             <span className="text-sm text-foreground-subtle">Top 100</span>
@@ -292,7 +280,7 @@ export function RankingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Star className="size-4 text-green-500" />
             <span className="text-sm text-foreground-subtle">Nota Média</span>
@@ -305,7 +293,7 @@ export function RankingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <TrendingUp className="size-4 text-blue-500" />
             <span className="text-sm text-foreground-subtle">Crescimento Médio</span>
@@ -320,7 +308,7 @@ export function RankingPage() {
       </div>
 
       {/* Tabela de Ranking */}
-      <div className="rounded-lg border border-border bg-surface overflow-hidden">
+      <div className="rounded-xl border border-border bg-surface-raised overflow-hidden transition-all duration-300">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-surface border-b border-border">

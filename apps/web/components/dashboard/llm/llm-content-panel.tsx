@@ -75,17 +75,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
     onContentGenerated?.(type, content)
   }
 
-  const pageHeader = (
-    <div>
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-foreground md:text-xl">
-        <Sparkles className="size-5 text-brand" />
-        Gerador de Conteúdo AI
-      </h1>
-      <p className="mt-1 text-sm text-foreground-subtle">
-        Gere scripts, títulos e ideias com IA usando seus provedores configurados
-      </p>
-    </div>
-  )
+  const pageHeader = null
 
   if (loading) {
     if (compact) {

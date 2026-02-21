@@ -27,7 +27,6 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -245,14 +244,21 @@ export function ContentPlans() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin" />
+      <div
+        className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16"
+        data-slot="content-plans-loading"
+      >
+        <Loader2 className="size-8 animate-spin text-brand" />
+        <p className="mt-3 text-sm text-foreground-subtle">Carregando planos...</p>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
+    <div
+      data-slot="content-plans"
+      className="flex min-w-0 flex-col gap-6"
+    >
       {/* Modal Confirmar Exclusão */}
       <Dialog
         open={deleteDialogOpen}
@@ -303,14 +309,7 @@ export function ContentPlans() {
         </DialogFooter>
       </Dialog>
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground md:text-xl">Planos de Conteúdo</h2>
-          <p className="text-muted-foreground">
-            Gerencie seus planos de conteúdo e acompanhe o progresso
-          </p>
-        </div>
+      <div className="flex items-center justify-end">
         <Button
           onClick={() => (plans.length > 0 ? setShowQuickCreate((v) => !v) : router.push('/dashboard/starter-wizard'))}
           className="gap-2"
@@ -322,19 +321,20 @@ export function ContentPlans() {
 
       {/* Fluxo leigo: escolhe 7 dias, Shorts, tempo, Gerar — tudo na mesma página */}
       {showQuickCreate && plans.length > 0 && (
-        <Card className="border-brand/30 bg-brand/5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Zap className="h-5 w-5" />
-              Novo plano rápido
-            </CardTitle>
-            <CardDescription>
-              Escolha o tipo de plano e o tempo por dia. Você recebe os 7 (ou 30) vídeos prontos com título e roteiro.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+        <div
+          className="rounded-xl border border-brand/30 bg-primary-glow p-5 transition-all duration-300"
+          data-slot="content-plans-quick-create"
+        >
+          <div className="flex items-center gap-2">
+            <Zap className="size-5 text-brand" />
+            <h3 className="font-semibold text-foreground">Novo plano rápido</h3>
+          </div>
+          <p className="mt-1 text-sm text-foreground-subtle">
+            Escolha o tipo de plano e o tempo por dia. Você recebe os 7 (ou 30) vídeos prontos com título e roteiro.
+          </p>
+          <div className="mt-4 space-y-6">
             <div>
-              <p className="text-sm font-medium mb-2">Quantos dias?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">Quantos dias?</p>
               <div className="flex gap-2">
                 {([7, 30] as const).map((d) => (
                   <Button
@@ -350,7 +350,7 @@ export function ContentPlans() {
               </div>
             </div>
             <div>
-              <p className="text-sm font-medium mb-2">Qual tipo de conteúdo?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">Qual tipo de conteúdo?</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: 'shorts' as const, label: 'Shorts (mais fácil)' },
@@ -370,7 +370,7 @@ export function ContentPlans() {
               </div>
             </div>
             <div>
-              <p className="text-sm font-medium mb-2">Quanto tempo você tem por dia?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">Quanto tempo você tem por dia?</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: '15min' as const, label: '15 min' },
@@ -390,7 +390,7 @@ export function ContentPlans() {
               </div>
             </div>
             <div>
-              <p className="text-sm font-medium mb-2">Modo do plano</p>
+              <p className="mb-2 text-sm font-medium text-foreground">Modo do plano</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: 'safe' as const, label: 'Seguro (mais fácil)' },
@@ -422,69 +422,75 @@ export function ContentPlans() {
               )}
               Gerar meu plano de {quickPeriod} dias
             </Button>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground-subtle">
               Usando o mesmo nicho do seu último plano. Para trocar de nicho, use Starter AI no menu.
             </p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
       {/* Plans Grid */}
       <div className="grid gap-6">
         {plans.length === 0 ? (
-          <Card className="p-12 text-center">
-            <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">Você ainda não escolheu seu nicho</h3>
-            <p className="text-muted-foreground mb-4">
+          <div
+            className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16 text-center"
+            data-slot="content-plans-empty"
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary-glow text-brand">
+              <FileText className="size-6" />
+            </div>
+            <h3 className="mt-4 font-semibold text-foreground">Você ainda não escolheu seu nicho</h3>
+            <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
               Clique aqui para começar. Depois você poderá gerar seu plano de 7 dias (título + roteiro por dia) direto nesta página.
             </p>
-            <Button onClick={() => router.push('/dashboard/starter-wizard')} className="gap-2">
-              <Zap className="h-4 w-4" />
+            <Button
+              onClick={() => router.push('/dashboard/starter-wizard')}
+              className="mt-6 gap-2"
+            >
+              <Zap className="size-4" />
               Ir para Starter AI
             </Button>
-          </Card>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {plans.map((plan) => {
               const metrics = getPlanMetrics(plan)
               return (
-                <Card 
-                  key={plan.id} 
-                  className={cn(
-                    "cursor-pointer transition-all hover:shadow-md",
-                    selectedPlan?.id === plan.id && "ring-2 ring-brand"
-                  )}
+                <div
+                  key={plan.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handlePlanClick(plan)}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePlanClick(plan)}
+                  className={cn(
+                    'cursor-pointer rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20',
+                    selectedPlan?.id === plan.id && 'ring-2 ring-brand'
+                  )}
+                  data-slot="content-plan-card"
                 >
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <CardTitle className="text-lg">{planTitle(plan)}</CardTitle>
-                        <CardDescription className="mt-1">
-                          {planDescription(plan)}
-                        </CardDescription>
-                      </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-semibold text-foreground">{planTitle(plan)}</h3>
+                      <p className="mt-1 text-sm text-foreground-subtle">{planDescription(plan)}</p>
                     </div>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">Duração</span>
-                      <span className="font-medium">{plan.period_days} dias</span>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between text-sm">
+                    <span className="text-foreground-subtle">Duração</span>
+                    <span className="font-medium text-foreground">{plan.period_days} dias</span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div className="rounded-lg border border-border bg-surface/50 py-2 text-center">
+                      <Eye className="mx-auto size-4 text-info" />
+                      <div className="mt-1 font-medium text-foreground">{metrics.estimatedViews}</div>
+                      <div className="text-xs text-foreground-subtle">Views Est.</div>
                     </div>
-                    <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div className="text-center">
-                        <Eye className="h-4 w-4 mx-auto mb-1 text-blue-500" />
-                        <div className="font-medium">{metrics.estimatedViews}</div>
-                        <div className="text-xs text-muted-foreground">Views Est.</div>
-                      </div>
-                      <div className="text-center">
-                        <DollarSign className="h-4 w-4 mx-auto mb-1 text-green-500" />
-                        <div className="font-medium">{metrics.estimatedEarnings}</div>
-                        <div className="text-xs text-muted-foreground">Receita Est.</div>
-                      </div>
+                    <div className="rounded-lg border border-border bg-surface/50 py-2 text-center">
+                      <DollarSign className="mx-auto size-4 text-success" />
+                      <div className="mt-1 font-medium text-foreground">{metrics.estimatedEarnings}</div>
+                      <div className="text-xs text-foreground-subtle">Receita Est.</div>
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               )
             })}
           </div>
@@ -493,16 +499,18 @@ export function ContentPlans() {
 
       {/* Selected Plan Detail */}
       {selectedPlan && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
+        <div
+          className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300"
+          data-slot="content-plan-detail"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <Target className="size-5 text-brand" />
               <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Target className="h-5 w-5" />
-                  {planTitle(selectedPlan)}
-                </CardTitle>
-                <CardDescription>{planDescription(selectedPlan)}</CardDescription>
+                <h3 className="font-semibold text-foreground">{planTitle(selectedPlan)}</h3>
+                <p className="text-sm text-foreground-subtle">{planDescription(selectedPlan)}</p>
               </div>
+            </div>
               <div
                   className="flex items-center gap-2"
                   onClick={(e) => e.stopPropagation()}
@@ -538,13 +546,13 @@ export function ContentPlans() {
                     {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                   </Button>
                 </div>
-            </div>
-          </CardHeader>
-          
-          <CardContent className="space-y-6">
+          </div>
+
+          <div className="mt-6 space-y-6">
             {loadingProgress ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin" />
+              <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface/50 py-12">
+                <Loader2 className="size-6 animate-spin text-brand" />
+                <p className="mt-2 text-sm text-foreground-subtle">Carregando progresso...</p>
               </div>
             ) : (
               <>
@@ -568,14 +576,12 @@ export function ContentPlans() {
                   const scriptStr = typeof scriptToShow === 'string' ? scriptToShow : Array.isArray(scriptToShow) ? scriptToShow.join('\n') : ''
                   if (!currentDayInfo) return null
                   return (
-                    <Card className="border-brand/40 bg-brand/10">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-lg flex items-center gap-2">
-                          <Target className="h-5 w-5" />
-                          Dia {currentDayNumber} — Poste isso hoje
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-3">
+                    <div className="rounded-xl border border-brand/40 bg-primary-glow p-5">
+                      <div className="flex items-center gap-2">
+                        <Target className="size-5 text-brand" />
+                        <h4 className="font-semibold text-foreground">Dia {currentDayNumber} — Poste isso hoje</h4>
+                      </div>
+                      <div className="mt-4 space-y-3">
                         {titleToShow && (
                           <p className="font-medium">{titleToShow}</p>
                         )}
@@ -649,12 +655,12 @@ export function ContentPlans() {
                           </Button>
                         </div>
                         {displayVariation && (
-                          <p className="text-xs text-muted-foreground">
+                          <p className="text-xs text-foreground-subtle">
                             Exibindo a versão alternativa. Use os botões acima para copiar.
                           </p>
                         )}
-                      </CardContent>
-                    </Card>
+                      </div>
+                    </div>
                   )
                 })()}
 
@@ -667,15 +673,15 @@ export function ContentPlans() {
                   return (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">Progresso Geral</span>
-                        <span className="text-sm font-bold">{dayPercentage.toFixed(1)}%</span>
+                        <span className="text-sm font-medium text-foreground">Progresso Geral</span>
+                        <span className="text-sm font-bold text-foreground">{dayPercentage.toFixed(1)}%</span>
                       </div>
                       <Progress value={dayPercentage} className="h-3" />
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="flex items-center justify-between text-xs text-foreground-subtle">
                         <span>{completedDays} de {totalDays} dias</span>
                       </div>
                       {totalDays > 0 && (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-foreground-subtle">
                           {dayPercentage >= 100
                             ? 'Parabéns! Você completou este ciclo.'
                             : dayPercentage >= 50
@@ -689,8 +695,8 @@ export function ContentPlans() {
 
                 {/* Steps — apenas Dias 1..N */}
                 <div className="space-y-3">
-                  <h4 className="font-medium flex items-center gap-2">
-                    <Calendar className="h-4 w-4" />
+                  <h4 className="flex items-center gap-2 font-semibold text-foreground">
+                    <Calendar className="size-4 text-brand" />
                     Passos do plano
                   </h4>
                   <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200 dark:bg-amber-500/20">
@@ -906,8 +912,8 @@ export function ContentPlans() {
                 </div>
               </>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
     </div>
   )

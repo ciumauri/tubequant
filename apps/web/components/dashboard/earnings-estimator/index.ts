@@ -1,4 +1,5 @@
 export { EarningsEstimatorForm } from './earnings-estimator-form'
 export { EarningsEstimatorResults } from './earnings-estimator-results'
 export { EarningsEstimatorBenchmarks } from './earnings-estimator-benchmarks'
+export { EarningsEstimatorPage } from './earnings-estimator-page'
 export * from './types'

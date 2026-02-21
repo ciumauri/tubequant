@@ -1,6 +1,5 @@
 'use client'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -32,14 +31,15 @@ export function EarningsEstimatorForm({
   onEstimate,
 }: EarningsEstimatorFormProps) {
   return (
-    <Card className="border-border" data-slot="earnings-estimator-form">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Target className="size-4 text-foreground" />
-          <span className="text-sm font-medium text-foreground">Configurar Estimativa</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div
+      className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
+      data-slot="earnings-estimator-form"
+    >
+      <div className="flex items-center gap-2">
+        <Target className="size-5 text-brand" />
+        <h3 className="font-semibold text-foreground">Configurar Estimativa</h3>
+      </div>
+      <div className="mt-4 space-y-4">
         <div className="space-y-2">
           <Label htmlFor="channel-id">ID do Canal do YouTube</Label>
           <Input
@@ -90,7 +90,7 @@ export function EarningsEstimatorForm({
             </>
           ) : (
             <>
-              <TrendingUp className="mr-2 size-4" />
+              <TrendingUp className="mr-2 size-5" />
               Calcular Estimativa
             </>
           )}
@@ -101,7 +101,7 @@ export function EarningsEstimatorForm({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

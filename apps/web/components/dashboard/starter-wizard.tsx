@@ -19,7 +19,6 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -453,10 +452,16 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                     </p>
                   ) : (
                     recommendations.niches.map((niche) => (
-                      <Card
+                      <div
                         key={niche.id}
-                        className={`p-4 cursor-pointer transition-all ${selectedNiche === niche.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'}`}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => setSelectedNiche(niche.id)}
+                        onKeyDown={(e) => e.key === 'Enter' && setSelectedNiche(niche.id)}
+                        className={cn(
+                          'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
+                          selectedNiche === niche.id && 'ring-2 ring-brand bg-primary-glow'
+                        )}
                       >
                         <div className="flex items-start justify-between">
                           <div className="flex-1">
@@ -478,9 +483,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                               </div>
                             )}
                           </div>
-                          {selectedNiche === niche.id && <Check className="h-5 w-5 text-brand" />}
+                          {selectedNiche === niche.id && <Check className="size-5 text-brand" />}
                         </div>
-                      </Card>
+                      </div>
                     ))
                   )}
                 </div>
@@ -501,10 +506,16 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               <p className="text-sm text-muted-foreground">Nenhum subnicho disponível para este nicho.</p>
             ) : fromApi ? (
               apiSubniches.map((sub) => (
-                <Card
+                <div
                   key={sub.id}
-                  className={`p-4 cursor-pointer transition-all ${selectedSubniche === sub.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'}`}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedSubniche(sub.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && setSelectedSubniche(sub.id)}
+                  className={cn(
+                    'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
+                    selectedSubniche === sub.id && 'ring-2 ring-brand bg-primary-glow'
+                  )}
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
@@ -516,16 +527,22 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                         </div>
                       )}
                     </div>
-                    {selectedSubniche === sub.id && <Check className="h-5 w-5 text-brand" />}
+                    {selectedSubniche === sub.id && <Check className="size-5 text-brand" />}
                   </div>
-                </Card>
+                </div>
               ))
             ) : (
               scrapedOnly.map((s) => (
-                <Card
+                <div
                   key={s.id ?? s.source}
-                  className={`p-4 cursor-pointer transition-all ${selectedSubniche === s.id ? 'ring-2 ring-brand bg-brand/5' : 'hover:bg-muted'}`}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => s.id != null && setSelectedSubniche(s.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && s.id != null && setSelectedSubniche(s.id)}
+                  className={cn(
+                    'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
+                    selectedSubniche === s.id && 'ring-2 ring-brand bg-primary-glow'
+                  )}
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
@@ -533,9 +550,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                       <p className="text-sm text-muted-foreground">{s.parent_niche}</p>
                       {s.video_count != null && <Badge variant="outline" className="mt-1">{s.video_count} vídeos</Badge>}
                     </div>
-                    {selectedSubniche === s.id && <Check className="h-5 w-5 text-brand" />}
+                    {selectedSubniche === s.id && <Check className="size-5 text-brand" />}
                   </div>
-                </Card>
+                </div>
               ))
             )}
           </div>
@@ -545,32 +562,32 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       case 6:
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
-              <Card key={f.id ?? idx} className="p-4">
+              <div key={f.id ?? idx} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
                 <div className="flex items-start gap-3">
                   <div className="text-2xl">🎬</div>
                   <div>
-                    <h4 className="font-medium">{f.name}</h4>
-                    <p className="text-sm text-muted-foreground">
+                    <h4 className="font-medium text-foreground">{f.name}</h4>
+                    <p className="text-sm text-foreground-subtle">
                       {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
                     </p>
                   </div>
                 </div>
-              </Card>
+              </div>
             ))
           : [
               { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
               { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
               { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
             ].map((format, idx) => (
-              <Card key={idx} className="p-4">
+              <div key={idx} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
                 <div className="flex items-start gap-3">
                   <div className="text-2xl">{format.icon}</div>
                   <div>
-                    <h4 className="font-medium">{format.title}</h4>
-                    <p className="text-sm text-muted-foreground">{format.desc}</p>
+                    <h4 className="font-medium text-foreground">{format.title}</h4>
+                    <p className="text-sm text-foreground-subtle">{format.desc}</p>
                   </div>
                 </div>
-              </Card>
+              </div>
             ))
         return (
           <div className="space-y-6">
@@ -588,13 +605,13 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         ]
         return (
           <div className="space-y-6">
-            <h3 className="font-medium">Seu Plano de Conteúdo</h3>
-            <Card className="p-6">
+            <h3 className="font-semibold text-foreground">Seu Plano de Conteúdo</h3>
+            <div className="rounded-xl border border-border bg-surface-raised p-6">
               <div className="space-y-4">
                 <div className="text-center">
                   <div className="text-4xl mb-2">🎯</div>
-                  <h4 className="text-xl font-semibold">Plano de 7 Dias Criado!</h4>
-                  <p className="text-muted-foreground">
+                  <h4 className="text-xl font-semibold text-foreground">Plano de 7 Dias Criado!</h4>
+                  <p className="text-foreground-subtle">
                     {planData?.niche ? `Baseado em: ${planData.niche}` : recommendations?.niches.find(n => n.id === selectedNiche)?.name}
                   </p>
                   {contentPlan && (
@@ -619,7 +636,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                   </div>
                 </div>
               </div>
-            </Card>
+            </div>
           </div>
         )
 
@@ -632,23 +649,15 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const CurrentIcon = currentStepData?.icon || Target
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Header */}
-      <div className="text-center space-y-4">
-        <div className="flex items-center justify-center gap-2">
-          <Zap className="h-8 w-8 text-brand" />
-          <h1 className="text-3xl font-bold">Starter AI</h1>
-        </div>
-        <p className="text-muted-foreground">
-          Deixe nossa IA encontrar o nicho perfeito para você começar no YouTube
-        </p>
-      </div>
-
+    <div
+      data-slot="starter-wizard"
+      className="flex min-w-0 max-w-4xl flex-col gap-6 md:mx-auto"
+    >
       {/* Progress */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-sm">
+        <div className="flex items-center justify-between text-sm text-foreground-subtle">
           <span>Passo {currentStep} de {wizardSteps.length}</span>
-          <span>{Math.round((currentStep / wizardSteps.length) * 100)}%</span>
+          <span className="font-medium text-foreground">{Math.round((currentStep / wizardSteps.length) * 100)}%</span>
         </div>
         <Progress value={(currentStep / wizardSteps.length) * 100} className="h-2" />
       </div>
@@ -677,33 +686,34 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       </div>
 
       {/* Current Step */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <CurrentIcon className="h-5 w-5" />
-            {currentStepData?.title}
-          </CardTitle>
-          <CardDescription>{currentStepData?.description}</CardDescription>
-        </CardHeader>
-        <CardContent className="pt-6">
+      <div
+        className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300"
+        data-slot="starter-wizard-step"
+      >
+        <div className="flex items-center gap-2">
+          <CurrentIcon className="size-5 text-brand" />
+          <h3 className="font-semibold text-foreground">{currentStepData?.title}</h3>
+        </div>
+        <p className="mt-1 text-sm text-foreground-subtle">{currentStepData?.description}</p>
+        <div className="mt-6">
           {isGenerating ? (
             <div className="flex flex-col items-center justify-center py-12 space-y-4">
-              <Loader2 className="h-8 w-8 animate-spin text-brand" />
-              <p className="text-muted-foreground">Analisando seu perfil...</p>
-              <p className="text-sm text-muted-foreground">
+              <Loader2 className="size-8 animate-spin text-brand" />
+              <p className="text-foreground-subtle">Analisando seu perfil...</p>
+              <p className="text-sm text-foreground-subtle">
                 Isso pode levar até 30 segundos
               </p>
             </div>
           ) : (
             renderStepContent()
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {/* Navigation Buttons */}
       <div className="flex flex-col gap-2">
         {!canProceed() && !isGenerating && currentStep < 7 && (
-          <p className="text-center text-sm text-muted-foreground">
+          <p className="text-center text-sm text-foreground-subtle">
             Conclua este passo para avançar.
           </p>
         )}

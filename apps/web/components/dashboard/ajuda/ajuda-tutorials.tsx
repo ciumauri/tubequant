@@ -1,6 +1,5 @@
 'use client'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { BookOpen, ArrowRight, Users, TrendingUp, DollarSign, BarChart3 } from 'lucide-react'
@@ -52,54 +51,48 @@ function getDifficultyColor(difficulty: string): string {
 export function AjudaTutorials() {
   return (
     <div data-slot="ajuda-tutorials">
-      <h2 className="mb-6 flex items-center gap-2 text-2xl font-bold">
-        <BookOpen className="size-6 text-foreground" />
-        <span className="text-foreground">Tutoriais Guiados</span>
+      <h2 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
+        <BookOpen className="size-5 text-brand" />
+        Tutoriais Guiados
       </h2>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {TUTORIALS.map((tutorial, index) => (
-          <Card
+          <div
             key={index}
-            className="border-border transition-shadow hover:shadow-lg"
+            className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
           >
-            <CardHeader>
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg border border-border bg-surface p-2">
-                    <tutorial.icon className="size-6 text-brand" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-lg text-foreground">
-                      {tutorial.title}
-                    </CardTitle>
-                    <Badge className={getDifficultyColor(tutorial.difficulty)}>
-                      {tutorial.difficulty}
-                    </Badge>
-                  </div>
-                </div>
+            <div className="flex items-start gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-glow text-brand">
+                <tutorial.icon className="size-5" />
               </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-muted-foreground">{tutorial.description}</p>
-              <div className="space-y-2">
-                <h4 className="text-sm font-semibold">Passos:</h4>
-                <ol className="space-y-1">
-                  {tutorial.steps.map((step, stepIndex) => (
-                    <li key={stepIndex} className="flex items-center gap-2 text-sm">
-                      <span className="flex size-6 items-center justify-center rounded-full border border-border bg-surface text-xs font-semibold text-brand">
-                        {stepIndex + 1}
-                      </span>
-                      <span className="text-foreground">{step}</span>
-                    </li>
-                  ))}
-                </ol>
+              <div>
+                <h3 className="font-semibold text-foreground">
+                  {tutorial.title}
+                </h3>
+                <Badge className={getDifficultyColor(tutorial.difficulty)}>
+                  {tutorial.difficulty}
+                </Badge>
               </div>
-              <Button className="w-full">
-                Começar Tutorial
-                <ArrowRight className="ml-2 size-4" />
-              </Button>
-            </CardContent>
-          </Card>
+            </div>
+            <p className="mt-4 text-foreground-subtle">{tutorial.description}</p>
+            <div className="mt-4 space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">Passos:</h4>
+              <ol className="space-y-1">
+                {tutorial.steps.map((step, stepIndex) => (
+                  <li key={stepIndex} className="flex items-center gap-2 text-sm">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface/50 text-xs font-semibold text-brand">
+                      {stepIndex + 1}
+                    </span>
+                    <span className="text-foreground">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <Button className="mt-4 w-full">
+              Começar Tutorial
+              <ArrowRight className="ml-2 size-4" />
+            </Button>
+          </div>
         ))}
       </div>
     </div>

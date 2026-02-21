@@ -69,17 +69,6 @@ export function InsightsDashboard() {
 
   return (
     <div data-slot="insights-dashboard" className="flex flex-col gap-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-lg font-semibold text-foreground md:text-xl flex items-center gap-2">
-          <BarChart3 className="size-5 text-brand" />
-          Painel de Insights Estratégicos
-        </h1>
-        <p className="mt-1 text-sm text-foreground-subtle">
-          Métricas consolidadas para análise estratégica dos seus canais
-        </p>
-      </div>
-
       {/* Overview Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard

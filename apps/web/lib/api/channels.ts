@@ -40,7 +40,10 @@ export async function listChannels(): Promise<Channel[]> {
     const err = await res.json().catch(() => ({}));
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao listar canais');
   }
-  return res.json();
+  const data = await res.json();
+  if (Array.isArray(data)) return data;
+  if (data?.items && Array.isArray(data.items)) return data.items;
+  return [];
 }
 
 export async function addChannel(channelId: string, category?: string | null): Promise<Channel> {

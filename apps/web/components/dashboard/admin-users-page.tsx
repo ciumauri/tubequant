@@ -101,16 +101,6 @@ export function AdminUsersPage() {
 
   return (
     <div data-slot="admin-users-page" className="flex flex-col gap-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-lg font-semibold text-foreground md:text-xl">
-          <Shield className="size-5 text-brand" />
-          Controle de usuários
-        </h1>
-        <p className="mt-1 text-sm text-foreground-subtle">
-          Liste, filtre e desative usuários do sistema. Apenas administradores.
-        </p>
-      </div>
-
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
         <div>
           <h3 className="text-sm font-semibold text-foreground">Lista de usuários</h3>

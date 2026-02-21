@@ -293,14 +293,7 @@ export function ChannelDiscovery() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Descoberta de Canais</h1>
-        <p className="text-foreground-subtle">
-          Encontre canais performáticos globais e analise nichos promissores
-        </p>
-      </div>
-
+    <div data-slot="channel-discovery" className="flex min-w-0 flex-col gap-6">
       {/* Tabs */}
       <div className="flex gap-2 border-b border-border">
         <button
@@ -367,7 +360,7 @@ export function ChannelDiscovery() {
       )}
 
       {/* Filters */}
-      <div className="rounded-xl border border-border bg-surface p-6">
+      <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:border-brand/20">
         <div className="grid gap-4 md:grid-cols-4">
           {activeTab === 'search' && (
             <div className="md:col-span-2">
@@ -420,8 +413,9 @@ export function ChannelDiscovery() {
           {niches.map((niche) => (
             <button
               key={niche.id}
+              type="button"
               onClick={() => handleGetRecommendations(niche.name)}
-              className="rounded-lg border border-border bg-surface p-4 text-left transition-all hover:border-brand hover:bg-accent"
+              className="rounded-xl border border-border bg-surface-raised p-5 text-left transition-all duration-300 hover:shadow-lg hover:border-brand/20"
             >
               <h3 className="font-semibold text-foreground">{niche.name}</h3>
               <p className="text-sm text-foreground-subtle">{niche.description}</p>
@@ -452,7 +446,7 @@ export function ChannelDiscovery() {
             {state.results.map((channel: ChannelResult) => (
               <div
                 key={channel.channel_id}
-                className="rounded-xl border border-border bg-surface p-6 transition-all hover:border-brand hover:shadow-lg"
+                className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
               >
                 <div className="flex gap-4">
                   <img

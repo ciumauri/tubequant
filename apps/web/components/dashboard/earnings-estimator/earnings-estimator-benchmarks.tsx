@@ -1,6 +1,5 @@
 'use client'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Info } from 'lucide-react'
 import type { CPMBenchmark } from './types'
 import { getConfidenceColor, getConfidenceText } from './types'
@@ -33,26 +32,26 @@ export function EarningsEstimatorBenchmarks({
   const countryName = EARNINGS_COUNTRIES.find((c) => c.code === countryCode)?.name ?? countryCode
 
   return (
-    <Card className="border-border" data-slot="earnings-estimator-benchmarks">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Info className="size-4 text-foreground" />
-          <span className="text-sm font-medium text-foreground">
-            Benchmarks de CPM - {countryName}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="space-y-4">
-          {EARNINGS_NICHES.map((niche) => {
-            const benchmark = getBenchmarkForNiche(benchmarks, niche, countryCode)
-            if (!benchmark) return null
+    <div
+      className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
+      data-slot="earnings-estimator-benchmarks"
+    >
+      <div className="flex items-center gap-2">
+        <Info className="size-5 text-brand" />
+        <h3 className="font-semibold text-foreground">
+          Benchmarks de CPM — {countryName}
+        </h3>
+      </div>
+      <div className="mt-4 space-y-3">
+        {EARNINGS_NICHES.map((niche) => {
+          const benchmark = getBenchmarkForNiche(benchmarks, niche, countryCode)
+          if (!benchmark) return null
 
-            return (
-              <div
-                key={niche}
-                className="flex items-center justify-between rounded-lg border border-border bg-surface p-3"
-              >
+          return (
+            <div
+              key={niche}
+              className="flex items-center justify-between rounded-lg border border-border bg-surface/50 py-3 px-4 transition-colors hover:bg-surface/70"
+            >
                 <span className="font-medium capitalize text-foreground">
                   {niche}
                 </span>
@@ -84,8 +83,7 @@ export function EarningsEstimatorBenchmarks({
               </div>
             )
           })}
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

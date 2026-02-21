@@ -23,7 +23,7 @@ import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
 import { RankingPage } from '@/components/dashboard/ranking-page'
 import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
-import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
+import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator'
 import { AjudaPage } from '@/components/dashboard/ajuda-page'
 import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
@@ -71,7 +71,6 @@ function PageContent() {
       return (
         <div data-slot="dashboard-page" className="flex flex-col gap-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <h1 className="text-lg font-semibold text-foreground md:text-xl">Dashboard</h1>
             <button
               type="button"
               onClick={handleRefresh}

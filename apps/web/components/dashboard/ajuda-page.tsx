@@ -32,8 +32,8 @@ export function AjudaPage() {
 
   return (
     <div
-      className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:space-y-8 sm:p-6"
       data-slot="ajuda-page"
+      className="flex min-w-0 flex-col gap-6"
     >
       <AjudaHeader />
       <AjudaQuickActions />
