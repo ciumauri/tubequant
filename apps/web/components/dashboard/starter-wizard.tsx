@@ -34,6 +34,7 @@ import {
   getScrapedNiches,
   getScrapedSubniches,
   getNicheExampleChannels,
+  getNicheRpmBenchmark,
   type RecommendationRequest,
   type RecommendationResponse,
   type ContentPlanGenerationRequest,
@@ -224,6 +225,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
   const [periodDays, setPeriodDays] = useState<7 | 14 | 30>(7)
   const [exampleChannels, setExampleChannels] = useState<string[]>([])
+  const [rpmBenchmark, setRpmBenchmark] = useState<number | null>(null)
 
   const currentNicheName =
     selectedNiche === null
@@ -235,11 +237,15 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   useEffect(() => {
     if (currentStep !== 6 || !currentNicheName) {
       setExampleChannels([])
+      setRpmBenchmark(null)
       return
     }
     getNicheExampleChannels(currentNicheName)
       .then((r) => setExampleChannels(r.example_channels ?? []))
       .catch(() => setExampleChannels([]))
+    getNicheRpmBenchmark(currentNicheName)
+      .then((r) => setRpmBenchmark(r?.rpm_usd ?? null))
+      .catch(() => setRpmBenchmark(null))
   }, [currentStep, currentNicheName])
 
   const canProceed = () => {
@@ -632,8 +638,17 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 ))}
               </div>
             </div>
-            {exampleChannels.length > 0 && (
+            {(exampleChannels.length > 0 || rpmBenchmark != null) && (
               <div className="rounded-xl border border-border bg-surface-raised p-4">
+                {rpmBenchmark != null && rpmBenchmark > 0 && (
+                  <p className="text-sm text-foreground-subtle mb-2">
+                    <span className="font-medium text-foreground">RPM típico neste nicho:</span>{' '}
+                    <Badge variant="secondary">${rpmBenchmark.toFixed(2)} / 1k views</Badge>
+                    <span className="text-foreground-subtle ml-1">(referência do mercado)</span>
+                  </p>
+                )}
+                {exampleChannels.length > 0 && (
+                <>
                 <h3 className="font-medium text-foreground mb-2">Canais de referência neste nicho</h3>
                 <p className="text-sm text-foreground-subtle mb-2">Confira canais que já atuam nessa área para inspiração.</p>
                 <ul className="flex flex-wrap gap-2">
@@ -651,6 +666,8 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                     </li>
                   ))}
                 </ul>
+                </>
+                )}
               </div>
             )}
 

@@ -133,7 +133,7 @@ Próximos passos técnicos:
 
 | Prioridade | Item | Descrição breve |
 |------------|------|------------------|
-| **P1** | RPM por nicho (benchmark) | Usar RPM da tabela do curso como referência em estimativa de ganhos e Descoberta (ex.: “RPM típico neste nicho: $X”). |
+| **P1** | RPM por nicho (benchmark) | ✅ Implementado: `GET /api/starter/niches/rpm-benchmark?niche=Name`, dados em `app/data/niche_rpm_benchmark.json`; wizard exibe “RPM típico neste nicho: $X / 1k views” no passo Modelo de Vídeo. Pro pode consumir o mesmo endpoint. |
 | **P2** | Canais de exemplo na Descoberta | Na análise por nicho ou em “canais similares”, incluir sugestões de canais de exemplo (dados do curso). |
 | **P3** | Video Optimization no Pro | Reutilizar o mesmo checklist (título, tags, descrição, end screen) em dicas de otimização ou em relatórios por vídeo. |
 

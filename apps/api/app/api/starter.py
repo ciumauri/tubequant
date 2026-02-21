@@ -8,8 +8,10 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-# Caminho para dados estáticos (canais de exemplo por nicho)
-_NICHE_EXAMPLE_CHANNELS_PATH = Path(__file__).resolve().parent.parent / "data" / "niche_example_channels.json"
+# Caminho para dados estáticos (curso: canais de exemplo e RPM por nicho)
+_APP_DATA = Path(__file__).resolve().parent.parent / "data"
+_NICHE_EXAMPLE_CHANNELS_PATH = _APP_DATA / "niche_example_channels.json"
+_NICHE_RPM_BENCHMARK_PATH = _APP_DATA / "niche_rpm_benchmark.json"
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -21,6 +23,7 @@ from app.schemas.starter import (
     ProgressUpdateRequest, ProgressUpdateResponse,
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     NicheExampleChannelsResponse,
+    NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
 )
 from app.starter.application.use_cases import (
@@ -103,6 +106,40 @@ def get_niche_example_channels(
     if result is None:
         return NicheExampleChannelsResponse(niche=niche, example_channels=[])
     return NicheExampleChannelsResponse(**result)
+
+
+def _get_niche_rpm_benchmark(niche_name: str) -> Optional[dict]:
+    """Retorna RPM de referência por nome do nicho (dados do curso)."""
+    if not _NICHE_RPM_BENCHMARK_PATH.exists():
+        return None
+    try:
+        data = json.loads(_NICHE_RPM_BENCHMARK_PATH.read_text(encoding="utf-8"))
+        name_lower = (niche_name or "").strip().lower()
+        for entry in data:
+            if (entry.get("niche") or "").strip().lower() == name_lower:
+                return {
+                    "niche": entry["niche"],
+                    "rpm_usd": float(entry.get("rpm_usd", 0)),
+                    "category": entry.get("category"),
+                }
+        return None
+    except Exception as e:
+        logger.warning("Failed to load niche RPM benchmark: %s", e)
+        return None
+
+
+@router.get("/niches/rpm-benchmark", response_model=NicheRpmBenchmarkResponse)
+def get_niche_rpm_benchmark(
+    niche: str = Query(..., min_length=1, description="Nome do nicho para RPM de referência"),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Retorna RPM aproximado de referência para o nicho (dados do curso). Uso em Pro/Descoberta.
+    """
+    result = _get_niche_rpm_benchmark(niche)
+    if result is None:
+        return NicheRpmBenchmarkResponse(niche=niche, rpm_usd=0.0)
+    return NicheRpmBenchmarkResponse(**result)
 
 
 @router.get("/niches/{niche_id}", response_model=NicheWithScore)

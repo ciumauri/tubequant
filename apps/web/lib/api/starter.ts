@@ -271,6 +271,25 @@ export async function getNicheExampleChannels(nicheName: string): Promise<NicheE
   return response.json()
 }
 
+export type NicheRpmBenchmarkResponse = {
+  niche: string
+  rpm_usd: number
+  category?: string
+}
+
+export async function getNicheRpmBenchmark(nicheName: string): Promise<NicheRpmBenchmarkResponse | null> {
+  const token = getStoredToken()
+  if (!token) return null
+  const searchParams = new URLSearchParams({ niche: nicheName })
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/niches/rpm-benchmark?${searchParams.toString()}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) return null
+  const data = await response.json()
+  return data.rpm_usd > 0 ? data : null
+}
+
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
   

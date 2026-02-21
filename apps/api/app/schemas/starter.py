@@ -252,6 +252,13 @@ class NicheExampleChannelsResponse(BaseModel):
     example_channels: List[str]
 
 
+class NicheRpmBenchmarkResponse(BaseModel):
+    """RPM de referência por nicho (dados do curso; uso em Pro/Descoberta)."""
+    niche: str
+    rpm_usd: float
+    category: Optional[str] = None
+
+
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
     total: int
