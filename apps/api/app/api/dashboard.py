@@ -148,22 +148,9 @@ def get_summary(
     Resumo do dashboard: total de vídeos, média VPH, total de outliers e canais.
     Baseado nos canais que o usuário rastreia.
     """
-    channel_repo = ChannelRepository(db)
-    video_repo = VideoRepository(db)
-
-    channel_tuples = channel_repo.list_by_user_id(current_user.id)
-    channel_ids = [c.id for c, _ in channel_tuples]
-
-    total_videos = video_repo.count_by_channel_ids(channel_ids)
-    total_outliers = video_repo.count_outliers_by_channel_ids(channel_ids)
-    avg_vph = video_repo.avg_vph_by_channel_ids(channel_ids)
-
-    return DashboardSummary(
-        total_videos=total_videos,
-        avg_vph=round(avg_vph, 2) if avg_vph is not None else None,
-        total_outliers=total_outliers,
-        total_channels=len(channel_tuples),
-    )
+    from app.pro.application.use_cases import GetDashboardSummaryUseCase
+    use_case = GetDashboardSummaryUseCase(db)
+    return use_case.execute(current_user.id)
 
 
 @router.post("/refresh", response_model=DashboardRefreshResponse, status_code=status.HTTP_200_OK)
