@@ -18,7 +18,7 @@ from app.pro.application.use_cases import (
 router = APIRouter(prefix="/api/discovery")
 
 
-@router.get("/discovery/search", response_model=List[dict])
+@router.get("/search", response_model=List[dict])
 async def search_channels(
     q: str = Query(..., description="Palavra-chave para busca"),
     min_subscribers: int = Query(10000, description="Mínimo de inscritos"),
@@ -48,7 +48,7 @@ async def search_channels(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/discovery/trending", response_model=List[dict])
+@router.get("/trending", response_model=List[dict])
 async def get_trending(
     category_id: Optional[str] = Query(None, description="ID da categoria (opcional)"),
     country: str = Query("BR", description="Código do país"),
@@ -74,7 +74,7 @@ async def get_trending(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/discovery/analyze/{channel_id}", response_model=dict)
+@router.get("/analyze/{channel_id}", response_model=dict)
 async def analyze_channel(
     channel_id: str,
     current_user: User = Depends(get_current_user),
@@ -96,7 +96,7 @@ async def analyze_channel(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/discovery/niches", response_model=List[dict])
+@router.get("/niches", response_model=List[dict])
 async def get_popular_niches(
     country: str = Query("BR", description="Código do país"),
     current_user: User = Depends(get_current_user),
@@ -127,7 +127,7 @@ async def get_popular_niches(
     return popular_categories
 
 
-@router.get("/discovery/recommendations", response_model=List[dict])
+@router.get("/recommendations", response_model=List[dict])
 async def get_channel_recommendations(
     niche: str = Query(..., description="Nicho de interesse"),
     min_subscribers: int = Query(10000, description="Mínimo de inscritos"),

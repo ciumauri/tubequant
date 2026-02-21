@@ -1,3 +1,4 @@
+import { Slot } from '@radix-ui/react-slot';
 import { tv, type VariantProps } from 'tailwind-variants';
 import { twMerge } from 'tailwind-merge';
 import type { ComponentProps } from 'react';
@@ -29,12 +30,15 @@ export const buttonVariants = tv({
 
 export interface ButtonProps
   extends ComponentProps<'button'>,
-    VariantProps<typeof buttonVariants> {}
+    VariantProps<typeof buttonVariants> {
+  asChild?: boolean;
+}
 
-export function Button({ className, variant, size, ...props }: ButtonProps) {
+export function Button({ className, variant, size, asChild = false, type, ...props }: ButtonProps) {
+  const Comp = asChild ? Slot : 'button';
   return (
-    <button
-      type="button"
+    <Comp
+      type={asChild ? undefined : (type ?? 'button')}
       data-slot="button"
       className={twMerge(buttonVariants({ variant, size }), className)}
       {...props}

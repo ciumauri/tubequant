@@ -50,7 +50,7 @@ class TestSearchChannels:
             }
         ]
         
-        response = client.get("/api/discovery/discovery/search?q=technology&min_subscribers=10000")
+        response = client.get("/api/discovery/search?q=technology&min_subscribers=10000")
         
         assert response.status_code == 200
         data = response.json()
@@ -64,7 +64,7 @@ class TestSearchChannels:
         """Testa busca sem API key."""
         mock_validate_key.side_effect = ValueError("API key não configurada")
         
-        response = client.get("/api/discovery/discovery/search?q=technology")
+        response = client.get("/api/discovery/search?q=technology")
         
         assert response.status_code == 400
     
@@ -76,7 +76,7 @@ class TestSearchChannels:
         mock_validate_key.return_value = "test_api_key"
         mock_search.side_effect = Exception("API error")
         
-        response = client.get("/api/discovery/discovery/search?q=technology")
+        response = client.get("/api/discovery/search?q=technology")
         
         assert response.status_code == 500
 
@@ -98,7 +98,7 @@ class TestTrendingChannels:
             }
         ]
         
-        response = client.get("/api/discovery/discovery/trending?country=BR")
+        response = client.get("/api/discovery/trending?country=BR")
         
         assert response.status_code == 200
         data = response.json()
@@ -110,7 +110,7 @@ class TestTrendingChannels:
         """Testa trending sem API key."""
         mock_validate_key.side_effect = ValueError("API key não configurada")
         
-        response = client.get("/api/discovery/discovery/trending")
+        response = client.get("/api/discovery/trending")
         
         assert response.status_code == 400
     
@@ -122,7 +122,7 @@ class TestTrendingChannels:
         mock_validate_key.return_value = "test_api_key"
         mock_trending.side_effect = Exception("API error")
         
-        response = client.get("/api/discovery/discovery/trending")
+        response = client.get("/api/discovery/trending")
         
         assert response.status_code == 500
 
@@ -142,7 +142,7 @@ class TestAnalyzeChannel:
             "metrics": {}
         }
         
-        response = client.get("/api/discovery/discovery/analyze/UC789")
+        response = client.get("/api/discovery/analyze/UC789")
         
         assert response.status_code == 200
         data = response.json()
@@ -157,7 +157,7 @@ class TestAnalyzeChannel:
         # Precisa usar AsyncMock e garantir que retorna None
         with patch('app.api.discovery.analyze_channel_performance', new_callable=AsyncMock) as mock_analyze:
             mock_analyze.return_value = None
-            response = client.get("/api/discovery/discovery/analyze/UC999")
+            response = client.get("/api/discovery/analyze/UC999")
         
         # O código verifica se analysis é None e levanta 404
         # Mas HTTPException pode estar sendo capturado pelo except genérico
@@ -170,7 +170,7 @@ class TestAnalyzeChannel:
         """Testa análise sem API key."""
         mock_validate_key.side_effect = ValueError("API key não configurada")
         
-        response = client.get("/api/discovery/discovery/analyze/UC789")
+        response = client.get("/api/discovery/analyze/UC789")
         
         assert response.status_code == 400
     
@@ -182,7 +182,7 @@ class TestAnalyzeChannel:
         mock_validate_key.return_value = "test_api_key"
         mock_analyze.side_effect = Exception("API error")
         
-        response = client.get("/api/discovery/discovery/analyze/UC789")
+        response = client.get("/api/discovery/analyze/UC789")
         
         assert response.status_code == 500
 
@@ -192,7 +192,7 @@ class TestPopularNiches:
     
     def test_get_popular_niches_success(self, client):
         """Testa obtenção de nichos populares."""
-        response = client.get("/api/discovery/discovery/niches?country=BR")
+        response = client.get("/api/discovery/niches?country=BR")
         
         assert response.status_code == 200
         data = response.json()
@@ -228,7 +228,7 @@ class TestChannelRecommendations:
             }
         ]
         
-        response = client.get("/api/discovery/discovery/recommendations?niche=technology&min_subscribers=10000")
+        response = client.get("/api/discovery/recommendations?niche=technology&min_subscribers=10000")
         
         assert response.status_code == 200
         data = response.json()
@@ -247,7 +247,7 @@ class TestChannelRecommendations:
         # que pode capturar como Exception. Vamos verificar o comportamento real
         mock_validate_key.side_effect = ValueError("API key não configurada")
         
-        response = client.get("/api/discovery/discovery/recommendations?niche=technology")
+        response = client.get("/api/discovery/recommendations?niche=technology")
         
         # Pode ser 400 (ValueError) ou 500 (Exception genérico)
         assert response.status_code in [400, 500]
@@ -260,6 +260,6 @@ class TestChannelRecommendations:
         mock_validate_key.return_value = "test_api_key"
         mock_search.side_effect = Exception("API error")
         
-        response = client.get("/api/discovery/discovery/recommendations?niche=technology")
+        response = client.get("/api/discovery/recommendations?niche=technology")
         
         assert response.status_code == 500

@@ -125,15 +125,16 @@ export async function getRecommendations(params: {
     try {
       const error = await response.json();
       const errorDetail = error.detail || error.message || errorMessage;
-      
+
+      // API key não configurada: retornar array vazio para exibir estado vazio na UI
+      if (typeof errorDetail === 'string' && errorDetail.includes('API key do YouTube não configurada')) {
+        return [];
+      }
       // Tratar especificamente erro de quota do YouTube
       if (errorDetail.includes('quota') || errorDetail.includes('exceeded')) {
-        errorMessage = 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.';
-        // Para erros de quota, retornar array vazio em vez de lançar erro
         return [];
-      } else {
-        errorMessage = errorDetail;
       }
+      errorMessage = errorDetail;
     } catch {
       errorMessage = `Erro ${response.status}: ${response.statusText}`;
     }
