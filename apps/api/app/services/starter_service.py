@@ -23,6 +23,7 @@ from app.schemas.starter import (
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     ContentPlan as ContentPlanSchema,
 )
+from app.core.config import settings
 from app.starter.infrastructure.cache import create_starter_cache
 from app.starter.domain.services.classifier_service import NicheClassifier
 from app.services.hybrid_llm_service import HybridLLMService
@@ -66,11 +67,18 @@ class StarterService:
         self.content_plan_repo = ContentPlanRepository(db)
         self.progress_repo = UserProgressRepository(db)
 
-        # Cache (infra Starter)
-        self.cache = create_starter_cache(redis_client)
+        # Cache (infra Starter): Redis se enable_redis_cache e redis_url, senão o cliente passado ou memória
+        _redis = redis_client
+        if _redis is None and getattr(settings, "enable_redis_cache", False) and (settings.redis_url or "").strip():
+            try:
+                import redis as redis_lib
+                _redis = redis_lib.from_url(settings.redis_url.strip(), decode_responses=True)
+                logger.info("Starter cache: using Redis")
+            except Exception as e:
+                logger.warning("Starter cache: Redis unavailable, using in-memory: %s", e)
+        self.cache = create_starter_cache(_redis)
 
         # Inicializar serviço LLM híbrido
-        from app.core.config import settings
         key = encryption_key or settings.encryption_key or "default-encryption-key-change-in-production"
         self.llm_service = HybridLLMService(db, key)
 
@@ -465,9 +473,12 @@ class StarterService:
             "last_plan_id": str(last.id),
         }
 
-    def get_user_plans(self, user_id: UUID) -> List[ContentPlanSchema]:
-        """Retorna todos os planos de conteúdo do usuário."""
-        plans = self.content_plan_repo.get_by_user_id(str(user_id))
+    def get_user_plans(
+        self, user_id: UUID, limit: Optional[int] = None, offset: int = 0
+    ) -> tuple[List[ContentPlanSchema], int]:
+        """Retorna planos de conteúdo do usuário com paginação opcional. Retorna (lista, total)."""
+        total = self.content_plan_repo.count_by_user_id(str(user_id))
+        plans = self.content_plan_repo.get_by_user_id(str(user_id), limit=limit, offset=offset)
         result = []
         for p in plans:
             result.append(ContentPlanSchema(
@@ -479,7 +490,7 @@ class StarterService:
                 plan_json=p.plan_json,
                 created_at=p.created_at,
             ))
-        return result
+        return result, total
 
     def generate_day_variation(self, user_id: UUID, plan_id: str, day_number: int) -> Optional[Dict]:
         """

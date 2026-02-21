@@ -215,12 +215,22 @@ class ContentPlanRepository:
         stmt = select(ContentPlan).where(ContentPlan.id == plan_id)
         return self.db.scalar(stmt)
 
-    def get_by_user_id(self, user_id: str) -> List[ContentPlan]:
+    def count_by_user_id(self, user_id: str) -> int:
+        stmt = select(func.count()).select_from(ContentPlan).where(ContentPlan.user_id == user_id)
+        return self.db.scalar(stmt) or 0
+
+    def get_by_user_id(
+        self, user_id: str, limit: Optional[int] = None, offset: int = 0
+    ) -> List[ContentPlan]:
         stmt = (
             select(ContentPlan)
             .where(ContentPlan.user_id == user_id)
             .order_by(desc(ContentPlan.created_at))
         )
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def create(self, content_plan: ContentPlan) -> ContentPlan:

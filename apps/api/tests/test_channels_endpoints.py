@@ -336,16 +336,24 @@ class TestChannelAdditionalEndpoints:
 
     @patch('app.api.channels.ListMyChannelsUseCase')
     def test_list_my_channels_success(self, mock_uc_class, client):
-        """Testa listagem de canais do usuário."""
+        """Testa listagem de canais do usuário (resposta paginada)."""
         mock_uc = Mock()
-        mock_uc.execute.return_value = [_channel_response_dict()]
+        mock_uc.execute.return_value = {
+            "items": [_channel_response_dict()],
+            "total": 1,
+            "limit": 1,
+            "offset": 0,
+        }
         mock_uc_class.return_value = mock_uc
 
         response = client.get("/api/channels")
 
         assert response.status_code == 200
         data = response.json()
-        assert isinstance(data, list)
+        assert "items" in data
+        assert "total" in data
+        assert isinstance(data["items"], list)
+        assert data["total"] == 1
 
     @patch('app.api.channels.UpdateChannelUseCase')
     def test_update_channel_success(self, mock_uc_class, client):

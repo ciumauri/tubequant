@@ -18,7 +18,7 @@ class GetTopEarningChannelsUseCase:
         limit: int = 20,
         country_code: Optional[str] = None,
     ) -> dict:
-        user_channels = self._channel_service.list_my_channels(user_id)
+        user_channels, _ = self._channel_service.list_my_channels(user_id)
         user_channel_ids = [ch.id for ch, _ in user_channels]
         if not user_channel_ids:
             return {"channels": [], "message": "Nenhum canal rastreado"}

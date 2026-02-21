@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
-from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate
+from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate, ChannelsListResponse
 from app.schemas.ranking import ChannelGradeResponse, RankingListResponse, ChannelComparisonResponse
 from app.pro.application.use_cases import (
     AddChannelUseCase,
@@ -42,14 +42,16 @@ def add_channel(
     return use_case.execute(current_user.id, data, youtube_api_key=youtube_api_key)
 
 
-@router.get("", response_model=list[ChannelResponse])
+@router.get("", response_model=ChannelsListResponse)
 def list_my_channels(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    limit: Optional[int] = Query(None, ge=1, le=100, description="Máximo de canais por página"),
+    offset: int = Query(0, ge=0, description="Deslocamento para paginação"),
 ):
-    """Lista os canais que o usuário está rastreando (com crescimento 7d e estimativa de ganhos)."""
+    """Lista os canais que o usuário está rastreando (com crescimento 7d e estimativa de ganhos). Suporta paginação via limit/offset."""
     use_case = ListMyChannelsUseCase(db)
-    return use_case.execute(current_user.id)
+    return use_case.execute(current_user.id, limit=limit, offset=offset)
 
 
 @router.patch("/{channel_id}", response_model=ChannelResponse)

@@ -15,7 +15,7 @@ class GetChannelAnalysisUseCase:
         self._db = db
 
     def execute(self, channel_id: str, current_user: User) -> dict:
-        user_channels = self._service.list_my_channels(current_user.id)
+        user_channels, _ = self._service.list_my_channels(current_user.id)
         channel = None
         for ch, _ in user_channels:
             if ch.id == channel_id:

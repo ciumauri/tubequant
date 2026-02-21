@@ -20,7 +20,7 @@ class EstimateChannelEarningsUseCase:
         period_days: int = 30,
         country_code: Optional[str] = None,
     ) -> dict:
-        user_channels = self._channel_service.list_my_channels(user_id)
+        user_channels, _ = self._channel_service.list_my_channels(user_id)
         if not any(ch.id == channel_id for ch, _ in user_channels):
             raise ChannelNotFoundError("Canal não encontrado ou não rastreado")
         result = self._estimator.estimate_channel_earnings(channel_id, period_days, country_code)

@@ -62,8 +62,13 @@ class ChannelService:
         self._save_snapshot(channel_id, vc, sc, details.get("video_count"))
         return channel, category
 
-    def list_my_channels(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
-        return self.repo.list_by_user_id(user_id)
+    def list_my_channels(
+        self, user_id: UUID, limit: int | None = None, offset: int = 0
+    ) -> tuple[list[tuple[Channel, str | None]], int]:
+        """Lista canais do usuário com paginação opcional. Retorna (items, total)."""
+        total = self.repo.count_by_user_id(user_id)
+        items = self.repo.list_by_user_id(user_id, limit=limit, offset=offset)
+        return items, total
 
     def get_channel(self, channel_id: str, user_id: UUID) -> Channel | None:
         if not self.uc_repo.exists(user_id, channel_id):
@@ -160,9 +165,9 @@ class ChannelService:
 
     def get_growth_rankings(self, user_id: UUID, limit: int = 10) -> list[dict]:
         """Retorna rankings de canais com maior crescimento (views e subs em 7d)."""
-        channels = self.list_my_channels(user_id)
+        channels, _ = self.list_my_channels(user_id)
         rankings = []
-        
+
         for channel, category in channels:
             growth = self.get_growth_7d(channel.id)
             if growth:

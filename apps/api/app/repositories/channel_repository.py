@@ -28,11 +28,19 @@ class ChannelRepository:
         self.db.refresh(channel)
         return channel
 
-    def list_by_user_id(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
-        """Delega para UserChannelRepository; mantido para compatibilidade de interface."""
+    def count_by_user_id(self, user_id: UUID) -> int:
+        """Conta canais que o usuário rastreia."""
         from app.repositories.user_channel_repository import UserChannelRepository
         uc_repo = UserChannelRepository(self.db)
-        return uc_repo.list_channels_by_user_id(user_id)
+        return uc_repo.count_by_user_id(user_id)
+
+    def list_by_user_id(
+        self, user_id: UUID, limit: int | None = None, offset: int = 0
+    ) -> list[tuple[Channel, str | None]]:
+        """Delega para UserChannelRepository; limit/offset opcionais para paginação."""
+        from app.repositories.user_channel_repository import UserChannelRepository
+        uc_repo = UserChannelRepository(self.db)
+        return uc_repo.list_channels_by_user_id(user_id, limit=limit, offset=offset)
 
     def list_all_tracked(self) -> list[Channel]:
         """Lista canais que têm pelo menos um usuário rastreando (para workers)."""

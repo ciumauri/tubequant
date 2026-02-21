@@ -19,7 +19,7 @@ class BulkEstimateChannelsUseCase:
         channel_ids: List[str],
         country_code: Optional[str] = None,
     ) -> dict:
-        user_channels = self._channel_service.list_my_channels(user_id)
+        user_channels, _ = self._channel_service.list_my_channels(user_id)
         user_channel_ids = {ch.id for ch, _ in user_channels}
         invalid = [cid for cid in channel_ids if cid not in user_channel_ids]
         if invalid:

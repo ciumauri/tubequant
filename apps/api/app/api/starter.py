@@ -221,18 +221,21 @@ def get_content_plan_status(
 @router.get("/content-plan", response_model=ContentPlansResponse)
 def get_user_content_plans(
     limit: int = Query(10, ge=1, le=50),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Lista todos os planos de conteúdo do usuário.
+    Lista os planos de conteúdo do usuário com paginação (limit/offset e total).
     """
     try:
         use_case = GetUserContentPlansUseCase(db)
-        plans = use_case.execute(current_user.id)
+        data = use_case.execute(current_user.id, limit=limit, offset=offset)
         return ContentPlansResponse(
-            plans=plans[:limit],
-            total=len(plans)
+            plans=data["plans"],
+            total=data["total"],
+            limit=data["limit"],
+            offset=data["offset"],
         )
     except Exception as e:
         logger.exception("get_user_content_plans failed")

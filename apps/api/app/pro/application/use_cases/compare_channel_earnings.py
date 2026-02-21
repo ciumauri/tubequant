@@ -20,7 +20,7 @@ class CompareChannelEarningsUseCase:
         channel2_id: str,
         country_code: Optional[str] = None,
     ) -> dict:
-        user_channels = self._channel_service.list_my_channels(user_id)
+        user_channels, _ = self._channel_service.list_my_channels(user_id)
         user_channel_ids = {ch.id for ch, _ in user_channels}
         if channel1_id not in user_channel_ids or channel2_id not in user_channel_ids:
             raise ChannelNotFoundError("Um ou ambos os canais não encontrados ou não rastreados")

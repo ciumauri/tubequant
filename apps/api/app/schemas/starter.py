@@ -239,6 +239,8 @@ class VideoFormatsResponse(BaseModel):
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
     total: int
+    limit: int
+    offset: int
 
 
 class NicheScoreResponse(BaseModel):

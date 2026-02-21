@@ -832,9 +832,14 @@ class TestAdditionalEndpoints:
 
     @patch('app.api.starter.GetUserContentPlansUseCase')
     def test_get_user_content_plans_success(self, mock_uc_class, client):
-        """Testa listagem de planos de conteúdo do usuário."""
+        """Testa listagem de planos de conteúdo do usuário (resposta paginada)."""
         mock_uc = Mock()
-        mock_uc.execute.return_value = []
+        mock_uc.execute.return_value = {
+            "plans": [],
+            "total": 0,
+            "limit": 10,
+            "offset": 0,
+        }
         mock_uc_class.return_value = mock_uc
 
         response = client.get("/api/starter/content-plan?limit=10")
@@ -843,6 +848,8 @@ class TestAdditionalEndpoints:
         data = response.json()
         assert "plans" in data
         assert "total" in data
+        assert "limit" in data
+        assert "offset" in data
 
 
 if __name__ == "__main__":
