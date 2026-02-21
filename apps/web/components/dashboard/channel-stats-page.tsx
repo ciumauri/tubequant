@@ -245,11 +245,15 @@ export function ChannelStatsPage() {
                 onClick={() => setSelectedChannelId(ch.id)}
                 className="flex items-center gap-3 rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:bg-accent/50"
               >
-                <img
-                  src={ch.thumbnail_url || ''}
-                  alt={ch.title || ''}
-                  className="size-12 rounded-full object-cover"
-                />
+                {ch.thumbnail_url ? (
+                  <img
+                    src={ch.thumbnail_url}
+                    alt={ch.title || ''}
+                    className="size-12 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="size-12 shrink-0 rounded-full bg-muted" aria-hidden />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="font-medium text-foreground truncate">{ch.title}</div>
                   <div className="text-sm text-foreground-subtle">
@@ -285,11 +289,15 @@ export function ChannelStatsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
-          <img
-            src={channel.thumbnail_url || ''}
-            alt={channel.title || ''}
-            className="size-14 shrink-0 rounded-full object-cover sm:size-20"
-          />
+          {channel.thumbnail_url ? (
+            <img
+              src={channel.thumbnail_url}
+              alt={channel.title || ''}
+              className="size-14 shrink-0 rounded-full object-cover sm:size-20"
+            />
+          ) : (
+            <div className="size-14 shrink-0 rounded-full bg-muted sm:size-20" aria-hidden />
+          )}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{channel.title}</h1>
             <p className="text-foreground-subtle mt-1">{channel.custom_url || channel.id}</p>
@@ -610,11 +618,15 @@ export function ChannelStatsPage() {
               {similarChannels.map(similar => (
                 <div key={similar.id} className="rounded-lg border border-border bg-surface p-4">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={similar.thumbnail_url || ''}
-                      alt={similar.title || ''}
-                      className="size-12 rounded-full object-cover"
-                    />
+                    {similar.thumbnail_url ? (
+                      <img
+                        src={similar.thumbnail_url}
+                        alt={similar.title || ''}
+                        className="size-12 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="size-12 shrink-0 rounded-full bg-muted" aria-hidden />
+                    )}
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-foreground truncate">{similar.title}</h4>
                       <p className="text-sm text-foreground-subtle">

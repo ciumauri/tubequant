@@ -1,3 +1,4 @@
+from typing import Optional
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -28,16 +29,23 @@ class ChannelService:
             video_count=video_count,
         )
 
-    def add_channel(self, user_id: UUID, data: ChannelCreate) -> tuple[Channel, str | None]:
+    def add_channel(
+        self, user_id: UUID, data: ChannelCreate, youtube_api_key: Optional[str] = None
+    ) -> tuple[Channel, str | None]:
         channel_id = data.channel_id.strip()
         if not is_channel_id(channel_id):
-            channel_id = resolve_handle_to_channel_id(channel_id)
+            channel_id = resolve_handle_to_channel_id(channel_id, api_key=youtube_api_key)
         if self.uc_repo.exists(user_id, channel_id):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Você já está rastreando este canal",
             )
-        details = self.cache_service.get_or_fetch_channel_data(channel_id)
+        details = self.cache_service.get_or_fetch_channel_data(channel_id, api_key=youtube_api_key)
+        if not details or not details.get("title"):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Não foi possível obter os dados do canal (nome, thumbnail). Verifique a API do YouTube e tente novamente.",
+            )
         category = (data.category.strip() or None) if data.category else None
         channel = self.repo.get_or_create(
             channel_id,

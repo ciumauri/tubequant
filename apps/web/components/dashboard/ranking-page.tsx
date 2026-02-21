@@ -352,11 +352,15 @@ export function RankingPage() {
                   </td>
                   <td className="px-4 py-4">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={channel.thumbnail_url}
-                        alt={channel.title}
-                        className="size-10 rounded-full object-cover"
-                      />
+                      {channel.thumbnail_url ? (
+                        <img
+                          src={channel.thumbnail_url}
+                          alt={channel.title}
+                          className="size-10 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="size-10 shrink-0 rounded-full bg-muted" aria-hidden />
+                      )}
                       <div>
                         <div className="font-medium text-foreground line-clamp-1">
                           {channel.title}

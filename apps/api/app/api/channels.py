@@ -25,6 +25,7 @@ from app.pro.application.use_cases import (
 from app.core.database import get_db
 from app.core.config import settings
 from app.shared.exceptions import DomainException
+from app.utils.youtube_api import get_user_youtube_api_key
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
 
@@ -35,9 +36,10 @@ def add_channel(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Adiciona um canal do YouTube para rastreamento (por ID)."""
+    """Adiciona um canal do YouTube para rastreamento (por ID). Usa API key do usuário (Configuração de Dados Híbridos) se configurada."""
+    youtube_api_key = get_user_youtube_api_key(db, current_user)
     use_case = AddChannelUseCase(db)
-    return use_case.execute(current_user.id, data)
+    return use_case.execute(current_user.id, data, youtube_api_key=youtube_api_key)
 
 
 @router.get("", response_model=list[ChannelResponse])

@@ -230,6 +230,11 @@ export function ChannelDiscovery() {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else if (errorMessage.includes('conecte sua conta Google')) {
         toast.info('Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.');
+      } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
+        toast.error('API do YouTube não configurada', {
+          description: 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.',
+          duration: 6000
+        });
       } else {
         toast.error(`Não foi possível analisar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
@@ -274,6 +279,11 @@ export function ChannelDiscovery() {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else if (errorMessage.includes('Faça login')) {
         toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
+      } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
+        toast.error('API do YouTube não configurada', {
+          description: 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.',
+          duration: 6000
+        });
       } else {
         toast.error(`Não foi possível adicionar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
