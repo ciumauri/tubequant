@@ -150,7 +150,7 @@ class ChannelService:
 
     def get_growth_rankings(self, user_id: UUID, limit: int = 10) -> list[dict]:
         """Retorna rankings de canais com maior crescimento (views e subs em 7d)."""
-        channels = self.list_by_user_id(user_id)
+        channels = self.list_my_channels(user_id)
         rankings = []
         
         for channel, category in channels:
