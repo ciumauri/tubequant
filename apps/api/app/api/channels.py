@@ -188,6 +188,8 @@ def get_channel_ranking(
             limit=limit or 50,
             offset=offset or 0,
         )
+    except (HTTPException, DomainException):
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
