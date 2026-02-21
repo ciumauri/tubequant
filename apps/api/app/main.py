@@ -113,10 +113,21 @@ def root():
     return {"message": "TubeQuant API"}
 
 
-@app.get("/health")
-def health():
-    """Status da API e se variáveis sensíveis estão configuradas (sem expor valores)."""
+def _health_payload():
+    """Payload do health check para load balancer e monitoramento."""
     return {
         "status": "ok",
         "youtube_api_key_configured": bool((settings.youtube_api_key or "").strip()),
     }
+
+
+@app.get("/health")
+def health():
+    """Status da API (variáveis sensíveis não expostas)."""
+    return _health_payload()
+
+
+@app.get("/api/health")
+def api_health():
+    """Alias de /health sob /api para LBs que esperam /api/health."""
+    return _health_payload()

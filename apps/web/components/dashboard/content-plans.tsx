@@ -24,7 +24,7 @@ import {
   Copy,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -97,6 +97,7 @@ function parsePlanJson(plan: ContentPlan | null): PlanData {
 
 export function ContentPlans() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [plans, setPlans] = useState<ContentPlan[]>([])
   const [selectedPlan, setSelectedPlan] = useState<ContentPlan | null>(null)
   const [progress, setProgress] = useState<UserProgress[]>([])
@@ -111,7 +112,7 @@ export function ContentPlans() {
   const [total, setTotal] = useState(0)
   // Fluxo leigo: criar novo plano direto na página (7 dias, Shorts, tempo, Gerar)
   const [showQuickCreate, setShowQuickCreate] = useState(false)
-  const [quickPeriod, setQuickPeriod] = useState<7 | 30>(7)
+  const [quickPeriod, setQuickPeriod] = useState<7 | 14 | 30>(7)
   const [quickFormat, setQuickFormat] = useState<'shorts' | 'long' | 'mixed'>('shorts')
   const [quickEffort, setQuickEffort] = useState<'15min' | '30min' | '1h'>('30min')
   const [quickMode, setQuickMode] = useState<'safe' | 'viral' | 'authority'>('viral')
@@ -122,6 +123,13 @@ export function ContentPlans() {
   useEffect(() => {
     loadPlans()
   }, [])
+
+  const openPlanId = searchParams.get('open')
+  useEffect(() => {
+    if (!openPlanId || plans.length === 0) return
+    const plan = plans.find((p) => p.id === openPlanId)
+    if (plan) setSelectedPlan(plan)
+  }, [openPlanId, plans])
 
   useEffect(() => {
     setExpandedStep(null)
@@ -336,7 +344,7 @@ export function ContentPlans() {
             <div>
               <p className="mb-2 text-sm font-medium text-foreground">Quantos dias?</p>
               <div className="flex gap-2">
-                {([7, 30] as const).map((d) => (
+                {([7, 14, 30] as const).map((d) => (
                   <Button
                     key={d}
                     type="button"

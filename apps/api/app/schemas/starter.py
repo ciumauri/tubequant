@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # Niche and Subniche schemas
@@ -185,11 +185,14 @@ class ContentPlanStatusResponse(BaseModel):
     last_plan_id: Optional[str] = None  # para redirect ou quick create
 
 
-# Content Plan generation
+# Content Plan generation: duração do plano em 7, 14 ou 30 dias
+CONTENT_PLAN_PERIOD_DAYS = (7, 14, 30)
+
+
 class ContentPlanGenerationRequest(BaseModel):
     niche_id: str  # Mudar para string para aceitar source
     subniche_id: Optional[int] = None
-    period_days: int = Field(7, ge=1, le=90)
+    period_days: int = Field(7, description="Duração do plano: 7, 14 ou 30 dias")
     goal: Optional[str] = None
     time_available_hours: Optional[int] = None
     format: Optional[str] = Field(
@@ -199,6 +202,13 @@ class ContentPlanGenerationRequest(BaseModel):
     mode: Optional[str] = Field(
         "viral", pattern="^(safe|viral|authority)$"
     )  # Seguro | Viral | Autoridade
+
+    @field_validator("period_days")
+    @classmethod
+    def period_days_allowed(cls, v: int) -> int:
+        if v not in CONTENT_PLAN_PERIOD_DAYS:
+            raise ValueError("period_days deve ser 7, 14 ou 30")
+        return v
 
 
 class ContentPlanGenerationResponse(BaseModel):

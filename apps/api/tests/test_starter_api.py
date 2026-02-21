@@ -346,7 +346,40 @@ class TestContentPlanEndpoints:
         assert "difficulty_level" in data
         assert "success_probability" in data
         assert data["plan"]["period_days"] == 7
-    
+
+    @patch('app.api.dependencies.get_current_user')
+    def test_generate_content_plan_rejects_invalid_period_days(self, mock_auth, client):
+        """period_days deve ser 7, 14 ou 30; outros valores retornam 422."""
+        mock_auth.return_value = Mock(id=uuid.uuid4(), email="u@u.com", role="pro")
+        response = client.post(
+            "/api/starter/content-plan",
+            json={"niche_id": "Tech", "period_days": 5},
+        )
+        assert response.status_code == 422
+        response = client.post(
+            "/api/starter/content-plan",
+            json={"niche_id": "Tech", "period_days": 90},
+        )
+        assert response.status_code == 422
+
+    @patch('app.api.dependencies.get_current_user')
+    @patch('app.api.starter.GenerateContentPlanUseCase')
+    def test_generate_content_plan_accepts_7_14_30(self, mock_uc_class, mock_auth, client):
+        """period_days 7, 14 e 30 são aceitos."""
+        mock_auth.return_value = Mock(id=uuid.uuid4(), email="u@u.com", role="pro")
+        mock_uc = Mock()
+        mock_uc_class.return_value = mock_uc
+        for days in (7, 14, 30):
+            mock_uc.execute.return_value = {
+                "plan": {"id": "p1", "user_id": "u1", "niche_id": 1, "subniche_id": None, "period_days": days, "plan_json": "{}", "created_at": ""},
+                "estimated_videos": 5,
+                "difficulty_level": "easy",
+                "success_probability": 0.8,
+            }
+            r = client.post("/api/starter/content-plan", json={"niche_id": "Tech", "period_days": days})
+            assert r.status_code == 200, f"period_days={days}"
+            assert r.json()["plan"]["period_days"] == days
+
     @patch('app.api.dependencies.get_current_user')
     @patch('app.api.starter.GetContentPlanStatusUseCase')
     def test_get_content_plan_status(self, mock_uc_class, mock_auth, client):

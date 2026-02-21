@@ -91,7 +91,7 @@ const wizardSteps: WizardStep[] = [
   {
     id: 7,
     title: 'Plano de Conteúdo',
-    description: 'Seu plano personalizado de 7 dias',
+    description: 'Seu plano personalizado (7, 14 ou 30 dias)',
     icon: TrendingUp,
   },
 ]
@@ -219,6 +219,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [country, setCountry] = useState<string>(testState?.country ?? '')
   const [language, setLanguage] = useState<string>(testState?.language ?? '')
   const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
+  const [periodDays, setPeriodDays] = useState<7 | 14 | 30>(7)
 
   const canProceed = () => {
     switch (currentStep) {
@@ -272,7 +273,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       const request: ContentPlanGenerationRequest = {
         niche_id: nicheName,
         subniche_id: selectedSubniche ?? undefined,
-        period_days: 7,
+        period_days: periodDays,
         goal: goal as 'income' | 'growth' | 'engagement',
         time_available_hours: timeAvailableHours,
         format: 'mixed',
@@ -281,7 +282,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       const res = await generateContentPlan(request)
       setContentPlan(res)
       setCurrentStep(7)
-      toast.success('Plano gerado!', { description: 'Seu plano de 7 dias foi criado.' })
+      toast.success('Plano gerado!', { description: `Seu plano de ${periodDays} dias foi criado.` })
     } catch (err) {
       toast.error('Erro ao gerar plano', {
         description: err instanceof Error ? err.message : 'Tente novamente.',
@@ -558,6 +559,11 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       }
 
       case 6:
+        const periodOptions: { value: 7 | 14 | 30; label: string }[] = [
+          { value: 7, label: '7 dias' },
+          { value: 14, label: '14 dias' },
+          { value: 30, label: '30 dias' },
+        ]
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
               <div key={f.id ?? idx} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
@@ -589,6 +595,22 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             ))
         return (
           <div className="space-y-6">
+            <div>
+              <p className="mb-2 font-medium text-foreground">Duração do plano</p>
+              <div className="flex flex-wrap gap-2">
+                {periodOptions.map((opt) => (
+                  <Button
+                    key={opt.value}
+                    type="button"
+                    variant={periodDays === opt.value ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setPeriodDays(opt.value)}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
             <div className="grid gap-4">{formatList}</div>
           </div>
@@ -608,7 +630,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               <div className="space-y-4">
                 <div className="text-center">
                   <div className="text-4xl mb-2">🎯</div>
-                  <h4 className="text-xl font-semibold text-foreground">Plano de 7 Dias Criado!</h4>
+                  <h4 className="text-xl font-semibold text-foreground">
+                    Plano de {contentPlan?.plan?.period_days ?? 7} dias criado!
+                  </h4>
                   <p className="text-foreground-subtle">
                     {planData?.niche ? `Baseado em: ${planData.niche}` : recommendations?.niches.find(n => n.id === selectedNiche)?.name}
                   </p>
@@ -758,7 +782,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           ) : currentStep === 7 ? (
             <>
               <TrendingUp className="h-4 w-4 mr-2" />
-              Concluir Plano
+              {contentPlan?.plan?.id ? 'Abrir meu plano' : 'Concluir'}
             </>
           ) : (
             <>

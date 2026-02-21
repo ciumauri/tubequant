@@ -12,3 +12,9 @@ def test_health(client):
     response = client.get("/health")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["status"] == "ok"
+
+
+def test_api_health(client):
+    response = client.get("/api/health")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["status"] == "ok"
