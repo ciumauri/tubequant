@@ -70,9 +70,10 @@ def refresh_channel(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Atualiza metadados do canal (título, thumbnail, inscritos) pela YouTube API e snapshot do dia."""
+    """Atualiza metadados do canal (título, thumbnail, inscritos) pela YouTube API e snapshot do dia. Usa API key do usuário (Configuração de Dados Híbridos) se configurada."""
+    youtube_api_key = get_user_youtube_api_key(db, current_user)
     use_case = RefreshChannelUseCase(db)
-    return use_case.execute(channel_id, current_user.id)
+    return use_case.execute(channel_id, current_user.id, youtube_api_key=youtube_api_key)
 
 
 @router.post("/jobs/update-snapshots", status_code=status.HTTP_200_OK)

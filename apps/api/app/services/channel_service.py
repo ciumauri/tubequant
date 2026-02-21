@@ -86,12 +86,14 @@ class ChannelService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
         self.uc_repo.remove(user_id, channel_id)
 
-    def refresh_channel_metadata(self, channel_id: str, user_id: UUID) -> tuple[Channel, str | None]:
+    def refresh_channel_metadata(
+        self, channel_id: str, user_id: UUID, youtube_api_key: Optional[str] = None
+    ) -> tuple[Channel, str | None]:
         """Atualiza título, thumbnail, custom_url e sub_count a partir da YouTube API e salva snapshot."""
         channel = self.get_channel(channel_id, user_id)
         if not channel:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
-        details = self.cache_service.get_or_fetch_channel_data(channel_id)
+        details = self.cache_service.get_or_fetch_channel_data(channel_id, api_key=youtube_api_key)
         channel = self.repo.get_or_create(
             channel_id,
             title=details.get("title"),
