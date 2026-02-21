@@ -211,10 +211,10 @@ Após conclusão:
 | Fase | Concluído |
 |------|-----------|
 | 0 — Auditoria (mapa Starter + Pro + shared, relatório acoplamento) | ✔ Ver `docs/FASE_0_Auditoria_Arquitetura.md` |
-| 1 — Isolamento (pastas starter/, pro/, shared; services migrados e puros) | 🔄 Em progresso: ScoringEngine em starter/domain; pro/ e shared/ criados |
-| 2 — Use cases (Starter e Pro; endpoints só orquestram) | ☐ |
-| 3 — Scoring centralizado (OpportunityScore + Calculator único) | ☐ |
-| 4 — Workers (só chamam services; idempotência e logs) | ☐ |
-| 5 — Repos e cache (sem SQL/cache fora de infra) | ☐ |
-| 6 — Testes (unitários + integração; meta de cobertura definida) | ☐ |
+| 1 — Isolamento (pastas starter/, pro/, shared; services migrados e puros) | ✔ starter/domain, application, infrastructure; pro/, shared/ |
+| 2 — Use cases (Starter e Pro; endpoints só orquestram) | ✔ Starter: 5 use cases; get_niches, recommendations, content-plan, formats, progress |
+| 3 — Scoring centralizado (OpportunityScore + Calculator único) | ✔ opportunity_score.py; worker e API usam default_calculator |
+| 4 — Workers (só chamam services; idempotência e logs) | ✔ recommender + content_planner: run_lock, log_structured; workers/worker_utils |
+| 5 — Repos e cache (sem SQL/cache fora de infra) | ✔ starter/infrastructure/repositories e cache; StarterService usa infra |
+| 6 — Testes (unitários + integração; meta de cobertura definida) | ✔ PlannerService, sort_recommendations_by_goal; test_starter_integration (gera plano) |
 | 7 — Validação final (checklist de não-regressão assinado) | ☐ |
