@@ -1,16 +1,18 @@
 from sqlalchemy.orm import Session
-from app.services.starter_service import StarterService
+
 from app.schemas.starter import NicheWithScore
+from app.services.starter_service import StarterService
+from app.shared.exceptions import NicheNotFoundError
 
 
 class GetNicheByIdUseCase:
     def __init__(self, db: Session):
         self._service = StarterService(db)
 
-    def execute(self, niche_id: int) -> NicheWithScore | None:
+    def execute(self, niche_id: int) -> NicheWithScore:
         niche = self._service.niche_repo.get_by_id(niche_id)
         if not niche:
-            return None
+            raise NicheNotFoundError("Niche not found")
         score = self._service.niche_score_repo.get_latest_by_niche_id(niche_id)
         return NicheWithScore(
             id=niche.id,

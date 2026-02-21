@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db
 from app.models.user import User
+from app.shared.exceptions import DomainException
 from app.pro.application.use_cases import (
     SearchChannelsUseCase,
     GetTrendingChannelsUseCase,
@@ -86,10 +87,9 @@ async def analyze_channel(
     """
     try:
         use_case = AnalyzeChannelUseCase(db)
-        analysis = await use_case.execute(user=current_user, channel_id=channel_id)
-        if not analysis:
-            raise HTTPException(status_code=404, detail="Canal não encontrado ou sem vídeos")
-        return analysis
+        return await use_case.execute(user=current_user, channel_id=channel_id)
+    except DomainException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

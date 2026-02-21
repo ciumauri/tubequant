@@ -6,6 +6,7 @@ from app.services.channel_service import ChannelService
 from app.services.earnings_estimator import estimate_earnings
 from app.services.youtube_analytics_service import get_channel_analytics_summary
 from app.models.user import User
+from app.shared.exceptions import ChannelNotFoundError
 
 
 class GetChannelAnalysisUseCase:
@@ -13,7 +14,7 @@ class GetChannelAnalysisUseCase:
         self._service = ChannelService(db)
         self._db = db
 
-    def execute(self, channel_id: str, current_user: User) -> dict | None:
+    def execute(self, channel_id: str, current_user: User) -> dict:
         user_channels = self._service.list_my_channels(current_user.id)
         channel = None
         for ch, _ in user_channels:
@@ -21,7 +22,7 @@ class GetChannelAnalysisUseCase:
                 channel = ch
                 break
         if not channel:
-            return None
+            raise ChannelNotFoundError("Canal não encontrado ou não rastreado")
         growth = self._service.get_growth_7d(channel.id)
         views_7d, subs_7d = growth if growth else (None, None)
         earnings = estimate_earnings(channel.view_count)

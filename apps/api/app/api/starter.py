@@ -77,10 +77,7 @@ def get_niche_by_id(
 ):
     """Retorna um nicho pelo ID com seu score mais recente."""
     use_case = GetNicheByIdUseCase(db)
-    niche = use_case.execute(niche_id)
-    if not niche:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found")
-    return niche
+    return use_case.execute(niche_id)
 
 
 @router.get("/niches/{niche_id}/score", response_model=NicheScoreResponse)
@@ -91,10 +88,7 @@ def get_niche_score(
 ):
     """Retorna o score de oportunidade mais recente de um nicho."""
     use_case = GetNicheScoreUseCase(db)
-    score_data = use_case.execute(niche_id)
-    if not score_data:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche or score not found")
-    return score_data
+    return use_case.execute(niche_id)
 
 
 @router.get("/niches/{niche_id}/subniches", response_model=SubnichesResponse)
@@ -109,11 +103,6 @@ def get_niche_subniches(
     """
     use_case = GetNicheSubnichesUseCase(db)
     subniches_with_score = use_case.execute(niche_id)
-    if subniches_with_score is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Niche with id {niche_id} not found"
-        )
     return SubnichesResponse(
         subniches=subniches_with_score[:limit],
         total=len(subniches_with_score)
@@ -130,10 +119,7 @@ def get_subniche_formats(
     Lista formatos de vídeo recomendados para um subnicho.
     """
     use_case = GetSubnicheFormatsUseCase(db)
-    try:
-        formats = use_case.execute(subniche_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
+    formats = use_case.execute(subniche_id)
     return VideoFormatsResponse(formats=formats, total=len(formats))
 
 
@@ -150,10 +136,7 @@ def get_subniche_top_outliers(
     (Por enquanto lista outliers globais; filtro por subnicho virá com classificação de vídeos.)
     """
     use_case = GetSubnicheTopOutliersUseCase(db)
-    result = use_case.execute(subniche_id, limit=limit, days=days)
-    if not result:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
-    return result
+    return use_case.execute(subniche_id, limit=limit, days=days)
 
 
 @router.get("/recommendations", response_model=RecommendationResponse)
@@ -354,13 +337,7 @@ def get_plan_progress(
     Retorna o progresso detalhado de um plano de conteúdo.
     """
     use_case = GetPlanProgressUseCase(db)
-    result = use_case.execute(current_user.id, plan_id)
-    if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
-    progress_list, completion_rate = result
+    progress_list, completion_rate = use_case.execute(current_user.id, plan_id)
     return {
         "progress": progress_list,
         "completion_rate": completion_rate,
@@ -385,13 +362,7 @@ def generate_day_variation(
     if day_number < 1 or day_number > 30:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 1-30")
     use_case = GenerateDayVariationUseCase(db)
-    result = use_case.execute(current_user.id, plan_id, day_number)
-    if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan or day not found"
-        )
-    return result
+    return use_case.execute(current_user.id, plan_id, day_number)
 
 
 @router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -404,11 +375,7 @@ def delete_content_plan(
     Exclui um plano de conteúdo. Só o dono pode excluir.
     """
     use_case = DeleteContentPlanUseCase(db)
-    if not use_case.execute(plan_id, current_user.id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
+    use_case.execute(plan_id, current_user.id)
     return None
 
 

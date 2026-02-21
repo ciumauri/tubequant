@@ -35,12 +35,7 @@ def estimate_channel_earnings(
     - **country_code**: Código ISO 2 do país (ex: US, BR, UK)
     """
     use_case = EstimateChannelEarningsUseCase(db)
-    result = use_case.execute(current_user.id, channel_id, period_days, country_code)
-    if result is None:
-        raise HTTPException(status_code=404, detail="Canal não encontrado ou não rastreado")
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    return result
+    return use_case.execute(current_user.id, channel_id, period_days, country_code)
 
 
 @router.get("/benchmarks")

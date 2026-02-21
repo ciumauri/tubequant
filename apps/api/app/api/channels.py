@@ -128,10 +128,7 @@ def get_channel_growth_history(
     Default: 30 dias. Min: 7, Max: 365.
     """
     use_case = GetChannelGrowthHistoryUseCase(db)
-    history = use_case.execute(channel_id, current_user.id, days)
-    if history is None:
-        raise HTTPException(status_code=404, detail="Canal não encontrado")
-    return history
+    return use_case.execute(channel_id, current_user.id, days)
 
 
 @router.get("/rankings/growth", response_model=list[dict])
@@ -159,10 +156,7 @@ def analyze_channel(
     Retorna métricas básicas do canal + analytics (se disponível).
     """
     use_case = GetChannelAnalysisUseCase(db)
-    analysis = use_case.execute(channel_id, current_user)
-    if analysis is None:
-        raise HTTPException(status_code=404, detail="Canal não encontrado ou não rastreado")
-    return analysis
+    return use_case.execute(channel_id, current_user)
 
 
 # ===== ENDPOINTS DE RANKING (SocialBlade-style) =====

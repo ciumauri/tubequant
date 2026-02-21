@@ -1,7 +1,8 @@
 from typing import List
 from sqlalchemy.orm import Session
-from app.starter.infrastructure.repositories import VideoRepository, SubnicheRepository
 from app.schemas.starter import TopOutlierVideo, TopOutliersResponse
+from app.starter.infrastructure.repositories import VideoRepository, SubnicheRepository
+from app.shared.exceptions import NicheNotFoundError
 
 
 class GetSubnicheTopOutliersUseCase:
@@ -9,10 +10,10 @@ class GetSubnicheTopOutliersUseCase:
         self._subniche_repo = SubnicheRepository(db)
         self._video_repo = VideoRepository(db)
 
-    def execute(self, subniche_id: int, limit: int = 20, days: int = 30) -> TopOutliersResponse | None:
+    def execute(self, subniche_id: int, limit: int = 20, days: int = 30) -> TopOutliersResponse:
         subniche = self._subniche_repo.get_by_id(subniche_id)
         if not subniche:
-            return None
+            raise NicheNotFoundError("Subniche not found")
         videos = self._video_repo.get_recent_outliers(limit=limit, days=days)
         outliers = [
             TopOutlierVideo(
