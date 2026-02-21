@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.services.starter_service import StarterService
 from app.starter.domain.services.scoring_service import ScoringEngine
+from app.starter.domain.services.planner_service import PlannerService
+from app.starter.domain.services.recommender_service import sort_recommendations_by_goal
 from app.starter.domain.opportunity_score import (
     OpportunityScore,
     OpportunityScoreCalculator,
@@ -123,6 +125,99 @@ class TestOpportunityScoreCalculator:
         expected = 100 * WEIGHT_GROWTH + 0 * WEIGHT_OUTLIER + 0 * WEIGHT_MONETIZATION + 0 * WEIGHT_COMPETITION
         assert abs(score.total - expected) < 0.01
         assert score.total == 35.0
+
+
+class TestPlannerService:
+    """Testes para PlannerService (domínio Starter)."""
+
+    def test_build_plan_days_returns_list(self):
+        days = PlannerService.build_plan_days("Tech", "Python", period_days=7)
+        assert len(days) == 7
+        assert all("day" in d and "topic" in d and "title" in d and "script" in d for d in days)
+        assert days[0]["day"] == 1
+        assert "Python" in days[0]["title"] or "Tech" in days[0]["title"]
+
+    def test_build_plan_days_respects_period_cap(self):
+        days = PlannerService.build_plan_days("Niche", None, period_days=90)
+        assert len(days) <= 31
+
+    def test_build_milestones_7_days(self):
+        ms = PlannerService.build_milestones(7)
+        assert len(ms) == 3
+        assert ms[0]["day"] == 1
+        assert ms[-1]["day"] == 7
+
+    def test_build_milestones_30_days(self):
+        ms = PlannerService.build_milestones(30)
+        assert any(m["day"] == 7 for m in ms)
+        assert any(m["day"] == 30 for m in ms)
+
+    def test_calculate_estimated_videos(self):
+        assert PlannerService.calculate_estimated_videos(7, None) >= 1
+        assert PlannerService.calculate_estimated_videos(7, 10) >= 1
+        assert PlannerService.calculate_estimated_videos(30, 20) >= 1
+
+    def test_calculate_difficulty_level(self):
+        assert PlannerService.calculate_difficulty_level(85, None) == "easy"
+        assert PlannerService.calculate_difficulty_level(70, None) == "medium"
+        assert PlannerService.calculate_difficulty_level(50, None) == "hard"
+        assert PlannerService.calculate_difficulty_level(30, None) == "expert"
+        assert PlannerService.calculate_difficulty_level(None, type("S", (), {"score": 65})()) == "medium"
+
+    def test_calculate_success_probability(self):
+        assert 0 <= PlannerService.calculate_success_probability(50, None, None) <= 95
+        assert PlannerService.calculate_success_probability(80, None, "income") <= 95
+        assert PlannerService.calculate_success_probability(80, None, "personal") <= 95
+        assert PlannerService.calculate_success_probability(80, None, "business") <= 95
+
+    def test_build_day_variation(self):
+        day_entry = {"topic": "Tópico X", "hook": "Hook"}
+        out = PlannerService.build_day_variation(day_entry, "Tech", "Python", 3)
+        assert out["dayNumber"] == 3
+        assert "newTitle" in out and "newHook" in out and "newScript" in out and "newCta" in out
+        assert "Tech" in out["newHook"] or "Python" in out["newScript"]
+
+
+class TestRecommenderService:
+    """Testes para sort_recommendations_by_goal (domínio Starter)."""
+
+    def test_sort_income_uses_monetization(self):
+        niches = [
+            type("N", (), {"monetization_score": 30})(),
+            type("N", (), {"monetization_score": 80})(),
+        ]
+        subniches = []
+        n, s = sort_recommendations_by_goal(niches, subniches, "income", niche_limit=10)
+        assert len(n) == 2
+        assert n[0].monetization_score == 80
+
+    def test_sort_personal_uses_competition_asc(self):
+        niches = [
+            type("N", (), {"competition_score": 80})(),
+            type("N", (), {"competition_score": 20})(),
+        ]
+        n, s = sort_recommendations_by_goal(niches, [], "personal", niche_limit=10)
+        assert n[0].competition_score == 20
+
+    def test_sort_business_uses_growth_and_monetization(self):
+        niches = [
+            type("N", (), {"growth_score": 40, "monetization_score": 40})(),
+            type("N", (), {"growth_score": 80, "monetization_score": 80})(),
+        ]
+        n, s = sort_recommendations_by_goal(niches, [], "business", niche_limit=10)
+        assert n[0].growth_score == 80
+
+    def test_limits_applied(self):
+        niches = [type("N", (), {"score": i})() for i in range(20)]
+        subniches = [type("S", (), {"score": i})() for i in range(20)]
+        n, s = sort_recommendations_by_goal(niches, subniches, "income", niche_limit=3, subniche_limit=5)
+        assert len(n) == 3
+        assert len(s) == 5
+
+    def test_dict_duck_typing(self):
+        niches = [{"monetization_score": 10}, {"monetization_score": 90}]
+        n, s = sort_recommendations_by_goal(niches, [], "income")
+        assert n[0]["monetization_score"] == 90
 
 
 class TestScoringEngine:
