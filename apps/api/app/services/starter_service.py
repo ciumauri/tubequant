@@ -7,13 +7,12 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.repositories.niche_repository import (
+from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository, NicheScoreRepository,
     SubnicheScoreRepository, VideoFormatRepository,
-    ContentPlanRepository, UserProgressRepository
+    ContentPlanRepository, UserProgressRepository,
+    ChannelRepository, VideoRepository, UserChannelRepository, CPMRepository,
 )
-from app.repositories.channel_repository import ChannelRepository
-from app.repositories.video_repository import VideoRepository
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
 from app.models.user import User
 from app.schemas.starter import (
@@ -24,9 +23,7 @@ from app.schemas.starter import (
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     ContentPlan as ContentPlanSchema,
 )
-from app.repositories.user_channel_repository import UserChannelRepository
-from app.repositories.cpm_repository import CPMRepository
-from app.services.cache_service import CacheService, StarterCacheService
+from app.starter.infrastructure.cache import create_starter_cache
 from app.starter.domain.services.classifier_service import NicheClassifier
 from app.services.hybrid_llm_service import HybridLLMService
 from app.starter.domain.services.scoring_service import ScoringEngine
@@ -69,13 +66,8 @@ class StarterService:
         self.content_plan_repo = ContentPlanRepository(db)
         self.progress_repo = UserProgressRepository(db)
 
-        # Cache
-        if redis_client:
-            from app.services.cache_service import CacheService
-            cache_service = CacheService(redis_client)
-        else:
-            cache_service = None
-        self.cache = StarterCacheService(cache_service)
+        # Cache (infra Starter)
+        self.cache = create_starter_cache(redis_client)
 
         # Inicializar serviço LLM híbrido
         from app.core.config import settings
