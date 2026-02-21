@@ -150,7 +150,7 @@ export function VideosEmAlta() {
             value={country}
             onChange={(e) => setCountry(e.target.value)}
             disabled={loading}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+            className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
             <option value="">Todos</option>
             {filters.countries.map((c) => (
@@ -165,7 +165,7 @@ export function VideosEmAlta() {
             value={niche}
             onChange={(e) => setNiche(e.target.value)}
             disabled={loading}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+            className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
             <option value="">Todos</option>
             {niches.filter(n => !n.is_subniche).map((n) => (
@@ -180,7 +180,7 @@ export function VideosEmAlta() {
             value={subniche}
             onChange={(e) => setSubniche(e.target.value)}
             disabled={loading || !niche}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+            className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
             <option value="">Todos</option>
             {niche && subniches
@@ -204,7 +204,7 @@ export function VideosEmAlta() {
             onChange={(e) => setSearchInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && setAppliedSearch(searchInput.trim())}
             disabled={loading}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+            className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           />
         </div>
         
@@ -226,7 +226,7 @@ export function VideosEmAlta() {
             value={sort}
             onChange={(e) => setSort(e.target.value as 'recent' | 'title')}
             disabled={loading}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground disabled:opacity-60"
+            className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
             <option value="recent">Recentes</option>
             <option value="title">Título A-Z</option>
@@ -239,7 +239,7 @@ export function VideosEmAlta() {
             <button
               type="button"
               onClick={clearFilters}
-              className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-60"
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground hover:bg-surface-overlay focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
             >
               Limpar filtros
             </button>

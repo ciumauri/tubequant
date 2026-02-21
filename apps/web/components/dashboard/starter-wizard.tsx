@@ -339,15 +339,15 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               className="space-y-4"
             >
               {goals.map((g) => (
-                <div key={g.value} className="flex items-start space-x-3">
+                <div key={g.value} className="flex items-center gap-3">
                   <RadioGroupItem value={g.value} id={g.value} />
-                  <div className="flex-1">
-                    <Label htmlFor={g.value} className="flex items-center gap-2 font-medium">
-                      <g.icon className="h-4 w-4" />
+                  <Label htmlFor={g.value} className="flex flex-1 cursor-pointer flex-col gap-0.5">
+                    <span className="flex items-center gap-2 font-medium text-foreground">
+                      <g.icon className="size-4 shrink-0" />
                       {g.label}
-                    </Label>
-                    <p className="text-sm text-muted-foreground mt-1">{g.description}</p>
-                  </div>
+                    </span>
+                    <span className="text-sm text-foreground-subtle">{g.description}</span>
+                  </Label>
                 </div>
               ))}
             </RadioGroup>
@@ -359,14 +359,12 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           <div className="space-y-6">
             <RadioGroup value={timeAvailable} onValueChange={setTimeAvailable} className="space-y-4">
               {timeOptions.map((option) => (
-                <div key={option.value} className="flex items-start space-x-3">
+                <div key={option.value} className="flex items-center gap-3">
                   <RadioGroupItem value={option.value} id={option.value} />
-                  <div className="flex-1">
-                    <Label htmlFor={option.value} className="font-medium">
-                      {option.label}
-                    </Label>
-                    <p className="text-sm text-muted-foreground mt-1">{option.description}</p>
-                  </div>
+                  <Label htmlFor={option.value} className="flex flex-1 cursor-pointer flex-col gap-0.5">
+                    <span className="font-medium text-foreground">{option.label}</span>
+                    <span className="text-sm text-foreground-subtle">{option.description}</span>
+                  </Label>
                 </div>
               ))}
             </RadioGroup>

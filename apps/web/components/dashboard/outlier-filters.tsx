@@ -19,11 +19,11 @@ const labelStyles = tv({
 });
 
 const inputStyles = tv({
-  base: 'w-full px-3 py-2 bg-surface border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring',
+  base: 'w-full px-3 py-2.5 bg-surface border border-border rounded-lg text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring',
 });
 
 const selectStyles = tv({
-  base: 'w-full px-3 py-2 bg-surface border border-border rounded-md text-foreground focus:outline-none focus:ring-2 focus:ring-ring',
+  base: 'w-full px-3 py-2.5 bg-surface border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring',
 });
 
 const buttonStyles = tv({
