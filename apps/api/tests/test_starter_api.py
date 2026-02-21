@@ -1,9 +1,10 @@
 """Testes de integração para endpoints da API Starter."""
-import pytest
-from fastapi.testclient import TestClient
-from unittest.mock import Mock, patch, MagicMock
-from datetime import datetime, timezone
 import json
+import uuid
+import pytest
+from datetime import datetime, timezone
+from unittest.mock import Mock, patch, MagicMock
+from fastapi.testclient import TestClient
 
 from app.main import app
 from app.api.dependencies import get_current_user
@@ -371,7 +372,7 @@ class TestContentPlanEndpoints:
         mock_uc_class.return_value = mock_uc
         for days in (7, 14, 30):
             mock_uc.execute.return_value = {
-                "plan": {"id": "p1", "user_id": "u1", "niche_id": 1, "subniche_id": None, "period_days": days, "plan_json": "{}", "created_at": ""},
+                "plan": {"id": "p1", "user_id": "u1", "niche_id": 1, "subniche_id": None, "period_days": days, "plan_json": "{}", "created_at": "2024-01-15T12:00:00Z"},
                 "estimated_videos": 5,
                 "difficulty_level": "easy",
                 "success_probability": 0.8,
