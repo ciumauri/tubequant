@@ -217,4 +217,4 @@ Após conclusão:
 | 4 — Workers (só chamam services; idempotência e logs) | ✔ recommender + content_planner: run_lock, log_structured; workers/worker_utils |
 | 5 — Repos e cache (sem SQL/cache fora de infra) | ✔ starter/infrastructure/repositories e cache; StarterService usa infra |
 | 6 — Testes (unitários + integração; meta de cobertura definida) | ✔ PlannerService, sort_recommendations_by_goal; test_starter_integration (gera plano) |
-| 7 — Validação final (checklist de não-regressão assinado) | ☐ |
+| 7 — Validação final (checklist de não-regressão assinado) | ✔ Ver `docs/FASE_7_Checklist_Validacao.md` |

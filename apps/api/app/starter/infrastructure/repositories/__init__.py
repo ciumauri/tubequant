@@ -17,6 +17,7 @@ from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
 from app.repositories.user_channel_repository import UserChannelRepository
 from app.repositories.cpm_repository import CPMRepository
+from app.repositories.user_repository import UserRepository
 
 __all__ = [
     "NicheRepository",
@@ -30,4 +31,5 @@ __all__ = [
     "VideoRepository",
     "UserChannelRepository",
     "CPMRepository",
+    "UserRepository",
 ]

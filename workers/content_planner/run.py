@@ -26,12 +26,12 @@ if _API_PATH not in sys.path:
 from workers.worker_utils import run_lock, log_structured as _log_structured
 
 from app.core.database import SessionLocal
-from app.repositories.niche_repository import (
+from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository,
     NicheScoreRepository, SubnicheScoreRepository,
-    VideoFormatRepository, ContentPlanRepository
+    VideoFormatRepository, ContentPlanRepository,
+    UserRepository,
 )
-from app.repositories.user_repository import UserRepository
 from app.services.starter_service import StarterService
 
 # Configuração de logging (logs estruturados: worker=content_planner key=value)

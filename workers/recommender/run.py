@@ -30,14 +30,11 @@ if _API_PATH not in sys.path:
 from workers.worker_utils import run_lock, log_structured as _log_structured
 
 from app.core.database import SessionLocal
-from app.repositories.niche_repository import (
+from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository,
-    NicheScoreRepository, SubnicheScoreRepository
+    NicheScoreRepository, SubnicheScoreRepository,
+    ChannelRepository, VideoRepository, UserChannelRepository, CPMRepository,
 )
-from app.repositories.channel_repository import ChannelRepository
-from app.repositories.user_channel_repository import UserChannelRepository
-from app.repositories.video_repository import VideoRepository
-from app.repositories.cpm_repository import CPMRepository
 from app.starter.domain.services.scoring_service import ScoringEngine
 from app.starter.domain.opportunity_score import default_calculator
 
@@ -211,9 +208,7 @@ class RecommenderWorker:
     def _get_avg_vph_for_niche(self, niche_id: int) -> float:
         """Calcula VPH médio para um niche."""
         try:
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
+            user_channels = self.user_channel_repo.get_all_with_categories()
             
             niche_channels = [uc.channel for uc in user_channels if uc.category and 
                            self._category_matches_niche(uc.category, niche_id)]
