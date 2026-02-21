@@ -102,7 +102,4 @@ def compare_channel_earnings(
     Compara estimativas de ganhos entre dois canais.
     """
     use_case = CompareChannelEarningsUseCase(db)
-    result = use_case.execute(current_user.id, channel1_id, channel2_id, country_code)
-    if result is None:
-        raise HTTPException(status_code=404, detail="Um ou ambos os canais não encontrados")
-    return result
+    return use_case.execute(current_user.id, channel1_id, channel2_id, country_code)

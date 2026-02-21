@@ -230,11 +230,8 @@ def get_similar_channels(
     """Busca canais similares baseado em categoria e tamanho."""
     try:
         use_case = GetSimilarChannelsUseCase(db)
-        result = use_case.execute(channel_id, current_user.id, limit or 10)
-        if result is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
-        return result
-    except HTTPException:
+        return use_case.execute(channel_id, current_user.id, limit or 10)
+    except (HTTPException, DomainException):
         raise
     except Exception as e:
         raise HTTPException(
@@ -253,15 +250,8 @@ def compare_channels(
     """Compara dois canais lado a lado."""
     try:
         use_case = CompareChannelsUseCase(db)
-        result = use_case.execute(channel1, channel2, current_user.id)
-        if result is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Um ou ambos os canais não encontrados"
-            )
-        return result
-        
-    except HTTPException:
+        return use_case.execute(channel1, channel2, current_user.id)
+    except (HTTPException, DomainException):
         raise
     except Exception as e:
         raise HTTPException(

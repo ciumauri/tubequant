@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.schemas.ranking import ChannelComparisonResponse, ChannelRankingResponse
 from app.services.channel_service import ChannelService
 from app.services.ranking_service import RankingService
+from app.shared.exceptions import ChannelNotFoundError
 
 
 def _safe_int(v):
@@ -43,11 +44,11 @@ class CompareChannelsUseCase:
         channel1_id: str,
         channel2_id: str,
         user_id: UUID,
-    ) -> ChannelComparisonResponse | None:
+    ) -> ChannelComparisonResponse:
         ch1 = self._channel_service.get_channel(channel1_id, user_id)
         ch2 = self._channel_service.get_channel(channel2_id, user_id)
         if not ch1 or not ch2:
-            return None
+            raise ChannelNotFoundError("Um ou ambos os canais não encontrados ou não rastreados")
         grade1 = self._ranking_service.calculate_channel_grade(ch1)
         grade2 = self._ranking_service.calculate_channel_grade(ch2)
         response1 = _build_ranking_response(ch1, grade1, self._ranking_service)

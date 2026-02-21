@@ -1,10 +1,10 @@
 """Use case: canais similares por categoria e tamanho."""
 from uuid import UUID
-from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.services.channel_service import ChannelService
 from app.services.ranking_service import RankingService
+from app.shared.exceptions import ChannelNotFoundError
 
 
 class GetSimilarChannelsUseCase:
@@ -20,7 +20,7 @@ class GetSimilarChannelsUseCase:
     ):
         channel = self._channel_service.get_channel(channel_id, user_id)
         if not channel:
-            return None
+            raise ChannelNotFoundError("Canal não encontrado ou não rastreado")
         return self._ranking_service.get_similar_channels(
             channel_id, str(user_id), limit or 10
         )

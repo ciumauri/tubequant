@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.services.channel_service import ChannelService
 from app.services.advanced_earnings_estimator import AdvancedEarningsEstimator
+from app.shared.exceptions import ChannelNotFoundError
 
 
 class CompareChannelEarningsUseCase:
@@ -18,15 +19,15 @@ class CompareChannelEarningsUseCase:
         channel1_id: str,
         channel2_id: str,
         country_code: Optional[str] = None,
-    ) -> dict | None:
+    ) -> dict:
         user_channels = self._channel_service.list_my_channels(user_id)
         user_channel_ids = {ch.id for ch, _ in user_channels}
         if channel1_id not in user_channel_ids or channel2_id not in user_channel_ids:
-            return None
+            raise ChannelNotFoundError("Um ou ambos os canais não encontrados ou não rastreados")
         earnings1 = self._estimator.estimate_channel_earnings(channel1_id, 30, country_code)
         earnings2 = self._estimator.estimate_channel_earnings(channel2_id, 30, country_code)
         if "error" in earnings1 or "error" in earnings2:
-            return None
+            raise ChannelNotFoundError("Um ou ambos os canais não encontrados ou sem dados de ganhos")
         ch1 = next((ch for ch, _ in user_channels if ch.id == channel1_id), None)
         ch2 = next((ch for ch, _ in user_channels if ch.id == channel2_id), None)
 
