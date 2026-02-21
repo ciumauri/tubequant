@@ -1,10 +1,15 @@
 """API endpoints para Starter AI - recomendações e planos de conteúdo."""
+import json
 import logging
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from typing import List, Optional
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
+
+# Caminho para dados estáticos (canais de exemplo por nicho)
+_NICHE_EXAMPLE_CHANNELS_PATH = Path(__file__).resolve().parent.parent / "data" / "niche_example_channels.json"
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -15,6 +20,7 @@ from app.schemas.starter import (
     ContentPlanStatusResponse,
     ProgressUpdateRequest, ProgressUpdateResponse,
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
+    NicheExampleChannelsResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
 )
 from app.starter.application.use_cases import (
@@ -67,6 +73,36 @@ def get_niches(
     """
     use_case = GetNicheRankingUseCase(db)
     return use_case.execute(limit=limit, sort_by=sort_by, order=order)
+
+
+def _get_niche_example_channels(niche_name: str) -> Optional[dict]:
+    """Carrega canais de exemplo por nome do nicho (dados do curso). Retorna None se arquivo não existir."""
+    if not _NICHE_EXAMPLE_CHANNELS_PATH.exists():
+        return None
+    try:
+        data = json.loads(_NICHE_EXAMPLE_CHANNELS_PATH.read_text(encoding="utf-8"))
+        name_lower = (niche_name or "").strip().lower()
+        for entry in data:
+            if (entry.get("niche") or "").strip().lower() == name_lower:
+                return {"niche": entry["niche"], "example_channels": entry.get("example_channels", [])}
+        return {"niche": niche_name, "example_channels": []}
+    except Exception as e:
+        logger.warning("Failed to load niche example channels: %s", e)
+        return None
+
+
+@router.get("/niches/example-channels", response_model=NicheExampleChannelsResponse)
+def get_niche_example_channels(
+    niche: str = Query(..., min_length=1, description="Nome do nicho (ex: Gaming, Tech Tutorials)"),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Retorna canais de exemplo para referência no nicho (dados do curso).
+    """
+    result = _get_niche_example_channels(niche)
+    if result is None:
+        return NicheExampleChannelsResponse(niche=niche, example_channels=[])
+    return NicheExampleChannelsResponse(**result)
 
 
 @router.get("/niches/{niche_id}", response_model=NicheWithScore)

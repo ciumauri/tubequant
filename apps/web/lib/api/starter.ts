@@ -254,6 +254,23 @@ export async function getVideoFormatsBySubnicheId(
   return response.json()
 }
 
+export type NicheExampleChannelsResponse = {
+  niche: string
+  example_channels: string[]
+}
+
+export async function getNicheExampleChannels(nicheName: string): Promise<NicheExampleChannelsResponse> {
+  const token = getStoredToken()
+  if (!token) return { niche: nicheName, example_channels: [] }
+  const searchParams = new URLSearchParams({ niche: nicheName })
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/niches/example-channels?${searchParams.toString()}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) return { niche: nicheName, example_channels: [] }
+  return response.json()
+}
+
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
   

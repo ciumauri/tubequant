@@ -123,9 +123,9 @@ Próximos passos técnicos:
 | Prioridade | Item | Descrição breve |
 |------------|------|------------------|
 | **P1** | Planos 7/14/30 dias | Já em andamento (backend + wizard). |
-| **P1** | Tela “Modelo de vídeo” | Nova tela no gerador: formatos do subnicho (`/api/starter/subniches/{id}/formats`) + **Video Optimization Checklist** (título, tags, descrição, end screen). |
+| **P1** | Tela “Modelo de vídeo” | ✅ Implementado: passo 6 do wizard renomeado para “Modelo de Vídeo”; exibe formatos do subnicho + **Checklist de otimização do vídeo** (Título, Tags, Descrição, End screens) em card abaixo. |
 | **P2** | CTA “Próximo passo” após wizard | Após gerar plano: “Abrir meu plano de X dias” / “Ver exemplos de vídeos” com redirect correto (em implementação). |
-| **P2** | Canais de exemplo por nicho | Exibir 1–3 links “Canais de referência” no passo de nicho/subnicho do wizard ou na tela de formatos; dados do curso em seed/JSON. |
+| **P2** | Canais de exemplo por nicho | ✅ Implementado: `GET /api/starter/niches/example-channels?niche=Name`, dados em `app/data/niche_example_channels.json`; passo “Modelo de Vídeo” do wizard exibe “Canais de referência neste nicho” com links. |
 | **P3** | Template “21 dias” | Opcional: preset de plano de 21 dias (Choose Niche → Channel Setup → First 30 Videos → Upload) como variante do plano de conteúdo. |
 | **P3** | Channel Optimization Checklist | Checklist “Configurar canal” no onboarding ou como página estática/guia (sem integração YouTube no v1). |
 

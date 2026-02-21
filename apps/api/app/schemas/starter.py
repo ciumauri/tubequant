@@ -246,6 +246,12 @@ class VideoFormatsResponse(BaseModel):
     total: int
 
 
+class NicheExampleChannelsResponse(BaseModel):
+    """Canais de exemplo por nicho (referência do curso)."""
+    niche: str
+    example_channels: List[str]
+
+
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
     total: int

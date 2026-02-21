@@ -14,6 +14,8 @@ import {
   TrendingUp,
   DollarSign,
   Users,
+  ClipboardList,
+  ExternalLink,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -31,6 +33,7 @@ import {
   getSubnichesByNicheId,
   getScrapedNiches,
   getScrapedSubniches,
+  getNicheExampleChannels,
   type RecommendationRequest,
   type RecommendationResponse,
   type ContentPlanGenerationRequest,
@@ -84,8 +87,8 @@ const wizardSteps: WizardStep[] = [
   },
   {
     id: 6,
-    title: 'Formatos de Vídeo',
-    description: 'Templates e exemplos para começar',
+    title: 'Modelo de Vídeo',
+    description: 'Formatos recomendados e checklist de otimização',
     icon: Play,
   },
   {
@@ -220,6 +223,24 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [language, setLanguage] = useState<string>(testState?.language ?? '')
   const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
   const [periodDays, setPeriodDays] = useState<7 | 14 | 30>(7)
+  const [exampleChannels, setExampleChannels] = useState<string[]>([])
+
+  const currentNicheName =
+    selectedNiche === null
+      ? null
+      : typeof selectedNiche === 'number'
+        ? recommendations?.niches?.find((n) => n.id === selectedNiche)?.name ?? null
+        : String(selectedNiche)
+
+  useEffect(() => {
+    if (currentStep !== 6 || !currentNicheName) {
+      setExampleChannels([])
+      return
+    }
+    getNicheExampleChannels(currentNicheName)
+      .then((r) => setExampleChannels(r.example_channels ?? []))
+      .catch(() => setExampleChannels([]))
+  }, [currentStep, currentNicheName])
 
   const canProceed = () => {
     switch (currentStep) {
@@ -611,8 +632,72 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 ))}
               </div>
             </div>
+            {exampleChannels.length > 0 && (
+              <div className="rounded-xl border border-border bg-surface-raised p-4">
+                <h3 className="font-medium text-foreground mb-2">Canais de referência neste nicho</h3>
+                <p className="text-sm text-foreground-subtle mb-2">Confira canais que já atuam nessa área para inspiração.</p>
+                <ul className="flex flex-wrap gap-2">
+                  {exampleChannels.map((url, i) => (
+                    <li key={i}>
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-sm text-foreground hover:bg-brand/10 hover:text-brand"
+                      >
+                        <ExternalLink className="size-3.5" />
+                        Canal {i + 1}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
             <div className="grid gap-4">{formatList}</div>
+
+            <div className="rounded-xl border border-border bg-surface-raised p-4 mt-6">
+              <h4 className="font-medium text-foreground flex items-center gap-2 mb-3">
+                <ClipboardList className="size-4 text-brand" />
+                Checklist de otimização do vídeo
+              </h4>
+              <p className="text-sm text-foreground-subtle mb-4">
+                Use esta lista ao publicar cada vídeo para melhor desempenho no YouTube.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-1 md:grid-cols-2 text-sm">
+                <div>
+                  <p className="font-medium text-foreground mb-1">Título</p>
+                  <ul className="space-y-1 text-foreground-subtle">
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Encontrar 3 títulos de vídeos populares relevantes</li>
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Deixar clicável e fácil de entender</li>
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Incluir palavras-chave quando fizer sentido</li>
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-medium text-foreground mb-1">Tags</p>
+                  <ul className="space-y-1 text-foreground-subtle">
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tag do título</li>
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags específicas do vídeo</li>
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags da categoria e palavra-chave do canal</li>
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-medium text-foreground mb-1">Descrição</p>
+                  <ul className="space-y-1 text-foreground-subtle">
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Parágrafo explicando o vídeo e palavras-chave</li>
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Links para 1–3 vídeos/playlists relacionados</li>
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Link do canal e de inscrição</li>
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-medium text-foreground mb-1">End screens</p>
+                  <ul className="space-y-1 text-foreground-subtle">
+                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Adicionar ao menos um elemento (vídeo ou playlist)</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
           </div>
         )
 
@@ -777,7 +862,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           ) : currentStep === 6 ? (
             <>
               <Play className="h-4 w-4 mr-2" />
-              Ver Formatos
+              Gerar meu plano
             </>
           ) : currentStep === 7 ? (
             <>
