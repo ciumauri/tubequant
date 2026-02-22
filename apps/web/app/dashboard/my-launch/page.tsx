@@ -12,11 +12,13 @@ import {
   getNicheIntelligence,
   getSubnicheIntelligence,
   getContentPlanById,
+  generateContentPlan,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
 } from '@/lib/api/starter'
 import { translateNicheName } from '@/lib/i18n/translate'
-import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video } from 'lucide-react'
+import { listChannels, type Channel } from '@/lib/api/channels'
+import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -45,7 +47,11 @@ export default function MyLaunchPage() {
     example_channels: Array<{ name?: string; url: string }>
   } | null>(null)
   const [nicheStatus, setNicheStatus] = useState<{ selected_niche?: string; selected_subniche?: string } | null>(null)
+  const [planGenerationPayload, setPlanGenerationPayload] = useState<{ nicheName: string; subnicheId?: number } | null>(null)
+  const [isGeneratingPlan, setIsGeneratingPlan] = useState(false)
+  const [trackedChannels, setTrackedChannels] = useState<Channel[]>([])
   const [planDays, setPlanDays] = useState<PlanDay[]>([])
+  const [planDaysLoadFailed, setPlanDaysLoadFailed] = useState(false)
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -62,20 +68,37 @@ export default function MyLaunchPage() {
   }, [user])
 
   useEffect(() => {
+    if (!user) return
+    listChannels()
+      .then(setTrackedChannels)
+      .catch(() => setTrackedChannels([]))
+  }, [user])
+
+  useEffect(() => {
     if (!user || !data?.content_plan_id) {
       setPlanDays([])
+      setPlanDaysLoadFailed(false)
       return
     }
+    setPlanDaysLoadFailed(false)
     getContentPlanById(data.content_plan_id)
-      .then((plan) => {
+      .then((res) => {
+        const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
+        const jsonStr = plan?.plan_json ?? ''
         try {
-          const parsed = JSON.parse(plan.plan_json || '{}') as { days?: PlanDay[] }
-          setPlanDays(parsed.days ?? [])
+          const parsed = JSON.parse(jsonStr || '{}') as { days?: PlanDay[] }
+          const days = parsed.days ?? []
+          setPlanDays(days)
+          setPlanDaysLoadFailed(days.length === 0)
         } catch {
           setPlanDays([])
+          setPlanDaysLoadFailed(true)
         }
       })
-      .catch(() => setPlanDays([]))
+      .catch(() => {
+        setPlanDays([])
+        setPlanDaysLoadFailed(true)
+      })
   }, [user, data?.content_plan_id])
 
   useEffect(() => {
@@ -87,6 +110,14 @@ export default function MyLaunchPage() {
             ? { selected_niche: status.selected_niche ?? undefined, selected_subniche: status.selected_subniche ?? undefined }
             : null
         )
+        if (status.niche_id && status.selected_niche) {
+          setPlanGenerationPayload({
+            nicheName: status.selected_niche,
+            subnicheId: status.subniche_id,
+          })
+        } else {
+          setPlanGenerationPayload(null)
+        }
         if (status.subniche_id) {
           return getSubnicheIntelligence(status.subniche_id).then((r) =>
             setNicheIntelligence({
@@ -108,8 +139,41 @@ export default function MyLaunchPage() {
       .catch(() => {
         setNicheIntelligence(null)
         setNicheStatus(null)
+        setPlanGenerationPayload(null)
       })
   }, [user, data])
+
+  const handleGeneratePlan = async () => {
+    if (!planGenerationPayload || isGeneratingPlan) return
+    setIsGeneratingPlan(true)
+    try {
+      await generateContentPlan({
+        niche_id: planGenerationPayload.nicheName,
+        subniche_id: planGenerationPayload.subnicheId,
+        period_days: 7,
+      })
+      const fresh = await getLaunchRoadmap()
+      setData(fresh)
+      toast.success('Plano gerado!', { description: 'Seus vídeos aparecem nos Dias 12-21.' })
+      if (fresh.content_plan_id) {
+        const res = await getContentPlanById(fresh.content_plan_id)
+        const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
+        const jsonStr = plan?.plan_json ?? ''
+        try {
+          const parsed = JSON.parse(jsonStr || '{}') as { days?: PlanDay[] }
+          setPlanDays(parsed.days ?? [])
+        } catch {
+          setPlanDays([])
+        }
+      }
+    } catch (err) {
+      toast.error('Erro ao gerar plano', {
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+      })
+    } finally {
+      setIsGeneratingPlan(false)
+    }
+  }
 
   const handleTaskToggle = async (task: TaskType) => {
     if (task.locked) return
@@ -177,6 +241,7 @@ export default function MyLaunchPage() {
                 <div className="divide-y divide-border">
                   {phase.tasks.map((task) => {
                     const isDay1Niche = task.task_id === 'day_1_niche'
+                    const isDay9Channels = task.task_id === 'day_9_outliers'
                     const isDay11Generate = task.task_id === 'day_11_generate_plan'
                     const isVideoExecution = task.action_type === 'video_execution'
                     const videoIndex = isVideoExecution && task.day_number >= 12 && task.day_number <= 21
@@ -273,21 +338,139 @@ export default function MyLaunchPage() {
                               </div>
                             )}
                             {isVideoExecution && !planDay && data?.content_plan_id && (
-                              <p className="mt-2 text-sm text-foreground-subtle">Carregando conteúdo do plano…</p>
+                              <p className="mt-2 text-sm text-foreground-subtle">
+                                {planDaysLoadFailed ? 'Conteúdo do plano não disponível. Gere o plano novamente no Dia 11.' : 'Carregando conteúdo do plano…'}
+                              </p>
                             )}
                             {isVideoExecution && !data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">Gere seu plano no Dia 11 para ver o roteiro aqui.</p>
                             )}
+                            {isDay9Channels && (
+                              <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
+                                {trackedChannels.length > 0 ? (
+                                  <>
+                                    <p className="font-medium text-foreground flex items-center gap-2">
+                                      <Users className="size-4 text-brand" />
+                                      {trackedChannels.length} canal(is) no Rastreador
+                                    </p>
+                                    <div className="flex flex-wrap gap-3">
+                                      {trackedChannels.slice(0, 10).map((ch) => (
+                                        <div
+                                          key={ch.id}
+                                          className="flex items-center gap-2 rounded-lg border border-border bg-surface-raised p-2 min-w-0 max-w-[220px]"
+                                        >
+                                          <div className="size-10 shrink-0 overflow-hidden rounded-full bg-muted">
+                                            {ch.thumbnail_url ? (
+                                              <img
+                                                src={ch.thumbnail_url}
+                                                alt=""
+                                                className="size-10 object-cover"
+                                              />
+                                            ) : (
+                                              <div className="flex size-10 items-center justify-center text-muted-foreground">
+                                                <Users className="size-5" />
+                                              </div>
+                                            )}
+                                          </div>
+                                          <div className="min-w-0 flex-1">
+                                            <p className="truncate font-medium text-foreground">
+                                              {ch.title || ch.custom_url || ch.id}
+                                            </p>
+                                            {(ch.sub_count != null || ch.video_count != null) && (
+                                              <p className="text-xs text-foreground-subtle">
+                                                {ch.sub_count != null
+                                                  ? `${(ch.sub_count / 1000).toFixed(1)}K inscritos`
+                                                  : ''}
+                                                {ch.sub_count != null && ch.video_count != null ? ' · ' : ''}
+                                                {ch.video_count != null ? `${ch.video_count} vídeos` : ''}
+                                              </p>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    {trackedChannels.length > 10 && (
+                                      <p className="text-xs text-foreground-subtle">+ {trackedChannels.length - 10} mais</p>
+                                    )}
+                                    <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
+                                      <Button type="button" size="sm" variant="outline">
+                                        {task.action_label ?? 'Ir para Descoberta'}
+                                      </Button>
+                                    </Link>
+                                  </>
+                                ) : (
+                                  <>
+                                    <p className="text-foreground-subtle">
+                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá gerar sua estratégia no Dia 11.
+                                    </p>
+                                    <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
+                                      <Button type="button" size="sm">
+                                        Ir para Descoberta de Canais
+                                      </Button>
+                                    </Link>
+                                  </>
+                                )}
+                              </div>
+                            )}
                             {isDay11Generate && (
-                              <div className="mt-3">
-                                <Link href="/dashboard/starter-wizard">
-                                  <Button type="button" size="sm">
-                                    {task.action_label ?? 'Gerar meu plano de vídeos'}
-                                  </Button>
-                                </Link>
-                                <p className="mt-1 text-xs text-foreground-subtle">
-                                  O plano aparecerá nos Dias 12-21 desta trilha.
-                                </p>
+                              <div className="mt-3 space-y-2">
+                                {data?.content_plan_id ? (
+                                  <>
+                                    <p className="text-sm text-foreground-subtle">
+                                      Plano já gerado. Veja os roteiros nos Dias 12-21 abaixo.
+                                    </p>
+                                    {planGenerationPayload && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={handleGeneratePlan}
+                                        disabled={isGeneratingPlan}
+                                      >
+                                        {isGeneratingPlan ? (
+                                          <>
+                                            <Loader2 className="size-4 animate-spin mr-1" />
+                                            Gerando…
+                                          </>
+                                        ) : (
+                                          'Gerar novamente'
+                                        )}
+                                      </Button>
+                                    )}
+                                  </>
+                                ) : planGenerationPayload ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      onClick={handleGeneratePlan}
+                                      disabled={isGeneratingPlan}
+                                    >
+                                      {isGeneratingPlan ? (
+                                        <>
+                                          <Loader2 className="size-4 animate-spin mr-1" />
+                                          Gerando…
+                                        </>
+                                      ) : (
+                                        task.action_label ?? 'Gerar meu plano de vídeos'
+                                      )}
+                                    </Button>
+                                    <p className="mt-1 text-xs text-foreground-subtle">
+                                      Plano de 7 dias com base no seu nicho. O conteúdo aparecerá nos Dias 12-21.
+                                    </p>
+                                  </>
+                                ) : (
+                                  <>
+                                    <p className="text-sm text-foreground-subtle mb-2">
+                                      Escolha um nicho no Starter AI para poder gerar seu plano aqui.
+                                    </p>
+                                    <Link href="/dashboard/starter-wizard">
+                                      <Button type="button" size="sm" variant="outline">
+                                        Ir ao Starter AI e escolher meu nicho
+                                      </Button>
+                                    </Link>
+                                  </>
+                                )}
                               </div>
                             )}
                             {isDay1Niche && (
@@ -361,7 +544,8 @@ export default function MyLaunchPage() {
                               !isDay11Generate &&
                               !isVideoExecution &&
                               (task.action_label || task.action_type === 'confirm') &&
-                              task.task_id !== 'day_1_niche' && (
+                              task.task_id !== 'day_1_niche' &&
+                              task.task_id !== 'day_9_outliers' && (
                               <div className="mt-3">
                                 {task.action_route ? (
                                   <Link href={task.action_route}>
