@@ -20,7 +20,7 @@ from app.schemas.starter import (
     NicheIntelligenceResponse,
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
-    LaunchRoadmapResponse, LaunchRoadmapUpdateRequest,
+    LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
 )
 from app.starter.application.use_cases import (
     GetNicheRankingUseCase,
@@ -54,6 +54,7 @@ from app.starter.application.use_cases import (
     UpdateLaunchRoadmapTaskUseCase,
 )
 from app.core.database import get_db
+from app.repositories.niche_repository import UserLaunchStateRepository
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
@@ -189,6 +190,21 @@ def update_launch_roadmap_task(
     """
     use_case = UpdateLaunchRoadmapTaskUseCase(db)
     use_case.execute(current_user.id, body)
+    return {"ok": True}
+
+
+@router.patch("/launch-state")
+def update_launch_state_niche(
+    body: LaunchStateNicheRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Salva a escolha de nicho/subnicho do usuário (wizard). Não gera plano de conteúdo.
+    Usado ao clicar em "Ir para Meu Lançamento" após escolher o nicho.
+    """
+    state_repo = UserLaunchStateRepository(db)
+    state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
     return {"ok": True}
 
 

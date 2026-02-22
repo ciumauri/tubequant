@@ -378,3 +378,21 @@ class UserLaunchStateRepository:
         self.db.commit()
         self.db.refresh(new_row)
         return new_row
+
+    def set_niche(self, user_id: str, niche_id: int, subniche_id: Optional[int] = None) -> UserLaunchState:
+        """Salva a escolha de nicho/subnicho do usuário (wizard). Não cria plano."""
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        row = self.get_by_user_id(user_id)
+        if row:
+            row.niche_id = niche_id
+            row.subniche_id = subniche_id
+            row.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(row)
+            return row
+        new_row = UserLaunchState(user_id=uid, niche_id=niche_id, subniche_id=subniche_id)
+        self.db.add(new_row)
+        self.db.commit()
+        self.db.refresh(new_row)
+        return new_row

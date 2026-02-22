@@ -377,6 +377,18 @@ export async function updateLaunchRoadmapTask(body: LaunchRoadmapUpdateRequest):
   if (!response.ok) throw new Error('Failed to update launch roadmap task')
 }
 
+/** Salva apenas a escolha de nicho/subnicho (sem gerar plano). Usado ao ir para Meu Lançamento. */
+export async function saveLaunchStateNiche(nicheId: number, subnicheId?: number): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-state`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ niche_id: nicheId, subniche_id: subnicheId ?? null })
+  })
+  if (!response.ok) throw new Error('Falha ao salvar nicho')
+}
+
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
   

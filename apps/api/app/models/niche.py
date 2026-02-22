@@ -161,11 +161,13 @@ class UserLaunchProgress(Base):
 
 
 class UserLaunchState(Base):
-    """Estado do lançamento: plano de conteúdo vinculado ao roadmap (Fase 3 = Dias 12-21)."""
+    """Estado do lançamento: plano de conteúdo vinculado ao roadmap (Fase 3 = Dias 12-21). niche_id/subniche_id = escolha do usuário no wizard (sem plano ainda)."""
 
     __tablename__ = "user_launch_state"
 
     user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)
     current_day = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=1, server_default="1")
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

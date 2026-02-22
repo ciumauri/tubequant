@@ -11,10 +11,10 @@ import {
   Check,
   Loader2,
   Play,
+  Rocket,
   TrendingUp,
   DollarSign,
   Users,
-  ClipboardList,
   ExternalLink,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
@@ -28,23 +28,20 @@ import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import {
   getRecommendations,
-  generateContentPlan,
   getVideoFormatsBySubnicheId,
   getSubnichesByNicheId,
   getNiches,
   getNicheIntelligence,
   getSubnicheIntelligence,
+  saveLaunchStateNiche,
   type RecommendationRequest,
   type NicheIntelligenceResponse,
   type RecommendationResponse,
-  type ContentPlanGenerationRequest,
-  type ContentPlanGenerationResponse,
   type VideoFormat,
   type NicheWithScore,
   type SubnicheWithScore,
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
-import { Dialog } from '@/components/ui/dialog'
 import { translateNicheName } from '@/lib/i18n/translate'
 
 interface WizardStep {
@@ -88,14 +85,8 @@ const wizardSteps: WizardStep[] = [
   {
     id: 6,
     title: 'Modelo de Vídeo',
-    description: 'Formatos recomendados e checklist de otimização',
+    description: 'Formatos recomendados para seu nicho',
     icon: Play,
-  },
-  {
-    id: 7,
-    title: 'Plano de Conteúdo',
-    description: 'Seu plano personalizado (7, 14 ou 30 dias)',
-    icon: TrendingUp,
   },
 ]
 
@@ -148,7 +139,6 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(testState?.recommendations ?? null)
   const [selectedNiche, setSelectedNiche] = useState<number | null>(null)
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
-  const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
   const [subnichesForSelectedNiche, setSubnichesForSelectedNiche] = useState<SubnicheWithScore[]>([])
   const [allNichesFallback, setAllNichesFallback] = useState<NicheWithScore[]>([])
@@ -178,19 +168,15 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [country, setCountry] = useState<string>(testState?.country ?? '')
   const [language, setLanguage] = useState<string>(testState?.language ?? '')
   const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
-  const [periodDays, setPeriodDays] = useState<7 | 14 | 30>(7)
   const [exampleChannels, setExampleChannels] = useState<string[]>([])
   const [exampleChannelsWithName, setExampleChannelsWithName] = useState<Array<{ name?: string; url: string }>>([])
   const [rpmBenchmark, setRpmBenchmark] = useState<number | null>(null)
-  const [optimizationRules, setOptimizationRules] = useState<Record<string, string[] | unknown> | null>(null)
-  const [optimizationGuideOpen, setOptimizationGuideOpen] = useState(false)
 
   useEffect(() => {
     if (currentStep !== 6 || selectedNiche === null) {
       setExampleChannels([])
       setExampleChannelsWithName([])
       setRpmBenchmark(null)
-      setOptimizationRules(null)
       return
     }
     const fetchIntelligence = selectedSubniche !== null
@@ -201,13 +187,11 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         setRpmBenchmark(r.rpm_benchmark ?? null)
         setExampleChannelsWithName(r.example_channels ?? [])
         setExampleChannels((r.example_channels ?? []).map((c) => (typeof c === 'string' ? c : c.url)))
-        setOptimizationRules(r.optimization_rules ?? null)
       })
       .catch(() => {
         setRpmBenchmark(null)
         setExampleChannelsWithName([])
         setExampleChannels([])
-        setOptimizationRules(null)
       })
   }, [currentStep, selectedNiche, selectedSubniche])
 
@@ -225,8 +209,6 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         return subnichesForSelectedNiche.length === 0 || selectedSubniche !== null
       case 6:
         return true
-      case 7:
-        return contentPlan !== null
       default:
         return false
     }
@@ -238,42 +220,25 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       return
     }
     if (currentStep === 6 && selectedNiche !== null) {
-      await createContentPlan()
-      return
-    }
-    if (currentStep === 7) {
-      toast.success('Plano criado com sucesso!', {
-        description: 'Você será redirecionado para o roadmap de lançamento.',
-      })
-      router.push('/dashboard/my-launch')
+      await goToLaunch()
       return
     }
     setCurrentStep(currentStep + 1)
   }
 
-  const createContentPlan = async () => {
+  /** Salva o nicho escolhido e redireciona para Meu Lançamento (não cria plano de conteúdo). */
+  const goToLaunch = async () => {
     if (selectedNiche == null || typeof selectedNiche !== 'number') {
-      throw new Error('Nenhum nicho selecionado')
+      toast.error('Nenhum nicho selecionado')
+      return
     }
     setIsGenerating(true)
     try {
-      const nichesToShow = recommendations?.niches?.length ? recommendations.niches : allNichesFallback
-      const nicheName = nichesToShow.find((n) => n.id === selectedNiche)?.name ?? String(selectedNiche)
-      const request: ContentPlanGenerationRequest = {
-        niche_id: nicheName,
-        subniche_id: selectedSubniche ?? undefined,
-        period_days: periodDays,
-        goal: goal as 'income' | 'growth' | 'engagement',
-        time_available_hours: timeAvailableHours,
-        format: 'mixed',
-        effort: '15min'
-      }
-      const res = await generateContentPlan(request)
-      setContentPlan(res)
-      setCurrentStep(7)
-      toast.success('Plano gerado!', { description: `Seu plano de ${periodDays} dias foi criado.` })
+      await saveLaunchStateNiche(selectedNiche, selectedSubniche ?? undefined)
+      toast.success('Nicho salvo!', { description: 'Redirecionando para Meu Lançamento...' })
+      router.push('/dashboard/my-launch')
     } catch (err) {
-      toast.error('Erro ao gerar plano', {
+      toast.error('Erro ao salvar', {
         description: err instanceof Error ? err.message : 'Tente novamente.',
       })
     } finally {
@@ -531,11 +496,6 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       }
 
       case 6:
-        const periodOptions: { value: 7 | 14 | 30; label: string }[] = [
-          { value: 7, label: '7 dias' },
-          { value: 14, label: '14 dias' },
-          { value: 30, label: '30 dias' },
-        ]
         const defaultFormats = [
           { title: 'Tutorial Rápido', desc: '5–10 min, direto ao ponto', icon: '⚡' },
           { title: 'Análise / Review', desc: '10–15 min, conteúdo detalhado', icon: '📚' },
@@ -568,30 +528,17 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             ))
         return (
           <div className="space-y-6">
-            <div>
-              <p className="mb-2 font-medium text-foreground">Duração do plano</p>
-              <div className="flex flex-wrap gap-2">
-                {periodOptions.map((opt) => (
-                  <Button
-                    key={opt.value}
-                    type="button"
-                    variant={periodDays === opt.value ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setPeriodDays(opt.value)}
-                  >
-                    {opt.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
+            <p className="text-sm text-foreground-subtle">
+              Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 7 dias será gerado e você será levado ao <strong className="text-foreground">Meu Lançamento</strong>.
+            </p>
             {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0 || rpmBenchmark != null) && (
               <div className="rounded-xl border border-border bg-surface-raised p-4">
                 {rpmBenchmark != null && rpmBenchmark > 0 && (
-                  <p className="text-sm text-foreground-subtle mb-2">
+                  <div className="text-sm text-foreground-subtle mb-2">
                     <span className="font-medium text-foreground">RPM típico neste nicho:</span>{' '}
                     <Badge variant="secondary">${rpmBenchmark.toFixed(2)} / 1k views</Badge>
                     <span className="text-foreground-subtle ml-1">(referência do mercado)</span>
-                  </p>
+                  </div>
                 )}
                 {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0) && (
                 <>
@@ -623,122 +570,6 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
 
             <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
             <div className="grid gap-4">{formatList}</div>
-
-            <div className="mt-6">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOptimizationGuideOpen(true)}
-                className="inline-flex items-center gap-2"
-              >
-                <ClipboardList className="size-4" />
-                Ver Guia de Otimização
-              </Button>
-              <Dialog
-                open={optimizationGuideOpen}
-                onOpenChange={setOptimizationGuideOpen}
-                title="Guia de Otimização do Vídeo"
-                description="Use esta lista ao publicar cada vídeo para melhor desempenho no YouTube."
-                className="max-w-lg max-h-[85vh] overflow-y-auto"
-              >
-                <div className="grid gap-4 sm:grid-cols-1 md:grid-cols-2 text-sm">
-                  {optimizationRules && typeof optimizationRules === 'object' && Object.keys(optimizationRules).length > 0
-                    ? Object.entries(optimizationRules).map(([key, items]) => (
-                        <div key={key}>
-                          <p className="font-medium text-foreground mb-1 capitalize">{key.replace(/_/g, ' ')}</p>
-                          <ul className="space-y-1 text-foreground-subtle">
-                            {(Array.isArray(items) ? items : []).map((item, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <Check className="size-3.5 mt-0.5 shrink-0 text-brand" />
-                                {String(item)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))
-                    : (
-                      <>
-                        <div>
-                          <p className="font-medium text-foreground mb-1">Título</p>
-                          <ul className="space-y-1 text-foreground-subtle">
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Encontrar 3 títulos de vídeos populares relevantes</li>
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Deixar clicável e fácil de entender</li>
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Incluir palavras-chave quando fizer sentido</li>
-                          </ul>
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground mb-1">Tags</p>
-                          <ul className="space-y-1 text-foreground-subtle">
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tag do título</li>
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags específicas do vídeo</li>
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags da categoria e palavra-chave do canal</li>
-                          </ul>
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground mb-1">Descrição</p>
-                          <ul className="space-y-1 text-foreground-subtle">
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Parágrafo explicando o vídeo e palavras-chave</li>
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Links para 1–3 vídeos/playlists relacionados</li>
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Link do canal e de inscrição</li>
-                          </ul>
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground mb-1">End screens</p>
-                          <ul className="space-y-1 text-foreground-subtle">
-                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Adicionar ao menos um elemento (vídeo ou playlist)</li>
-                          </ul>
-                        </div>
-                      </>
-                    )}
-                </div>
-              </Dialog>
-            </div>
-          </div>
-        )
-
-      case 7:
-        const planData = contentPlan?.plan?.plan_json
-          ? (() => { try { return JSON.parse(contentPlan.plan.plan_json) } catch { return null } })()
-          : null
-        const dailyTasks = planData?.daily_tasks ?? [
-          'Pesquisar tópicos populares', 'Escrever roteiro', 'Gravar vídeo', 'Editar e publicar', 'Promover nas redes sociais'
-        ]
-        return (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-foreground">Seu Plano de Conteúdo</h3>
-            <div className="rounded-xl border border-border bg-surface-raised p-6">
-              <div className="space-y-4">
-                <div className="text-center">
-                  <div className="text-4xl mb-2">🎯</div>
-                  <h4 className="text-xl font-semibold text-foreground">
-                    Plano de {contentPlan?.plan?.period_days ?? 7} dias criado!
-                  </h4>
-                  <p className="text-foreground-subtle">
-                    {planData?.niche ? `Baseado em: ${translateNicheName(planData.niche)}` : translateNicheName(recommendations?.niches.find(n => n.id === selectedNiche)?.name ?? '')}
-                  </p>
-                  {contentPlan && (
-                    <div className="flex flex-wrap justify-center gap-2 mt-2">
-                      <Badge variant="secondary">~{contentPlan.estimated_videos} vídeos</Badge>
-                      <Badge variant="outline">{contentPlan.difficulty_level}</Badge>
-                      <Badge variant="outline">{contentPlan.success_probability.toFixed(0)}% sucesso</Badge>
-                    </div>
-                  )}
-                </div>
-                <div className="border-t pt-4">
-                  <h5 className="font-medium mb-3">Próximos passos:</h5>
-                  <div className="space-y-2">
-                    {dailyTasks.map((task: string, idx: number) => (
-                      <div key={idx} className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-brand/10 flex items-center justify-center text-xs font-medium text-brand">
-                          {idx + 1}
-                        </div>
-                        <span className="text-sm">{task}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         )
 
@@ -814,7 +645,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
 
       {/* Navigation Buttons */}
       <div className="flex flex-col gap-2">
-        {!canProceed() && !isGenerating && currentStep < 7 && (
+        {!canProceed() && !isGenerating && currentStep < 6 && (
           <p className="text-center text-sm text-foreground-subtle">
             Conclua este passo para avançar.
           </p>
@@ -856,13 +687,8 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             </>
           ) : currentStep === 6 ? (
             <>
-              <Play className="h-4 w-4 mr-2" />
-              Gerar meu plano
-            </>
-          ) : currentStep === 7 ? (
-            <>
-              <TrendingUp className="h-4 w-4 mr-2" />
-              {contentPlan?.plan?.id ? 'Abrir meu plano' : 'Concluir'}
+              <Rocket className="h-4 w-4 mr-2" />
+              Ir para Meu Lançamento
             </>
           ) : (
             <>

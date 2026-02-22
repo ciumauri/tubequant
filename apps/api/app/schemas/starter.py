@@ -303,6 +303,12 @@ class LaunchRoadmapUpdateRequest(BaseModel):
     status: str = Field(..., pattern="^(pending|completed|skipped)$")
 
 
+class LaunchStateNicheRequest(BaseModel):
+    """Salva apenas a escolha de nicho/subnicho no Meu Lançamento (sem gerar plano)."""
+    niche_id: int = Field(..., description="ID do nicho escolhido no wizard")
+    subniche_id: Optional[int] = Field(None, description="ID do subnicho (opcional)")
+
+
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
     total: int
