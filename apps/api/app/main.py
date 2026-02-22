@@ -2,12 +2,15 @@
 TubeQuant API - Monitoramento estratégico de YouTube (VPH e outliers).
 """
 
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.shared.exceptions import (
     DomainException,
     ResourceNotFoundError,
@@ -17,6 +20,7 @@ from app.shared.exceptions import (
 )
 from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm
 
+logger = logging.getLogger(__name__)
 _root_path = (settings.root_path or "").strip() or ""
 
 app = FastAPI(
@@ -79,6 +83,21 @@ app.include_router(admin_scraper.router)
 app.include_router(admin.router)
 app.include_router(hybrid_config.router)
 app.include_router(llm.router)
+
+
+@app.on_event("startup")
+def startup_import_starter_niches():
+    """Importa nichos do Starter (app/data) para o banco na subida da API."""
+    try:
+        from app.scripts.seed_starter_data import seed_niches_and_subniches
+        db = SessionLocal()
+        try:
+            seed_niches_and_subniches(db)
+            db.commit()
+        finally:
+            db.close()
+    except Exception as e:
+        logger.warning("Starter niches import on startup skipped: %s", e)
 
 # Docs com versões fixas do ReDoc/Swagger para evitar CDN quebrado (redoc@next)
 _OPENAPI_SPEC_URL = f"{_root_path.rstrip('/')}/openapi.json" if _root_path else "/openapi.json"

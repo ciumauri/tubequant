@@ -1,7 +1,8 @@
 """Script para popular dados iniciais do Starter AI.
 
-Nichos = categorias do curso (Health, Wealth, Psychology, Technology, Travel, Entertainment, Relationships).
-Subnichos = itens com RPM e canais de exemplo a partir de docs/data/niche_rpm_benchmark.json e niche_example_channels.json.
+Importa em INGLÊS por padrão (banco). Front exibe na língua escolhida quando i18n estiver implementado.
+Nichos = categorias (Health, Wealth, Psychology, Technology, Travel, Entertainment, Relationships).
+Subnichos = itens com RPM e canais; dados em app/data (importação única para o banco).
 """
 import json
 import sys
@@ -17,11 +18,16 @@ from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFo
 from app.repositories.niche_repository import NicheRepository, SubnicheRepository, NicheScoreRepository, SubnicheScoreRepository, VideoFormatRepository
 from app.starter.domain.services.scoring_service import ScoringEngine  # noqa: F401 (pode ser usado em extensões do seed)
 
-# docs/data no repositório (raiz: tubequant = 5 níveis acima de scripts)
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
-DOCS_DATA = REPO_ROOT / "docs" / "data"
-RPM_PATH = DOCS_DATA / "niche_rpm_benchmark.json"
-CHANNELS_PATH = DOCS_DATA / "niche_example_channels.json"
+# Única fonte: app/data (dados do curso em inglês)
+APP_DATA = Path(__file__).resolve().parent.parent / "data"
+RPM_PATH = APP_DATA / "niche_rpm_benchmark.json"
+CHANNELS_PATH = APP_DATA / "niche_example_channels.json"
+
+# Nichos legados a remover para ficar só os do curso (inglês)
+OLD_NICHE_NAMES = [
+    "Tecnologia", "Finanças", "Saúde e Bem-Estar", "Educação",
+    "Entretenimento", "Culinária", "Viagens", "Moda e Beleza",
+]
 
 
 def _load_rpm_rows():
@@ -55,17 +61,25 @@ def _load_channels_by_niche():
 
 
 def seed_niches_and_subniches(db: Session):
-    """Popula nichos (categorias) e subnichos com RPM e canais a partir dos JSONs do curso."""
+    """Popula nichos (categorias) e subnichos em INGLÊS com RPM e canais. Remove nichos legados."""
     niche_repo = NicheRepository(db)
     subniche_repo = SubnicheRepository(db)
+
+    # Remove nichos legados (português) para ficar só os do curso (inglês)
+    for old_name in OLD_NICHE_NAMES:
+        existing = niche_repo.get_by_name(old_name)
+        if existing:
+            niche_repo.delete(existing)
+            print(f"🗑️  Removed old niche: {old_name}")
+
     rpm_rows = _load_rpm_rows()
     channels_by_niche = _load_channels_by_niche()
 
     if not rpm_rows:
-        print("⚠️  No niche_rpm_benchmark.json found; skipping niche/subniche seed.")
+        print("⚠️  No niche_rpm_benchmark.json in app/data; skipping niche/subniche seed.")
         return
 
-    # Nichos = categorias únicas (Health, Wealth, Psychology, ...)
+    # Nichos = categorias únicas em inglês (Health, Wealth, Psychology, ...)
     categories = list({r.get("category") for r in rpm_rows if r.get("category")})
     categories.sort()
     created_niches = {}
@@ -76,7 +90,7 @@ def seed_niches_and_subniches(db: Session):
             niche = Niche(
                 name=category,
                 category=category,
-                description=f"Conteúdo sobre {category}",
+                description=f"Content about {category}",
             )
             created_niche = niche_repo.create(niche)
             created_niches[category] = created_niche

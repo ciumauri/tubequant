@@ -20,6 +20,7 @@ import { Dialog, DialogHeader, DialogContent } from '@/components/ui/dialog'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
+import { translateNicheName } from '@/lib/i18n/translate'
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',
@@ -97,7 +98,7 @@ export function ExplorarNichos() {
       <Dialog
         open={!!detailNiche}
         onOpenChange={(open) => !open && setDetailNiche(null)}
-        title={detailNiche?.name || ''}
+        title={detailNiche ? translateNicheName(detailNiche.name) : ''}
         description={detailNiche ? `${detailNiche.total_channels} canal(is) · VPH médio ${detailNiche.avg_vph.toLocaleString('pt-BR')}` : ''}
         className="max-w-lg"
       >
@@ -240,8 +241,8 @@ export function ExplorarNichos() {
 
             <div className="flex items-start gap-3">
               <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-foreground">{niche.name}</h3>
-                <span className="text-[11px] text-foreground-subtle">{niche.category}</span>
+                <h3 className="text-sm font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
+                <span className="text-[11px] text-foreground-subtle">{translateNicheName(niche.category ?? '')}</span>
               </div>
             </div>
 
@@ -308,7 +309,7 @@ export function ExplorarNichos() {
               </div>
               <button
                 type="button"
-                aria-label={`Ver detalhes de ${niche.name}`}
+                aria-label={`Ver detalhes de ${translateNicheName(niche.name)}`}
                 onClick={() => openDetail(niche)}
                 className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >

@@ -45,6 +45,7 @@ import {
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 import { Dialog } from '@/components/ui/dialog'
+import { translateNicheName } from '@/lib/i18n/translate'
 
 interface WizardStep {
   id: number
@@ -462,7 +463,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                       >
                         <div className="flex items-start justify-between">
                           <div className="flex-1">
-                            <h5 className="font-medium">{niche.name}</h5>
+                            <h5 className="font-medium">{translateNicheName(niche.name)}</h5>
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               {niche.score != null && (
                                 <Badge variant="secondary">Score: {niche.score.toFixed(1)}</Badge>
@@ -512,7 +513,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
-                      <h5 className="font-medium">{sub.name}</h5>
+                      <h5 className="font-medium">{translateNicheName(sub.name)}</h5>
                       {(sub.score != null || sub.growth_score != null) && (
                         <div className="flex items-center gap-2 mt-2">
                           {sub.score != null && <Badge variant="secondary">Score: {sub.score.toFixed(1)}</Badge>}
@@ -713,7 +714,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                     Plano de {contentPlan?.plan?.period_days ?? 7} dias criado!
                   </h4>
                   <p className="text-foreground-subtle">
-                    {planData?.niche ? `Baseado em: ${planData.niche}` : recommendations?.niches.find(n => n.id === selectedNiche)?.name}
+                    {planData?.niche ? `Baseado em: ${translateNicheName(planData.niche)}` : translateNicheName(recommendations?.niches.find(n => n.id === selectedNiche)?.name ?? '')}
                   </p>
                   {contentPlan && (
                     <div className="flex flex-wrap justify-center gap-2 mt-2">

@@ -10,6 +10,7 @@ import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { toast } from '@/lib/utils/toast';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
+import { translateNicheName } from '@/lib/i18n/translate';
 
 interface ChannelResult {
   channel_id: string;
@@ -417,7 +418,7 @@ export function ChannelDiscovery() {
               onClick={() => handleGetRecommendations(niche.name)}
               className="rounded-xl border border-border bg-surface-raised p-5 text-left transition-all duration-300 hover:shadow-lg hover:border-brand/20"
             >
-              <h3 className="font-semibold text-foreground">{niche.name}</h3>
+              <h3 className="font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
               <p className="text-sm text-foreground-subtle">{niche.description}</p>
             </button>
           ))}

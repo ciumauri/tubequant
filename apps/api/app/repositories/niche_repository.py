@@ -60,6 +60,11 @@ class SubnicheRepository:
         )
         return self.db.scalar(stmt)
 
+    def get_by_name(self, name: str) -> Subniche | None:
+        """First subniche with this name (any niche). For RPM/channels lookup by name."""
+        stmt = select(Subniche).where(Subniche.name == name).limit(1)
+        return self.db.scalar(stmt)
+
     def create(self, subniche: Subniche) -> Subniche:
         self.db.add(subniche)
         self.db.commit()
