@@ -470,6 +470,7 @@ class StarterService:
         plans = self.content_plan_repo.get_by_user_id(uid_str)
         has_plan = len(plans) > 0
         niche_id = None
+        subniche_id = None
         selected_niche = None
         selected_subniche = None
         last_plan_id = None
@@ -477,16 +478,18 @@ class StarterService:
             last = plans[0]
             last_plan_id = str(last.id)
             niche_id = int(last.niche_id) if last.niche_id is not None else None
+            subniche_id = int(last.subniche_id) if last.subniche_id is not None else None
             plan_data = json.loads(last.plan_json) if last.plan_json else {}
             selected_niche = plan_data.get("niche")
             selected_subniche = plan_data.get("subniche")
         if niche_id is None and state and state.niche_id is not None:
             niche_id = int(state.niche_id)
+            subniche_id = int(state.subniche_id) if state.subniche_id is not None else None
             niche = self.niche_repo.get_by_id(niche_id)
             if niche:
                 selected_niche = niche.name
-            if state.subniche_id is not None:
-                sub = self.subniche_repo.get_by_id(int(state.subniche_id))
+            if subniche_id is not None:
+                sub = self.subniche_repo.get_by_id(subniche_id)
                 if sub:
                     selected_subniche = sub.name
         has_session = niche_id is not None
@@ -498,6 +501,7 @@ class StarterService:
             "selected_subniche": selected_subniche,
             "last_plan_id": last_plan_id,
             "niche_id": niche_id,
+            "subniche_id": subniche_id,
         }
 
     def get_user_plans(

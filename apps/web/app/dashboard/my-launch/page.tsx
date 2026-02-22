@@ -10,10 +10,12 @@ import {
   updateLaunchRoadmapTask,
   getContentPlanStatus,
   getNicheIntelligence,
+  getSubnicheIntelligence,
   getContentPlanById,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
 } from '@/lib/api/starter'
+import { translateNicheName } from '@/lib/i18n/translate'
 import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
@@ -42,6 +44,7 @@ export default function MyLaunchPage() {
     rpm_benchmark?: number | null
     example_channels: Array<{ name?: string; url: string }>
   } | null>(null)
+  const [nicheStatus, setNicheStatus] = useState<{ selected_niche?: string; selected_subniche?: string } | null>(null)
   const [planDays, setPlanDays] = useState<PlanDay[]>([])
 
   useEffect(() => {
@@ -79,6 +82,19 @@ export default function MyLaunchPage() {
     if (!user || !data) return
     getContentPlanStatus()
       .then((status) => {
+        setNicheStatus(
+          status.selected_niche || status.selected_subniche
+            ? { selected_niche: status.selected_niche ?? undefined, selected_subniche: status.selected_subniche ?? undefined }
+            : null
+        )
+        if (status.subniche_id) {
+          return getSubnicheIntelligence(status.subniche_id).then((r) =>
+            setNicheIntelligence({
+              rpm_benchmark: r.rpm_benchmark,
+              example_channels: r.example_channels ?? [],
+            })
+          )
+        }
         if (status.niche_id) {
           return getNicheIntelligence(status.niche_id).then((r) =>
             setNicheIntelligence({
@@ -89,7 +105,10 @@ export default function MyLaunchPage() {
         }
         setNicheIntelligence(null)
       })
-      .catch(() => setNicheIntelligence(null))
+      .catch(() => {
+        setNicheIntelligence(null)
+        setNicheStatus(null)
+      })
   }, [user, data])
 
   const handleTaskToggle = async (task: TaskType) => {
@@ -273,13 +292,21 @@ export default function MyLaunchPage() {
                             )}
                             {isDay1Niche && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
+                                {(nicheStatus?.selected_niche || nicheStatus?.selected_subniche) && (
+                                  <p className="text-foreground">
+                                    <span className="font-medium">Seu nicho:</span>{' '}
+                                    {nicheStatus.selected_subniche
+                                      ? `${translateNicheName(nicheStatus.selected_niche ?? '')} → ${translateNicheName(nicheStatus.selected_subniche)}`
+                                      : translateNicheName(nicheStatus.selected_niche ?? '')}
+                                  </p>
+                                )}
                                 {nicheIntelligence ? (
                                   <>
                                     {nicheIntelligence.rpm_benchmark != null && nicheIntelligence.rpm_benchmark > 0 && (
-                                      <p className="text-foreground-subtle">
+                                      <div className="text-foreground-subtle">
                                         <span className="font-medium text-foreground">RPM típico neste nicho:</span>{' '}
                                         <Badge variant="secondary">${nicheIntelligence.rpm_benchmark.toFixed(2)} / 1k views</Badge>
-                                      </p>
+                                      </div>
                                     )}
                                     {nicheIntelligence.example_channels.length > 0 && (
                                       <>
@@ -355,7 +382,7 @@ export default function MyLaunchPage() {
                                 ) : null}
                               </div>
                             )}
-                            {!isLocked && isDay1Niche && nicheIntelligence && (
+                            {!isLocked && isDay1Niche && (nicheIntelligence || nicheStatus) && (
                               <div className="mt-3">
                                 <Button
                                   type="button"

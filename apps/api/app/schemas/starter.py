@@ -183,7 +183,8 @@ class ContentPlanStatusResponse(BaseModel):
     selected_niche: Optional[str] = None
     selected_subniche: Optional[str] = None
     last_plan_id: Optional[str] = None  # para redirect ou quick create
-    niche_id: Optional[int] = None  # ID do nicho do último plano (para Day 1 do Roadmap)
+    niche_id: Optional[int] = None  # ID do nicho (para Day 1 do Roadmap / intelligence)
+    subniche_id: Optional[int] = None  # ID do subnicho quando escolhido (RPM/canais vêm daqui)
     can_generate_content_plan: bool = False  # true quando Fase 2 do Roadmap está completa
 
 

@@ -141,6 +141,7 @@ export interface ContentPlanStatusResponse {
   selected_subniche?: string
   last_plan_id?: string
   niche_id?: number
+  subniche_id?: number
   can_generate_content_plan?: boolean
 }
 
