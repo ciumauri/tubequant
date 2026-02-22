@@ -3,9 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
-import { DashboardShell } from '@/components/dashboard/dashboard-shell'
-import { ContentPlans } from '@/components/dashboard/content-plans'
 
+/** Planos de conteúdo estão integrados ao Meu Lançamento (Dias 12-21). Redireciona para a trilha única. */
 export default function ContentPlansPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
@@ -13,24 +12,16 @@ export default function ContentPlansPage() {
   useEffect(() => {
     if (!isLoading && !user) {
       router.replace('/login')
+      return
+    }
+    if (!isLoading) {
+      router.replace('/dashboard/my-launch')
     }
   }, [user, isLoading, router])
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-surface">
-        <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-      </div>
-    )
-  }
-
-  if (!user) {
-    return null
-  }
-
   return (
-    <DashboardShell>
-      <ContentPlans />
-    </DashboardShell>
+    <div className="flex min-h-screen items-center justify-center bg-surface">
+      <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+    </div>
   )
 }

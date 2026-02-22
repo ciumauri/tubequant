@@ -31,22 +31,20 @@ import {
   generateContentPlan,
   getVideoFormatsBySubnicheId,
   getSubnichesByNicheId,
-  getScrapedNiches,
-  getScrapedSubniches,
-  getNicheExampleChannels,
-  getNicheRpmBenchmark,
+  getNiches,
+  getNicheIntelligence,
+  getSubnicheIntelligence,
   type RecommendationRequest,
+  type NicheIntelligenceResponse,
   type RecommendationResponse,
   type ContentPlanGenerationRequest,
   type ContentPlanGenerationResponse,
   type VideoFormat,
   type NicheWithScore,
   type SubnicheWithScore,
-  type ScrapedNicheItem,
-  type ScrapedSubnicheItem,
 } from '@/lib/api/starter'
-import { getScrapedVideos, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
+import { Dialog } from '@/components/ui/dialog'
 
 interface WizardStep {
   id: number
@@ -138,7 +136,6 @@ export type StarterWizardTestState = {
   experienceLevel?: string
   timeAvailable?: string
   goal?: 'income' | 'growth' | 'engagement'
-  scrapedNiches?: ScrapedNicheItem[]
   recommendations?: RecommendationResponse | null
 }
 
@@ -148,74 +145,31 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [currentStep, setCurrentStep] = useState(testState?.step ?? 1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(testState?.recommendations ?? null)
-  const [selectedNiche, setSelectedNiche] = useState<string | number | null>(null)
+  const [selectedNiche, setSelectedNiche] = useState<number | null>(null)
   const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
   const [contentPlan, setContentPlan] = useState<ContentPlanGenerationResponse | null>(null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
-  const [scrapedNiches, setScrapedNiches] = useState<ScrapedNicheItem[]>(testState?.scrapedNiches ?? [])
-  const [scrapedSubniches, setScrapedSubniches] = useState<ScrapedSubnicheItem[]>([])
   const [subnichesForSelectedNiche, setSubnichesForSelectedNiche] = useState<SubnicheWithScore[]>([])
-  const [loadingNiches, setLoadingNiches] = useState(!testState?.scrapedNiches)
+  const [allNichesFallback, setAllNichesFallback] = useState<NicheWithScore[]>([])
 
   useEffect(() => {
-    if (currentStep === 6 && selectedSubniche !== null) {
-      getVideoFormatsBySubnicheId(selectedSubniche)
-        .then((r) => setFormats(r.formats ?? []))
-        .catch(() => setFormats([]))
-    }
+    if (currentStep !== 6 || selectedSubniche === null) return
+    getVideoFormatsBySubnicheId(selectedSubniche)
+      .then((r) => setFormats(r.formats ?? []))
+      .catch(() => setFormats([]))
   }, [currentStep, selectedSubniche])
-
-  useEffect(() => {
-    if (testState?.scrapedNiches) {
-      setLoadingNiches(false)
-      return
-    }
-    getScrapedNiches()
-      .then((niches) => {
-        setScrapedNiches(niches)
-        setLoadingNiches(false)
-      })
-      .catch(() => {
-        setLoadingNiches(false)
-      })
-  }, [])
 
   useEffect(() => {
     if (selectedNiche === null) {
       setSubnichesForSelectedNiche([])
-      setScrapedSubniches([])
       return
     }
-    // Fluxo API real: nicho com id numérico → subnichos via Starter API
     if (typeof selectedNiche === 'number') {
       getSubnichesByNicheId(selectedNiche)
         .then((r) => setSubnichesForSelectedNiche(r.subniches ?? []))
         .catch(() => setSubnichesForSelectedNiche([]))
-      return
     }
-    // Fallback: fluxo com scraped (nome/source como id)
-    const selectedNicheIndex = scrapedNiches.findIndex((n) => n.source === selectedNiche)
-    if (selectedNicheIndex >= 0) {
-      getScrapedSubniches(selectedNicheIndex)
-        .then((subnichesResponse) => {
-          const subnichesData = subnichesResponse.subniches ?? []
-          const subnichesForNiche = subnichesData.filter(
-            (s: ScrapedSubnicheItem) => s.parent_niche === selectedNiche
-          )
-          const mapped = subnichesForNiche.map((s: ScrapedSubnicheItem, index: number) => ({
-            id: index + 1000,
-            name: s.source.replace(`${selectedNiche} › `, ''),
-            source: s.source,
-            parent_niche: selectedNiche,
-            video_count: s.video_count
-          }))
-          setScrapedSubniches(mapped)
-        })
-        .catch(() => setScrapedSubniches([]))
-    } else {
-      setScrapedSubniches([])
-    }
-  }, [selectedNiche, scrapedNiches])
+  }, [selectedNiche])
 
   // Form data — sem valor inicial para obrigar conclusão de cada passo
   const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(testState?.goal ?? undefined)
@@ -225,28 +179,36 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
   const [periodDays, setPeriodDays] = useState<7 | 14 | 30>(7)
   const [exampleChannels, setExampleChannels] = useState<string[]>([])
+  const [exampleChannelsWithName, setExampleChannelsWithName] = useState<Array<{ name?: string; url: string }>>([])
   const [rpmBenchmark, setRpmBenchmark] = useState<number | null>(null)
-
-  const currentNicheName =
-    selectedNiche === null
-      ? null
-      : typeof selectedNiche === 'number'
-        ? recommendations?.niches?.find((n) => n.id === selectedNiche)?.name ?? null
-        : String(selectedNiche)
+  const [optimizationRules, setOptimizationRules] = useState<Record<string, string[] | unknown> | null>(null)
+  const [optimizationGuideOpen, setOptimizationGuideOpen] = useState(false)
 
   useEffect(() => {
-    if (currentStep !== 6 || !currentNicheName) {
+    if (currentStep !== 6 || selectedNiche === null) {
       setExampleChannels([])
+      setExampleChannelsWithName([])
       setRpmBenchmark(null)
+      setOptimizationRules(null)
       return
     }
-    getNicheExampleChannels(currentNicheName)
-      .then((r) => setExampleChannels(r.example_channels ?? []))
-      .catch(() => setExampleChannels([]))
-    getNicheRpmBenchmark(currentNicheName)
-      .then((r) => setRpmBenchmark(r?.rpm_usd ?? null))
-      .catch(() => setRpmBenchmark(null))
-  }, [currentStep, currentNicheName])
+    const fetchIntelligence = selectedSubniche !== null
+      ? getSubnicheIntelligence(selectedSubniche)
+      : getNicheIntelligence(selectedNiche)
+    fetchIntelligence
+      .then((r: NicheIntelligenceResponse) => {
+        setRpmBenchmark(r.rpm_benchmark ?? null)
+        setExampleChannelsWithName(r.example_channels ?? [])
+        setExampleChannels((r.example_channels ?? []).map((c) => (typeof c === 'string' ? c : c.url)))
+        setOptimizationRules(r.optimization_rules ?? null)
+      })
+      .catch(() => {
+        setRpmBenchmark(null)
+        setExampleChannelsWithName([])
+        setExampleChannels([])
+        setOptimizationRules(null)
+      })
+  }, [currentStep, selectedNiche, selectedSubniche])
 
   const canProceed = () => {
     switch (currentStep) {
@@ -259,7 +221,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       case 4:
         return selectedNiche !== null
       case 5:
-        return selectedSubniche !== null
+        return subnichesForSelectedNiche.length === 0 || selectedSubniche !== null
       case 6:
         return true
       case 7:
@@ -280,23 +242,22 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
     }
     if (currentStep === 7) {
       toast.success('Plano criado com sucesso!', {
-        description: 'Você será redirecionado para seus planos de conteúdo.',
+        description: 'Você será redirecionado para o roadmap de lançamento.',
       })
-      router.push('/dashboard/content-plans')
+      router.push('/dashboard/my-launch')
       return
     }
     setCurrentStep(currentStep + 1)
   }
 
   const createContentPlan = async () => {
-    if (selectedNiche == null) {
+    if (selectedNiche == null || typeof selectedNiche !== 'number') {
       throw new Error('Nenhum nicho selecionado')
     }
     setIsGenerating(true)
     try {
-      // Backend espera niche_id como nome do nicho (get_by_name)
-      const nicheName =
-        recommendations?.niches?.find((n) => n.id === selectedNiche)?.name ?? String(selectedNiche)
+      const nichesToShow = recommendations?.niches?.length ? recommendations.niches : allNichesFallback
+      const nicheName = nichesToShow.find((n) => n.id === selectedNiche)?.name ?? String(selectedNiche)
       const request: ContentPlanGenerationRequest = {
         niche_id: nicheName,
         subniche_id: selectedSubniche ?? undefined,
@@ -332,6 +293,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
     setSubnichesForSelectedNiche([])
     setSelectedNiche(null)
     setSelectedSubniche(null)
+    setAllNichesFallback([])
     try {
       const request: RecommendationRequest = {
         goal,
@@ -342,10 +304,15 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       }
       const response = await getRecommendations(request)
       setRecommendations(response)
+      if (!response.niches?.length) {
+        getNiches({ limit: 50 })
+          .then((r) => setAllNichesFallback(r.niches ?? []))
+          .catch(() => setAllNichesFallback([]))
+      }
       setCurrentStep(4)
       const count = (response.niches?.length ?? 0) + (response.subniches?.length ?? 0)
       toast.success('Recomendações geradas!', {
-        description: count > 0 ? `Encontramos ${response.niches?.length ?? 0} nichos para você.` : 'Recomendações carregadas.',
+        description: count > 0 ? `Encontramos ${response.niches?.length ?? 0} nichos para você.` : 'Carregando lista de nichos...',
       })
     } catch (error) {
       toast.error('Erro ao gerar recomendações', {
@@ -454,62 +421,64 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           </div>
         )
 
-      case 4:
+      case 4: {
+        const nichesToShow = recommendations?.niches?.length ? recommendations.niches : allNichesFallback
         return (
           <div className="space-y-6">
             {recommendations && (
               <>
-                <div className="bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 p-6 rounded-lg">
+                <div className="rounded-lg border border-border bg-surface-raised p-6">
                   <h3 className="font-semibold text-lg mb-2">
-                    {recommendations.total_results > 0
-                      ? `${recommendations.total_results} nichos encontrados para você!`
-                      : 'Recomendações'}
+                    {nichesToShow.length > 0
+                      ? `${nichesToShow.length} nichos disponíveis (com score e RPM do banco)`
+                      : 'Carregando nichos...'}
                   </h3>
-                  <p className="text-muted-foreground">
+                  <p className="text-muted-foreground text-sm">
                     Baseado nos seus filtros: {Object.values(recommendations.filters_applied || {}).filter(Boolean).join(', ') || 'objetivo, tempo e localização'}
                   </p>
                 </div>
 
                 <div className="grid gap-4">
                   <h4 className="font-medium">Escolha um Nicho</h4>
-                  {!recommendations.niches?.length ? (
+                  {nichesToShow.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      Nenhum nicho com score disponível no momento. Execute o worker de recomendações ou confira os filtros.
+                      Nenhum nicho com score no momento. Confira os filtros ou tente novamente.
                     </p>
                   ) : (
-                    recommendations.niches.map((niche) => (
+                    nichesToShow.map((niche) => (
                       <div
                         key={niche.id}
                         role="button"
                         tabIndex={0}
-                        onClick={() => setSelectedNiche(niche.id)}
-                        onKeyDown={(e) => e.key === 'Enter' && setSelectedNiche(niche.id)}
+                        onClick={() => setSelectedNiche(typeof niche.id === 'number' ? niche.id : Number(niche.id))}
+                        onKeyDown={(e) =>
+                          e.key === 'Enter' &&
+                          setSelectedNiche(typeof niche.id === 'number' ? niche.id : Number(niche.id))
+                        }
                         className={cn(
                           'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
-                          selectedNiche === niche.id && 'ring-2 ring-brand bg-primary-glow'
+                          selectedNiche === Number(niche.id) && 'ring-2 ring-brand bg-primary-glow'
                         )}
                       >
                         <div className="flex items-start justify-between">
                           <div className="flex-1">
                             <h5 className="font-medium">{niche.name}</h5>
-                            {(niche.score != null || niche.growth_score != null) && (
-                              <div className="flex flex-wrap items-center gap-2 mt-2">
-                                {niche.score != null && (
-                                  <Badge variant="secondary">Score: {niche.score.toFixed(1)}</Badge>
-                                )}
-                                {niche.growth_score != null && (
-                                  <Badge variant="outline">Crescimento: {niche.growth_score.toFixed(1)}</Badge>
-                                )}
-                                {niche.competition_score != null && (
-                                  <Badge variant="outline">Competição: {niche.competition_score.toFixed(1)}</Badge>
-                                )}
-                                {niche.monetization_score != null && (
-                                  <Badge variant="outline">Monetização: {niche.monetization_score.toFixed(1)}</Badge>
-                                )}
-                              </div>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2 mt-2">
+                              {niche.score != null && (
+                                <Badge variant="secondary">Score: {niche.score.toFixed(1)}</Badge>
+                              )}
+                              {niche.growth_score != null && (
+                                <Badge variant="outline">Crescimento: {niche.growth_score.toFixed(1)}</Badge>
+                              )}
+                              {niche.competition_score != null && (
+                                <Badge variant="outline">Competição: {niche.competition_score.toFixed(1)}</Badge>
+                              )}
+                              {niche.monetization_score != null && (
+                                <Badge variant="outline">Monetização: {niche.monetization_score.toFixed(1)}</Badge>
+                              )}
+                            </div>
                           </div>
-                          {selectedNiche === niche.id && <Check className="size-5 text-brand" />}
+                          {selectedNiche === Number(niche.id) && <Check className="size-5 text-brand" />}
                         </div>
                       </div>
                     ))
@@ -519,19 +488,17 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             )}
           </div>
         )
+      }
 
       case 5: {
-        const fromApi = typeof selectedNiche === 'number' && subnichesForSelectedNiche.length > 0
-        const apiSubniches = subnichesForSelectedNiche
-        const scrapedOnly = !fromApi ? scrapedSubniches.slice(0, 5) : []
-        const empty = fromApi ? apiSubniches.length === 0 : scrapedOnly.length === 0
+        const subniches = subnichesForSelectedNiche
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
-            {empty ? (
-              <p className="text-sm text-muted-foreground">Nenhum subnicho disponível para este nicho.</p>
-            ) : fromApi ? (
-              apiSubniches.map((sub) => (
+            {subniches.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nenhum subnicho disponível para este nicho no banco. Você pode continuar no próximo passo.</p>
+            ) : (
+              subniches.map((sub) => (
                 <div
                   key={sub.id}
                   role="button"
@@ -557,29 +524,6 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                   </div>
                 </div>
               ))
-            ) : (
-              scrapedOnly.map((s) => (
-                <div
-                  key={s.id ?? s.source}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => s.id != null && setSelectedSubniche(s.id)}
-                  onKeyDown={(e) => e.key === 'Enter' && s.id != null && setSelectedSubniche(s.id)}
-                  className={cn(
-                    'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
-                    selectedSubniche === s.id && 'ring-2 ring-brand bg-primary-glow'
-                  )}
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <h5 className="font-medium">{s.name}</h5>
-                      <p className="text-sm text-muted-foreground">{s.parent_niche}</p>
-                      {s.video_count != null && <Badge variant="outline" className="mt-1">{s.video_count} vídeos</Badge>}
-                    </div>
-                    {selectedSubniche === s.id && <Check className="size-5 text-brand" />}
-                  </div>
-                </div>
-              ))
             )}
           </div>
         )
@@ -590,6 +534,11 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           { value: 7, label: '7 dias' },
           { value: 14, label: '14 dias' },
           { value: 30, label: '30 dias' },
+        ]
+        const defaultFormats = [
+          { title: 'Tutorial Rápido', desc: '5–10 min, direto ao ponto', icon: '⚡' },
+          { title: 'Análise / Review', desc: '10–15 min, conteúdo detalhado', icon: '📚' },
+          { title: 'Lista ou Top 5', desc: 'Formato que performa bem no YouTube', icon: '🎯' },
         ]
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
@@ -605,11 +554,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 </div>
               </div>
             ))
-          : [
-              { title: 'Tutorial Rápido', desc: '5-10 minutos, direto ao ponto', icon: '⚡' },
-              { title: 'Análise Profunda', desc: '15-20 minutos, conteúdo detalhado', icon: '📚' },
-              { title: 'Entrevista', desc: '20-30 minutos, conversa com especialistas', icon: '🎤' },
-            ].map((format, idx) => (
+          : defaultFormats.map((format, idx) => (
               <div key={idx} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
                 <div className="flex items-start gap-3">
                   <div className="text-2xl">{format.icon}</div>
@@ -638,7 +583,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 ))}
               </div>
             </div>
-            {(exampleChannels.length > 0 || rpmBenchmark != null) && (
+            {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0 || rpmBenchmark != null) && (
               <div className="rounded-xl border border-border bg-surface-raised p-4">
                 {rpmBenchmark != null && rpmBenchmark > 0 && (
                   <p className="text-sm text-foreground-subtle mb-2">
@@ -647,24 +592,28 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                     <span className="text-foreground-subtle ml-1">(referência do mercado)</span>
                   </p>
                 )}
-                {exampleChannels.length > 0 && (
+                {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0) && (
                 <>
                 <h3 className="font-medium text-foreground mb-2">Canais de referência neste nicho</h3>
                 <p className="text-sm text-foreground-subtle mb-2">Confira canais que já atuam nessa área para inspiração.</p>
                 <ul className="flex flex-wrap gap-2">
-                  {exampleChannels.map((url, i) => (
-                    <li key={i}>
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-sm text-foreground hover:bg-brand/10 hover:text-brand"
-                      >
-                        <ExternalLink className="size-3.5" />
-                        Canal {i + 1}
-                      </a>
-                    </li>
-                  ))}
+                  {(exampleChannelsWithName.length > 0 ? exampleChannelsWithName : exampleChannels.map((url) => ({ url, name: undefined }))).map((item: { url: string; name?: string }, i) => {
+                    const url = item.url
+                    const name = item.name || `Canal ${i + 1}`
+                    return (
+                      <li key={i}>
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-sm text-foreground hover:bg-brand/10 hover:text-brand"
+                        >
+                          <ExternalLink className="size-3.5" />
+                          {name}
+                        </a>
+                      </li>
+                    )
+                  })}
                 </ul>
                 </>
                 )}
@@ -674,46 +623,74 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
             <div className="grid gap-4">{formatList}</div>
 
-            <div className="rounded-xl border border-border bg-surface-raised p-4 mt-6">
-              <h4 className="font-medium text-foreground flex items-center gap-2 mb-3">
-                <ClipboardList className="size-4 text-brand" />
-                Checklist de otimização do vídeo
-              </h4>
-              <p className="text-sm text-foreground-subtle mb-4">
-                Use esta lista ao publicar cada vídeo para melhor desempenho no YouTube.
-              </p>
-              <div className="grid gap-4 sm:grid-cols-1 md:grid-cols-2 text-sm">
-                <div>
-                  <p className="font-medium text-foreground mb-1">Título</p>
-                  <ul className="space-y-1 text-foreground-subtle">
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Encontrar 3 títulos de vídeos populares relevantes</li>
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Deixar clicável e fácil de entender</li>
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Incluir palavras-chave quando fizer sentido</li>
-                  </ul>
+            <div className="mt-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOptimizationGuideOpen(true)}
+                className="inline-flex items-center gap-2"
+              >
+                <ClipboardList className="size-4" />
+                Ver Guia de Otimização
+              </Button>
+              <Dialog
+                open={optimizationGuideOpen}
+                onOpenChange={setOptimizationGuideOpen}
+                title="Guia de Otimização do Vídeo"
+                description="Use esta lista ao publicar cada vídeo para melhor desempenho no YouTube."
+                className="max-w-lg max-h-[85vh] overflow-y-auto"
+              >
+                <div className="grid gap-4 sm:grid-cols-1 md:grid-cols-2 text-sm">
+                  {optimizationRules && typeof optimizationRules === 'object' && Object.keys(optimizationRules).length > 0
+                    ? Object.entries(optimizationRules).map(([key, items]) => (
+                        <div key={key}>
+                          <p className="font-medium text-foreground mb-1 capitalize">{key.replace(/_/g, ' ')}</p>
+                          <ul className="space-y-1 text-foreground-subtle">
+                            {(Array.isArray(items) ? items : []).map((item, i) => (
+                              <li key={i} className="flex items-start gap-2">
+                                <Check className="size-3.5 mt-0.5 shrink-0 text-brand" />
+                                {String(item)}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))
+                    : (
+                      <>
+                        <div>
+                          <p className="font-medium text-foreground mb-1">Título</p>
+                          <ul className="space-y-1 text-foreground-subtle">
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Encontrar 3 títulos de vídeos populares relevantes</li>
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Deixar clicável e fácil de entender</li>
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Incluir palavras-chave quando fizer sentido</li>
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="font-medium text-foreground mb-1">Tags</p>
+                          <ul className="space-y-1 text-foreground-subtle">
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tag do título</li>
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags específicas do vídeo</li>
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags da categoria e palavra-chave do canal</li>
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="font-medium text-foreground mb-1">Descrição</p>
+                          <ul className="space-y-1 text-foreground-subtle">
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Parágrafo explicando o vídeo e palavras-chave</li>
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Links para 1–3 vídeos/playlists relacionados</li>
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Link do canal e de inscrição</li>
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="font-medium text-foreground mb-1">End screens</p>
+                          <ul className="space-y-1 text-foreground-subtle">
+                            <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Adicionar ao menos um elemento (vídeo ou playlist)</li>
+                          </ul>
+                        </div>
+                      </>
+                    )}
                 </div>
-                <div>
-                  <p className="font-medium text-foreground mb-1">Tags</p>
-                  <ul className="space-y-1 text-foreground-subtle">
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tag do título</li>
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags específicas do vídeo</li>
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Tags da categoria e palavra-chave do canal</li>
-                  </ul>
-                </div>
-                <div>
-                  <p className="font-medium text-foreground mb-1">Descrição</p>
-                  <ul className="space-y-1 text-foreground-subtle">
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Parágrafo explicando o vídeo e palavras-chave</li>
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Links para 1–3 vídeos/playlists relacionados</li>
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Link do canal e de inscrição</li>
-                  </ul>
-                </div>
-                <div>
-                  <p className="font-medium text-foreground mb-1">End screens</p>
-                  <ul className="space-y-1 text-foreground-subtle">
-                    <li className="flex items-start gap-2"><Check className="size-3.5 mt-0.5 shrink-0 text-brand" /> Adicionar ao menos um elemento (vídeo ou playlist)</li>
-                  </ul>
-                </div>
-              </div>
+              </Dialog>
             </div>
           </div>
         )

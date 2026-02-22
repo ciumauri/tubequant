@@ -4,7 +4,9 @@ from typing import List, Optional
 from sqlalchemy import select, desc, and_, func
 from sqlalchemy.orm import Session
 
-from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
+from app.models.niche import (
+    Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress, UserLaunchProgress, UserLaunchState,
+)
 from app.models.user import User
 
 
@@ -302,3 +304,72 @@ class UserProgressRepository:
         
         completed = sum(1 for p in all_progress if p.status == "completed")
         return (completed / len(all_progress)) * 100
+
+
+class UserLaunchProgressRepository:
+    """Progresso do usuário no roadmap de 21 dias (Meu Lançamento)."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_user_id(self, user_id: str) -> List[UserLaunchProgress]:
+        stmt = (
+            select(UserLaunchProgress)
+            .where(UserLaunchProgress.user_id == user_id)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_status_map(self, user_id: str) -> dict[str, str]:
+        """Retorna um dict task_id -> status para o usuário."""
+        rows = self.get_by_user_id(user_id)
+        return {str(r.task_id): r.status for r in rows}
+
+    def upsert(self, user_id: str, task_id: str, status: str) -> UserLaunchProgress:
+        from uuid import UUID
+
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(UserLaunchProgress).where(
+            and_(UserLaunchProgress.user_id == uid, UserLaunchProgress.task_id == task_id)
+        )
+        row = self.db.scalar(stmt)
+        if row:
+            row.status = status
+            row.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(row)
+            return row
+        new_row = UserLaunchProgress(user_id=uid, task_id=task_id, status=status)
+        self.db.add(new_row)
+        self.db.commit()
+        self.db.refresh(new_row)
+        return new_row
+
+
+class UserLaunchStateRepository:
+    """Estado do lançamento: plano vinculado ao roadmap (Dias 12-21 = conteúdo do plano)."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_user_id(self, user_id: str) -> Optional[UserLaunchState]:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(UserLaunchState).where(UserLaunchState.user_id == uid)
+        return self.db.scalar(stmt)
+
+    def set_content_plan(self, user_id: str, content_plan_id: Optional[str]) -> UserLaunchState:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        plan_uuid = UUID(content_plan_id) if content_plan_id else None
+        row = self.get_by_user_id(user_id)
+        if row:
+            row.content_plan_id = plan_uuid
+            row.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(row)
+            return row
+        new_row = UserLaunchState(user_id=uid, content_plan_id=plan_uuid)
+        self.db.add(new_row)
+        self.db.commit()
+        self.db.refresh(new_row)
+        return new_row

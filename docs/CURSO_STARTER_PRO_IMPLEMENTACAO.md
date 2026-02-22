@@ -177,11 +177,69 @@ Criar conta Google → Criar canal → Foto de perfil → Arte do canal → Wate
 
 ---
 
-## 6. Próximos passos práticos
+## 6. Onde ver as mudanças no front
+
+Tudo fica **dentro do Dashboard**. Abra o app, faça login e use o **menu lateral (sidebar)** ou as URLs abaixo.
+
+### 6.1 Starter AI (wizard) — passo “Modelo de Vídeo”
+
+**Como chegar:**
+1. No menu lateral, clique em **“Starter AI”** (ícone de raio) **ou** acesse: `http://localhost:3000/dashboard/starter-wizard` (ou seu domínio).
+2. Avance os passos: **Objetivo** → **Tempo** → **Localização** → **Ver Recomendações** → escolha um **Nicho** → escolha um **Subnicho**.
+3. No **passo 6** (agora chamado **“Modelo de Vídeo”**) você verá:
+   - **Duração do plano:** botões **7 dias**, **14 dias**, **30 dias**.
+   - **Canais de referência neste nicho:** até 3 links “Canal 1”, “Canal 2” (quando o nicho tiver dados; ex.: Gaming, Tech Tutorials, Investing).
+   - **RPM típico neste nicho:** badge tipo “$6.00 / 1k views” (quando houver no JSON).
+   - **Formatos de Vídeo Recomendados:** cards do subnicho (ou fallback).
+   - **Checklist de otimização do vídeo:** card com Título, Tags, Descrição, End screens.
+4. O botão desse passo é **“Gerar meu plano”**; ao clicar, o plano é criado com 7, 14 ou 30 dias conforme escolhido.
+5. No **passo 7** o botão vira **“Abrir meu plano”** e leva para Planos de Conteúdo com o plano já aberto.
+
+**Arquivo no código:** `apps/web/components/dashboard/starter-wizard.tsx`
+
+---
+
+### 6.2 Planos de Conteúdo (7 / 14 / 30 e abrir plano)
+
+**Como chegar:**
+1. Menu lateral → **“Planos de Conteúdo”** **ou** URL: `http://localhost:3000/dashboard/content-plans`.
+2. Se já existir pelo menos um plano, aparece o bloco **“Novo plano rápido”**.
+3. Em **“Quantos dias?”** devem aparecer **três** botões: **7 dias**, **14 dias**, **30 dias** (antes eram só 7 e 30).
+4. Se você vier do wizard após gerar um plano com `?open=ID`, a página abre já com esse plano selecionado no painel da direita.
+
+**Arquivo no código:** `apps/web/components/dashboard/content-plans.tsx`
+
+---
+
+### 6.3 Ajuda — Checklist “Configurar canal”
+
+**Como chegar:**
+1. Menu lateral → **“Ajuda”** (ícone de interrogação) **ou** URL: `http://localhost:3000/dashboard/ajuda`.
+2. Role a página. Entre **FAQ** e **Dicas Rápidas** há um bloco novo:
+   - **“Checklist: configurar seu canal”** (ícone YouTube).
+   - Lista com os 15 itens do curso (criar conta Google, canal, arte, watermark, verificação, descrição, etc.).
+
+**Arquivo no código:** `apps/web/components/dashboard/ajuda/ajuda-checklist-canal.tsx` (e uso em `ajuda-page.tsx`).
+
+---
+
+### Resumo rápido
+
+| O quê | Onde no app | URL (exemplo) |
+|-------|-------------|----------------|
+| Modelo de Vídeo, 7/14/30 dias, canais de exemplo, RPM, checklist de vídeo | Starter AI → avançar até o **passo 6** | `/dashboard/starter-wizard` |
+| Opção 14 dias e abrir plano ao voltar do wizard | Planos de Conteúdo | `/dashboard/content-plans` |
+| Checklist configurar canal | Ajuda | `/dashboard/ajuda` |
+
+Se o menu lateral não mostrar “Starter AI” ou “Ajuda”, pode ser que o layout use outra navegação (ex.: abas no topo). Nesse caso, use as URLs diretas acima.
+
+---
+
+## 7. Próximos passos práticos
 
 1. **Imediato:** Manter foco em planos 7/14/30, health check e CTA pós-wizard (já em desenvolvimento).  
-2. **Curto prazo:** Implementar tela “Modelo de vídeo” no Starter (formatos + Video Optimization Checklist).  
-3. **Dados:** Criar `niche_example_channels.json` e `niche_rpm_benchmark.json` (ou equivalentes em banco) a partir das tabelas do curso e conectar ao seed ou a endpoints.  
-4. **Médio prazo:** Channel Optimization como checklist no onboarding; RPM por nicho no Pro; canais de exemplo no wizard e na Descoberta.
+2. **Curto prazo:** Tela “Modelo de vídeo” já implementada no passo 6 do wizard.  
+3. **Dados:** JSONs em `app/data/` e `docs/data/`; endpoints `example-channels` e `rpm-benchmark` ativos.  
+4. **Médio prazo:** RPM por nicho na Descoberta/Pro; modal API key na Descoberta; tour no dashboard.
 
 Este documento pode ser atualizado conforme as prioridades de produto e o andamento da implementação.

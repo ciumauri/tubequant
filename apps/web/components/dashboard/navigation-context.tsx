@@ -2,13 +2,14 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard': 'dashboard',
   '/dashboard/videos': 'videos',
   '/dashboard/starter-wizard': 'starter-wizard',
+  '/dashboard/my-launch': 'my-launch',
   '/dashboard/niches': 'niches',
   '/dashboard/content-plans': 'content-plans',
   '/dashboard/gerador-conteudo': 'gerador-conteudo',
@@ -31,6 +32,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
   videos: { title: 'Vídeos em alta', subtitle: 'Por país e nicho — raspados do YouTube' },
   'starter-wizard': { title: 'Starter AI', subtitle: 'Encontre o nicho perfeito para você' },
+  'my-launch': { title: 'Meu Lançamento', subtitle: 'Roadmap de 21 dias para lançar seu canal' },
   niches: { title: 'Explorador de Nichos', subtitle: 'Descubra oportunidades com scores em tempo real' },
   'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
   'gerador-conteudo': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },

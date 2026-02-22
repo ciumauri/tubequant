@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository, NicheScoreRepository,
     SubnicheScoreRepository, VideoFormatRepository,
-    ContentPlanRepository, UserProgressRepository,
+    ContentPlanRepository, UserProgressRepository, UserLaunchProgressRepository, UserLaunchStateRepository,
     ChannelRepository, VideoRepository, UserChannelRepository, CPMRepository,
 )
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
@@ -66,6 +66,8 @@ class StarterService:
         self.video_format_repo = VideoFormatRepository(db)
         self.content_plan_repo = ContentPlanRepository(db)
         self.progress_repo = UserProgressRepository(db)
+        self.launch_progress_repo = UserLaunchProgressRepository(db)
+        self.launch_state_repo = UserLaunchStateRepository(db)
 
         # Cache (infra Starter): Redis se enable_redis_cache e redis_url, senão o cliente passado ou memória
         _redis = redis_client
@@ -224,10 +226,15 @@ class StarterService:
         return sorted(subniches_with_score, key=lambda x: x.score or 0, reverse=True)
 
     def get_subniche_formats(self, subniche_id: int) -> List:
-        """Retorna formatos de vídeo recomendados para um subnicho."""
+        """Retorna formatos de vídeo recomendados para um subnicho.
+        Se o subnicho não tiver formatos próprios, usa os formatos do nicho pai."""
         from app.schemas.starter import VideoFormat
-        
+
         formats = self.video_format_repo.get_by_subniche_id(subniche_id)
+        if not formats:
+            subniche = self.subniche_repo.get_by_id(subniche_id)
+            if subniche:
+                formats = self.video_format_repo.get_by_niche_id(subniche.niche_id)
         return [VideoFormat.model_validate(f) for f in formats]
 
     def generate_content_plan(self, request: ContentPlanGenerationRequest, user_id: UUID) -> ContentPlanGenerationResponse:
@@ -296,7 +303,15 @@ class StarterService:
         )
         
         created_plan = self.content_plan_repo.create(content_plan)
-        
+
+        # Vincular plano ao roadmap (Fase 3 = Dias 12-21 exibem este plano) e marcar Dia 11 como concluído
+        try:
+            uid = str(user_id)
+            self.launch_state_repo.set_content_plan(uid, str(created_plan.id))
+            self.launch_progress_repo.upsert(uid, "day_11_generate_plan", "completed")
+        except Exception as e:
+            logger.warning("Could not link plan to launch state: %s", e)
+
         # Criar progress tracking inicial
         try:
             self._create_initial_progress(created_plan, user_id)
@@ -461,6 +476,7 @@ class StarterService:
                 "selected_niche": None,
                 "selected_subniche": None,
                 "last_plan_id": None,
+                "niche_id": None,
             }
         last = plans[0]
         plan_data = json.loads(last.plan_json) if last.plan_json else {}
@@ -471,6 +487,7 @@ class StarterService:
             "selected_niche": plan_data.get("niche"),
             "selected_subniche": plan_data.get("subniche"),
             "last_plan_id": str(last.id),
+            "niche_id": int(last.niche_id) if last.niche_id is not None else None,
         }
 
     def get_user_plans(

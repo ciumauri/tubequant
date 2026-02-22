@@ -183,6 +183,8 @@ class ContentPlanStatusResponse(BaseModel):
     selected_niche: Optional[str] = None
     selected_subniche: Optional[str] = None
     last_plan_id: Optional[str] = None  # para redirect ou quick create
+    niche_id: Optional[int] = None  # ID do nicho do último plano (para Day 1 do Roadmap)
+    can_generate_content_plan: bool = False  # true quando Fase 2 do Roadmap está completa
 
 
 # Content Plan generation: duração do plano em 7, 14 ou 30 dias
@@ -252,11 +254,53 @@ class NicheExampleChannelsResponse(BaseModel):
     example_channels: List[str]
 
 
+class NicheIntelligenceResponse(BaseModel):
+    """Pacote de dados do nicho para o Wizard (RPM, canais, checklists). Vindo do banco."""
+    niche_id: int
+    name: str
+    rpm_benchmark: Optional[float] = None
+    example_channels: List[Dict[str, Any]] = Field(default_factory=list)  # [{"name": "...", "url": "..."}]
+    optimization_rules: Optional[Dict[str, Any]] = None  # checklists título, tags, descrição, endscreens
+
+
 class NicheRpmBenchmarkResponse(BaseModel):
     """RPM de referência por nicho (dados do curso; uso em Pro/Descoberta)."""
     niche: str
     rpm_usd: float
     category: Optional[str] = None
+
+
+# Launch roadmap (21 dias - Meu Lançamento, onboarding ativo)
+class LaunchRoadmapTask(BaseModel):
+    task_id: str
+    day_number: int = 0
+    title: str = ""
+    label: Optional[str] = None  # alias para title (compat)
+    description: Optional[str] = None
+    status: str = "pending"  # pending | completed | skipped
+    action_type: Optional[str] = None  # confirm | checklist | link | internal_link | api_check
+    action_label: Optional[str] = None
+    action_url: Optional[str] = None
+    action_route: Optional[str] = None
+    locked: bool = False  # true se tarefas anteriores não foram concluídas
+
+
+class LaunchRoadmapPhase(BaseModel):
+    phase_id: str
+    title: str
+    days_range: str  # ex: "1-7", "8-14", "15-21"
+    tasks: List[LaunchRoadmapTask]
+
+
+class LaunchRoadmapResponse(BaseModel):
+    phases: List[LaunchRoadmapPhase]
+    can_generate_content_plan: bool = False  # true quando Fase 2 (Estratégia) está completa
+    content_plan_id: Optional[str] = None  # plano vinculado ao roadmap (Fase 3 = Dias 12-21)
+
+
+class LaunchRoadmapUpdateRequest(BaseModel):
+    task_id: str = Field(..., min_length=1, max_length=64)
+    status: str = Field(..., pattern="^(pending|completed|skipped)$")
 
 
 class ContentPlansResponse(BaseModel):

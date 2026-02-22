@@ -18,6 +18,9 @@ class Niche(Base):
     category = Column(String(100), nullable=True)  # Agrupamento interno (ex: "Tecnologia"). Não é youtube_category_id.
     description = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    rpm_benchmark = Column(Float, nullable=True)  # RPM de referência (curso/dados)
+    example_channels = Column(Text, nullable=True)  # JSON: [{"name": "...", "url": "..."}]
+    optimization_rules = Column(Text, nullable=True)  # JSON: checklists de otimização do nicho
 
     # Relationships
     subniches = relationship("Subniche", back_populates="niche", cascade="all, delete-orphan")
@@ -36,6 +39,8 @@ class Subniche(Base):
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    rpm_benchmark = Column(Float, nullable=True)  # RPM de referência (curso/dados)
+    example_channels = Column(Text, nullable=True)  # JSON: [{"name": "...", "url": "..."}]
 
     # Relationships
     niche = relationship("Niche", back_populates="subniches")
@@ -142,3 +147,25 @@ class UserProgress(Base):
     content_plan = relationship("ContentPlan", back_populates="user_progress")
 
     __table_args__ = (UniqueConstraint("user_id", "plan_id", "step", name="uq_user_plan_step"),)
+
+
+class UserLaunchProgress(Base):
+    """Progresso do usuário no roadmap de 21 dias (Meu Lançamento)."""
+
+    __tablename__ = "user_launch_progress"
+
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    task_id = Column(String(64), primary_key=True)
+    status = Column(String(20), nullable=False, default="pending", server_default="pending")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class UserLaunchState(Base):
+    """Estado do lançamento: plano de conteúdo vinculado ao roadmap (Fase 3 = Dias 12-21)."""
+
+    __tablename__ = "user_launch_state"
+
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
+    current_day = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=1, server_default="1")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

@@ -23,8 +23,10 @@ from app.schemas.starter import (
     ProgressUpdateRequest, ProgressUpdateResponse,
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     NicheExampleChannelsResponse,
+    NicheIntelligenceResponse,
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
+    LaunchRoadmapResponse, LaunchRoadmapUpdateRequest,
 )
 from app.starter.application.use_cases import (
     GetNicheRankingUseCase,
@@ -33,6 +35,8 @@ from app.starter.application.use_cases import (
     GetSubnicheFormatsUseCase,
     UpdateUserProgressUseCase,
     GetNicheByIdUseCase,
+    GetNicheIntelligenceUseCase,
+    GetSubnicheIntelligenceUseCase,
     GetNicheSubnichesUseCase,
     GetNicheScoreUseCase,
     GetSubnicheTopOutliersUseCase,
@@ -52,6 +56,8 @@ from app.starter.application.use_cases import (
     GenerateContentIdeasUseCase,
     GetUserLlmConfigsUseCase,
     GetLlmUsageStatsUseCase,
+    GetLaunchRoadmapUseCase,
+    UpdateLaunchRoadmapTaskUseCase,
 )
 from app.core.database import get_db
 from sqlalchemy.orm import Session
@@ -140,6 +146,59 @@ def get_niche_rpm_benchmark(
     if result is None:
         return NicheRpmBenchmarkResponse(niche=niche, rpm_usd=0.0)
     return NicheRpmBenchmarkResponse(**result)
+
+
+@router.get("/niche-intelligence/{niche_id}", response_model=NicheIntelligenceResponse)
+def get_niche_intelligence(
+    niche_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o pacote de inteligência do nicho para o Wizard: RPM, canais de exemplo e regras de otimização (do banco).
+    """
+    use_case = GetNicheIntelligenceUseCase(db)
+    return use_case.execute(niche_id)
+
+
+@router.get("/subniche-intelligence/{subniche_id}", response_model=NicheIntelligenceResponse)
+def get_subniche_intelligence(
+    subniche_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o pacote de inteligência do subnicho (RPM, canais de exemplo) para o Wizard.
+    Use quando o usuário escolheu um subnicho no passo 5.
+    """
+    use_case = GetSubnicheIntelligenceUseCase(db)
+    return use_case.execute(subniche_id)
+
+
+@router.get("/launch-roadmap", response_model=LaunchRoadmapResponse)
+def get_launch_roadmap(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o roadmap de 21 dias (Meu Lançamento) com o progresso persistido do usuário.
+    """
+    use_case = GetLaunchRoadmapUseCase(db)
+    return use_case.execute(current_user.id)
+
+
+@router.patch("/launch-roadmap")
+def update_launch_roadmap_task(
+    body: LaunchRoadmapUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Atualiza o status de uma tarefa do roadmap (pending | completed | skipped).
+    """
+    use_case = UpdateLaunchRoadmapTaskUseCase(db)
+    use_case.execute(current_user.id, body)
+    return {"ok": True}
 
 
 @router.get("/niches/{niche_id}", response_model=NicheWithScore)

@@ -12,6 +12,8 @@ from app.repositories.niche_repository import (
     VideoFormatRepository,
     ContentPlanRepository,
     UserProgressRepository,
+    UserLaunchProgressRepository,
+    UserLaunchStateRepository,
 )
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
@@ -27,6 +29,8 @@ __all__ = [
     "VideoFormatRepository",
     "ContentPlanRepository",
     "UserProgressRepository",
+    "UserLaunchProgressRepository",
+    "UserLaunchStateRepository",
     "ChannelRepository",
     "VideoRepository",
     "UserChannelRepository",

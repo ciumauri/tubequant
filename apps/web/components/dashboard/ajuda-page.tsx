@@ -7,7 +7,6 @@ import {
   AjudaSearch,
   AjudaTutorials,
   AjudaFAQ,
-  AjudaChecklistCanal,
   AjudaTips,
   AjudaContact,
   faqData,
@@ -50,7 +49,6 @@ export function AjudaPage() {
         expandedFAQ={expandedFAQ}
         setExpandedFAQ={setExpandedFAQ}
       />
-      <AjudaChecklistCanal />
       <AjudaTips />
       <AjudaContact />
     </div>

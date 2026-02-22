@@ -21,11 +21,11 @@ import {
   DollarSign,
   Database,
   HelpCircle,
-  Target,
   RefreshCw,
   Flame,
   Shield,
   Sparkles,
+  Rocket,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -38,10 +38,9 @@ const navGroups = [
   {
     label: 'TubeQuant Starter',
     items: [
-      { label: 'Starter AI', icon: Zap, page: 'starter-wizard' as const },
+      { label: 'Meu Lançamento', icon: Rocket, page: 'my-launch' as const },
       { label: 'Explorador de Nichos', icon: Compass, page: 'niches' as const },
       { label: 'Vídeos em alta', icon: Flame, page: 'videos' as const },
-      { label: 'Planos de Conteúdo', icon: Target, page: 'content-plans' as const },
     ]
   },
   {
@@ -127,6 +126,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
   videos: '/dashboard/videos',
   'starter-wizard': '/dashboard/starter-wizard',
+  'my-launch': '/dashboard/my-launch',
   niches: '/dashboard/niches',
   'content-plans': '/dashboard/content-plans',
   'gerador-conteudo': '/dashboard/gerador-conteudo',

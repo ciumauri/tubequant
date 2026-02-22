@@ -22,6 +22,7 @@ import {
   HelpCircle,
   Shield,
   RefreshCw,
+  Rocket,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
@@ -33,6 +34,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   dashboard: LayoutDashboard,
   videos: Flame,
   'starter-wizard': Zap,
+  'my-launch': Rocket,
   niches: Compass,
   'content-plans': Target,
   'gerador-conteudo': Sparkles,

@@ -137,9 +137,11 @@ export interface ContentPlanStatusResponse {
   has_session: boolean
   has_plan: boolean
   session_id?: string
-  selected_niche?: string // Mudar para string
-  selected_subniche?: string // Mudar para string
+  selected_niche?: string
+  selected_subniche?: string
   last_plan_id?: string
+  niche_id?: number
+  can_generate_content_plan?: boolean
 }
 
 export interface ContentPlanGenerationRequest {
@@ -288,6 +290,91 @@ export async function getNicheRpmBenchmark(nicheName: string): Promise<NicheRpmB
   if (!response.ok) return null
   const data = await response.json()
   return data.rpm_usd > 0 ? data : null
+}
+
+/** Pacote de inteligência do nicho para o Wizard (RPM, canais, regras de otimização). Vindo do banco. */
+export interface NicheIntelligenceResponse {
+  niche_id: number
+  name: string
+  rpm_benchmark?: number | null
+  example_channels: Array<{ name?: string; url: string }>
+  optimization_rules?: Record<string, string[] | unknown> | null
+}
+
+export async function getNicheIntelligence(nicheId: number): Promise<NicheIntelligenceResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/niche-intelligence/${nicheId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch niche intelligence')
+  return response.json()
+}
+
+/** Inteligência do subnicho (RPM, canais) — use quando o usuário escolheu um subnicho no passo 5. */
+export async function getSubnicheIntelligence(subnicheId: number): Promise<NicheIntelligenceResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/subniche-intelligence/${subnicheId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch subniche intelligence')
+  return response.json()
+}
+
+/** Roadmap de 21 dias (Meu Lançamento - onboarding ativo) */
+export interface LaunchRoadmapTask {
+  task_id: string
+  day_number: number
+  title: string
+  label?: string
+  description?: string
+  status: string
+  action_type?: string
+  action_label?: string
+  action_url?: string
+  action_route?: string
+  locked: boolean
+}
+
+export interface LaunchRoadmapPhase {
+  phase_id: string
+  title: string
+  days_range: string
+  tasks: LaunchRoadmapTask[]
+}
+
+export interface LaunchRoadmapResponse {
+  phases: LaunchRoadmapPhase[]
+  can_generate_content_plan: boolean
+  /** Plano vinculado ao roadmap (Fase 3 = Dias 12-21 exibem os vídeos deste plano) */
+  content_plan_id?: string | null
+}
+
+export interface LaunchRoadmapUpdateRequest {
+  task_id: string
+  status: 'pending' | 'completed' | 'skipped'
+}
+
+export async function getLaunchRoadmap(): Promise<LaunchRoadmapResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-roadmap`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch launch roadmap')
+  return response.json()
+}
+
+export async function updateLaunchRoadmapTask(body: LaunchRoadmapUpdateRequest): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-roadmap`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error('Failed to update launch roadmap task')
 }
 
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {

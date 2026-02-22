@@ -1,6 +1,11 @@
-"""Script para popular dados iniciais do Starter AI."""
+"""Script para popular dados iniciais do Starter AI.
+
+Nichos = categorias do curso (Health, Wealth, Psychology, Technology, Travel, Entertainment, Relationships).
+Subnichos = itens com RPM e canais de exemplo a partir de docs/data/niche_rpm_benchmark.json e niche_example_channels.json.
+"""
+import json
 import sys
-import os
+from pathlib import Path
 
 # Add app directory to Python path
 sys.path.insert(0, '/app')
@@ -12,102 +17,107 @@ from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFo
 from app.repositories.niche_repository import NicheRepository, SubnicheRepository, NicheScoreRepository, SubnicheScoreRepository, VideoFormatRepository
 from app.starter.domain.services.scoring_service import ScoringEngine  # noqa: F401 (pode ser usado em extensões do seed)
 
+# docs/data no repositório (raiz: tubequant = 5 níveis acima de scripts)
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent.parent
+DOCS_DATA = REPO_ROOT / "docs" / "data"
+RPM_PATH = DOCS_DATA / "niche_rpm_benchmark.json"
+CHANNELS_PATH = DOCS_DATA / "niche_example_channels.json"
+
+
+def _load_rpm_rows():
+    """Carrega lista de {category, niche, example_channel, rpm_usd}."""
+    if not RPM_PATH.exists():
+        return []
+    try:
+        return json.loads(RPM_PATH.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"⚠️  Could not load RPM file: {e}", file=sys.stderr)
+        return []
+
+
+def _load_channels_by_niche():
+    """Retorna dict niche_name_lower -> list of channel URLs."""
+    out = {}
+    if not CHANNELS_PATH.exists():
+        return out
+    try:
+        data = json.loads(CHANNELS_PATH.read_text(encoding="utf-8"))
+        for row in data:
+            name = (row.get("niche") or "").strip()
+            if name:
+                urls = row.get("example_channels") or []
+                if isinstance(urls, str):
+                    urls = [urls]
+                out[name.lower()] = [u for u in urls if u]
+    except Exception as e:
+        print(f"⚠️  Could not load channels file: {e}", file=sys.stderr)
+    return out
+
 
 def seed_niches_and_subniches(db: Session):
-    """Popula nichos e subnichos iniciais."""
+    """Popula nichos (categorias) e subnichos com RPM e canais a partir dos JSONs do curso."""
     niche_repo = NicheRepository(db)
     subniche_repo = SubnicheRepository(db)
-    
-    # Nichos principais
-    nichos_data = [
-        {"name": "Tecnologia", "category": "Technology", "description": "Conteúdo sobre tecnologia, gadgets e programação"},
-        {"name": "Finanças", "category": "Finance", "description": "Educação financeira, investimentos e economia"},
-        {"name": "Saúde e Bem-Estar", "category": "Health", "description": "Saúde, fitness, nutrição e bem-estar"},
-        {"name": "Educação", "category": "Education", "description": "Cursos, tutoriais e aprendizado online"},
-        {"name": "Entretenimento", "category": "Entertainment", "description": "Comédia, jogos e conteúdo de entretenimento"},
-        {"name": "Culinária", "category": "Food", "description": "Receitas, técnicas de cozinha e gastronomia"},
-        {"name": "Viagens", "category": "Travel", "description": "Destinos, dicas de viagem e turismo"},
-        {"name": "Moda e Beleza", "category": "Fashion", "description": "Tendências, tutoriais de beleza e estilo"},
-    ]
-    
-    # Subnichos por nicho
-    subnichos_data = {
-        "Tecnologia": [
-            {"name": "Programação", "description": "Tutoriais de programação e desenvolvimento"},
-            {"name": "Inteligência Artificial", "description": "IA, machine learning e automação"},
-            {"name": "Gadgets e Reviews", "description": "Análises de produtos tecnológicos"},
-            {"name": "Segurança Digital", "description": "Cibersegurança e privacidade online"},
-        ],
-        "Finanças": [
-            {"name": "Investimentos para Iniciantes", "description": "Guia de investimentos básicos"},
-            {"name": "Criptomoedas", "description": "Bitcoin, altcoins e blockchain"},
-            {"name": "Educação Financeira", "description": "Planejamento financeiro pessoal"},
-            {"name": "Renda Extra", "description": "Dicas para aumentar a renda"},
-        ],
-        "Saúde e Bem-Estar": [
-            {"name": "Fitness em Casa", "description": "Treinos caseiros e sem equipamentos"},
-            {"name": "Nutrição Saudável", "description": "Receitas saudáveis e dicas nutricionais"},
-            {"name": "Meditação e Mindfulness", "description": "Técnicas de meditação e bem-estar mental"},
-            {"name": "Yoga", "description": "Aulas e práticas de yoga"},
-        ],
-        "Educação": [
-            {"name": "Idiomas", "description": "Aprender novos idiomas"},
-            {"name": "Matemática", "description": "Aulas e explicações de matemática"},
-            {"name": "História", "description": "Documentários e aulas de história"},
-            {"name": "Ciências", "description": "Experimentos e explicações científicas"},
-        ],
-        "Entretenimento": [
-            {"name": "Comédia Stand-up", "description": "Shows de comédia e piadas"},
-            {"name": "Gameplays", "description": "Jogando e comentando jogos"},
-            {"name": "Análise de Filmes", "description": "Críticas e resenhas de filmes"},
-            {"name": "Memes e Virais", "description": "Conteúdo humorístico e viral"},
-        ],
-        "Culinária": [
-            {"name": "Cozinha Rápida", "description": "Receitas rápidas e práticas"},
-            {"name": "Confeitaria", "description": "Doces, bolos e sobremesas"},
-            {"name": "Culinária Vegana", "description": "Receitas 100% vegetais"},
-            {"name": "Culinária Internacional", "description": "Pratos de várias culturas"},
-        ],
-        "Viagens": [
-            {"name": "Viagens Econômicas", "description": "Dicas para viajar barato"},
-            {"name": "Backpacking", "description": "Aventuras e mochilão"},
-            {"name": "Luxo e Resorts", "description": "Destinos de luxo e resorts"},
-            {"name": "Viagens Nacionais", "description": "Conhecendo o próprio país"},
-        ],
-        "Moda e Beleza": [
-            {"name": "Maquiagem", "description": "Tutoriais de maquiagem"},
-            {"name": "Cuidados com a Pele", "description": "Skincare e tratamentos"},
-            {"name": "Moda Sustentável", "description": "Moda consciente e eco-friendly"},
-            {"name": "Hair Styling", "description": "Cortes, coloração e cuidados com cabelo"},
-        ],
-    }
-    
+    rpm_rows = _load_rpm_rows()
+    channels_by_niche = _load_channels_by_niche()
+
+    if not rpm_rows:
+        print("⚠️  No niche_rpm_benchmark.json found; skipping niche/subniche seed.")
+        return
+
+    # Nichos = categorias únicas (Health, Wealth, Psychology, ...)
+    categories = list({r.get("category") for r in rpm_rows if r.get("category")})
+    categories.sort()
     created_niches = {}
-    
-    # Criar nichos
-    for niche_data in nichos_data:
-        existing = niche_repo.get_by_name(niche_data["name"])
+
+    for category in categories:
+        existing = niche_repo.get_by_name(category)
         if not existing:
-            niche = Niche(**niche_data)
+            niche = Niche(
+                name=category,
+                category=category,
+                description=f"Conteúdo sobre {category}",
+            )
             created_niche = niche_repo.create(niche)
-            created_niches[niche_data["name"]] = created_niche
-            print(f"✅ Created niche: {niche_data['name']}")
+            created_niches[category] = created_niche
+            print(f"✅ Created niche: {category}")
         else:
-            created_niches[niche_data["name"]] = existing
-            print(f"⚠️  Niche already exists: {niche_data['name']}")
-    
-    # Criar subnichos
-    for niche_name, subnichos_list in subnichos_data.items():
-        niche = created_niches[niche_name]
-        for subniche_data in subnichos_list:
-            existing = subniche_repo.get_by_name_and_niche(subniche_data["name"], niche.id)
-            if not existing:
-                subniche_data["niche_id"] = niche.id
-                subniche = Subniche(**subniche_data)
-                created_subniche = subniche_repo.create(subniche)
-                print(f"  ✅ Created subniche: {subniche_data['name']} (under {niche_name})")
-            else:
-                print(f"  ⚠️  Subniche already exists: {subniche_data['name']}")
+            created_niches[category] = existing
+            print(f"⚠️  Niche already exists: {category}")
+
+    # Subnichos = cada linha do RPM com rpm_benchmark e example_channels
+    for row in rpm_rows:
+        category = row.get("category")
+        sub_name = (row.get("niche") or "").strip()
+        if not category or not sub_name or category not in created_niches:
+            continue
+        niche = created_niches[category]
+        rpm = float(row.get("rpm_usd", 0)) if row.get("rpm_usd") is not None else None
+        channel_from_rpm = (row.get("example_channel") or "").strip()
+        urls = list(channels_by_niche.get(sub_name.lower(), []))
+        if channel_from_rpm and channel_from_rpm not in urls:
+            urls.insert(0, channel_from_rpm)
+        if not urls and channel_from_rpm:
+            urls = [channel_from_rpm]
+        example_channels_json = json.dumps([{"url": u, "name": u} for u in urls]) if urls else None
+
+        existing = subniche_repo.get_by_name_and_niche(sub_name, niche.id)
+        if not existing:
+            subniche = Subniche(
+                niche_id=niche.id,
+                name=sub_name,
+                description=None,
+                rpm_benchmark=rpm,
+                example_channels=example_channels_json,
+            )
+            subniche_repo.create(subniche)
+            print(f"  ✅ Created subniche: {sub_name} (under {category}, RPM={rpm})")
+        else:
+            existing.rpm_benchmark = rpm
+            existing.example_channels = example_channels_json
+            db.commit()
+            db.refresh(existing)
+            print(f"  ⚠️  Updated subniche: {sub_name} (under {category})")
 
 
 def seed_scores(db: Session):
@@ -166,58 +176,46 @@ def seed_scores(db: Session):
 
 
 def seed_video_formats(db: Session):
-    """Cria formatos de vídeo exemplo."""
+    """Cria formatos de vídeo exemplo. Cada nicho recebe um conjunto diferente para variar no Starter."""
     format_repo = VideoFormatRepository(db)
-    subniche_repo = SubnicheRepository(db)
     niche_repo = NicheRepository(db)
-    
-    # Formatos base para todos os nichos
-    base_formats = [
-        {
-            "name": "Tutorial Rápido",
-            "hook_template": "Aprenda {tópico} em apenas {tempo} minutos!",
-            "structure_json": {
-                "intro": {"duration": 10, "content": "Gancho + apresentação"},
-                "main": {"duration": 300, "content": "Conteúdo principal"},
-                "outro": {"duration": 20, "content": "Resumo + CTA"}
-            },
-            "recommended_duration_seconds": 330,
-            "cta_template": "Curtiu? Deixe seu like e se inscreva!"
-        },
-        {
-            "name": "Análise Completa",
-            "hook_template": "Descubra tudo sobre {tópico} que ninguém te conta!",
-            "structure_json": {
-                "intro": {"duration": 15, "content": "Problema + promessa"},
-                "development": {"duration": 600, "content": "Análise detalhada"},
-                "conclusion": {"duration": 45, "content": "Veredito + recomendações"}
-            },
-            "recommended_duration_seconds": 660,
-            "cta_template": "Compartilhe sua opinião nos comentários!"
-        },
-        {
-            "name": "Lista Top 5",
-            "hook_template": "Top 5 {tópico} que vão mudar sua vida!",
-            "structure_json": {
-                "intro": {"duration": 10, "content": "Apresentação do tema"},
-                "items": {"duration": 450, "content": "5 itens com detalhes"},
-                "outro": {"duration": 20, "content": "Menção honrosa + CTA"}
-            },
-            "recommended_duration_seconds": 480,
-            "cta_template": "Qual seu favorito? Comente abaixo!"
-        }
+
+    def _prepare(data):
+        d = data.copy()
+        if "structure_json" in d and isinstance(d["structure_json"], dict):
+            d["structure_json"] = str(d["structure_json"]).replace("'", '"')
+        return d
+
+    # Conjunto 1: educação / tutoriais
+    formats_set_1 = [
+        {"name": "Tutorial Rápido", "hook_template": "Aprenda {tópico} em {tempo} minutos!", "structure_json": {"intro": 10, "main": 300, "outro": 20}, "recommended_duration_seconds": 330, "cta_template": "Curtiu? Deixe seu like!"},
+        {"name": "Análise Completa", "hook_template": "Tudo sobre {tópico} que ninguém te conta!", "structure_json": {"intro": 15, "development": 600, "conclusion": 45}, "recommended_duration_seconds": 660, "cta_template": "Compartilhe nos comentários!"},
+        {"name": "Lista Top 5", "hook_template": "Top 5 {tópico} que vão mudar sua visão!", "structure_json": {"intro": 10, "items": 450, "outro": 20}, "recommended_duration_seconds": 480, "cta_template": "Qual seu favorito?"},
     ]
-    
-    # Adicionar formatos para alguns nichos
-    niches = niche_repo.get_all()[:3]  # Primeiros 3 nichos
-    
-    for niche in niches:
-        for format_data in base_formats:
+    # Conjunto 2: tech / reviews
+    formats_set_2 = [
+        {"name": "Shorts Viral", "hook_template": "Isso vai explodir em 60 segundos!", "structure_json": {"hook": 3, "core": 45, "cta": 5}, "recommended_duration_seconds": 60, "cta_template": "Salva e compartilha!"},
+        {"name": "Review em 3 min", "hook_template": "Review honesto de {tópico} em 3 minutos.", "structure_json": {"intro": 15, "pros_cons": 120, "veredito": 30}, "recommended_duration_seconds": 180, "cta_template": "Comenta o que você acha!"},
+        {"name": "Unboxing + Primeiros Passos", "hook_template": "Abri {tópico} e já testei tudo!", "structure_json": {"unbox": 60, "setup": 120, "dica": 30}, "recommended_duration_seconds": 210, "cta_template": "Se inscreve para mais!"},
+    ]
+    # Conjunto 3: finanças / negócios
+    formats_set_3 = [
+        {"name": "Análise de Mercado", "hook_template": "O que está acontecendo com {tópico}?", "structure_json": {"contexto": 60, "dados": 240, "previsão": 60}, "recommended_duration_seconds": 360, "cta_template": "Ativa o sininho!"},
+        {"name": "Dica do Dia", "hook_template": "Uma dica de {tópico} que você pode usar hoje.", "structure_json": {"gancho": 10, "dica": 120, "ação": 20}, "recommended_duration_seconds": 150, "cta_template": "Salva para não perder!"},
+        {"name": "Entrevista Rápida", "hook_template": "Perguntei a um especialista sobre {tópico}.", "structure_json": {"intro": 20, "perguntas": 400, "fechamento": 30}, "recommended_duration_seconds": 450, "cta_template": "Deixa sua dúvida nos comentários!"},
+    ]
+    all_sets = [formats_set_1, formats_set_2, formats_set_3]
+
+    niches = niche_repo.get_all()
+    for i, niche in enumerate(niches[:9]):  # até 9 nichos com formatos
+        formatter_set = all_sets[i % len(all_sets)]
+        for format_data in formatter_set:
             existing_formats = format_repo.get_by_niche_id(niche.id)
             if not any(f.name == format_data["name"] for f in existing_formats):
-                format_data["niche_id"] = niche.id
-                format_data["structure_json"] = str(format_data["structure_json"]).replace("'", '"')
-                video_format = VideoFormat(**format_data)
+                data = _prepare(format_data)
+                data["niche_id"] = niche.id
+                data["subniche_id"] = None
+                video_format = VideoFormat(**data)
                 format_repo.create(video_format)
                 print(f"✅ Created format '{format_data['name']}' for niche: {niche.name}")
             else:
