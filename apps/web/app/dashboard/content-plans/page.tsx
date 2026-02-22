@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 
-/** Planos de conteúdo estão integrados ao Meu Lançamento (Dias 12-21). Redireciona para a trilha única. */
+/** Planos de conteúdo estão integrados ao Meu Lançamento (Dias 9-18). Redireciona para a trilha única. */
 export default function ContentPlansPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()

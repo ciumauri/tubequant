@@ -304,11 +304,11 @@ class StarterService:
         
         created_plan = self.content_plan_repo.create(content_plan)
 
-        # Vincular plano ao roadmap (Fase 3 = Dias 12-21 exibem este plano) e marcar Dia 11 como concluído
+        # Vincular plano ao roadmap (Dias 9-18 exibem este plano) e marcar Dia 8 como concluído
         try:
             uid = str(user_id)
             self.launch_state_repo.set_content_plan(uid, str(created_plan.id))
-            self.launch_progress_repo.upsert(uid, "day_11_generate_plan", "completed")
+            self.launch_progress_repo.upsert(uid, "day_8_video_ideas", "completed")
         except Exception as e:
             logger.warning("Could not link plan to launch state: %s", e)
 

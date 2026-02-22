@@ -318,7 +318,7 @@ class TestContentPlanEndpoints:
                 "user_id": str(uuid.uuid4()),
                 "niche_id": 1,
                 "subniche_id": 1,
-                "period_days": 7,
+                "period_days": 21,
                 "plan_json": json.dumps({
                     "daily_tasks": [
                         {"day": 1, "title": "Primeiro vídeo", "script": "Script do dia 1"}
@@ -334,7 +334,7 @@ class TestContentPlanEndpoints:
         plan_data = {
             "niche_id": "1",  # Schema espera string
             "subniche_id": 1,
-            "period_days": 7,
+            "period_days": 21,
             "goal": "income"
         }
         
@@ -346,40 +346,25 @@ class TestContentPlanEndpoints:
         assert "estimated_videos" in data
         assert "difficulty_level" in data
         assert "success_probability" in data
-        assert data["plan"]["period_days"] == 7
-
-    @patch('app.api.dependencies.get_current_user')
-    def test_generate_content_plan_rejects_invalid_period_days(self, mock_auth, client):
-        """period_days deve ser 7, 14 ou 30; outros valores retornam 422."""
-        mock_auth.return_value = Mock(id=uuid.uuid4(), email="u@u.com", role="pro")
-        response = client.post(
-            "/api/starter/content-plan",
-            json={"niche_id": "Tech", "period_days": 5},
-        )
-        assert response.status_code == 422
-        response = client.post(
-            "/api/starter/content-plan",
-            json={"niche_id": "Tech", "period_days": 90},
-        )
-        assert response.status_code == 422
+        assert data["plan"]["period_days"] == 21
 
     @patch('app.api.dependencies.get_current_user')
     @patch('app.api.starter.GenerateContentPlanUseCase')
-    def test_generate_content_plan_accepts_7_14_30(self, mock_uc_class, mock_auth, client):
-        """period_days 7, 14 e 30 são aceitos."""
+    def test_generate_content_plan_always_21_days(self, mock_uc_class, mock_auth, client):
+        """Plano é sempre 21 dias; qualquer period_days é normalizado para 21."""
         mock_auth.return_value = Mock(id=uuid.uuid4(), email="u@u.com", role="pro")
         mock_uc = Mock()
         mock_uc_class.return_value = mock_uc
-        for days in (7, 14, 30):
-            mock_uc.execute.return_value = {
-                "plan": {"id": "p1", "user_id": "u1", "niche_id": 1, "subniche_id": None, "period_days": days, "plan_json": "{}", "created_at": "2024-01-15T12:00:00Z"},
-                "estimated_videos": 5,
-                "difficulty_level": "easy",
-                "success_probability": 0.8,
-            }
+        mock_uc.execute.return_value = {
+            "plan": {"id": "p1", "user_id": "u1", "niche_id": 1, "subniche_id": None, "period_days": 21, "plan_json": "{}", "created_at": "2024-01-15T12:00:00Z"},
+            "estimated_videos": 10,
+            "difficulty_level": "easy",
+            "success_probability": 0.8,
+        }
+        for days in (7, 14, 21, 30):
             r = client.post("/api/starter/content-plan", json={"niche_id": "Tech", "period_days": days})
             assert r.status_code == 200, f"period_days={days}"
-            assert r.json()["plan"]["period_days"] == days
+            assert r.json()["plan"]["period_days"] == 21
 
     @patch('app.api.dependencies.get_current_user')
     @patch('app.api.starter.GetContentPlanStatusUseCase')
@@ -588,7 +573,7 @@ class TestErrorHandling:
         mock_uc = Mock()
         mock_uc.execute.side_effect = ValueError("Invalid niche")
         mock_uc_class.return_value = mock_uc
-        plan_data = {"niche_id": "999", "period_days": 7}
+        plan_data = {"niche_id": "999", "period_days": 21}
         response = client.post("/api/starter/content-plan", json=plan_data)
         assert response.status_code in [400, 422, 500]
         if response.status_code == 400:
@@ -690,7 +675,7 @@ class TestAdditionalEndpoints:
         import uuid
         mock_plan_id = str(uuid.uuid4())
         mock_plan_uc = Mock()
-        mock_plan_uc.execute.return_value = {"id": mock_plan_id, "user_id": str(uuid.uuid4()), "niche_id": 1, "period_days": 7}
+        mock_plan_uc.execute.return_value = {"id": mock_plan_id, "user_id": str(uuid.uuid4()), "niche_id": 1, "period_days": 21}
         mock_plan_uc_class.return_value = mock_plan_uc
         mock_progress_uc = Mock()
         mock_progress_uc.execute.return_value = ([], 0.0)

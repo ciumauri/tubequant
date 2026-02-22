@@ -110,9 +110,9 @@ export function ContentPlans() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [expandedStep, setExpandedStep] = useState<string | null>(null)
   const [total, setTotal] = useState(0)
-  // Fluxo leigo: criar novo plano direto na página (7 dias, Shorts, tempo, Gerar)
+  // Fluxo leigo: criar novo plano direto na página (sempre 21 dias, Shorts, tempo, Gerar)
   const [showQuickCreate, setShowQuickCreate] = useState(false)
-  const [quickPeriod, setQuickPeriod] = useState<7 | 14 | 30>(7)
+  const quickPeriod = 21
   const [quickFormat, setQuickFormat] = useState<'shorts' | 'long' | 'mixed'>('shorts')
   const [quickEffort, setQuickEffort] = useState<'15min' | '30min' | '1h'>('30min')
   const [quickMode, setQuickMode] = useState<'safe' | 'viral' | 'authority'>('viral')
@@ -327,7 +327,7 @@ export function ContentPlans() {
         </Button>
       </div>
 
-      {/* Fluxo leigo: escolhe 7 dias, Shorts, tempo, Gerar — tudo na mesma página */}
+      {/* Fluxo leigo: plano de 21 dias, Shorts, tempo, Gerar — tudo na mesma página */}
       {showQuickCreate && plans.length > 0 && (
         <div
           className="rounded-xl border border-brand/30 bg-primary-glow p-5 transition-all duration-300"
@@ -338,24 +338,12 @@ export function ContentPlans() {
             <h3 className="font-semibold text-foreground">Novo plano rápido</h3>
           </div>
           <p className="mt-1 text-sm text-foreground-subtle">
-            Escolha o tipo de plano e o tempo por dia. Você recebe os 7 (ou 30) vídeos prontos com título e roteiro.
+            Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (título e roteiro por dia).
           </p>
           <div className="mt-4 space-y-6">
             <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Quantos dias?</p>
-              <div className="flex gap-2">
-                {([7, 14, 30] as const).map((d) => (
-                  <Button
-                    key={d}
-                    type="button"
-                    variant={quickPeriod === d ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setQuickPeriod(d)}
-                  >
-                    {d} dias
-                  </Button>
-                ))}
-              </div>
+              <p className="mb-2 text-sm font-medium text-foreground">Duração do plano</p>
+              <p className="text-sm text-foreground-subtle">21 dias (padrão do Starter)</p>
             </div>
             <div>
               <p className="mb-2 text-sm font-medium text-foreground">Qual tipo de conteúdo?</p>
@@ -449,7 +437,7 @@ export function ContentPlans() {
             </div>
             <h3 className="mt-4 font-semibold text-foreground">Você ainda não escolheu seu nicho</h3>
             <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
-              Clique aqui para começar. Depois você poderá gerar seu plano de 7 dias (título + roteiro por dia) direto nesta página.
+              Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (título + roteiro por dia) direto nesta página.
             </p>
             <Button
               onClick={() => router.push('/dashboard/starter-wizard')}

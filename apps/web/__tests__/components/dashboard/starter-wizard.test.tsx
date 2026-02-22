@@ -33,7 +33,7 @@ describe('StarterWizard', () => {
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
     mockGetVideoFormatsBySubnicheId.mockResolvedValue({ formats: [], total: 0 })
     mockGenerateContentPlan.mockResolvedValue({
-      plan: { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 7, plan_json: JSON.stringify({ niche: 'Gaming', daily_tasks: ['Task 1'] }), created_at: '' },
+      plan: { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 21, plan_json: JSON.stringify({ niche: 'Gaming', daily_tasks: ['Task 1'] }), created_at: '' },
       estimated_videos: 7,
       difficulty_level: 'easy',
       success_probability: 0.8,

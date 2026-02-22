@@ -348,7 +348,7 @@ export interface LaunchRoadmapPhase {
 export interface LaunchRoadmapResponse {
   phases: LaunchRoadmapPhase[]
   can_generate_content_plan: boolean
-  /** Plano vinculado ao roadmap (Fase 3 = Dias 12-21 exibem os vídeos deste plano) */
+  /** Plano vinculado ao roadmap (Dias 9-18 exibem os vídeos deste plano) */
   content_plan_id?: string | null
 }
 
@@ -473,7 +473,7 @@ export async function generateContentPlan(
   const body: Record<string, unknown> = {
     niche_id: request.niche_id,
     subniche_id: request.subniche_id ?? undefined,
-    period_days: request.period_days ?? 7,
+    period_days: request.period_days ?? 21,
     goal: request.goal ?? undefined,
     time_available_hours: request.time_available_hours ?? undefined,
     format: request.format ?? 'shorts',

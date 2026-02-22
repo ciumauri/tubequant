@@ -24,7 +24,7 @@ import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
-/** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 12-21). */
+/** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 9-18). */
 interface PlanDay {
   day: number
   topic?: string
@@ -150,11 +150,11 @@ export default function MyLaunchPage() {
       await generateContentPlan({
         niche_id: planGenerationPayload.nicheName,
         subniche_id: planGenerationPayload.subnicheId,
-        period_days: 7,
+        period_days: 21,
       })
       const fresh = await getLaunchRoadmap()
       setData(fresh)
-      toast.success('Plano gerado!', { description: 'Seus vídeos aparecem nos Dias 12-21.' })
+      toast.success('Plano gerado!', { description: 'Seus vídeos aparecem nos Dias 9-18.' })
       if (fresh.content_plan_id) {
         const res = await getContentPlanById(fresh.content_plan_id)
         const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
@@ -213,7 +213,7 @@ export default function MyLaunchPage() {
             Meu Lançamento
           </h1>
           <p className="text-foreground-subtle mt-1">
-            Trilha de 21 dias: Fundação (1-7) → Estratégia (8-11) → Execução (12-21). O Plano de Conteúdo é o recheio dos Dias 12-21.
+            Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-7) → Geração dos 30 vídeos (8-18) → Upload (19-21). O plano é gerado no Dia 8 e preenche os Dias 9-18.
           </p>
           {data?.can_generate_content_plan && (
             <Badge className="mt-2 bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
@@ -241,13 +241,13 @@ export default function MyLaunchPage() {
                 <div className="divide-y divide-border">
                   {phase.tasks.map((task) => {
                     const isDay1Niche = task.task_id === 'day_1_niche'
-                    const isDay9Channels = task.task_id === 'day_9_outliers'
-                    const isDay11Generate = task.task_id === 'day_11_generate_plan'
+                    const isDay6Channels = task.task_id === 'day_6_optimize'
+                    const isDay8Generate = task.task_id === 'day_8_video_ideas'
                     const isVideoExecution = task.action_type === 'video_execution'
-                    const videoIndex = isVideoExecution && task.day_number >= 12 && task.day_number <= 21
-                      ? task.day_number - 12
+                    const videoIndex = isVideoExecution && task.day_number >= 9 && task.day_number <= 18
+                      ? task.day_number - 9
                       : -1
-                    const planDay = videoIndex >= 0 && planDays[videoIndex] ? planDays[videoIndex] : null
+                    const planDay = videoIndex >= 0 && planDays.length > 0 ? planDays[videoIndex % planDays.length] : null
                     const isLocked = task.locked
                     const isCompleted = task.status === 'completed'
                     return (
@@ -339,13 +339,13 @@ export default function MyLaunchPage() {
                             )}
                             {isVideoExecution && !planDay && data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">
-                                {planDaysLoadFailed ? 'Conteúdo do plano não disponível. Gere o plano novamente no Dia 11.' : 'Carregando conteúdo do plano…'}
+                                {planDaysLoadFailed ? 'Conteúdo do plano não disponível. Gere o plano novamente no Dia 8.' : 'Carregando conteúdo do plano…'}
                               </p>
                             )}
                             {isVideoExecution && !data?.content_plan_id && (
-                              <p className="mt-2 text-sm text-foreground-subtle">Gere seu plano no Dia 11 para ver o roteiro aqui.</p>
+                              <p className="mt-2 text-sm text-foreground-subtle">Gere seu plano no Dia 8 para ver o roteiro aqui.</p>
                             )}
-                            {isDay9Channels && (
+                            {isDay6Channels && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
                                 {trackedChannels.length > 0 ? (
                                   <>
@@ -401,7 +401,7 @@ export default function MyLaunchPage() {
                                 ) : (
                                   <>
                                     <p className="text-foreground-subtle">
-                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá gerar sua estratégia no Dia 11.
+                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá gerar sua estratégia no Dia 8.
                                     </p>
                                     <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
                                       <Button type="button" size="sm">
@@ -412,12 +412,12 @@ export default function MyLaunchPage() {
                                 )}
                               </div>
                             )}
-                            {isDay11Generate && (
+                            {isDay8Generate && (
                               <div className="mt-3 space-y-2">
                                 {data?.content_plan_id ? (
                                   <>
                                     <p className="text-sm text-foreground-subtle">
-                                      Plano já gerado. Veja os roteiros nos Dias 12-21 abaixo.
+                                      Plano já gerado. Veja os roteiros nos Dias 9-18 abaixo.
                                     </p>
                                     {planGenerationPayload && (
                                       <Button
@@ -456,7 +456,7 @@ export default function MyLaunchPage() {
                                       )}
                                     </Button>
                                     <p className="mt-1 text-xs text-foreground-subtle">
-                                      Plano de 7 dias com base no seu nicho. O conteúdo aparecerá nos Dias 12-21.
+                                      Plano de 21 dias com base no seu nicho. O conteúdo aparecerá nos Dias 9-18.
                                     </p>
                                   </>
                                 ) : (
@@ -541,11 +541,11 @@ export default function MyLaunchPage() {
                               </div>
                             )}
                             {!isLocked &&
-                              !isDay11Generate &&
+                              !isDay8Generate &&
                               !isVideoExecution &&
                               (task.action_label || task.action_type === 'confirm') &&
                               task.task_id !== 'day_1_niche' &&
-                              task.task_id !== 'day_9_outliers' && (
+                              task.task_id !== 'day_6_optimize' && (
                               <div className="mt-3">
                                 {task.action_route ? (
                                   <Link href={task.action_route}>

@@ -327,7 +327,7 @@ def generate_content_plan(
     
     - **niche_id**: ID do nicho escolhido
     - **subniche_id**: ID do subnicho (opcional)
-    - **period_days**: duração do plano (7, 14 ou 30 dias)
+    - **period_days**: duração do plano (sempre 21 dias)
     - **goal**: objetivo principal (opcional)
     - **time_available_hours**: tempo disponível (opcional)
     """

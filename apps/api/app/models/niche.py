@@ -119,7 +119,7 @@ class ContentPlan(Base):
     user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="CASCADE"), nullable=False, index=True)
     subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="CASCADE"), nullable=True, index=True)
-    period_days = Column(BigInteger, nullable=False, default=7)
+    period_days = Column(BigInteger, nullable=False, default=21)
     plan_json = Column(Text, nullable=True)  # JSON com o plano detalhado
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

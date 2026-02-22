@@ -1,28 +1,11 @@
 """
-Estrutura fixa do roadmap de 21 dias (Meu Lançamento - Onboarding ativo).
+Estrutura fixa do roadmap "First 21 Days" (Meu Lançamento).
+Conforme planejamento: 4 fases — Escolha do Nicho (3d), Channel Setup (4d),
+Geração dos primeiros 30 vídeos (11d), Upload (3d).
 Cada tarefa tem day_number para ordenação/bloqueio e action_type para a UI.
 Status vem do banco (user_launch_progress).
 """
 from typing import Any
-
-# Checklist de configuração do canal (15 itens - ex-página Ajuda)
-CHANNEL_CHECKLIST_ITEMS = [
-    "Criar conta Google",
-    "Criar canal",
-    "Adicionar foto de perfil",
-    "Adicionar arte do canal (banner)",
-    "Adicionar watermark",
-    "Verificar canal com telefone",
-    "Fazer verificação adicional",
-    "Escrever descrição",
-    "Escolher país",
-    "Adicionar palavras-chave do canal",
-    "Adicionar link de inscrição automática",
-    "Escolher padrões de upload (categoria e idioma do vídeo)",
-    "Se \"feito para crianças\": configurar declaração",
-    "Colocar seção \"uploads mais populares\"",
-    "Gerenciar permissões",
-]
 
 # Link genérico para templates Canva (identidade visual)
 CANVA_TEMPLATES_URL = "https://www.canva.com/templates/"
@@ -35,85 +18,132 @@ def _phase(phase_id: str, title: str, days_range: str, tasks: list[dict[str, Any
 # Ordem das tarefas: lista plana para bloqueio (desbloqueia ao completar a anterior)
 ROADMAP_TASKS_FLAT: list[dict[str, Any]] = []
 
-# --- FASE 1: FUNDAÇÃO (Dias 1-7) ---
+# --- FASE 1: ESCOLHA DO NICHO (3 dias) ---
 ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_1_niche",
         "day_number": 1,
-        "title": "Escolha do Nicho & Validação",
-        "description": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco.",
+        "title": "Escolha do Nicho",
+        "description": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco. (Dia 1 de 2)",
         "action_type": "confirm",
         "action_label": "Confirmar meu nicho",
     },
-])
-# Dias 2-4: Checklist de configuração (15 itens)
-for i, label in enumerate(CHANNEL_CHECKLIST_ITEMS, start=1):
-    ROADMAP_TASKS_FLAT.append({
-        "task_id": f"day_2_{i}",
-        "day_number": 2 if i <= 5 else (3 if i <= 10 else 4),
-        "title": label,
+    {
+        "task_id": "day_2_niche",
+        "day_number": 2,
+        "title": "Escolha do Nicho",
+        "description": "Conclua a validação do nicho. (Dia 2 de 2)",
         "action_type": "checklist",
-    })
-# Dias 5-7: Identidade visual
+    },
+    {
+        "task_id": "day_3_channel_name",
+        "day_number": 3,
+        "title": "Gerar nome do canal",
+        "description": "Defina o nome do canal com base no nicho escolhido.",
+        "action_type": "checklist",
+    },
+])
+
+# --- FASE 2: CONFIGURAÇÃO DO CANAL (4 dias) ---
 ROADMAP_TASKS_FLAT.extend([
     {
-        "task_id": "day_5_7_identity",
+        "task_id": "day_4_make_channel",
+        "day_number": 4,
+        "title": "Criar seu canal",
+        "description": "Crie a conta e o canal no YouTube.",
+        "action_type": "checklist",
+    },
+    {
+        "task_id": "day_5_art_logo",
         "day_number": 5,
-        "title": "Identidade Visual",
+        "title": "Arte do canal e logo",
         "description": "Banner e arte do canal. Use templates do Canva para seu nicho.",
         "action_type": "link",
         "action_label": "Abrir templates Canva",
         "action_url": CANVA_TEMPLATES_URL,
     },
-])
-
-# --- FASE 2: ESTRATÉGIA (Dias 8-11) ---
-ROADMAP_TASKS_FLAT.extend([
     {
-        "task_id": "day_9_outliers",
-        "day_number": 9,
-        "title": "Selecione canais de referência",
+        "task_id": "day_6_optimize",
+        "day_number": 6,
+        "title": "Otimizar canal",
         "description": "Use a Descoberta de Canais para adicionar ao Rastreador canais do seu nicho. A IA usará esses canais para gerar sua estratégia de conteúdo.",
         "action_type": "internal_link",
         "action_label": "Ir para Descoberta",
         "action_route": "/dashboard/channel-discovery",
     },
     {
-        "task_id": "day_11_generate_plan",
-        "day_number": 11,
-        "title": "Gerar Minha Estratégia de Conteúdo",
-        "description": "Com os canais selecionados no Rastreador, gere seu plano de vídeos de 7 dias. O plano aparecerá nos Dias 12-21.",
-        "action_type": "generate_plan",
-        "action_label": "Gerar meu plano de vídeos",
-        "action_route": "/dashboard/starter-wizard",
+        "task_id": "day_7_keywords",
+        "day_number": 7,
+        "title": "Processo de palavras-chave",
+        "description": "Adicione palavras-chave do canal e otimize para busca.",
+        "action_type": "checklist",
     },
 ])
 
-# --- FASE 3: EXECUÇÃO (Dias 12-21) — Conteúdo do Plano de Conteúdo ---
-for d in range(12, 22):
+# --- FASE 3: GERAÇÃO DOS PRIMEIROS 30 VÍDEOS (11 dias) ---
+ROADMAP_TASKS_FLAT.extend([
+    {
+        "task_id": "day_8_video_ideas",
+        "day_number": 8,
+        "title": "30 ideias de vídeo",
+        "description": "Com os canais selecionados no Rastreador, gere seu plano de conteúdo de 21 dias. O plano aparecerá nos próximos 10 dias (Gerar vídeos).",
+        "action_type": "generate_plan",
+        "action_label": "Gerar meu plano de vídeos",
+    },
+])
+# Dias 9-18: Gerar vídeos (10 dias)
+for d in range(9, 19):
     ROADMAP_TASKS_FLAT.append({
         "task_id": f"day_{d}_video",
         "day_number": d,
-        "title": f"Vídeo {d - 11} (Dia {d})",
-        "description": "Grave e publique o vídeo do dia. Conteúdo vem do plano gerado no Dia 11.",
+        "title": f"Gerar vídeos (Dia {d - 8}/10)",
+        "description": "Grave e produza o vídeo do dia. Conteúdo vem do plano gerado no Dia 8.",
         "action_type": "video_execution",
     })
 
-# Task IDs que definem "Fase 2 completa" (usuário pode gerar plano só após completar estes)
-PHASE_2_COMPLETE_TASK_IDS = {"day_9_outliers", "day_11_generate_plan"}
+# --- FASE 4: UPLOAD DE VÍDEOS (3 dias) ---
+ROADMAP_TASKS_FLAT.extend([
+    {
+        "task_id": "day_19_upload_private",
+        "day_number": 19,
+        "title": "Enviar vídeos como privados",
+        "description": "Faça upload dos vídeos como privados para revisão.",
+        "action_type": "checklist",
+    },
+    {
+        "task_id": "day_20_optimize_videos",
+        "day_number": 20,
+        "title": "Otimizar vídeos",
+        "description": "Títulos, thumbnails e descrições.",
+        "action_type": "checklist",
+    },
+    {
+        "task_id": "day_21_schedule",
+        "day_number": 21,
+        "title": "Agendar vídeos",
+        "description": "Agende a publicação dos vídeos.",
+        "action_type": "checklist",
+    },
+])
+
+# Task IDs que precisam estar completas para desbloquear "Gerar plano" (Dia 8)
+# Usuário conclui Fase 1 e Fase 2 (dias 1-7)
+PHASE_2_COMPLETE_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 7}
 
 VALID_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
 
 
 def get_phases_grouped() -> list[dict]:
-    """Agrupa tarefas por fase para resposta da API (V2: 1-7, 8-11, 12-21)."""
-    phase_1 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 7]
-    phase_2 = [t for t in ROADMAP_TASKS_FLAT if 8 <= t["day_number"] <= 11]
-    phase_3 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 12]
+    """Agrupa tarefas por fase conforme planejamento First 21 Days."""
+    phase_1 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 3]
+    phase_2 = [t for t in ROADMAP_TASKS_FLAT if 4 <= t["day_number"] <= 7]
+    phase_3 = [t for t in ROADMAP_TASKS_FLAT if 8 <= t["day_number"] <= 18]
+    phase_4 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 19]
     return [
-        _phase("foundation", "Fundação", "1-7", phase_1),
-        _phase("strategy", "Estratégia", "8-11", phase_2),
-        _phase("execution", "Execução", "12-21", phase_3),
+        _phase("choose_niche", "Escolha do Nicho", "1-3", phase_1),
+        _phase("channel_setup", "Configuração do Canal", "4-7", phase_2),
+        _phase("generating_videos", "Geração dos primeiros 30 vídeos", "8-18", phase_3),
+        _phase("upload_videos", "Upload de vídeos", "19-21", phase_4),
     ]
 
 

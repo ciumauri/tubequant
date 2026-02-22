@@ -62,7 +62,7 @@ describe('ContentPlans', () => {
       id: 'plan-1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: JSON.stringify({ niche: 'Tech', subniche: 'Dev' }),
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -72,19 +72,19 @@ describe('ContentPlans', () => {
       expect(screen.getByText('Planos de Conteúdo')).toBeInTheDocument()
     })
     expect(screen.getByText('Plano: Tech')).toBeInTheDocument()
-    expect(screen.getByText(/7 dias · Dev/)).toBeInTheDocument()
+    expect(screen.getByText(/21 dias · Dev/)).toBeInTheDocument()
     const novoPlanoBtn = screen.getByRole('button', { name: /Novo Plano/i })
     fireEvent.click(novoPlanoBtn)
     await waitFor(() => {
       expect(screen.getByText('Novo plano rápido')).toBeInTheDocument()
     })
-    expect(screen.getByText(/Quantos dias?/)).toBeInTheDocument()
+    expect(screen.getByText(/Duração do plano/)).toBeInTheDocument()
     expect(screen.getByText(/Gerar meu plano de/)).toBeInTheDocument()
   })
 
   it('opens quick create and shows period options', async () => {
     mockGetContentPlans.mockResolvedValue({
-      plans: [{ id: 'p1', user_id: 'u1', niche_id: 1, period_days: 7, plan_json: '{}', created_at: '2024-01-01T00:00:00Z' }],
+      plans: [{ id: 'p1', user_id: 'u1', niche_id: 1, period_days: 21, plan_json: '{}', created_at: '2024-01-01T00:00:00Z' }],
       total: 1,
     })
     render(<ContentPlans />)
@@ -93,7 +93,7 @@ describe('ContentPlans', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /Novo Plano/i }))
     await waitFor(() => {
-      expect(screen.getByText(/Quantos dias\?/)).toBeInTheDocument()
+      expect(screen.getByText(/Duração do plano/)).toBeInTheDocument()
     })
     expect(screen.getAllByRole('button', { name: /7\s*dias/i }).length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByRole('button', { name: /30\s*dias/i }).length).toBeGreaterThanOrEqual(1)
@@ -104,7 +104,7 @@ describe('ContentPlans', () => {
       id: 'plan-1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: JSON.stringify({ niche: 'Tech', subniche: 'Dev', days: [{ day: 1, title: 'Day 1' }] }),
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -127,7 +127,7 @@ describe('ContentPlans', () => {
       id: 'p1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: '{}',
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -140,7 +140,7 @@ describe('ContentPlans', () => {
     await waitFor(() => {
       expect(screen.getByText(/Gerar meu plano de/)).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar meu plano de 7 dias/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Gerar meu plano de 21 dias/i }))
     await waitFor(() => {
       expect(mockGenerateContentPlan).toHaveBeenCalled()
     })
@@ -154,7 +154,7 @@ describe('ContentPlans', () => {
       id: 'plan-1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: JSON.stringify({ niche: 'Tech' }),
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -197,7 +197,7 @@ describe('ContentPlans', () => {
       id: 'plan-1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: JSON.stringify({ niche: 'Tech' }),
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -228,7 +228,7 @@ describe('ContentPlans', () => {
       id: 'plan-1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: JSON.stringify({ niche: 'Tech', subniche: 'Dev', days: [{ day: 1, title: 'Day 1', hook: 'H', script: 'S', cta: 'C' }] }),
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -257,7 +257,7 @@ describe('ContentPlans', () => {
       id: 'plan-1',
       user_id: 'u1',
       niche_id: 1,
-      period_days: 7,
+      period_days: 21,
       plan_json: JSON.stringify({ niche: 'Tech' }),
       created_at: '2024-01-01T00:00:00Z',
     }
@@ -276,7 +276,7 @@ describe('ContentPlans', () => {
   it('shows error when quick create fails', async () => {
     const toast = require('@/lib/utils/toast').toast
     mockGetContentPlans.mockResolvedValue({
-      plans: [{ id: 'p1', user_id: 'u1', niche_id: 1, period_days: 7, plan_json: '{}', created_at: '2024-01-01T00:00:00Z' }],
+      plans: [{ id: 'p1', user_id: 'u1', niche_id: 1, period_days: 21, plan_json: '{}', created_at: '2024-01-01T00:00:00Z' }],
       total: 1,
     })
     mockGenerateContentPlan.mockRejectedValue(new Error('Generate failed'))
@@ -286,9 +286,9 @@ describe('ContentPlans', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /Novo Plano/i }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Gerar meu plano de 7 dias/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Gerar meu plano de 21 dias/i })).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar meu plano de 7 dias/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Gerar meu plano de 21 dias/i }))
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Erro ao gerar plano', expect.any(Object))
     })

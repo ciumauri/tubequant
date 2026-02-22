@@ -188,14 +188,14 @@ class ContentPlanStatusResponse(BaseModel):
     can_generate_content_plan: bool = False  # true quando Fase 2 do Roadmap está completa
 
 
-# Content Plan generation: duração do plano em 7, 14 ou 30 dias
-CONTENT_PLAN_PERIOD_DAYS = (7, 14, 30)
+# Plano de conteúdo é sempre 21 dias (roadmap Meu Lançamento)
+CONTENT_PLAN_PERIOD_DAYS = 21
 
 
 class ContentPlanGenerationRequest(BaseModel):
     niche_id: str  # Mudar para string para aceitar source
     subniche_id: Optional[int] = None
-    period_days: int = Field(7, description="Duração do plano: 7, 14 ou 30 dias")
+    period_days: int = Field(21, description="Duração do plano: sempre 21 dias")
     goal: Optional[str] = None
     time_available_hours: Optional[int] = None
     format: Optional[str] = Field(
@@ -208,9 +208,9 @@ class ContentPlanGenerationRequest(BaseModel):
 
     @field_validator("period_days")
     @classmethod
-    def period_days_allowed(cls, v: int) -> int:
-        if v not in CONTENT_PLAN_PERIOD_DAYS:
-            raise ValueError("period_days deve ser 7, 14 ou 30")
+    def period_days_fixed(cls, v: int) -> int:
+        if v != CONTENT_PLAN_PERIOD_DAYS:
+            return CONTENT_PLAN_PERIOD_DAYS
         return v
 
 

@@ -54,7 +54,7 @@ class TestGenerateContentPlanIntegration:
         use_case = GenerateContentPlanUseCase(db_session)
         request = ContentPlanGenerationRequest(
             niche_id=integration_niche.name,
-            period_days=7,
+            period_days=21,
             goal="income",
             time_available_hours=10,
             format="shorts",
@@ -65,7 +65,7 @@ class TestGenerateContentPlanIntegration:
 
         assert response.plan is not None
         assert response.plan.niche_id == integration_niche.id
-        assert response.plan.period_days == 7
+        assert response.plan.period_days == 21
         assert response.plan.user_id == str(integration_user.id)
         assert response.estimated_videos >= 1
         assert response.difficulty_level in ("easy", "medium", "hard", "expert")
@@ -81,7 +81,7 @@ class TestGenerateContentPlanIntegration:
         use_case = GenerateContentPlanUseCase(db_session)
         request = ContentPlanGenerationRequest(
             niche_id="NichoQueNaoExiste",
-            period_days=7,
+            period_days=21,
         )
         with pytest.raises(ValueError) as exc_info:
             use_case.execute(request, integration_user.id)
