@@ -62,9 +62,10 @@ function apiEstimateToEarningsEstimate(
   }
 }
 
+const DEFAULT_COUNTRY = 'US'
+
 export function EarningsEstimatorPage() {
   const [channelId, setChannelId] = useState('')
-  const [countryCode, setCountryCode] = useState('US')
   const [period, setPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [data, setData] = useState<EarningsData>({
     estimate: null,
@@ -101,7 +102,7 @@ export function EarningsEstimatorPage() {
 
     try {
       const periodDays = period === 'annual' ? 365 : 30
-      const api = await fetchEarningsEstimate(channelIdForApi, countryCode, periodDays)
+      const api = await fetchEarningsEstimate(channelIdForApi, DEFAULT_COUNTRY, periodDays)
       const estimate = apiEstimateToEarningsEstimate(api, period)
       setData((prev) => ({ ...prev, estimate, loading: false }))
       toast.success('Estimativa calculada com sucesso!')
@@ -115,16 +116,18 @@ export function EarningsEstimatorPage() {
 
   useEffect(() => {
     loadBenchmarks()
-  }, [countryCode])
+  }, [])
 
   return (
-    <div className="flex min-w-0 flex-col gap-6" data-slot="earnings-estimator-page">
-      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+    <div
+      className="flex min-w-0 flex-col gap-4 px-3 py-4 sm:gap-6 sm:px-0 sm:py-0 md:gap-8"
+      style={{ width: '100%' }}
+      data-slot="earnings-estimator-page"
+    >
+      <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 md:gap-8" style={{ width: '100%' }}>
         <EarningsEstimatorForm
           channelId={channelId}
           setChannelId={setChannelId}
-          countryCode={countryCode}
-          setCountryCode={setCountryCode}
           period={period}
           setPeriod={setPeriod}
           loading={data.loading}
@@ -138,10 +141,12 @@ export function EarningsEstimatorPage() {
       </div>
 
       {data.benchmarks.length > 0 && (
-        <EarningsEstimatorBenchmarks
-          benchmarks={data.benchmarks}
-          countryCode={countryCode}
-        />
+        <div className="min-w-0" style={{ width: '100%' }}>
+          <EarningsEstimatorBenchmarks
+            benchmarks={data.benchmarks}
+            countryCode={DEFAULT_COUNTRY}
+          />
+        </div>
       )}
     </div>
   )

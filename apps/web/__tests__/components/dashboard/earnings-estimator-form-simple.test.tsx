@@ -5,7 +5,6 @@ import { EarningsEstimatorForm } from '@/components/dashboard/earnings-estimator
 
 describe('EarningsEstimatorForm', () => {
   const mockSetChannelId = jest.fn()
-  const mockSetCountryCode = jest.fn()
   const mockSetPeriod = jest.fn()
   const mockOnEstimate = jest.fn()
 
@@ -18,8 +17,6 @@ describe('EarningsEstimatorForm', () => {
       <EarningsEstimatorForm
         channelId=""
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={false}
@@ -29,7 +26,6 @@ describe('EarningsEstimatorForm', () => {
     )
 
     expect(screen.getByLabelText('ID do Canal do YouTube')).toBeInTheDocument()
-    expect(screen.getByLabelText('País')).toBeInTheDocument()
     expect(screen.getByLabelText('Período')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Calcular Estimativa' })).toBeInTheDocument()
   })
@@ -39,8 +35,6 @@ describe('EarningsEstimatorForm', () => {
       <EarningsEstimatorForm
         channelId=""
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={false}
@@ -55,34 +49,11 @@ describe('EarningsEstimatorForm', () => {
     expect(mockSetChannelId).toHaveBeenCalledWith('UCxxxxxxxxxxxxxxxxxxxxxxx')
   })
 
-  it('updates country when select changes', () => {
-    render(
-      <EarningsEstimatorForm
-        channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
-        setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
-        period="monthly"
-        setPeriod={mockSetPeriod}
-        loading={false}
-        error={null}
-        onEstimate={mockOnEstimate}
-      />
-    )
-
-    const countrySelect = screen.getByLabelText('País')
-    fireEvent.change(countrySelect, { target: { value: 'US' } })
-
-    expect(mockSetCountryCode).toHaveBeenCalledWith('US')
-  })
-
   it('updates period when select changes', () => {
     render(
       <EarningsEstimatorForm
         channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={false}
@@ -102,8 +73,6 @@ describe('EarningsEstimatorForm', () => {
       <EarningsEstimatorForm
         channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={true}
@@ -122,8 +91,6 @@ describe('EarningsEstimatorForm', () => {
       <EarningsEstimatorForm
         channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={false}
@@ -140,8 +107,6 @@ describe('EarningsEstimatorForm', () => {
       <EarningsEstimatorForm
         channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={false}
@@ -156,33 +121,11 @@ describe('EarningsEstimatorForm', () => {
     expect(mockOnEstimate).toHaveBeenCalled()
   })
 
-  it('shows country options', () => {
-    render(
-      <EarningsEstimatorForm
-        channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
-        setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
-        period="monthly"
-        setPeriod={mockSetPeriod}
-        loading={false}
-        error={null}
-        onEstimate={mockOnEstimate}
-      />
-    )
-
-    expect(screen.getByText('Brasil')).toBeInTheDocument()
-    expect(screen.getByText('Estados Unidos')).toBeInTheDocument()
-    expect(screen.getByText('Reino Unido')).toBeInTheDocument()
-  })
-
   it('shows period options', () => {
     render(
       <EarningsEstimatorForm
         channelId="UCxxxxxxxxxxxxxxxxxxxxxxx"
         setChannelId={mockSetChannelId}
-        countryCode="BR"
-        setCountryCode={mockSetCountryCode}
         period="monthly"
         setPeriod={mockSetPeriod}
         loading={false}

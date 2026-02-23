@@ -5,13 +5,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Target, TrendingUp } from 'lucide-react'
-import { EARNINGS_COUNTRIES } from './types'
 
 interface EarningsEstimatorFormProps {
   channelId: string
   setChannelId: (v: string) => void
-  countryCode: string
-  setCountryCode: (v: string) => void
   period: 'monthly' | 'annual'
   setPeriod: (v: 'monthly' | 'annual') => void
   loading: boolean
@@ -19,11 +16,12 @@ interface EarningsEstimatorFormProps {
   onEstimate: () => void
 }
 
+const selectClass =
+  'w-full min-h-11 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background transition-shadow'
+
 export function EarningsEstimatorForm({
   channelId,
   setChannelId,
-  countryCode,
-  setCountryCode,
   period,
   setPeriod,
   loading,
@@ -32,49 +30,42 @@ export function EarningsEstimatorForm({
 }: EarningsEstimatorFormProps) {
   return (
     <div
-      className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
+      className="rounded-2xl border border-border bg-surface-raised p-4 shadow-sm transition-all duration-200 sm:p-5 sm:shadow-md md:p-6 hover:border-brand/15 hover:shadow-lg"
+      style={{ width: '100%' }}
       data-slot="earnings-estimator-form"
     >
-      <div className="flex items-center gap-2">
-        <Target className="size-5 text-brand" />
-        <h3 className="font-semibold text-foreground">Configurar Estimativa</h3>
-      </div>
-      <div className="mt-4 space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="channel-id">ID do Canal do YouTube</Label>
-          <Input
-            id="channel-id"
-            placeholder="UC..."
-            value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
-            className="font-mono"
-          />
+      <div className="flex items-center gap-2.5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-glow">
+          <Target className="size-4 text-brand" />
         </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <h3 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+          Configurar Estimativa
+        </h3>
+      </div>
+      <div className="mt-5 space-y-4 sm:mt-6 sm:space-y-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto] md:items-end">
           <div className="space-y-2">
-            <Label htmlFor="country">País</Label>
-            <select
-              id="country"
-              value={countryCode}
-              onChange={(e) => setCountryCode(e.target.value)}
-              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              {EARNINGS_COUNTRIES.map((country) => (
-                <option key={country.code} value={country.code}>
-                  {country.name}
-                </option>
-              ))}
-            </select>
+            <Label htmlFor="channel-id" className="text-foreground/90">
+              ID do Canal do YouTube
+            </Label>
+            <Input
+              id="channel-id"
+              placeholder="UC... ou URL do canal (ex: youtube.com/@CazeTV)"
+              value={channelId}
+              onChange={(e) => setChannelId(e.target.value)}
+              className="min-h-11 font-mono text-sm"
+            />
           </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="period">Período</Label>
+          <div className="space-y-2 md:w-36">
+            <Label htmlFor="period" className="text-foreground/90">
+              Período
+            </Label>
             <select
               id="period"
               value={period}
               onChange={(e) => setPeriod(e.target.value as 'monthly' | 'annual')}
-              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              className={selectClass}
+              aria-label="Período da estimativa"
             >
               <option value="monthly">Mensal</option>
               <option value="annual">Anual</option>
@@ -82,7 +73,11 @@ export function EarningsEstimatorForm({
           </div>
         </div>
 
-        <Button onClick={onEstimate} disabled={loading} className="w-full">
+        <Button
+          onClick={onEstimate}
+          disabled={loading}
+          className="h-11 w-full text-sm font-medium sm:h-12 sm:text-base"
+        >
           {loading ? (
             <>
               <Loader2 className="mr-2 size-4 animate-spin" />
@@ -97,7 +92,7 @@ export function EarningsEstimatorForm({
         </Button>
 
         {error && (
-          <Alert>
+          <Alert className="mt-1">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
