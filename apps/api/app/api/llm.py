@@ -86,6 +86,7 @@ class ScriptGenerationRequest(BaseModel):
 class TitleGenerationRequest(BaseModel):
     topic: str = Field(..., description="Video topic")
     niche: str = Field(..., description="Niche category")
+    subniche: Optional[str] = Field(None, description="Specific subniche (optional)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     keywords: Optional[List[str]] = Field(None, description="Keywords to include")
     count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of titles")
@@ -492,10 +493,11 @@ def generate_video_titles(
             Use natural language terms and expressions.
             """
         
+        niche_context = f"{request_data.niche}" + (f" / {request_data.subniche}" if request_data.subniche else "")
         prompt = f"""
         {language_instruction}
         
-        Gere {request_data.count or 5} títulos atraentes para vídeo do YouTube sobre "{request_data.topic}" no nicho de {request_data.niche}.
+        Gere {request_data.count or 5} títulos atraentes para vídeo do YouTube sobre "{request_data.topic}" no nicho de {niche_context}.
         
         Siga estas melhores práticas:
         1. Mantenha títulos com menos de 60 caracteres quando possível
@@ -616,59 +618,78 @@ def generate_video_ideas(
             temperature=request_data.temperature or 0.9
         )
         
-        # Processar o conteúdo para extrair ideias
+        # Processar o conteúdo para extrair ideias (vários formatos: Título:, **Titulo:**, ### 1., etc.)
         content = result["content"]
         ideas = []
-        
-        # Tentar extrair ideias formatadas
         lines = content.strip().split('\n')
         current_idea = {}
-        
+
+        def flush_idea():
+            if current_idea and current_idea.get('title') and current_idea['title'] not in ('Título atraente', 'Título', 'Title'):
+                ideas.append(current_idea.copy())
+
         for line in lines:
-            line = line.strip()
+            raw = line
+            line = line.strip().strip('*').strip()
             if not line:
                 continue
-                
-            # Detectar início de nova ideia
-            if re.match(r'^\d+\.', line) or line.startswith('Título:'):
-                if current_idea:
-                    # Adicionar ideia anterior se existir
-                    if current_idea.get('title'):
-                        ideas.append(current_idea)
+
+            # Novo bloco: ### 1. ou 1. ou **1.**
+            if re.match(r'^#+\s*\d+\.', raw) or re.match(r'^\d+\.\s+', line) or re.match(r'^\d+\.\s*$', line):
+                flush_idea()
                 current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-                
-                if line.startswith('Título:'):
-                    current_idea['title'] = line.replace('Título:', '').strip()
+                title_part = re.sub(r'^#+\s*', '', raw).strip()
+                title_match = re.match(r'^\d+\.\s*(.+)', title_part)
+                if title_match:
+                    current_idea['title'] = title_match.group(1).strip('*').strip()
+                continue
+
+            # Título: ou **Titulo:** ou **Título:**
+            if re.match(r'^(Título|Title|Titulo)\s*:?\s*', line, re.I):
+                flush_idea()
+                if not current_idea:
+                    current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
+                t = re.sub(r'^(Título|Title|Titulo)\s*:?\s*', '', line, flags=re.I).strip()
+                if t and t not in ('atraente', 'atractivo'):
+                    current_idea['title'] = t
+                continue
+
+            # Descrição:
+            if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', line, re.I):
+                current_idea['description'] = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', line, flags=re.I).strip()
+                continue
+            # Potencial viral
+            if re.search(r'Potencial viral|Viral potential', line, re.I):
+                m = re.search(r'(\d+)\s*%?', line)
+                if m:
+                    current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
+                continue
+            # Visualizações
+            if re.search(r'Visualizações|Views|estimad', line, re.I):
+                current_idea['estimated_views'] = line.split(':', 1)[-1].strip() if ':' in line else line
+                continue
+            # Dificuldade
+            if re.search(r'Dificuldade|Difficulty|Nivel', line, re.I):
+                low = line.lower()
+                if 'easy' in low or 'fácil' in low or 'facil' in low:
+                    current_idea['difficulty'] = 'easy'
+                elif 'hard' in low or 'difícil' in low or 'dificil' in low:
+                    current_idea['difficulty'] = 'hard'
                 else:
-                    # Tentar extrair título da linha numerada
-                    title_match = re.match(r'^\d+\.\s*(.+)', line)
-                    if title_match:
-                        current_idea['title'] = title_match.group(1)
-            
-            # Extrair informações específicas
-            elif line.startswith('Descrição:') or line.startswith('Description:'):
-                current_idea['description'] = line.replace('Descrição:', '').replace('Description:', '').strip()
-            elif line.startswith('Potencial viral:') or line.startswith('Viral potential:'):
-                viral_match = re.search(r'(\d+)', line)
-                if viral_match:
-                    current_idea['viral_potential'] = int(viral_match.group(1))
-            elif line.startswith('Visualizações:') or line.startswith('Views:'):
-                current_idea['estimated_views'] = line.replace('Visualizações:', '').replace('Views:', '').strip()
-            elif line.startswith('Dificuldade:') or line.startswith('Difficulty:'):
-                difficulty = line.replace('Dificuldade:', '').replace('Difficulty:', '').strip().lower()
-                if difficulty in ['easy', 'médio', 'medium', 'hard', 'fácil']:
-                    current_idea['difficulty'] = 'medium' if difficulty == 'médio' else difficulty
-            else:
-                # Adicionar à descrição se for continuação
-                if current_idea.get('description'):
+                    current_idea['difficulty'] = 'medium'
+                continue
+
+            # Continuação de título ou descrição
+            if current_idea:
+                if not current_idea.get('title') and len(line) > 2:
+                    current_idea['title'] = line[:500]
+                elif current_idea.get('description'):
                     current_idea['description'] += ' ' + line
-                elif current_idea.get('title') and not current_idea.get('description'):
+                elif current_idea.get('title'):
                     current_idea['description'] = line
-        
-        # Adicionar última ideia
-        if current_idea.get('title'):
-            ideas.append(current_idea)
-        
+
+        flush_idea()
+
         # Se não encontrou ideias formatadas, criar ideia genérica
         if not ideas:
             ideas = [{

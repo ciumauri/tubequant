@@ -610,6 +610,7 @@ export interface ScriptGenerationResponse {
 export interface TitleGenerationRequest {
   topic: string
   niche: string
+  subniche?: string
   target_audience?: string
   keywords?: string[]
   count?: number
@@ -625,6 +626,7 @@ export interface TitleGenerationResponse {
   metadata: {
     topic: string
     niche: string
+    subniche?: string
     count_requested: number
     provider: string
     model: string

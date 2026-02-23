@@ -18,8 +18,12 @@ import {
 import { cn } from '@/lib/utils'
 import {
   generateVideoScript,
+  getNiches,
+  getSubnichesByNicheId,
   type ScriptGenerationRequest,
-  type ScriptGenerationResponse
+  type ScriptGenerationResponse,
+  type NicheWithScore,
+  type SubnicheWithScore
 } from '@/lib/api/starter'
 
 interface LLMConfig {
@@ -34,10 +38,12 @@ interface ScriptGeneratorProps {
   configs: LLMConfig[]
   niche?: string
   subniche?: string
+  /** Resultado da última geração (persistido ao trocar de aba). */
+  initialResult?: ScriptGenerationResponse | null
   onScriptGenerated?: (script: ScriptGenerationResponse) => void
 }
 
-export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }: ScriptGeneratorProps) {
+export function ScriptGenerator({ configs, niche, subniche, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -50,11 +56,69 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
   })
   const [scriptResult, setScriptResult] = useState<ScriptGenerationResponse | null>(null)
 
+  const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
+  const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
+  const [selectedNicheId, setSelectedNicheId] = useState<string>('')
+  const [selectedSubnicheId, setSelectedSubnicheId] = useState<string>('')
+  const [loadingNiches, setLoadingNiches] = useState(true)
+
+  const displayResult = scriptResult ?? initialResult ?? null
+
   useEffect(() => {
     if (configs.length > 0) {
       setSelectedConfig(configs[0].id)
     }
   }, [configs])
+
+  useEffect(() => {
+    getNiches({ limit: 100 })
+      .then((res) => {
+        setNichesList(res.niches)
+        if (res.niches.length > 0 && !selectedNicheId && niche) {
+          const match = res.niches.find((n) => n.name === niche)
+          if (match) setSelectedNicheId(String(match.id))
+        } else if (res.niches.length > 0 && !selectedNicheId) {
+          setSelectedNicheId(String(res.niches[0].id))
+          setScriptRequest((prev) => ({ ...prev, niche: res.niches[0].name }))
+        }
+      })
+      .catch(() => setNichesList([]))
+      .finally(() => setLoadingNiches(false))
+  }, [])
+
+  useEffect(() => {
+    if (!selectedNicheId) {
+      setSubnichesList([])
+      setSelectedSubnicheId('')
+      setScriptRequest((prev) => ({ ...prev, subniche: '' }))
+      return
+    }
+    getSubnichesByNicheId(Number(selectedNicheId), { limit: 100 })
+      .then((res) => {
+        setSubnichesList(res.subniches)
+        if (res.subniches.length > 0 && subniche) {
+          const match = res.subniches.find((s) => s.name === subniche)
+          if (match) {
+            setSelectedSubnicheId(String(match.id))
+            setScriptRequest((prev) => ({ ...prev, subniche: match.name }))
+          } else {
+            setSelectedSubnicheId(String(res.subniches[0].id))
+            setScriptRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+          }
+        } else if (res.subniches.length > 0) {
+          setSelectedSubnicheId(String(res.subniches[0].id))
+          setScriptRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+        } else {
+          setSelectedSubnicheId('')
+          setScriptRequest((prev) => ({ ...prev, subniche: '' }))
+        }
+      })
+      .catch(() => {
+        setSubnichesList([])
+        setSelectedSubnicheId('')
+        setScriptRequest((prev) => ({ ...prev, subniche: '' }))
+      })
+  }, [selectedNicheId])
 
   const getSelectedConfig = () => configs.find(c => c.id === selectedConfig)
 
@@ -118,23 +182,45 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="script-niche" className="text-xs font-medium">Niche</Label>
-            <Input
-              id="script-niche"
-              value={scriptRequest.niche || ''}
-              onChange={(e) => setScriptRequest(prev => ({ ...prev, niche: e.target.value }))}
-              placeholder="Ex: Tecnologia"
-              className="h-8 text-xs"
-            />
+            <Select
+              value={selectedNicheId}
+              onValueChange={(id) => {
+                setSelectedNicheId(id)
+                const n = nichesList.find((x) => String(x.id) === id)
+                setScriptRequest((prev) => ({ ...prev, niche: n?.name ?? '' }))
+              }}
+              disabled={loadingNiches}
+            >
+              <SelectTrigger id="script-niche" className="h-8 text-xs">
+                <SelectValue placeholder={loadingNiches ? 'Carregando...' : 'Selecione o nicho'} />
+              </SelectTrigger>
+              <SelectContent>
+                {nichesList.map((n) => (
+                  <SelectItem key={n.id} value={String(n.id)} className="text-xs">{n.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <Label htmlFor="script-subniche" className="text-xs font-medium">Subniche</Label>
-            <Input
-              id="script-subniche"
-              value={scriptRequest.subniche || ''}
-              onChange={(e) => setScriptRequest(prev => ({ ...prev, subniche: e.target.value }))}
-              placeholder="Ex: Programação"
-              className="h-8 text-xs"
-            />
+            <Select
+              value={selectedSubnicheId}
+              onValueChange={(id) => {
+                setSelectedSubnicheId(id)
+                const s = subnichesList.find((x) => String(x.id) === id)
+                setScriptRequest((prev) => ({ ...prev, subniche: s?.name ?? '' }))
+              }}
+              disabled={!selectedNicheId || subnichesList.length === 0}
+            >
+              <SelectTrigger id="script-subniche" className="h-8 text-xs">
+                <SelectValue placeholder={!selectedNicheId ? 'Selecione o nicho antes' : 'Selecione o subnicho'} />
+              </SelectTrigger>
+              <SelectContent>
+                {subnichesList.map((s) => (
+                  <SelectItem key={s.id} value={String(s.id)} className="text-xs">{s.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
         
@@ -226,14 +312,19 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
           </Alert>
         )}
 
-        {scriptResult && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Clock className="h-3 w-3" />
-              Tokens: {scriptResult.metadata.tokens_used.toLocaleString()}
+        {displayResult && (
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.</span>
+              {displayResult.metadata?.tokens_used != null && (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" />
+                  {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                </span>
+              )}
             </div>
             <div className="bg-muted p-3 rounded-lg max-h-60 overflow-y-auto">
-              <pre className="whitespace-pre-wrap text-xs">{scriptResult.script}</pre>
+              <pre className="whitespace-pre-wrap text-xs">{displayResult.script}</pre>
             </div>
           </div>
         )}

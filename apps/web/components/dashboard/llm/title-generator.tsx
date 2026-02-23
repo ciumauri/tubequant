@@ -17,8 +17,12 @@ import {
 import { cn } from '@/lib/utils'
 import {
   generateVideoTitles,
+  getNiches,
+  getSubnichesByNicheId,
   type TitleGenerationRequest,
-  type TitleGenerationResponse
+  type TitleGenerationResponse,
+  type NicheWithScore,
+  type SubnicheWithScore
 } from '@/lib/api/starter'
 
 interface LLMConfig {
@@ -32,26 +36,88 @@ interface LLMConfig {
 interface TitleGeneratorProps {
   configs: LLMConfig[]
   niche?: string
+  subniche?: string
+  /** Resultado da última geração (persistido ao trocar de aba). */
+  initialResult?: TitleGenerationResponse | null
   onTitlesGenerated?: (titles: TitleGenerationResponse) => void
 }
 
-export function TitleGenerator({ configs, niche, onTitlesGenerated }: TitleGeneratorProps) {
+export function TitleGenerator({ configs, niche, subniche, initialResult, onTitlesGenerated }: TitleGeneratorProps) {
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [titleRequest, setTitleRequest] = useState<Partial<TitleGenerationRequest>>({
     topic: '',
     niche: niche || '',
+    subniche: subniche || '',
     count: 5,
     language: 'pt-br'
   })
   const [titlesResult, setTitlesResult] = useState<TitleGenerationResponse | null>(null)
+
+  const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
+  const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
+  const [selectedNicheId, setSelectedNicheId] = useState<string>('')
+  const [selectedSubnicheId, setSelectedSubnicheId] = useState<string>('')
+  const [loadingNiches, setLoadingNiches] = useState(true)
+
+  const displayResult = titlesResult ?? initialResult ?? null
 
   useEffect(() => {
     if (configs.length > 0) {
       setSelectedConfig(configs[0].id)
     }
   }, [configs])
+
+  useEffect(() => {
+    getNiches({ limit: 100 })
+      .then((res) => {
+        setNichesList(res.niches)
+        if (res.niches.length > 0 && !selectedNicheId && niche) {
+          const match = res.niches.find((n) => n.name === niche)
+          if (match) setSelectedNicheId(String(match.id))
+        } else if (res.niches.length > 0 && !selectedNicheId) {
+          setSelectedNicheId(String(res.niches[0].id))
+          setTitleRequest((prev) => ({ ...prev, niche: res.niches[0].name }))
+        }
+      })
+      .catch(() => setNichesList([]))
+      .finally(() => setLoadingNiches(false))
+  }, [])
+
+  useEffect(() => {
+    if (!selectedNicheId) {
+      setSubnichesList([])
+      setSelectedSubnicheId('')
+      setTitleRequest((prev) => ({ ...prev, subniche: '' }))
+      return
+    }
+    getSubnichesByNicheId(Number(selectedNicheId), { limit: 100 })
+      .then((res) => {
+        setSubnichesList(res.subniches)
+        if (res.subniches.length > 0 && subniche) {
+          const match = res.subniches.find((s) => s.name === subniche)
+          if (match) {
+            setSelectedSubnicheId(String(match.id))
+            setTitleRequest((prev) => ({ ...prev, subniche: match.name }))
+          } else {
+            setSelectedSubnicheId(String(res.subniches[0].id))
+            setTitleRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+          }
+        } else if (res.subniches.length > 0) {
+          setSelectedSubnicheId(String(res.subniches[0].id))
+          setTitleRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+        } else {
+          setSelectedSubnicheId('')
+          setTitleRequest((prev) => ({ ...prev, subniche: '' }))
+        }
+      })
+      .catch(() => {
+        setSubnichesList([])
+        setSelectedSubnicheId('')
+        setTitleRequest((prev) => ({ ...prev, subniche: '' }))
+      })
+  }, [selectedNicheId])
 
   const getSelectedConfig = () => configs.find(c => c.id === selectedConfig)
 
@@ -69,6 +135,7 @@ export function TitleGenerator({ configs, niche, onTitlesGenerated }: TitleGener
       const request: TitleGenerationRequest = {
         topic: titleRequest.topic!,
         niche: titleRequest.niche!,
+        subniche: titleRequest.subniche || undefined,
         target_audience: titleRequest.target_audience,
         keywords: titleRequest.keywords,
         count: titleRequest.count || 5,
@@ -113,25 +180,59 @@ export function TitleGenerator({ configs, niche, onTitlesGenerated }: TitleGener
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div>
-          <Label htmlFor="title-topic" className="text-xs font-medium">Tópico</Label>
-          <Input
-            id="title-topic"
-            value={titleRequest.topic || ''}
-            onChange={(e) => setTitleRequest(prev => ({ ...prev, topic: e.target.value }))}
-            placeholder="Ex: Como aprender programação do zero"
-            className="h-8 text-xs"
-          />
-        </div>
-        
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="title-niche" className="text-xs font-medium">Niche</Label>
+            <Select
+              value={selectedNicheId}
+              onValueChange={(id) => {
+                setSelectedNicheId(id)
+                const n = nichesList.find((x) => String(x.id) === id)
+                setTitleRequest((prev) => ({ ...prev, niche: n?.name ?? '' }))
+              }}
+              disabled={loadingNiches}
+            >
+              <SelectTrigger id="title-niche" className="h-8 text-xs">
+                <SelectValue placeholder={loadingNiches ? 'Carregando...' : 'Selecione o nicho'} />
+              </SelectTrigger>
+              <SelectContent>
+                {nichesList.map((n) => (
+                  <SelectItem key={n.id} value={String(n.id)} className="text-xs">{n.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="title-subniche" className="text-xs font-medium">Subniche</Label>
+            <Select
+              value={selectedSubnicheId}
+              onValueChange={(id) => {
+                setSelectedSubnicheId(id)
+                const s = subnichesList.find((x) => String(x.id) === id)
+                setTitleRequest((prev) => ({ ...prev, subniche: s?.name ?? '' }))
+              }}
+              disabled={!selectedNicheId || subnichesList.length === 0}
+            >
+              <SelectTrigger id="title-subniche" className="h-8 text-xs">
+                <SelectValue placeholder={!selectedNicheId ? 'Selecione o nicho antes' : 'Selecione o subnicho'} />
+              </SelectTrigger>
+              <SelectContent>
+                {subnichesList.map((s) => (
+                  <SelectItem key={s.id} value={String(s.id)} className="text-xs">{s.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor="title-topic" className="text-xs font-medium">Tópico</Label>
             <Input
-              id="title-niche"
-              value={titleRequest.niche || ''}
-              onChange={(e) => setTitleRequest(prev => ({ ...prev, niche: e.target.value }))}
-              placeholder="Ex: Tecnologia"
+              id="title-topic"
+              value={titleRequest.topic || ''}
+              onChange={(e) => setTitleRequest(prev => ({ ...prev, topic: e.target.value }))}
+              placeholder="Ex: Como aprender programação do zero"
               className="h-8 text-xs"
             />
           </div>
@@ -207,14 +308,19 @@ export function TitleGenerator({ configs, niche, onTitlesGenerated }: TitleGener
           </Alert>
         )}
 
-        {titlesResult && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Clock className="h-3 w-3" />
-              Tokens: {titlesResult.metadata.tokens_used.toLocaleString()}
+        {displayResult && (
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.</span>
+              {displayResult.metadata?.tokens_used != null && (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" />
+                  {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                </span>
+              )}
             </div>
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {titlesResult.titles.map((title, index) => (
+              {(displayResult.titles ?? []).map((title, index) => (
                 <div key={index} className="bg-muted p-2 rounded-lg">
                   <p className="text-xs font-medium">{index + 1}. {title}</p>
                 </div>

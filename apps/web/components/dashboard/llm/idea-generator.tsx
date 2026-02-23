@@ -39,10 +39,12 @@ interface IdeaGeneratorProps {
   configs: LLMConfig[]
   niche?: string
   subniche?: string
+  /** Resultado da última geração (persistido ao trocar de aba). */
+  initialResult?: IdeaGenerationResponse | null
   onIdeasGenerated?: (ideas: IdeaGenerationResponse) => void
 }
 
-export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: IdeaGeneratorProps) {
+export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeasGenerated }: IdeaGeneratorProps) {
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -54,6 +56,8 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
     language: 'pt-br'
   })
   const [ideasResult, setIdeasResult] = useState<IdeaGenerationResponse | null>(null)
+
+  const displayResult = ideasResult ?? initialResult ?? null
 
   const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
   const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
@@ -165,6 +169,11 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
     )
   }
 
+  const count = Math.min(Math.max(Number(ideaRequest.count) || 1, 1), 10)
+  const summaryNiche = ideaRequest.niche && ideaRequest.subniche
+    ? `${ideaRequest.subniche} (nicho ${ideaRequest.niche})`
+    : ''
+
   return (
     <Card>
       <CardHeader>
@@ -173,7 +182,7 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
           Gerar Ideias Virais
         </CardTitle>
         <CardDescription className="text-xs">
-          Descubra ideias de conteúdo com potencial viral
+          Escolha o nicho e o subnicho, defina quantas ideias quer e clique em Gerar. A IA gera título, descrição e potencial viral para cada uma — você pode usar as melhores no Meu Lançamento.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -243,12 +252,14 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
             </Select>
           </div>
           <div>
-            <Label htmlFor="idea-count" className="text-xs font-medium">Quantidade</Label>
+            <Label htmlFor="idea-count" className="text-xs font-medium">Quantidade de ideias</Label>
             <Input
               id="idea-count"
               type="number"
-              value={ideaRequest.count || ''}
-              onChange={(e) => setIdeaRequest(prev => ({ ...prev, count: parseInt(e.target.value) }))}
+              min={1}
+              max={10}
+              value={ideaRequest.count ?? ''}
+              onChange={(e) => setIdeaRequest(prev => ({ ...prev, count: parseInt(e.target.value, 10) || 1 }))}
               placeholder="5"
               className="h-8 text-xs"
             />
@@ -287,16 +298,22 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
           </div>
         </div>
 
+        {summaryNiche && (
+          <p className="text-xs text-muted-foreground bg-muted/50 rounded-md px-3 py-2">
+            Serão geradas <strong>{count}</strong> ideia{count !== 1 ? 's' : ''} de vídeo para <strong>{summaryNiche}</strong>.
+          </p>
+        )}
+
         <Button onClick={handleGenerateIdeas} disabled={loading} className="w-full h-8 text-xs">
           {loading ? (
             <>
               <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-              Gerando...
+              Gerando ideias...
             </>
           ) : (
             <>
               <Lightbulb className="mr-1 h-3 w-3" />
-              Gerar Ideias
+              Gerar {count} ideia{count !== 1 ? 's' : ''}
             </>
           )}
         </Button>
@@ -314,36 +331,62 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
           </Alert>
         )}
 
-        {ideasResult && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Clock className="h-3 w-3" />
-              Tokens: {ideasResult.metadata.tokens_used.toLocaleString()}
+        {displayResult && (
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h4 className="text-sm font-medium text-foreground">
+                Ideias geradas ({displayResult.ideas?.length ?? 0})
+              </h4>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span>Resultado mantido ao trocar de aba.</span>
+                {displayResult.metadata?.tokens_used != null && (
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="space-y-3 max-h-80 overflow-y-auto">
-              {ideasResult.ideas.map((idea, index) => (
-                <Card key={index}>
-                  <CardContent className="pt-3 pb-3">
-                    <div className="flex items-start justify-between mb-2">
-                      <h4 className="text-xs font-semibold">{idea.title}</h4>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={idea.difficulty === 'easy' ? 'default' : idea.difficulty === 'medium' ? 'secondary' : 'destructive'} className="text-xs px-1.5 py-0.5">
-                          {idea.difficulty}
-                        </Badge>
-                        <div className="flex items-center gap-1 text-xs">
-                          <TrendingUp className="h-3 w-3" />
-                          {idea.viral_potential}%
+            {!displayResult.ideas?.length ? (
+              <p className="text-xs text-muted-foreground py-2">
+                Nenhuma ideia retornada. Tente gerar novamente ou altere nicho/subnicho.
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-96 overflow-y-auto">
+                {displayResult.ideas.map((idea, index) => {
+                  const d = idea.difficulty?.toLowerCase?.() || 'medium'
+                  const diffLabel = d === 'easy' ? 'Fácil' : d === 'hard' ? 'Difícil' : 'Médio'
+                  return (
+                    <Card key={index} className="bg-surface">
+                      <CardContent className="pt-3 pb-3">
+                        <div className="flex items-start justify-between gap-2 mb-1">
+                          <h4 className="text-sm font-semibold text-foreground leading-tight">
+                            {idea.title || `Ideia ${index + 1}`}
+                          </h4>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Badge variant={d === 'easy' ? 'default' : d === 'hard' ? 'destructive' : 'secondary'} className="text-xs px-1.5 py-0">
+                              {diffLabel}
+                            </Badge>
+                            {idea.viral_potential != null && (
+                              <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
+                                <TrendingUp className="h-3 w-3" />
+                                {idea.viral_potential}%
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                    <p className="text-xs text-muted-foreground mb-2">{idea.description}</p>
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                      <span>👁️ {idea.estimated_views}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+                        {idea.description && (
+                          <p className="text-xs text-muted-foreground mb-2">{idea.description}</p>
+                        )}
+                        {idea.estimated_views && (
+                          <p className="text-xs text-muted-foreground">👁️ {idea.estimated_views}</p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
       </CardContent>

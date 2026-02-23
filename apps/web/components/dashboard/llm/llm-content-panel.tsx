@@ -22,6 +22,9 @@ import { getStoredToken } from '@/lib/api/auth'
 import { ScriptGenerator } from './script-generator'
 import { TitleGenerator } from './title-generator'
 import { IdeaGenerator } from './idea-generator'
+import type { ScriptGenerationResponse } from '@/lib/api/starter'
+import type { TitleGenerationResponse } from '@/lib/api/starter'
+import type { IdeaGenerationResponse } from '@/lib/api/starter'
 
 interface LLMConfig {
   id: string
@@ -42,6 +45,11 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
   const [configs, setConfigs] = useState<LLMConfig[]>([])
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  /** Resultados persistidos: ao trocar de aba o conteúdo gerado continua visível (evita gastar tokens de novo). */
+  const [persistedScript, setPersistedScript] = useState<ScriptGenerationResponse | null>(null)
+  const [persistedTitles, setPersistedTitles] = useState<TitleGenerationResponse | null>(null)
+  const [persistedIdeas, setPersistedIdeas] = useState<IdeaGenerationResponse | null>(null)
 
   useEffect(() => {
     fetchLLMConfigs()
@@ -71,6 +79,9 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
   }
 
   const handleContentGenerated = (type: 'script' | 'titles' | 'ideas', content: any) => {
+    if (type === 'script') setPersistedScript(content)
+    else if (type === 'titles') setPersistedTitles(content)
+    else if (type === 'ideas') setPersistedIdeas(content)
     setMessage({ type: 'success', text: 'Conteúdo gerado com sucesso!' })
     onContentGenerated?.(type, content)
   }
@@ -157,6 +168,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
           configs={configs}
           niche={niche}
           subniche={subniche}
+          initialResult={persistedScript}
           onScriptGenerated={(content) => handleContentGenerated('script', content)}
         />
       </TabsContent>
@@ -165,6 +177,8 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
         <TitleGenerator
           configs={configs}
           niche={niche}
+          subniche={subniche}
+          initialResult={persistedTitles}
           onTitlesGenerated={(content) => handleContentGenerated('titles', content)}
         />
       </TabsContent>
@@ -174,6 +188,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
           configs={configs}
           niche={niche}
           subniche={subniche}
+          initialResult={persistedIdeas}
           onIdeasGenerated={(content) => handleContentGenerated('ideas', content)}
         />
       </TabsContent>
