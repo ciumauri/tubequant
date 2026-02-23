@@ -1,5 +1,5 @@
 """Use case: benchmarks de CPM por nicho e país."""
-from sqlalchemy import text
+from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.services.advanced_earnings_estimator import AdvancedEarningsEstimator
@@ -12,5 +12,5 @@ class GetCpmBenchmarksUseCase:
 
     def execute(self) -> dict:
         benchmarks = self._estimator.get_cpm_benchmarks()
-        generated_at = self._db.execute(text("SELECT datetime('now')")).scalar()
+        generated_at = datetime.utcnow().isoformat()
         return {"benchmarks": benchmarks, "generated_at": generated_at}

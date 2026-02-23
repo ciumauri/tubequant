@@ -5,45 +5,114 @@
 import { CPMBenchmark, EarningsEstimate, EarningsComparison, DataSourceConfig, ProxyStatus, GrowthProjection, ChannelComparison, TimescaleDBStatus, InfrastructureHealth } from '@tubequant/shared-types'
 import { getApiBaseUrl } from './config'
 
-// Auth
+// Auth (mesmo key do restante do app: access_token)
 async function getAuthHeaders(): Promise<HeadersInit> {
-  const token = localStorage.getItem('auth_token')
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
   return {
     'Content-Type': 'application/json',
     ...(token && { Authorization: `Bearer ${token}` })
   }
 }
 
+// Resposta bruta da API de estimate (backend)
+export interface ApiEarningsEstimateResponse {
+  channel_id: string
+  period_days: number
+  estimated_monthly_views: number
+  cpm: { min: number; max: number; avg: number; country_code?: string }
+  earnings_monthly: { min_usd: number; max_usd: number; avg_usd: number }
+  earnings_annual: { min_usd: number; max_usd: number; avg_usd: number }
+  confidence: string
+}
+
+// Resposta bruta da API de benchmarks (backend)
+interface ApiBenchmarksByNiche {
+  countries: Array<{ country: string; cpm_avg: number }>
+  cpm_min: number
+  cpm_max: number
+  cpm_global_avg: number
+  country_count?: number
+}
+
+export interface ApiBenchmarksResponse {
+  benchmarks: Record<string, ApiBenchmarksByNiche>
+  generated_at?: string
+}
+
 // Engine de Estimativa Avançada
-export async function getEarningsEstimate(channelId: string, countryCode?: string): Promise<EarningsEstimate> {
+export async function getEarningsEstimate(
+  channelId: string,
+  countryCode?: string,
+  periodDays: number = 30
+): Promise<ApiEarningsEstimateResponse> {
   const headers = await getAuthHeaders()
-  const params = countryCode ? `?country_code=${countryCode}` : ''
-  const response = await fetch(`${getApiBaseUrl()}/api/earnings/${channelId}/estimate${params}`, {
-    headers
-  })
-  
+  const params = new URLSearchParams()
+  params.set('channel_id', channelId)
+  if (countryCode) params.set('country_code', countryCode)
+  params.set('period_days', String(periodDays))
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/earnings/estimate?${params}`,
+    { headers }
+  )
+
   if (!response.ok) {
-    throw new Error('Failed to fetch earnings estimate')
+    const text = await response.text()
+    throw new Error(text || 'Falha ao buscar estimativa de ganhos')
   }
-  
+
   return response.json()
 }
 
-export async function getCPMBenchmarks(niche?: string, countryCode?: string): Promise<CPMBenchmark[]> {
+export async function getCPMBenchmarksRaw(): Promise<ApiBenchmarksResponse> {
   const headers = await getAuthHeaders()
-  const params = new URLSearchParams()
-  if (niche) params.append('niche', niche)
-  if (countryCode) params.append('country_code', countryCode)
-  
-  const response = await fetch(`${getApiBaseUrl()}/api/earnings/benchmarks?${params}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/earnings/benchmarks`, {
     headers
   })
-  
+
   if (!response.ok) {
-    throw new Error('Failed to fetch CPM benchmarks')
+    throw new Error('Falha ao buscar benchmarks de CPM')
   }
-  
+
   return response.json()
+}
+
+/** Converte a resposta da API de benchmarks em lista plana para a UI. */
+export function flattenBenchmarksToCPMList(res: ApiBenchmarksResponse): CPMBenchmark[] {
+  const list: CPMBenchmark[] = []
+  for (const [niche, data] of Object.entries(res.benchmarks || {})) {
+    const { countries = [], cpm_min, cpm_max } = data
+    if (countries.length === 0) {
+      const avg = data.cpm_global_avg ?? (cpm_min + cpm_max) / 2
+      list.push({
+        niche,
+        country_code: 'US',
+        cpm_min,
+        cpm_avg: avg,
+        cpm_max,
+        confidence_level: 'medium'
+      })
+      continue
+    }
+    for (const c of countries) {
+      list.push({
+        niche,
+        country_code: c.country?.toUpperCase() ?? 'US',
+        cpm_min,
+        cpm_avg: c.cpm_avg,
+        cpm_max,
+        confidence_level: 'medium'
+      })
+    }
+  }
+  return list
+}
+
+export async function getCPMBenchmarks(niche?: string, countryCode?: string): Promise<CPMBenchmark[]> {
+  const res = await getCPMBenchmarksRaw()
+  let list = flattenBenchmarksToCPMList(res)
+  if (niche) list = list.filter((b) => b.niche.toLowerCase() === niche.toLowerCase())
+  if (countryCode) list = list.filter((b) => b.country_code === countryCode)
+  return list
 }
 
 export async function getTopChannels(limit: number = 10): Promise<Array<{ channel: any; earnings: EarningsEstimate }>> {

@@ -11,30 +11,34 @@ class TestEarningsAPI:
     
     def test_estimate_channel_earnings_success(self, client, auth_headers, mock_db_session):
         """Testa estimativa de ganhos com sucesso."""
-        with patch('app.api.earnings.EstimateChannelEarningsUseCase') as mock_uc_class:
+        # ID no formato UC... (24 chars) para passar em is_channel_id e evitar get_channel_details
+        channel_id = "UCtest123456789012345678"
+        with patch('app.api.earnings.EstimateChannelEarningsUseCase') as mock_uc_class, \
+             patch('app.api.earnings.ChannelRepository') as MockRepo:
             mock_uc = Mock()
             mock_uc.execute.return_value = {
-                "channel_id": "test_channel",
+                "channel_id": channel_id,
                 "estimated_monthly_views": 100000,
                 "cpm": {"min": 15.0, "max": 35.0, "avg": 25.0},
                 "earnings_monthly": {"min_usd": 1500.0, "max_usd": 3500.0, "avg_usd": 2500.0},
                 "confidence": "alta"
             }
             mock_uc_class.return_value = mock_uc
+            MockRepo.return_value.get_by_id.return_value = Mock()  # canal já existe no DB
 
             response = client.get(
-                "/api/earnings/test_channel/estimate?country_code=US",
+                f"/api/earnings/{channel_id}/estimate?country_code=US",
                 headers=auth_headers
             )
 
-            assert response.status_code == 200
-            data = response.json()
-            assert data["channel_id"] == "test_channel"
-            assert "earnings_monthly" in data
-            assert "cpm" in data
-            assert data["cpm"]["avg"] == 25.0
-            assert data["earnings_monthly"]["avg_usd"] == 2500.0
-            assert data["confidence"] == "alta"
+        assert response.status_code == 200
+        data = response.json()
+        assert data["channel_id"] == channel_id
+        assert "earnings_monthly" in data
+        assert "cpm" in data
+        assert data["cpm"]["avg"] == 25.0
+        assert data["earnings_monthly"]["avg_usd"] == 2500.0
+        assert data["confidence"] == "alta"
     
     def test_estimate_channel_earnings_unauthorized(self, client):
         """Testa estimativa sem autorização."""
@@ -43,20 +47,23 @@ class TestEarningsAPI:
         assert response.status_code == 401
     
     def test_estimate_channel_earnings_channel_not_found(self, client, auth_headers):
-        """Testa estimativa de canal não rastreado."""
+        """Testa estimativa quando o use case retorna canal não encontrado."""
         from app.shared.exceptions import ChannelNotFoundError
-        with patch('app.api.earnings.EstimateChannelEarningsUseCase') as mock_uc_class:
+        channel_id = "UCnonexistent1234567890123"
+        with patch('app.api.earnings.EstimateChannelEarningsUseCase') as mock_uc_class, \
+             patch('app.api.earnings.ChannelRepository') as MockRepo:
             mock_uc = Mock()
             mock_uc.execute.side_effect = ChannelNotFoundError("Canal não encontrado")
             mock_uc_class.return_value = mock_uc
+            MockRepo.return_value.get_by_id.return_value = Mock()  # canal no DB; use case falha
 
             response = client.get(
-                "/api/earnings/nonexistent/estimate",
+                f"/api/earnings/{channel_id}/estimate",
                 headers=auth_headers
             )
 
-            assert response.status_code == 404
-            assert "não encontrado" in response.json()["detail"].lower()
+        assert response.status_code == 404
+        assert "não encontrado" in response.json()["detail"].lower()
     
     def test_get_cpm_benchmarks_success(self, client, auth_headers, mock_db_session):
         """Testa busca de benchmarks com sucesso."""
@@ -201,25 +208,28 @@ class TestEarningsAPI:
     
     def test_estimate_channel_earnings_different_periods(self, client, auth_headers, mock_db_session):
         """Testa estimativa com diferentes períodos."""
-        with patch('app.api.earnings.EstimateChannelEarningsUseCase') as mock_uc_class:
+        channel_id = "UCtest123456789012345678"
+        with patch('app.api.earnings.EstimateChannelEarningsUseCase') as mock_uc_class, \
+             patch('app.api.earnings.ChannelRepository') as MockRepo:
             mock_uc = Mock()
             mock_uc.execute.return_value = {
-                "channel_id": "test_channel",
+                "channel_id": channel_id,
                 "period_days": 60,
                 "estimated_monthly_views": 200000,
                 "earnings_monthly": {"avg_usd": 5000.0}
             }
             mock_uc_class.return_value = mock_uc
+            MockRepo.return_value.get_by_id.return_value = Mock()
 
             response = client.get(
-                "/api/earnings/test_channel/estimate?period_days=60&country_code=US",
+                f"/api/earnings/{channel_id}/estimate?period_days=60&country_code=US",
                 headers=auth_headers
             )
 
-            assert response.status_code == 200
-            data = response.json()
-            assert data["period_days"] == 60
-            assert data["estimated_monthly_views"] == 200000
+        assert response.status_code == 200
+        data = response.json()
+        assert data["period_days"] == 60
+        assert data["estimated_monthly_views"] == 200000
     
     def test_estimate_channel_earnings_invalid_period(self, client, auth_headers, mock_db_session):
         """Testa estimativa com período inválido."""
