@@ -6,9 +6,10 @@ import uuid
 import pytest
 from datetime import datetime, timezone
 
-from app.models.niche import Niche
+from app.models.niche import Niche, UserLaunchProgress
 from app.models.user import User
 from app.starter.application.use_cases.generate_content_plan import GenerateContentPlanUseCase
+from app.starter.application.launch_roadmap_structure import PHASE_2_COMPLETE_TASK_IDS
 from app.schemas.starter import ContentPlanGenerationRequest
 
 
@@ -44,11 +45,25 @@ def integration_user(db_session):
     return user
 
 
+@pytest.fixture
+def phase_2_complete(db_session, integration_user):
+    """Marca todas as tarefas dos dias 1–7 como concluídas para o usuário (exigido para gerar plano)."""
+    for task_id in PHASE_2_COMPLETE_TASK_IDS:
+        progress = UserLaunchProgress(
+            user_id=integration_user.id,
+            task_id=task_id,
+            status="completed",
+        )
+        db_session.add(progress)
+    db_session.commit()
+    return integration_user
+
+
 class TestGenerateContentPlanIntegration:
     """Fluxo completo: use case + StarterService + repositórios contra DB real."""
 
     def test_generate_content_plan_creates_plan(
-        self, db_session, integration_niche, integration_user
+        self, db_session, integration_niche, integration_user, phase_2_complete
     ):
         """Gera plano de conteúdo com nicho existente; retorna plano com dias e métricas."""
         use_case = GenerateContentPlanUseCase(db_session)
@@ -76,7 +91,7 @@ class TestGenerateContentPlanIntegration:
         assert "daily_tasks" in plan_data or "days" in str(plan_data)
         assert integration_niche.name in str(plan_data) or "Technology" in str(plan_data)
 
-    def test_generate_content_plan_invalid_niche_raises(self, db_session, integration_user):
+    def test_generate_content_plan_invalid_niche_raises(self, db_session, integration_user, phase_2_complete):
         """Nicho inexistente deve levantar ValueError."""
         use_case = GenerateContentPlanUseCase(db_session)
         request = ContentPlanGenerationRequest(

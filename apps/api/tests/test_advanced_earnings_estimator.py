@@ -161,10 +161,11 @@ class TestAdvancedEarningsEstimator:
     
     def test_estimate_monthly_views_high_volume(self, estimator, sample_channel):
         """Testa estimativa de views mensais para canal de alto volume."""
-        monthly_views = estimator._estimate_monthly_views(sample_channel, 30)
+        with patch.object(estimator.snapshot_repo, "get_views_gained_30d", return_value=None), \
+             patch.object(estimator.video_repo, "count_published_since", return_value=0):
+            monthly_views = estimator._estimate_monthly_views(sample_channel, 30)
         
-        # Canal com 100 vídeos e 1M views = 10K views por vídeo em média
-        # Deve estimar uploads mensais e calcular views
+        # Canal com 100 vídeos e 1M views = 10K views por vídeo em média; fallback usa teto dinâmico
         assert monthly_views > 0
         assert isinstance(monthly_views, int)
     
@@ -178,8 +179,9 @@ class TestAdvancedEarningsEstimator:
             video_count=10,
             avg_views_baseline=500
         )
-        
-        monthly_views = estimator._estimate_monthly_views(small_channel, 30)
+        with patch.object(estimator.snapshot_repo, "get_views_gained_30d", return_value=None), \
+             patch.object(estimator.video_repo, "count_published_since", return_value=0):
+            monthly_views = estimator._estimate_monthly_views(small_channel, 30)
         
         assert monthly_views > 0
         assert isinstance(monthly_views, int)
