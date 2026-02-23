@@ -32,11 +32,13 @@ describe('IdeaGenerator', () => {
     expect(screen.getByText(/Configure um provedor LLM para gerar ideias/)).toBeInTheDocument()
   })
 
-  it('renders form when configs provided', () => {
+  it('renders form when configs provided', async () => {
     render(<IdeaGenerator configs={mockConfigs} />)
-    expect(screen.getByText('Gerar Ideias Virais')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('Gerar Ideias Virais')).toBeInTheDocument()
+    })
     expect(screen.getByText(/Escolha o nicho e o subnicho/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Gerar Ideias/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
   })
 
   it('shows validation error when generating without niche and subniche', async () => {
@@ -44,9 +46,9 @@ describe('IdeaGenerator', () => {
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
     render(<IdeaGenerator configs={mockConfigs} />)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Gerar Ideias/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
     await waitFor(() => {
       expect(screen.getByText(/Preencha niche, subniche e tipo de conteúdo/)).toBeInTheDocument()
     })
@@ -69,9 +71,12 @@ describe('IdeaGenerator', () => {
 
     render(<IdeaGenerator configs={mockConfigs} />)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Gerar Ideias/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
 
     await waitFor(() => {
       expect(mockGenerateVideoIdeas).toHaveBeenCalled()
@@ -93,9 +98,12 @@ describe('IdeaGenerator', () => {
 
     render(<IdeaGenerator configs={mockConfigs} onIdeasGenerated={onIdeasGenerated} />)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Gerar Ideias/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
 
     await waitFor(() => {
       expect(onIdeasGenerated).toHaveBeenCalledWith(payload)

@@ -1,0 +1,46 @@
+/**
+ * Tests for i18n translate utilities
+ */
+import { setLocale, getLocale, translateNicheName, t } from '@/lib/i18n/translate'
+
+describe('translate', () => {
+  it('getLocale returns default pt-BR', () => {
+    expect(getLocale()).toBe('pt-BR')
+  })
+
+  it('setLocale updates and getLocale returns new value', () => {
+    setLocale('en')
+    expect(getLocale()).toBe('en')
+    setLocale('es')
+    expect(getLocale()).toBe('es')
+    setLocale('pt-BR')
+    expect(getLocale()).toBe('pt-BR')
+  })
+
+  describe('translateNicheName', () => {
+    it('returns trimmed name when given non-empty string', () => {
+      expect(translateNicheName('  Tech  ')).toBe('Tech')
+      expect(translateNicheName('Gaming')).toBe('Gaming')
+    })
+
+    it('returns empty string when given empty string', () => {
+      expect(translateNicheName('')).toBe('')
+    })
+
+    it('returns empty string when given whitespace-only', () => {
+      expect(translateNicheName('   ')).toBe('')
+    })
+
+    it('returns empty string when given null/undefined (falsy)', () => {
+      expect(translateNicheName(null as any)).toBe('')
+      expect(translateNicheName(undefined as any)).toBe('')
+    })
+  })
+
+  describe('t', () => {
+    it('returns fallback for any key', () => {
+      expect(t('any.key', 'Fallback text')).toBe('Fallback text')
+      expect(t('niche.tech', 'Tech')).toBe('Tech')
+    })
+  })
+})

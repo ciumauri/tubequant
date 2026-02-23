@@ -6,6 +6,8 @@ import * as starterApi from '@/lib/api/starter'
 
 jest.mock('@/lib/api/starter')
 const mockGenerateVideoScript = starterApi.generateVideoScript as jest.MockedFunction<typeof starterApi.generateVideoScript>
+const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>
+const mockGetSubnichesByNicheId = starterApi.getSubnichesByNicheId as jest.MockedFunction<typeof starterApi.getSubnichesByNicheId>
 
 const mockConfigs = [
   {
@@ -20,6 +22,8 @@ const mockConfigs = [
 describe('ScriptGenerator', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockGetNiches.mockResolvedValue({ niches: [{ id: 1, name: 'Tech', score: 100 }], total: 1 })
+    mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [{ id: 1, name: 'Dev', niche_id: 1, score: 50 }], total: 1 })
   })
 
   it('renders empty state when no configs', () => {
@@ -32,13 +36,16 @@ describe('ScriptGenerator', () => {
     render(<ScriptGenerator configs={mockConfigs} />)
     expect(screen.getByText('Gerar Script de Vídeo')).toBeInTheDocument()
     expect(screen.getByText(/Crie um script detalhado para seu vídeo/)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Ex: Tecnologia')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Ex: Programação')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Gerar Script/i })).toBeInTheDocument()
   })
 
   it('shows validation error when generating without niche and subniche', async () => {
+    mockGetNiches.mockResolvedValue({ niches: [], total: 0 })
+    mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
     render(<ScriptGenerator configs={mockConfigs} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar Script/i })).toBeInTheDocument()
+    })
     fireEvent.click(screen.getByRole('button', { name: /Gerar Script/i }))
     await waitFor(() => {
       expect(screen.getByText(/Preencha niche e subniche/)).toBeInTheDocument()
@@ -62,8 +69,12 @@ describe('ScriptGenerator', () => {
     } as any)
 
     render(<ScriptGenerator configs={mockConfigs} />)
-    fireEvent.change(screen.getByPlaceholderText('Ex: Tecnologia'), { target: { value: 'Tech' } })
-    fireEvent.change(screen.getByPlaceholderText('Ex: Programação'), { target: { value: 'Dev' } })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar Script/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
     fireEvent.click(screen.getByRole('button', { name: /Gerar Script/i }))
 
     await waitFor(() => {
@@ -83,8 +94,12 @@ describe('ScriptGenerator', () => {
     const onScriptGenerated = jest.fn()
 
     render(<ScriptGenerator configs={mockConfigs} onScriptGenerated={onScriptGenerated} />)
-    fireEvent.change(screen.getByPlaceholderText('Ex: Tecnologia'), { target: { value: 'N' } })
-    fireEvent.change(screen.getByPlaceholderText('Ex: Programação'), { target: { value: 'S' } })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar Script/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
     fireEvent.click(screen.getByRole('button', { name: /Gerar Script/i }))
 
     await waitFor(() => {

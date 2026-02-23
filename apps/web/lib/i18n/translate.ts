@@ -22,7 +22,7 @@ export function getLocale(): Locale {
  * Banco armazena em inglês; quando i18n existir, retornar tradução por locale.
  */
 export function translateNicheName(englishName: string): string {
-  if (!englishName?.trim()) return englishName ?? ''
+  if (!englishName?.trim()) return ''
   // TODO: quando i18n estiver implementado, usar chave tipo `niche.${englishName}` e locale
   return englishName.trim()
 }

@@ -70,13 +70,26 @@ describe('EarningsEstimatorPage', () => {
     })
   })
 
-  it.skip('submits form successfully and shows results', async () => {
+  it('shows error when channel ID is not valid format', async () => {
+    render(<EarningsEstimatorPage />)
+
+    const channelIdInput = screen.getByLabelText('ID do Canal do YouTube')
+    fireEvent.change(channelIdInput, { target: { value: 'not-a-valid-id' } })
+    fireEvent.click(screen.getByRole('button', { name: /calcular/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/Informe o ID do canal \(UC\.\.\.\) ou a URL do canal do YouTube/)).toBeInTheDocument()
+    })
+  })
+
+  it('submits form successfully and shows results', async () => {
+    const validChannelId = 'UCxxxxxxxxxxxxxxxxxxxxxx' // UC + 22 chars for validation
     render(<EarningsEstimatorPage />)
 
     const channelIdInput = screen.getByLabelText('ID do Canal do YouTube')
     const submitButton = screen.getByRole('button', { name: /calcular/i })
 
-    fireEvent.change(channelIdInput, { target: { value: 'UCtest123' } })
+    fireEvent.change(channelIdInput, { target: { value: validChannelId } })
     fireEvent.click(submitButton)
 
     expect(await screen.findByText('Resultados da Estimativa', { timeout: 5000 })).toBeInTheDocument()
@@ -125,5 +138,43 @@ describe('EarningsEstimatorPage', () => {
     render(<EarningsEstimatorPage />)
 
     expect(screen.queryByText('Resultados da Estimativa')).not.toBeInTheDocument()
+  })
+
+  it('shows error and toast when estimate API fails', async () => {
+    const validChannelId = 'UCxxxxxxxxxxxxxxxxxxxxxx' // UC + 22 chars
+    mockFetch.mockImplementation((url: string | URL) => {
+      const u = typeof url === 'string' ? url : url.toString()
+      if (u.includes('benchmarks')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ benchmarks: {} }) })
+      }
+      if (u.includes('estimate')) {
+        return Promise.resolve({ ok: false, text: () => Promise.resolve('Server error') })
+      }
+      return Promise.reject(new Error('Unexpected URL: ' + u))
+    })
+    render(<EarningsEstimatorPage />)
+
+    await waitFor(() => expect(screen.getByText('Configurar Estimativa')).toBeInTheDocument())
+
+    const channelIdInput = screen.getByLabelText('ID do Canal do YouTube')
+    fireEvent.change(channelIdInput, { target: { value: validChannelId } })
+    fireEvent.click(screen.getByRole('button', { name: /calcular/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/Server error/)).toBeInTheDocument()
+    })
+    expect(toast.error).toHaveBeenCalledWith('Server error')
+  })
+
+  it('handles benchmarks load error and keeps empty benchmarks', async () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    mockFetch.mockImplementation(() => Promise.reject(new Error('Network error')))
+    render(<EarningsEstimatorPage />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Configurar Estimativa')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('financas')).not.toBeInTheDocument()
+    consoleSpy.mockRestore()
   })
 })

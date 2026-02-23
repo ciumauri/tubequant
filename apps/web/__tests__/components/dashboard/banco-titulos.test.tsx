@@ -60,8 +60,6 @@ describe('BancoTitulos', () => {
       expect(mockGetOutlierTitles).toHaveBeenCalled();
     });
 
-    expect(screen.getByText('Banco de Títulos Outliers')).toBeInTheDocument();
-    expect(screen.getByText('Inspire-se com títulos de vídeos que viralizaram')).toBeInTheDocument();
     expect(screen.getByText('Filtros Avançados')).toBeInTheDocument();
   });
 

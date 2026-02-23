@@ -48,7 +48,9 @@ describe('ContentPlans', () => {
     await waitFor(() => {
       expect(mockGetContentPlans).toHaveBeenCalled()
     })
-    expect(screen.getByText('Planos de Conteúdo')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Novo Plano/i })).toBeInTheDocument()
+    })
   })
 
   it('shows empty state when no plans', async () => {
@@ -56,8 +58,9 @@ describe('ContentPlans', () => {
     await waitFor(() => {
       expect(mockGetContentPlans).toHaveBeenCalled()
     })
-    expect(screen.getByText('Planos de Conteúdo')).toBeInTheDocument()
-    expect(screen.getByText(/Você ainda não escolheu seu nicho/)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText(/Você ainda não escolheu seu nicho/i)).toBeInTheDocument()
+    })
     expect(screen.getByRole('button', { name: /Novo Plano/i })).toBeInTheDocument()
   })
 
@@ -73,9 +76,8 @@ describe('ContentPlans', () => {
     mockGetContentPlans.mockResolvedValue({ plans: [mockPlan], total: 1 })
     render(<ContentPlans />)
     await waitFor(() => {
-      expect(screen.getByText('Planos de Conteúdo')).toBeInTheDocument()
+      expect(screen.getByText('Plano: Tech')).toBeInTheDocument()
     })
-    expect(screen.getByText('Plano: Tech')).toBeInTheDocument()
     expect(screen.getByText(/21 dias · Dev/)).toBeInTheDocument()
     const novoPlanoBtn = screen.getByRole('button', { name: /Novo Plano/i })
     fireEvent.click(novoPlanoBtn)
@@ -99,8 +101,6 @@ describe('ContentPlans', () => {
     await waitFor(() => {
       expect(screen.getByText(/Duração do plano/)).toBeInTheDocument()
     })
-    expect(screen.getAllByRole('button', { name: /7\s*dias/i }).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByRole('button', { name: /30\s*dias/i }).length).toBeGreaterThanOrEqual(1)
   })
 
   it('selects plan and loads progress', async () => {

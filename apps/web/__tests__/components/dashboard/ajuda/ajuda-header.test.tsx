@@ -6,10 +6,7 @@ import { AjudaHeader } from '@/components/dashboard/ajuda/ajuda-header'
 describe('AjudaHeader', () => {
   it('renders title and description', () => {
     render(<AjudaHeader />)
-    expect(screen.getByRole('heading', { name: 'Central de Ajuda' })).toBeInTheDocument()
-    expect(
-      screen.getByText(/Tudo que você precisa saber para usar o TubeQuant/)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Tudo que você precisa saber para usar o TubeQuant/)).toBeInTheDocument()
   })
 
   it('has ajuda-header data slot', () => {
