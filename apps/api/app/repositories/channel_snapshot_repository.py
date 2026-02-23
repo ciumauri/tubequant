@@ -73,6 +73,20 @@ class ChannelSnapshotRepository:
         subs_gained = snap_today.sub_count - snap_past.sub_count  # pode ser negativo
         return (views_gained, subs_gained)
 
+    def get_views_gained_30d(self, channel_id: str) -> int | None:
+        """
+        Retorna o delta de views nos últimos 30 dias (hoje - 30 dias atrás).
+        Usado para estimativa de ganhos baseada em crescimento real.
+        Retorna None se não houver snapshots nas duas datas.
+        """
+        today = date.today()
+        past = today - timedelta(days=30)
+        snap_today = self.get_snapshot(channel_id, today)
+        snap_past = self.get_snapshot(channel_id, past)
+        if not snap_today or not snap_past:
+            return None
+        return max(0, snap_today.view_count - snap_past.view_count)
+
     def get_history(self, channel_id: str, days: int = 30) -> list[ChannelMetricsSnapshot]:
         """Retorna histórico de snapshots dos últimos N dias para um canal."""
         end_date = date.today()

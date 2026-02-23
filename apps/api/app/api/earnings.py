@@ -63,16 +63,22 @@ def _extract_handle(value: str) -> Optional[str]:
 
 def _resolve_and_ensure_channel(
     channel_id: str, db: Session, youtube_api_key: Optional[str] = None
-) -> str:
-    """Normaliza channel_id (URL/handle -> UC...), resolve handle se necessário, garante canal no DB. Retorna o ID final (UC...)."""
+) -> tuple[str, Optional[list]]:
+    """
+    Normaliza channel_id, resolve handle se necessário, garante canal no DB.
+    Retorna (resolved_id, topic_ids ou None). topic_ids vem de get_channel_details quando
+    criamos o canal, para o estimador usar no CPM sem nova chamada à API.
+    """
     channel_id = _normalize_channel_id(channel_id)
     if not is_channel_id(channel_id):
         handle = _extract_handle(channel_id)
         if handle:
             channel_id = resolve_handle_to_channel_id(handle, api_key=youtube_api_key)
     channel_repo = ChannelRepository(db)
+    topic_ids = None
     if channel_repo.get_by_id(channel_id) is None:
         details = get_channel_details(channel_id, api_key=youtube_api_key)
+        topic_ids = details.get("topic_ids") or None
         channel_repo.get_or_create(
             channel_id,
             title=details.get("title"),
@@ -82,7 +88,7 @@ def _resolve_and_ensure_channel(
             view_count=details.get("view_count"),
             video_count=details.get("video_count"),
         )
-    return channel_id
+    return channel_id, topic_ids
 
 
 @router.get("/estimate")
@@ -97,9 +103,12 @@ def estimate_channel_earnings_by_query(
     Estima ganhos de um canal. Use este endpoint com URL ou @handle (channel_id na query).
     """
     youtube_api_key = get_user_youtube_api_key(db, current_user)
-    resolved_id = _resolve_and_ensure_channel(channel_id, db, youtube_api_key)
+    resolved_id, topic_ids = _resolve_and_ensure_channel(channel_id, db, youtube_api_key)
     use_case = EstimateChannelEarningsUseCase(db)
-    return use_case.execute(current_user.id, resolved_id, period_days, country_code)
+    return use_case.execute(
+        current_user.id, resolved_id, period_days, country_code,
+        youtube_api_key=youtube_api_key, topic_ids=topic_ids,
+    )
 
 
 @router.get("/{channel_id}/estimate")
@@ -114,9 +123,12 @@ def estimate_channel_earnings(
     Estima ganhos de um canal (channel_id no path; use /estimate?channel_id=... para URL ou @handle).
     """
     youtube_api_key = get_user_youtube_api_key(db, current_user)
-    resolved_id = _resolve_and_ensure_channel(channel_id, db, youtube_api_key)
+    resolved_id, topic_ids = _resolve_and_ensure_channel(channel_id, db, youtube_api_key)
     use_case = EstimateChannelEarningsUseCase(db)
-    return use_case.execute(current_user.id, resolved_id, period_days, country_code)
+    return use_case.execute(
+        current_user.id, resolved_id, period_days, country_code,
+        youtube_api_key=youtube_api_key, topic_ids=topic_ids,
+    )
 
 
 @router.get("/benchmarks")

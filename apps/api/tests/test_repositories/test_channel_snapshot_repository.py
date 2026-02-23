@@ -144,6 +144,37 @@ def test_get_growth_7d_missing_data(db_session, test_channel):
     assert growth is None
 
 
+def test_get_views_gained_30d_success(db_session, test_channel):
+    """Testa views ganhas nos últimos 30 dias (para estimativa de ganhos)."""
+    repo = ChannelSnapshotRepository(db_session)
+    today = date.today()
+    past = today - timedelta(days=30)
+    for snapshot_date, view_count in [(today, 100_000), (past, 60_000)]:
+        s = ChannelMetricsSnapshot(
+            channel_id=test_channel.id,
+            snapshot_date=snapshot_date,
+            view_count=view_count,
+            sub_count=1000,
+            video_count=10,
+        )
+        db_session.add(s)
+    db_session.commit()
+    gained = repo.get_views_gained_30d(test_channel.id)
+    assert gained == 40_000
+
+
+def test_get_views_gained_30d_missing_data(db_session, test_channel):
+    """Testa que retorna None quando não há snapshot há 30 dias."""
+    repo = ChannelSnapshotRepository(db_session)
+    repo.upsert_today(
+        test_channel.id,
+        view_count=50_000,
+        sub_count=1000,
+        video_count=10,
+    )
+    assert repo.get_views_gained_30d(test_channel.id) is None
+
+
 def test_get_growth_7d_negative_views(db_session, test_channel):
     """Testa que views_gained nunca é negativo (máximo 0)."""
     repo = ChannelSnapshotRepository(db_session)

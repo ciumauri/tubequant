@@ -1,5 +1,5 @@
 """Use case: estima ganhos de um canal (aceita qualquer canal no DB, rastreado ou não)."""
-from typing import Optional
+from typing import List, Optional
 from uuid import UUID
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,16 @@ class EstimateChannelEarningsUseCase:
         channel_id: str,
         period_days: int = 30,
         country_code: Optional[str] = None,
+        youtube_api_key: Optional[str] = None,
+        topic_ids: Optional[List[str]] = None,
     ) -> dict:
-        result = self._estimator.estimate_channel_earnings(channel_id, period_days, country_code)
+        result = self._estimator.estimate_channel_earnings(
+            channel_id,
+            period_days,
+            country_code,
+            youtube_api_key=youtube_api_key,
+            topic_ids=topic_ids,
+        )
         if isinstance(result, dict) and result.get("error"):
             raise ChannelNotFoundError(result["error"])
         return result

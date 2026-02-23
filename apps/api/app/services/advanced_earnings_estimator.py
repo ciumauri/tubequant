@@ -1,29 +1,53 @@
 """
 Engine avançado de estimativa de ganhos com CPM por nicho e país.
 Evolução do EarningsEstimator original com mais precisão e flexibilidade.
+
+Documentação do cálculo (para auditoria e análise de furos):
+  docs/EARNINGS_ESTIMATOR_CALCULO.md
 """
 from typing import Tuple, Optional, Dict, List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from sqlalchemy.orm import Session
 
-from app.models.cpm_config import CPMConfig, CountryInfo
+from app.models.cpm_config import CPMConfig
 from app.models.channel import Channel, UserChannel
-from app.models.video import Video
 from app.repositories.channel_repository import ChannelRepository
+from app.repositories.channel_snapshot_repository import ChannelSnapshotRepository
 from app.repositories.video_repository import VideoRepository
 
 logger = logging.getLogger(__name__)
 
+# Mapeamento: segmento da URL Wikipedia (topicIds do YouTube) -> chave de nicho em cpm_configs
+# Ex.: topicIds = ["https://en.wikipedia.org/wiki/Sports"] -> niche "esportes"
+YOUTUBE_TOPIC_TO_NICHE: Dict[str, str] = {
+    "sports": "esportes",
+    "video_game": "jogos",
+    "gaming": "jogos",
+    "entertainment": "entretenimento",
+    "finance": "financas",
+    "business": "negócios",
+    "technology": "tecnologia",
+    "music": "música",
+    "comedy": "comédia",
+    "education": "educação",
+    "beauty": "beleza",
+    "fashion": "moda",
+    "food": "culinária",
+    "travel": "viagem",
+    "health": "saúde",
+}
+
 
 class AdvancedEarningsEstimator:
     """Engine avançado para estimativa de ganhos com CPM granular."""
-    
+
     def __init__(self, db: Session):
         self.db = db
         self.channel_repo = ChannelRepository(db)
+        self.snapshot_repo = ChannelSnapshotRepository(db)
         self.video_repo = VideoRepository(db)
-        
+
         # Cache em memória para configs de CPM (atualiza a cada 1h)
         self._cpm_cache = {}
         self._cache_timestamp = None
@@ -59,70 +83,94 @@ class AdvancedEarningsEstimator:
         logger.info(f"Carregadas {len(configs)} configurações de CPM")
         return cache
 
+    def _infer_niche_from_topic_ids(self, topic_ids: List[str]) -> Optional[str]:
+        """Mapeia topicIds do YouTube (URLs Wikipedia) para chave de nicho em cpm_configs."""
+        if not topic_ids:
+            return None
+        for url in topic_ids:
+            if not isinstance(url, str) or "/" not in url:
+                continue
+            # Ex.: https://en.wikipedia.org/wiki/Sports -> "Sports"
+            segment = url.rstrip("/").split("/")[-1].replace("_", " ").lower()
+            for key, niche in YOUTUBE_TOPIC_TO_NICHE.items():
+                if key in segment or segment.replace(" ", "_") == key:
+                    return niche
+        return None
+
     def get_cpm_for_channel(
-        self, 
-        channel_id: str, 
-        country_code: Optional[str] = None
+        self,
+        channel_id: str,
+        country_code: Optional[str] = None,
+        youtube_api_key: Optional[str] = None,
+        topic_ids: Optional[List[str]] = None,
     ) -> Tuple[float, float, float]:
         """
         Retorna CPM (min, max, avg) para um canal específico.
-        Prioridade: 1) nicho+país, 2) nicho+global, 3) default+país, 4) default global
+        Nicho: UserChannel.category > inferido por topic_ids (YouTube) > default.
         """
         configs = self._load_cpm_configs()
-        
-        # Nicho do canal (UserChannel.category). CPM é por nicho, não por categoria YouTube. Ver docs/CATEGORIA_VS_NICHO.md.
         user_channel = self.db.query(UserChannel).filter(
             UserChannel.channel_id == channel_id
         ).first()
-        
-        niche = user_channel.category.lower() if user_channel and user_channel.category else "default"
-        country = country_code.lower() if country_code else "us"  # Default US
-        
-        # Tentativas em ordem de prioridade
+
+        if user_channel and user_channel.category:
+            niche = user_channel.category.lower()
+        else:
+            # Canal não rastreado: inferir nicho por topicIds da API
+            if topic_ids:
+                niche = self._infer_niche_from_topic_ids(topic_ids) or "default"
+            elif youtube_api_key and youtube_api_key.strip():
+                try:
+                    from app.services.youtube_resolve import get_channel_details
+                    details = get_channel_details(channel_id, api_key=youtube_api_key)
+                    topic_ids = details.get("topic_ids") or []
+                    niche = self._infer_niche_from_topic_ids(topic_ids) or "default"
+                except Exception as e:
+                    logger.debug("Falha ao obter topic_ids para CPM: %s", e)
+                    niche = "default"
+            else:
+                niche = "default"
+
+        country = (country_code or "us").lower()
+
         keys_to_try = [
-            f"{niche}_{country}",    # niche+país específico
-            f"{niche}_us",           # niche+global (US como base)
-            f"default_{country}",    # default+país
-            "default_us"             # default global
+            f"{niche}_{country}",
+            f"{niche}_us",
+            f"default_{country}",
+            "default_us",
         ]
-        
         for key in keys_to_try:
             if key in configs:
                 config = configs[key]
                 return config["cpm_min"], config["cpm_max"], config["cpm_avg"]
-        
-        # Fallback hardcoded (valores conservadores)
-        logger.warning(f"CPM não encontrado para {niche}_{country}, usando fallback")
+
+        logger.warning("CPM não encontrado para %s_%s, usando fallback", niche, country)
         return 0.5, 2.5, 1.5
 
     def estimate_channel_earnings(
         self,
         channel_id: str,
         period_days: int = 30,
-        country_code: Optional[str] = None
+        country_code: Optional[str] = None,
+        youtube_api_key: Optional[str] = None,
+        topic_ids: Optional[List[str]] = None,
     ) -> Dict:
         """
         Estima ganhos de um canal para um período.
-        
-        Args:
-            channel_id: ID do canal
-            period_days: Período em dias (default: 30)
-            country_code: Código do país (ISO 2)
-        
-        Returns:
-            Dict com estimativas detalhadas
+        youtube_api_key: usado para inferir nicho por topicIds quando canal não está rastreado.
+        topic_ids: opcional; se já tiver da API, evita nova chamada.
         """
         channel = self.channel_repo.get_by_id(channel_id)
         if not channel:
             return {"error": "Canal não encontrado"}
+
+        cpm_min, cpm_max, cpm_avg = self.get_cpm_for_channel(
+            channel_id, country_code, youtube_api_key=youtube_api_key, topic_ids=topic_ids
+        )
         
-        # Obter CPMs
-        cpm_min, cpm_max, cpm_avg = self.get_cpm_for_channel(channel_id, country_code)
-        
-        # Estimar views mensais baseado no histórico
         estimated_monthly_views = self._estimate_monthly_views(channel, period_days)
         
-        # Calcular ganhos
+        # Ganhos = (views_mensais / 1000) * CPM (USD)
         earnings_min = (estimated_monthly_views / 1000) * cpm_min
         earnings_max = (estimated_monthly_views / 1000) * cpm_max
         earnings_avg = (estimated_monthly_views / 1000) * cpm_avg
@@ -156,33 +204,49 @@ class AdvancedEarningsEstimator:
         }
 
     def _estimate_monthly_views(self, channel: Channel, period_days: int) -> int:
-        """Estima views mensais baseado em dados do canal."""
-        
-        # Método 1: Baseado em views totais e idade do canal
-        if channel.video_count and channel.video_count > 0:
+        """
+        Views mensais: prioriza (1) delta de snapshots 30d, (2) uploads reais dos últimos 30d
+        no DB × média por vídeo, (3) fórmula com teto dinâmico (até 400 uploads/mês para canais enormes).
+        Ver docs/EARNINGS_ESTIMATOR_CALCULO.md.
+        """
+        # 1) Prioridade: views ganhas nos últimos 30 dias (snapshots reais)
+        views_30d = self.snapshot_repo.get_views_gained_30d(channel.id)
+        if views_30d is not None and views_30d >= 0:
+            return views_30d
+
+        # 2) Uploads reais nos últimos 30 dias (quando temos vídeos no DB)
+        since = datetime.now(timezone.utc) - timedelta(days=30)
+        actual_uploads = self.video_repo.count_published_since(channel.id, since)
+        if (
+            actual_uploads > 0
+            and channel.video_count
+            and channel.video_count > 0
+            and channel.view_count
+        ):
             avg_views_per_video = channel.view_count / channel.video_count
-            
-            # Estimar frequência de upload baseada no tamanho
-            if channel.video_count > 1000:
-                uploads_per_month = 30  # Canal muito ativo
+            return int(avg_views_per_video * actual_uploads)
+
+        # 3) Fallback: média histórica × frequência com teto dinâmico (não fixo em 30)
+        if channel.video_count and channel.video_count > 0 and channel.view_count:
+            avg_views_per_video = channel.view_count / channel.video_count
+            # Teto dinâmico: canais com milhares de vídeos podem ter 100–400 uploads/mês
+            if channel.video_count > 10000:
+                uploads_per_month = min(400, max(30, channel.video_count // 50))
+            elif channel.video_count > 1000:
+                uploads_per_month = min(200, max(30, channel.video_count // 30))
             elif channel.video_count > 100:
-                uploads_per_month = 15  # Canal ativo
+                uploads_per_month = 15
             else:
-                uploads_per_month = 8   # Canal iniciante
-            
+                uploads_per_month = 8
             monthly_views = avg_views_per_video * uploads_per_month
         else:
-            # Fallback: estimar baseado em views totais
-            # Assumir canal com 1 ano de idade
-            monthly_views = channel.view_count / 12 if channel.view_count else 0
-        
-        # Ajuste baseado no baseline de views (se disponível)
+            monthly_views = (channel.view_count or 0) / 12
+
         if channel.avg_views_baseline:
-            # Se o baseline for muito diferente da média, usar como referência
             baseline_ratio = channel.avg_views_baseline / max(1, monthly_views / 30)
-            if 0.5 <= baseline_ratio <= 2.0:  # Razão razoável
+            if 0.5 <= baseline_ratio <= 2.0:
                 monthly_views = channel.avg_views_baseline * 30
-        
+
         return max(0, int(monthly_views))
 
     def _calculate_confidence(self, channel: Channel, estimated_views: int) -> str:

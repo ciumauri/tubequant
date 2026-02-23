@@ -143,6 +143,13 @@ class VideoRepository:
         val = self.db.scalar(stmt)
         return float(val) if val is not None else None
 
+    def count_published_since(self, channel_id: str, since: datetime) -> int:
+        """Conta quantos vídeos do canal foram publicados desde a data (ex.: últimos 30 dias)."""
+        stmt = (
+            select(func.count()).select_from(Video).where(Video.channel_id == channel_id).where(Video.published_at >= since)
+        )
+        return self.db.execute(stmt).scalar() or 0
+
     def get_recent_outliers(self, limit: int = 20, days: int = 30):
         """Retorna vídeos outlier recentes (para Starter: exemplos de sucesso)."""
         from datetime import timedelta, timezone
