@@ -1,7 +1,7 @@
 import React from 'react'
 import { render } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { getStatusIcon, getStatusColor } from '@/components/dashboard/hybrid-data-config/utils'
+import { getStatusIcon, getStatusColor } from '@/components/dashboard/configuracao/hybrid-data-config/utils'
 
 describe('Hybrid Data Config Utils', () => {
   describe('getStatusIcon', () => {

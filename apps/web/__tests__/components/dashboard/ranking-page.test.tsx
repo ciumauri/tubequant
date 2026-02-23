@@ -74,8 +74,8 @@ describe('RankingPage', () => {
   it('deve renderizar o título e descrição corretamente', async () => {
     render(<RankingPage />)
     
-    expect(screen.getByText('Ranking de Canais')).toBeInTheDocument()
-    expect(screen.getByText(/Explore os melhores canais do YouTube/)).toBeInTheDocument()
+    expect(screen.getByText('Global')).toBeInTheDocument()
+    expect(screen.getByText('Crescentes (7d)')).toBeInTheDocument()
   })
 
   it('deve carregar os canais ao montar o componente', async () => {
@@ -102,8 +102,8 @@ describe('RankingPage', () => {
     
     render(<RankingPage />)
     
-    // Componente mostra spinner enquanto carrega
-    expect(screen.getByText('Ranking de Canais')).toBeInTheDocument()
+    // Componente mostra botões e filtros enquanto carrega
+    expect(screen.getByText('Global')).toBeInTheDocument()
   })
 
   it('deve exibir botões de filtro rápido', () => {

@@ -49,7 +49,7 @@ describe('EarningsEstimatorResults', () => {
   it('shows period labels correctly', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
     expect(screen.getByText('Ganhos Mensais (Média)')).toBeInTheDocument()
-    expect(screen.getByText('Views Estimadas por Mês')).toBeInTheDocument()
+    expect(screen.getByText(/Views estimadas por Mês/)).toBeInTheDocument()
   })
 
   it('shows currency field', () => {

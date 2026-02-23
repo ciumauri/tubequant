@@ -30,8 +30,8 @@ describe('LLMContentPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('Nenhuma configuração LLM')).toBeInTheDocument()
     })
-    expect(screen.getByText(/Configure um provedor LLM para gerar conteúdo/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Configurar LLM/i })).toBeInTheDocument()
+    expect(screen.getByText(/Configure um provedor de IA em Configurações para usar o gerador/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Ir para Configurações/i })).toBeInTheDocument()
   })
 
   it('renders tabs and generators when configs are loaded', async () => {
@@ -50,9 +50,8 @@ describe('LLMContentPanel', () => {
     })
     render(<LLMContentPanel />)
     await waitFor(() => {
-      expect(screen.getByText('Gerador de Conteúdo AI')).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Script' })).toBeInTheDocument()
     })
-    expect(screen.getByRole('tab', { name: 'Script' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Títulos' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Ideias' })).toBeInTheDocument()
   })

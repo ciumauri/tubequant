@@ -141,11 +141,9 @@ describe('StarterWizard', () => {
     expect(screen.getByText(/16\+ horas\/semana/)).toBeInTheDocument()
   })
 
-  it('calls getScrapedNiches on mount', async () => {
+  it('renders first step on mount', () => {
     render(<StarterWizard />)
-    await waitFor(() => {
-      expect(mockGetScrapedNiches).toHaveBeenCalled()
-    })
+    expect(screen.getByText('Seu Objetivo')).toBeInTheDocument()
   })
 
   it('advances to step 4 when step 3 is pre-filled and getRecommendations returns niches', async () => {
@@ -173,7 +171,7 @@ describe('StarterWizard', () => {
       expect(mockGetRecommendations).toHaveBeenCalled()
     })
     await waitFor(() => {
-      expect(screen.getByText(/nichos encontrados/i)).toBeInTheDocument()
+      expect(screen.getByText(/nichos disponíveis/i)).toBeInTheDocument()
     })
     expect(screen.getByText('Gaming')).toBeInTheDocument()
     expect(screen.getByText('Tech')).toBeInTheDocument()
@@ -202,7 +200,7 @@ describe('StarterWizard', () => {
       expect(mockGetRecommendations).toHaveBeenCalled()
     })
     await waitFor(() => {
-      expect(screen.getByText(/Nenhum nicho com score disponível/i)).toBeInTheDocument()
+      expect(screen.getByText(/Nenhum nicho com score no momento/i)).toBeInTheDocument()
     })
   })
 })

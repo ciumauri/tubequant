@@ -6,7 +6,11 @@ import * as starterApi from '@/lib/api/starter'
 
 jest.mock('@/lib/api/starter')
 const mockRouterPush = jest.fn()
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }) }))
+const mockSearchParamsGet = jest.fn(() => null)
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }),
+  useSearchParams: () => ({ get: mockSearchParamsGet }),
+}))
 jest.mock('@/lib/utils/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 const mockGetContentPlans = starterApi.getContentPlans as jest.MockedFunction<typeof starterApi.getContentPlans>

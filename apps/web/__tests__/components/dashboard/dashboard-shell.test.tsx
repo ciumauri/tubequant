@@ -96,7 +96,7 @@ describe('DashboardShell', () => {
     expect(screen.getByTestId('dashboard-header')).toBeInTheDocument();
     expect(screen.getByTestId('summary-cards')).toBeInTheDocument();
     expect(screen.getByTestId('outlier-table')).toBeInTheDocument();
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    expect(screen.getByText('Atualizar dados')).toBeInTheDocument();
   });
 
   it('renders explorar nichos page', () => {
