@@ -531,7 +531,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         return (
           <div className="space-y-6">
             <p className="text-sm text-foreground-subtle">
-              Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 21 dias será gerado e você será levado ao <strong className="text-foreground">Meu Lançamento</strong>.
+              Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 21 dias (10 dias com 3 vídeos por dia) será gerado e você será levado ao <strong className="text-foreground">Meu Lançamento</strong>.
             </p>
             {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0 || rpmBenchmark != null) && (
               <div className="rounded-xl border border-border bg-surface-raised p-4">

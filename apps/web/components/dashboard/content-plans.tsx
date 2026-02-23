@@ -338,7 +338,7 @@ export function ContentPlans() {
             <h3 className="font-semibold text-foreground">Novo plano rápido</h3>
           </div>
           <p className="mt-1 text-sm text-foreground-subtle">
-            Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (título e roteiro por dia).
+            Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (10 dias de conteúdo com 3 vídeos por dia — título e roteiro).
           </p>
           <div className="mt-4 space-y-6">
             <div>
@@ -437,7 +437,7 @@ export function ContentPlans() {
             </div>
             <h3 className="mt-4 font-semibold text-foreground">Você ainda não escolheu seu nicho</h3>
             <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
-              Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (título + roteiro por dia) direto nesta página.
+              Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (10 dias com 3 vídeos por dia — título + roteiro) direto nesta página.
             </p>
             <Button
               onClick={() => router.push('/dashboard/starter-wizard')}

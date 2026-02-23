@@ -1,7 +1,8 @@
 """
 Estrutura fixa do roadmap "First 21 Days" (Meu Lançamento).
 Conforme planejamento: 5 fases — Escolha do Nicho (3d), Channel Setup (4d),
-30 ideias de vídeo (1d), Geração de vídeos (10d), Upload (3d). Ideias e vídeos separados, como o upload.
+30 ideias de vídeo (1d), Geração de vídeos: 10 dias com 3 vídeos por dia (30 vídeos), Upload (3d).
+Ideias e vídeos separados, como o upload.
 Cada tarefa tem day_number para ordenação/bloqueio e action_type para a UI.
 Status vem do banco (user_launch_progress).
 """
@@ -92,13 +93,13 @@ ROADMAP_TASKS_FLAT.extend([
     },
 ])
 
-# --- FASE 4: GERAÇÃO DE VÍDEOS (10 dias) — separado das ideias ---
+# --- FASE 4: GERAÇÃO DE VÍDEOS (10 dias — 3 vídeos por dia = 30 vídeos) ---
 for d in range(9, 19):
     ROADMAP_TASKS_FLAT.append({
         "task_id": f"day_{d}_video",
         "day_number": d,
-        "title": f"Geração de vídeos (Dia {d})",
-        "description": "Roteiro do dia. Grave e produza o vídeo.",
+        "title": f"Geração de vídeos — Dia {d - 8} de 10 (3 vídeos)",
+        "description": "Roteiro do dia (3 vídeos). Grave e produza os 3 vídeos.",
         "action_type": "video_execution",
     })
 
@@ -122,7 +123,7 @@ ROADMAP_TASKS_FLAT.extend([
         "task_id": "day_21_schedule",
         "day_number": 21,
         "title": "Agendar vídeos",
-        "description": "Agende a publicação dos vídeos.",
+        "description": "Agende a publicação. Recomendação: 3 vídeos por dia (ritmo sustentável).",
         "action_type": "checklist",
     },
 ])
@@ -135,17 +136,17 @@ VALID_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
 
 
 def get_phases_grouped() -> list[dict]:
-    """Agrupa tarefas por fase: ideias e geração de vídeos separados (como upload)."""
+    """Agrupa tarefas por fase: ideias e geração de vídeos separados (como upload). 10 dias = 3 vídeos/dia."""
     phase_1 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 3]
     phase_2 = [t for t in ROADMAP_TASKS_FLAT if 4 <= t["day_number"] <= 7]
     phase_3 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] == 8]   # 30 ideias (não atrelado aos vídeos)
-    phase_4 = [t for t in ROADMAP_TASKS_FLAT if 9 <= t["day_number"] <= 18]  # Geração de vídeos
+    phase_4 = [t for t in ROADMAP_TASKS_FLAT if 9 <= t["day_number"] <= 18]  # 10 dias, 3 vídeos/dia
     phase_5 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 19]
     return [
         _phase("choose_niche", "Escolha do Nicho", "1-3", phase_1),
         _phase("channel_setup", "Configuração do Canal", "4-7", phase_2),
         _phase("video_ideas", "30 ideias de vídeo", "8", phase_3),
-        _phase("generating_videos", "Geração de vídeos", "9-18", phase_4),
+        _phase("generating_videos", "Seus primeiros 30 vídeos (3 por dia em 10 dias)", "9-18", phase_4),
         _phase("upload_videos", "Upload de vídeos", "19-21", phase_5),
     ]
 
