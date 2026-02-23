@@ -47,14 +47,14 @@ describe('config API', () => {
       expect(result).toBe('https://api.example.com')
     })
 
-    it('prioritizes NEXT_PUBLIC_SERVER_URL over NEXT_PUBLIC_API_URL', () => {
+    it('uses NEXT_PUBLIC_API_URL over NEXT_PUBLIC_SERVER_URL when both set', () => {
       const env = {
         NODE_ENV: 'test' as const,
         NEXT_PUBLIC_SERVER_URL: 'https://server.example.com',
         NEXT_PUBLIC_API_URL: 'https://api.example.com',
       }
       const result = getApiBaseUrlFromEnv(env, undefined)
-      expect(result).toBe('https://server.example.com')
+      expect(result).toBe('https://api.example.com')
     })
 
     it('returns empty string (same origin) when window is non-localhost (production) and no env set', () => {
@@ -96,10 +96,10 @@ describe('config API', () => {
       expect(result).toBe('http://localhost:8001')
     })
 
-    it('returns localhost:8001 when NODE_ENV is undefined and no window', () => {
+    it('returns empty string when NODE_ENV is test and no window', () => {
       const env = { NODE_ENV: 'test' as const }
       const result = getApiBaseUrlFromEnv(env, undefined)
-      expect(result).toBe('http://localhost:8001')
+      expect(result).toBe('')
     })
 
     it('handles empty string environment variables', () => {
@@ -109,7 +109,7 @@ describe('config API', () => {
         NEXT_PUBLIC_API_URL: '' 
       }
       const result = getApiBaseUrlFromEnv(env, undefined)
-      expect(result).toBe('http://localhost:8001')
+      expect(result).toBe('')
     })
   })
 

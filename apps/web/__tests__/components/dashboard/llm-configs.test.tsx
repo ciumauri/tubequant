@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
 
@@ -39,7 +39,7 @@ describe('LLMConfigs', () => {
       expect(mockFetch).toHaveBeenCalled()
     })
     await waitFor(() => {
-      expect(screen.getByText(/Failed to fetch data/i)).toBeInTheDocument()
+      expect(screen.getByText(/Erro ao carregar configurações/i)).toBeInTheDocument()
     })
   })
 
@@ -56,24 +56,24 @@ describe('LLMConfigs', () => {
       expect(mockFetch).toHaveBeenCalledTimes(3)
     })
     await waitFor(() => {
-      expect(screen.getByText('LLM Configurations')).toBeInTheDocument()
+      expect(screen.getByText('Provedores LLM')).toBeInTheDocument()
     })
   })
 
-  it('opens add form when Add Configuration is clicked', async () => {
+  it('opens add form when Adicionar configuração is clicked', async () => {
     mockFetch
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs: [] }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
     await waitFor(() => {
-      expect(screen.getByText('LLM Configurations')).toBeInTheDocument()
+      expect(screen.getByText('Provedores LLM')).toBeInTheDocument()
     })
-    const addButtons = screen.getAllByRole('button', { name: /Add Configuration/i })
+    const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
-    expect(screen.getByText('Add New LLM Configuration')).toBeInTheDocument()
-    expect(screen.getByLabelText(/Provider/i)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText(/Enter your API key/i)).toBeInTheDocument()
+    expect(screen.getByText('Nova configuração LLM')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Provedor/i)).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/Sua chave API/i)).toBeInTheDocument()
   })
 
   it('renders config list when configs exist', async () => {
@@ -88,7 +88,9 @@ describe('LLMConfigs', () => {
     await waitFor(() => {
       expect(screen.getByText('OpenAI')).toBeInTheDocument()
     })
-    expect(screen.getByText(/Model: gpt-4/)).toBeInTheDocument()
+    expect(screen.getByText(/Modelo:/)).toBeInTheDocument()
+    const modelCell = screen.getByText((_, el) => el?.tagName === 'P' && (el?.textContent || '').trim() === 'Modelo: gpt-4')
+    expect(modelCell).toBeInTheDocument()
   })
 
   it('saves new config and refetches', async () => {
@@ -98,12 +100,12 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
     await waitFor(() => {
-      expect(screen.getByText('LLM Configurations')).toBeInTheDocument()
+      expect(screen.getByText('Provedores LLM')).toBeInTheDocument()
     })
-    const addButtons = screen.getAllByRole('button', { name: /Add Configuration/i })
+    const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
     await waitFor(() => {
-      expect(screen.getByText('Add New LLM Configuration')).toBeInTheDocument()
+      expect(screen.getByText('Nova configuração LLM')).toBeInTheDocument()
     })
     const providerSelect = document.querySelector('#provider')
     if (providerSelect) fireEvent.change(providerSelect, { target: { value: 'openai' } })
@@ -112,16 +114,16 @@ describe('LLMConfigs', () => {
     })
     const modelSelect = document.querySelector('#model')
     if (modelSelect) fireEvent.change(modelSelect, { target: { value: 'gpt-4' } })
-    const keyInput = screen.getByPlaceholderText(/Enter your API key/i)
+    const keyInput = screen.getByPlaceholderText(/Sua chave API/i)
     fireEvent.change(keyInput, { target: { value: 'sk-test-key' } })
     mockFetch
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ id: 'new-id' }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs: [{ id: 'new-id', provider: 'openai', display_name: 'OpenAI', model: 'gpt-4', available_models: ['gpt-4'], created_at: '2024-01-01T00:00:00Z' }] }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
-    fireEvent.click(screen.getByRole('button', { name: /Save Configuration/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Salvar configuração/i }))
     await waitFor(() => {
-      expect(screen.getByText(/saved successfully/i)).toBeInTheDocument()
+      expect(screen.getByText(/salva com sucesso/i)).toBeInTheDocument()
     })
   })
 
@@ -132,25 +134,25 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
     await waitFor(() => {
-      expect(screen.getByText('LLM Configurations')).toBeInTheDocument()
+      expect(screen.getByText('Provedores LLM')).toBeInTheDocument()
     })
-    const addButtons = screen.getAllByRole('button', { name: /Add Configuration/i })
+    const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Enter your API key/i)).toBeInTheDocument()
+      expect(screen.getByPlaceholderText(/Sua chave API/i)).toBeInTheDocument()
     })
     const providerSelect = document.querySelector('#provider')
     if (providerSelect) fireEvent.change(providerSelect, { target: { value: 'openai' } })
     const modelSelect = document.querySelector('#model')
     if (modelSelect) fireEvent.change(modelSelect, { target: { value: 'gpt-4' } })
-    fireEvent.change(screen.getByPlaceholderText(/Enter your API key/i), { target: { value: 'sk-key' } })
+    fireEvent.change(screen.getByPlaceholderText(/Sua chave API/i), { target: { value: 'sk-key' } })
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: () => Promise.resolve({ success: true, response_time_ms: 120 }),
     })
-    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Testar conexão/i }))
     await waitFor(() => {
-      expect(screen.getByText(/Connection test successful/i)).toBeInTheDocument()
+      expect(screen.getByText(/Conexão OK!/i)).toBeInTheDocument()
     })
   })
 
@@ -161,16 +163,16 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
     await waitFor(() => {
-      expect(screen.getByText('LLM Configurations')).toBeInTheDocument()
+      expect(screen.getByText('Provedores LLM')).toBeInTheDocument()
     })
-    const addButtons = screen.getAllByRole('button', { name: /Add Configuration/i })
+    const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
     await waitFor(() => {
-      expect(screen.getByText('Add New LLM Configuration')).toBeInTheDocument()
+      expect(screen.getByText('Nova configuração LLM')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: /Cancel/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar/i }))
     await waitFor(() => {
-      expect(screen.queryByText('Add New LLM Configuration')).not.toBeInTheDocument()
+      expect(screen.queryByText('Nova configuração LLM')).not.toBeInTheDocument()
     })
   })
 
@@ -196,9 +198,10 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs: [] }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
-    fireEvent.click(screen.getByRole('button', { name: /^Excluir$/i }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Excluir$/i }))
     await waitFor(() => {
-      expect(screen.getByText(/Configuration deleted successfully/i)).toBeInTheDocument()
+      expect(screen.getByText(/excluída com sucesso/i)).toBeInTheDocument()
     })
   })
 
@@ -213,14 +216,12 @@ describe('LLMConfigs', () => {
     render(<LLMConfigs />)
     await waitFor(() => expect(screen.getByText('OpenAI')).toBeInTheDocument())
     mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ api_key: 'sk-masked' }) })
-    const cards = document.querySelectorAll('[data-slot="card"]')
-    const configCard = Array.from(cards).find(c => c.textContent?.includes('OpenAI') && c.textContent?.includes('Model: gpt-4'))
-    const editBtn = configCard?.querySelectorAll('button')[0]
-    if (editBtn) fireEvent.click(editBtn)
+    const editBtn = screen.getByTitle('Editar')
+    fireEvent.click(editBtn)
     await waitFor(() => {
-      expect(screen.getByText('Editar Configuração')).toBeInTheDocument()
+      expect(screen.getByText('Editar configuração')).toBeInTheDocument()
     })
-    expect(screen.getByRole('button', { name: /Update Configuration/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Atualizar configuração/i })).toBeInTheDocument()
   })
 
   it('test connection shows error when success is false', async () => {
@@ -229,22 +230,22 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs: [] }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
-    await waitFor(() => expect(screen.getByText('LLM Configurations')).toBeInTheDocument())
-    const addButtons = screen.getAllByRole('button', { name: /Add Configuration/i })
+    await waitFor(() => expect(screen.getByText('Provedores LLM')).toBeInTheDocument())
+    const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
-    await waitFor(() => expect(screen.getByPlaceholderText(/Enter your API key/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByPlaceholderText(/Sua chave API/i)).toBeInTheDocument())
     const providerSelect = document.querySelector('#provider')
     if (providerSelect) fireEvent.change(providerSelect, { target: { value: 'openai' } })
     const modelSelect = document.querySelector('#model')
     if (modelSelect) fireEvent.change(modelSelect, { target: { value: 'gpt-4' } })
-    fireEvent.change(screen.getByPlaceholderText(/Enter your API key/i), { target: { value: 'sk-key' } })
+    fireEvent.change(screen.getByPlaceholderText(/Sua chave API/i), { target: { value: 'sk-key' } })
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: () => Promise.resolve({ success: false, error: 'Invalid API key' }),
     })
-    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Testar conexão/i }))
     await waitFor(() => {
-      expect(screen.getByText(/Connection test failed/i)).toBeInTheDocument()
+      expect(screen.getByText(/Falha no teste/i)).toBeInTheDocument()
     })
   })
 
@@ -254,22 +255,22 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs: [] }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
-    await waitFor(() => expect(screen.getByText('LLM Configurations')).toBeInTheDocument())
-    const addButtons = screen.getAllByRole('button', { name: /Add Configuration/i })
+    await waitFor(() => expect(screen.getByText('Provedores LLM')).toBeInTheDocument())
+    const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
-    await waitFor(() => expect(screen.getByPlaceholderText(/Enter your API key/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByPlaceholderText(/Sua chave API/i)).toBeInTheDocument())
     const providerSelect = document.querySelector('#provider')
     if (providerSelect) fireEvent.change(providerSelect, { target: { value: 'openai' } })
     const modelSelect = document.querySelector('#model')
     if (modelSelect) fireEvent.change(modelSelect, { target: { value: 'gpt-4' } })
-    fireEvent.change(screen.getByPlaceholderText(/Enter your API key/i), { target: { value: 'sk-key' } })
+    fireEvent.change(screen.getByPlaceholderText(/Sua chave API/i), { target: { value: 'sk-key' } })
     mockFetch.mockResolvedValueOnce({
       ok: false,
       json: () => Promise.resolve({ detail: 'Invalid API key format' }),
     })
-    fireEvent.click(screen.getByRole('button', { name: /Save Configuration/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Salvar configuração/i }))
     await waitFor(() => {
-      expect(screen.getByText(/Invalid API key format|Failed to save/i)).toBeInTheDocument()
+      expect(screen.getByText(/Invalid API key format|Falha ao salvar/i)).toBeInTheDocument()
     })
   })
 })
