@@ -12,11 +12,15 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush, 
 jest.mock('@/lib/utils/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 const mockGetRecommendations = starterApi.getRecommendations as jest.MockedFunction<typeof starterApi.getRecommendations>
+const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>
 const mockGetScrapedNiches = starterApi.getScrapedNiches as jest.MockedFunction<typeof starterApi.getScrapedNiches>
 const mockGetScrapedSubniches = starterApi.getScrapedSubniches as jest.MockedFunction<typeof starterApi.getScrapedSubniches>
 const mockGetSubnichesByNicheId = starterApi.getSubnichesByNicheId as jest.MockedFunction<typeof starterApi.getSubnichesByNicheId>
 const mockGetVideoFormatsBySubnicheId = starterApi.getVideoFormatsBySubnicheId as jest.MockedFunction<typeof starterApi.getVideoFormatsBySubnicheId>
 const mockGenerateContentPlan = starterApi.generateContentPlan as jest.MockedFunction<typeof starterApi.generateContentPlan>
+const mockSaveLaunchStateNiche = starterApi.saveLaunchStateNiche as jest.MockedFunction<typeof starterApi.saveLaunchStateNiche>
+const mockGetNicheIntelligence = starterApi.getNicheIntelligence as jest.MockedFunction<typeof starterApi.getNicheIntelligence>
+const mockGetSubnicheIntelligence = starterApi.getSubnicheIntelligence as jest.MockedFunction<typeof starterApi.getSubnicheIntelligence>
 
 describe('StarterWizard', () => {
   beforeEach(() => {
@@ -29,6 +33,7 @@ describe('StarterWizard', () => {
       filters_applied: {},
     })
     mockGetScrapedNiches.mockResolvedValue([])
+    mockGetNiches.mockResolvedValue({ niches: [], total: 0 })
     mockGetScrapedSubniches.mockResolvedValue({ subniches: [], total: 0 })
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
     mockGetVideoFormatsBySubnicheId.mockResolvedValue({ formats: [], total: 0 })
@@ -38,6 +43,9 @@ describe('StarterWizard', () => {
       difficulty_level: 'easy',
       success_probability: 0.8,
     })
+    mockSaveLaunchStateNiche.mockResolvedValue(undefined)
+    mockGetNicheIntelligence.mockResolvedValue({ rpm_benchmark: null, example_channels: [] })
+    mockGetSubnicheIntelligence.mockResolvedValue({ rpm_benchmark: null, example_channels: [] })
   })
 
   it('renders first step', () => {
@@ -201,6 +209,54 @@ describe('StarterWizard', () => {
     })
     await waitFor(() => {
       expect(screen.getByText(/Nenhum nicho com score no momento/i)).toBeInTheDocument()
+    })
+  })
+
+  it('shows toast.error when getRecommendations fails', async () => {
+    const { toast } = require('@/lib/utils/toast')
+    mockGetRecommendations.mockRejectedValueOnce(new Error('API error'))
+    const testInitialState = {
+      step: 3,
+      goal: 'income' as const,
+      timeAvailable: 'low',
+      country: 'BR',
+      language: 'pt-BR',
+      scrapedNiches: [],
+    }
+    render(<StarterWizard testInitialState={testInitialState} />)
+    await waitFor(() => expect(screen.getByText('Localização')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Ver Recomendações/i }))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Erro ao gerar recomendações', expect.any(Object))
+    })
+  })
+
+  it('calls saveLaunchStateNiche and router.push when finishing from step 6', async () => {
+    mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
+    mockGetVideoFormatsBySubnicheId.mockResolvedValue({ formats: [{ id: 1, name: 'Shorts' }], total: 1 })
+    const testInitialState = {
+      step: 6,
+      goal: 'income' as const,
+      timeAvailable: 'low',
+      country: 'BR',
+      language: 'pt-BR',
+      selectedNiche: 1,
+      selectedSubniche: null,
+      recommendations: {
+        niches: [{ id: 1, name: 'Gaming', category: 'Gaming', created_at: '', score: 70, growth_score: 65 }],
+        subniches: [],
+        total_results: 1,
+        filters_applied: {},
+      },
+    }
+    render(<StarterWizard testInitialState={testInitialState} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: /Ir para Meu Lançamento/i })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Ir para Meu Lançamento/i }))
+    await waitFor(() => {
+      expect(mockSaveLaunchStateNiche).toHaveBeenCalledWith(1, undefined)
+    })
+    await waitFor(() => {
+      expect(mockRouterPush).toHaveBeenCalledWith('/dashboard/my-launch')
     })
   })
 })

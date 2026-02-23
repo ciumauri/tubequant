@@ -129,6 +129,8 @@ export type StarterWizardTestState = {
   timeAvailable?: string
   goal?: 'income' | 'growth' | 'engagement'
   recommendations?: RecommendationResponse | null
+  selectedNiche?: number | null
+  selectedSubniche?: number | null
 }
 
 export function StarterWizard(props?: { testInitialState?: StarterWizardTestState }) {
@@ -137,8 +139,8 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [currentStep, setCurrentStep] = useState(testState?.step ?? 1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(testState?.recommendations ?? null)
-  const [selectedNiche, setSelectedNiche] = useState<number | null>(null)
-  const [selectedSubniche, setSelectedSubniche] = useState<number | null>(null)
+  const [selectedNiche, setSelectedNiche] = useState<number | null>(testState?.selectedNiche ?? null)
+  const [selectedSubniche, setSelectedSubniche] = useState<number | null>(testState?.selectedSubniche ?? null)
   const [formats, setFormats] = useState<VideoFormat[]>([])
   const [subnichesForSelectedNiche, setSubnichesForSelectedNiche] = useState<SubnicheWithScore[]>([])
   const [allNichesFallback, setAllNichesFallback] = useState<NicheWithScore[]>([])

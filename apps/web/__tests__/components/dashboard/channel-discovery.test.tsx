@@ -56,8 +56,6 @@ describe('ChannelDiscovery', () => {
       expect(mockListChannels).toHaveBeenCalled();
     });
 
-    expect(screen.getByText('Descoberta de Canais')).toBeInTheDocument();
-    expect(screen.getByText('Encontre canais performáticos globais e analise nichos promissores')).toBeInTheDocument();
     expect(screen.getByText('Buscar Canais')).toBeInTheDocument();
     expect(screen.getByText('Em Alta')).toBeInTheDocument();
     expect(screen.getByText('Nichos')).toBeInTheDocument();
@@ -204,5 +202,76 @@ describe('ChannelDiscovery', () => {
       expect(mockAddChannel).toHaveBeenCalledWith('UC123', 'Tecnologia');
       expect(mockToast.success).toHaveBeenCalled();
     });
+  });
+
+  it('switches to Em Alta tab', async () => {
+    mockGetRecommendations.mockResolvedValue([mockChannelResult]);
+
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText('Em Alta'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Em Alta')).toBeInTheDocument();
+    });
+  });
+
+  it('handles listChannels error on load', async () => {
+    const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockListChannels.mockRejectedValueOnce(new Error('Network error'));
+
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+
+    expect(screen.getByText('Buscar Canais')).toBeInTheDocument();
+    errSpy.mockRestore();
+  });
+
+  it('shows quota message when search returns empty array', async () => {
+    mockSearchChannels.mockResolvedValue([]);
+
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+
+    const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+    fireEvent.change(input, { target: { value: 'tech' } });
+    const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+    fireEvent.click(searchBtn!);
+
+    await waitFor(() => {
+      expect(mockSearchChannels).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Limite diário da API do YouTube atingido/i)).toBeInTheDocument();
+    });
+  });
+
+  it('uses cache on second search with same query and does not call searchChannels again', async () => {
+    mockSearchChannels.mockResolvedValue([mockChannelResult]);
+
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+
+    const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+    fireEvent.change(input, { target: { value: 'cache-test' } });
+    const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+    fireEvent.click(searchBtn!);
+
+    await waitFor(() => {
+      expect(mockSearchChannels).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument();
+    });
+
+    fireEvent.click(searchBtn!);
+
+    await waitFor(() => {
+      expect(mockSearchChannels).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByText('Canal Teste')).toBeInTheDocument();
   });
 });

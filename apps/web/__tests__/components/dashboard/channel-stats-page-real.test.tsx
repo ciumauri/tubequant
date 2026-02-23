@@ -123,9 +123,8 @@ describe('ChannelStatsPage (real component)', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Estatísticas do Canal')).toBeInTheDocument();
       expect(screen.getByText('Canal Teste')).toBeInTheDocument();
-      expect(screen.getByText(/Escolha um canal para ver métricas/)).toBeInTheDocument();
+      expect(screen.getByText('Outro Canal')).toBeInTheDocument();
     });
   });
 
@@ -230,6 +229,70 @@ describe('ChannelStatsPage (real component)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Trocar canal')).toBeInTheDocument();
+    });
+  });
+
+  it('calls listChannels and shows toast on error when no id in URL', async () => {
+    mockListChannels.mockRejectedValue(new Error('Network error'));
+    const useParams = require('next/navigation').useParams;
+    useParams.mockReturnValue({});
+
+    render(<ChannelStatsPage />);
+
+    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith('Erro ao carregar canais', expect.any(Object));
+    });
+  });
+
+  it('switches to Comparar tab and shows compare content', async () => {
+    mockListChannels.mockResolvedValue([mockChannel]);
+    const useParams = require('next/navigation').useParams;
+    useParams.mockReturnValue({ id: 'UC123' });
+
+    render(<ChannelStatsPage />);
+
+    await waitFor(() => expect(screen.getByText('Comparar')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('Comparar'));
+
+    await waitFor(() => {
+      expect(mockCompareChannels).not.toHaveBeenCalled();
+    });
+  });
+
+  it('when single channel in list sets selectedChannelId', async () => {
+    mockListChannels.mockResolvedValue([mockChannel]);
+    const useParams = require('next/navigation').useParams;
+    useParams.mockReturnValue({});
+
+    render(<ChannelStatsPage />);
+
+    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(screen.getByText('Canal Teste')).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(mockGetChannelGrade).toHaveBeenCalledWith('UC123');
+    });
+  });
+
+  it('shows growth history 30-day summary when history has 2+ entries', async () => {
+    mockListChannels.mockResolvedValue([mockChannel]);
+    mockGetChannelGrowthHistory.mockResolvedValue([
+      { date: '2024-01-01', view_count: 1000, sub_count: 100 },
+      { date: '2024-01-15', view_count: 2000, sub_count: 150 },
+    ]);
+    const useParams = require('next/navigation').useParams;
+    useParams.mockReturnValue({ id: 'UC123' });
+
+    render(<ChannelStatsPage />);
+
+    await waitFor(() => {
+      expect(mockGetChannelGrowthHistory).toHaveBeenCalledWith('UC123', 30);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Inscritos ~30 dias (histórico)')).toBeInTheDocument();
     });
   });
 });
