@@ -154,7 +154,7 @@ export default function MyLaunchPage() {
       })
       const fresh = await getLaunchRoadmap()
       setData(fresh)
-      toast.success('Plano gerado!', { description: 'Seus vídeos aparecem nos Dias 9-18.' })
+      toast.success('30 ideias geradas!', { description: 'Roteiros nos Dias 9-18.' })
       if (fresh.content_plan_id) {
         const res = await getContentPlanById(fresh.content_plan_id)
         const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
@@ -213,7 +213,7 @@ export default function MyLaunchPage() {
             Meu Lançamento
           </h1>
           <p className="text-foreground-subtle mt-1">
-            Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-7) → Geração dos 30 vídeos (8-18) → Upload (19-21). O plano é gerado no Dia 8 e preenche os Dias 9-18.
+            Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-7) → 30 ideias de vídeo (8) → Geração de vídeos (9-18) → Upload (19-21). Ideias e vídeos em fases separadas.
           </p>
           {data?.can_generate_content_plan && (
             <Badge className="mt-2 bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
@@ -294,7 +294,7 @@ export default function MyLaunchPage() {
                               <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
                                 <div className="flex items-center gap-2 text-brand">
                                   <Video className="size-4" />
-                                  <span className="text-sm font-medium">Conteúdo do plano (Dia {task.day_number})</span>
+                                  <span className="text-sm font-medium">Roteiro · Dia {task.day_number}</span>
                                 </div>
                                 {planDay.title && (
                                   <div>
@@ -339,11 +339,11 @@ export default function MyLaunchPage() {
                             )}
                             {isVideoExecution && !planDay && data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">
-                                {planDaysLoadFailed ? 'Conteúdo do plano não disponível. Gere o plano novamente no Dia 8.' : 'Carregando conteúdo do plano…'}
+                                {planDaysLoadFailed ? 'Roteiros não disponíveis. Gere novamente no Dia 8.' : 'Carregando roteiros…'}
                               </p>
                             )}
                             {isVideoExecution && !data?.content_plan_id && (
-                              <p className="mt-2 text-sm text-foreground-subtle">Gere seu plano no Dia 8 para ver o roteiro aqui.</p>
+                              <p className="mt-2 text-sm text-foreground-subtle">Gere 30 ideias no Dia 8 para ver o roteiro aqui.</p>
                             )}
                             {isDay6Channels && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
@@ -417,7 +417,7 @@ export default function MyLaunchPage() {
                                 {data?.content_plan_id ? (
                                   <>
                                     <p className="text-sm text-foreground-subtle">
-                                      Plano já gerado. Veja os roteiros nos Dias 9-18 abaixo.
+                                      Roteiros nos Dias 9-18 abaixo.
                                     </p>
                                     {planGenerationPayload && (
                                       <Button
@@ -456,7 +456,7 @@ export default function MyLaunchPage() {
                                       )}
                                     </Button>
                                     <p className="mt-1 text-xs text-foreground-subtle">
-                                      Plano de 21 dias com base no seu nicho. O conteúdo aparecerá nos Dias 9-18.
+                                      Os roteiros aparecem nos 10 dias de Geração de vídeos (9-18).
                                     </p>
                                   </>
                                 ) : (

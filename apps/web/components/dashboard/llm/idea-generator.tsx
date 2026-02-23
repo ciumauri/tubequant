@@ -19,8 +19,12 @@ import {
 import { cn } from '@/lib/utils'
 import {
   generateVideoIdeas,
+  getNiches,
+  getSubnichesByNicheId,
   type IdeaGenerationRequest,
-  type IdeaGenerationResponse
+  type IdeaGenerationResponse,
+  type NicheWithScore,
+  type SubnicheWithScore
 } from '@/lib/api/starter'
 
 interface LLMConfig {
@@ -51,11 +55,67 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
   })
   const [ideasResult, setIdeasResult] = useState<IdeaGenerationResponse | null>(null)
 
+  const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
+  const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
+  const [selectedNicheId, setSelectedNicheId] = useState<string>('')
+  const [selectedSubnicheId, setSelectedSubnicheId] = useState<string>('')
+  const [loadingNiches, setLoadingNiches] = useState(true)
+
   useEffect(() => {
     if (configs.length > 0) {
       setSelectedConfig(configs[0].id)
     }
   }, [configs])
+
+  useEffect(() => {
+    getNiches({ limit: 100 })
+      .then((res) => {
+        setNichesList(res.niches)
+        if (res.niches.length > 0 && !selectedNicheId && niche) {
+          const match = res.niches.find((n) => n.name === niche)
+          if (match) setSelectedNicheId(String(match.id))
+        } else if (res.niches.length > 0 && !selectedNicheId) {
+          setSelectedNicheId(String(res.niches[0].id))
+          setIdeaRequest((prev) => ({ ...prev, niche: res.niches[0].name }))
+        }
+      })
+      .catch(() => setNichesList([]))
+      .finally(() => setLoadingNiches(false))
+  }, [])
+
+  useEffect(() => {
+    if (!selectedNicheId) {
+      setSubnichesList([])
+      setSelectedSubnicheId('')
+      setIdeaRequest((prev) => ({ ...prev, subniche: '' }))
+      return
+    }
+    getSubnichesByNicheId(Number(selectedNicheId), { limit: 100 })
+      .then((res) => {
+        setSubnichesList(res.subniches)
+        if (res.subniches.length > 0 && subniche) {
+          const match = res.subniches.find((s) => s.name === subniche)
+          if (match) {
+            setSelectedSubnicheId(String(match.id))
+            setIdeaRequest((prev) => ({ ...prev, subniche: match.name }))
+          } else {
+            setSelectedSubnicheId(String(res.subniches[0].id))
+            setIdeaRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+          }
+        } else if (res.subniches.length > 0) {
+          setSelectedSubnicheId(String(res.subniches[0].id))
+          setIdeaRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+        } else {
+          setSelectedSubnicheId('')
+          setIdeaRequest((prev) => ({ ...prev, subniche: '' }))
+        }
+      })
+      .catch(() => {
+        setSubnichesList([])
+        setSelectedSubnicheId('')
+        setIdeaRequest((prev) => ({ ...prev, subniche: '' }))
+      })
+  }, [selectedNicheId])
 
   const getSelectedConfig = () => configs.find(c => c.id === selectedConfig)
 
@@ -120,23 +180,49 @@ export function IdeaGenerator({ configs, niche, subniche, onIdeasGenerated }: Id
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="idea-niche" className="text-xs font-medium">Niche</Label>
-            <Input
-              id="idea-niche"
-              value={ideaRequest.niche || ''}
-              onChange={(e) => setIdeaRequest(prev => ({ ...prev, niche: e.target.value }))}
-              placeholder="Ex: Tecnologia"
-              className="h-8 text-xs"
-            />
+            <Select
+              value={selectedNicheId}
+              onValueChange={(id) => {
+                setSelectedNicheId(id)
+                const n = nichesList.find((x) => String(x.id) === id)
+                setIdeaRequest((prev) => ({ ...prev, niche: n?.name ?? '' }))
+              }}
+              disabled={loadingNiches}
+            >
+              <SelectTrigger id="idea-niche" className="h-8 text-xs">
+                <SelectValue placeholder={loadingNiches ? 'Carregando...' : 'Selecione o nicho'} />
+              </SelectTrigger>
+              <SelectContent>
+                {nichesList.map((n) => (
+                  <SelectItem key={n.id} value={String(n.id)} className="text-xs">
+                    {n.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <Label htmlFor="idea-subniche" className="text-xs font-medium">Subniche</Label>
-            <Input
-              id="idea-subniche"
-              value={ideaRequest.subniche || ''}
-              onChange={(e) => setIdeaRequest(prev => ({ ...prev, subniche: e.target.value }))}
-              placeholder="Ex: Programação"
-              className="h-8 text-xs"
-            />
+            <Select
+              value={selectedSubnicheId}
+              onValueChange={(id) => {
+                setSelectedSubnicheId(id)
+                const s = subnichesList.find((x) => String(x.id) === id)
+                setIdeaRequest((prev) => ({ ...prev, subniche: s?.name ?? '' }))
+              }}
+              disabled={!selectedNicheId || subnichesList.length === 0}
+            >
+              <SelectTrigger id="idea-subniche" className="h-8 text-xs">
+                <SelectValue placeholder={!selectedNicheId ? 'Selecione o nicho antes' : 'Selecione o subnicho'} />
+              </SelectTrigger>
+              <SelectContent>
+                {subnichesList.map((s) => (
+                  <SelectItem key={s.id} value={String(s.id)} className="text-xs">
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 

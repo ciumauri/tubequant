@@ -1,6 +1,7 @@
 """Serviço principal do Starter AI - recomendações e scoring."""
 import json
 import logging
+import re
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Tuple, Any
 from uuid import UUID
@@ -11,9 +12,10 @@ from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository, NicheScoreRepository,
     SubnicheScoreRepository, VideoFormatRepository,
     ContentPlanRepository, UserProgressRepository, UserLaunchProgressRepository, UserLaunchStateRepository,
+    UserVideoIdeaRepository,
     ChannelRepository, VideoRepository, UserChannelRepository, CPMRepository,
 )
-from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
+from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress, UserVideoIdea
 from app.models.user import User
 from app.schemas.starter import (
     NicheWithScore, SubnicheWithScore, VideoFormat,
@@ -68,6 +70,7 @@ class StarterService:
         self.progress_repo = UserProgressRepository(db)
         self.launch_progress_repo = UserLaunchProgressRepository(db)
         self.launch_state_repo = UserLaunchStateRepository(db)
+        self.video_idea_repo = UserVideoIdeaRepository(db)
 
         # Cache (infra Starter): Redis se enable_redis_cache e redis_url, senão o cliente passado ou memória
         _redis = redis_client
@@ -769,6 +772,95 @@ class StarterService:
         except Exception as e:
             logger.error(f"Error generating content ideas: {e}")
             raise
+
+    def generate_one_video_idea(
+        self,
+        user_id: str,
+        niche: str,
+        subniche: str,
+        niche_id: Optional[int] = None,
+        subniche_id: Optional[int] = None,
+        content_type: str = "vídeo",
+        language: str = "pt-br",
+        provider: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Gera uma ideia de vídeo por IA e persiste no banco (uma a uma, como o concorrente).
+        Retorna a ideia salva + metadata da geração.
+        """
+        lang_instruction = (
+            "Gere todo o conteúdo em português do Brasil."
+            if language.startswith("pt") else
+            "Generate all content in English."
+        )
+        prompt = f"""
+{lang_instruction}
+
+Gere exatamente UMA ideia viral para {content_type} sobre "{subniche}" no nicho de "{niche}".
+
+Para essa única ideia, inclua:
+1. Título: (um título atraente e clicável)
+2. Descrição: (em 1-2 frases, por que esse vídeo engajaria a audiência e se encaixa no nicho)
+
+Formato:
+Título: <texto do título>
+Descrição: <texto da descrição>
+"""
+        result = self.llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt.strip(),
+            request_type="video_idea_one",
+            provider=provider,
+            model=model,
+            max_tokens=400,
+            temperature=0.9,
+        )
+        content = result.get("content", "")
+        title, description = self._parse_one_idea(content)
+        if not title:
+            title = f"Ideia sobre {subniche}"
+
+        idea = UserVideoIdea(
+            user_id=UUID(user_id) if isinstance(user_id, str) else user_id,
+            title=title[:500],
+            description=description[:2000] if description else None,
+            niche_id=niche_id,
+            subniche_id=subniche_id,
+        )
+        saved = self.video_idea_repo.create(idea)
+        return {
+            "idea": {
+                "id": str(saved.id),
+                "title": saved.title,
+                "description": saved.description,
+                "niche_id": saved.niche_id,
+                "subniche_id": saved.subniche_id,
+                "selected_for_day": saved.selected_for_day,
+                "created_at": saved.created_at.isoformat() if saved.created_at else None,
+            },
+            "metadata": {
+                "provider": result.get("provider"),
+                "model": result.get("model"),
+                "tokens_used": result.get("tokens_used"),
+                "cost_usd": result.get("cost_usd"),
+            },
+        }
+
+    def _parse_one_idea(self, content: str) -> Tuple[str, Optional[str]]:
+        """Extrai título e descrição do texto gerado pela IA."""
+        title, description = "", None
+        lines = [ln.strip() for ln in content.strip().split("\n") if ln.strip()]
+        for line in lines:
+            if line.lower().startswith("título:") or line.lower().startswith("title:"):
+                title = line.split(":", 1)[1].strip()
+            elif line.lower().startswith("descrição:") or line.lower().startswith("description:"):
+                description = line.split(":", 1)[1].strip()
+            elif re.match(r"^\d+\.\s*", line) and not title:
+                title = re.sub(r"^\d+\.\s*", "", line)
+        if not title and lines:
+            title = lines[0][:500]
+        return title[:500], (description[:2000] if description else None)
 
     def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
         """Retorna configurações LLM do usuário."""

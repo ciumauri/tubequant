@@ -21,6 +21,7 @@ from app.schemas.starter import (
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
+    VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
 )
 from app.starter.application.use_cases import (
     GetNicheRankingUseCase,
@@ -52,6 +53,9 @@ from app.starter.application.use_cases import (
     GetLlmUsageStatsUseCase,
     GetLaunchRoadmapUseCase,
     UpdateLaunchRoadmapTaskUseCase,
+    GenerateVideoIdeasUseCase,
+    ListVideoIdeasUseCase,
+    SetVideoIdeaSelectionUseCase,
 )
 from app.core.database import get_db
 from app.repositories.niche_repository import UserLaunchStateRepository
@@ -206,6 +210,49 @@ def update_launch_state_niche(
     state_repo = UserLaunchStateRepository(db)
     state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
     return {"ok": True}
+
+
+# --- Ideias de vídeo (geradas uma a uma por IA, como concorrente) ---
+@router.post("/video-ideas", response_model=VideoIdeaGenerateResponse)
+def generate_video_ideas(
+    body: VideoIdeaGenerateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 1, 2, 3... ideias de vídeo por IA e persiste no banco (uma a uma).
+    Depois o usuário seleciona as melhores para os 10 dias de geração de vídeos.
+    """
+    use_case = GenerateVideoIdeasUseCase(db)
+    return use_case.execute(body, current_user.id)
+
+
+@router.get("/video-ideas", response_model=List[VideoIdeaResponse])
+def list_video_ideas(
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    selected_only: bool = Query(False, description="Só ideias já atribuídas a um dia (9-18)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista ideias de vídeo do usuário (mais recentes primeiro)."""
+    use_case = ListVideoIdeasUseCase(db)
+    return use_case.execute(current_user.id, limit=limit, offset=offset, selected_only=selected_only)
+
+
+@router.patch("/video-ideas/{idea_id}", response_model=VideoIdeaResponse)
+def set_video_idea_selection(
+    idea_id: str,
+    body: VideoIdeaSelectionUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Atribui a ideia a um dia do roadmap (9-18) ou remove (selected_for_day=null)."""
+    use_case = SetVideoIdeaSelectionUseCase(db)
+    idea = use_case.execute(current_user.id, idea_id, body.selected_for_day)
+    if not idea:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ideia não encontrada")
+    return idea
 
 
 @router.get("/niches/{niche_id}", response_model=NicheWithScore)

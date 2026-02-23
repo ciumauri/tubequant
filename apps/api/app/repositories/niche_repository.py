@@ -5,7 +5,7 @@ from sqlalchemy import select, desc, and_, func
 from sqlalchemy.orm import Session
 
 from app.models.niche import (
-    Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress, UserLaunchProgress, UserLaunchState,
+    Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress, UserLaunchProgress, UserLaunchState, UserVideoIdea,
 )
 from app.models.user import User
 
@@ -396,3 +396,83 @@ class UserLaunchStateRepository:
         self.db.commit()
         self.db.refresh(new_row)
         return new_row
+
+
+class UserVideoIdeaRepository:
+    """Ideias de vídeo geradas uma a uma (IA). Usuário gera 1, 2, 3... e depois seleciona para os dias 9-18."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create(self, idea: UserVideoIdea) -> UserVideoIdea:
+        self.db.add(idea)
+        self.db.commit()
+        self.db.refresh(idea)
+        return idea
+
+    def get_by_id(self, idea_id: str, user_id: str) -> Optional[UserVideoIdea]:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        iid = UUID(idea_id) if isinstance(idea_id, str) else idea_id
+        stmt = select(UserVideoIdea).where(
+            and_(UserVideoIdea.id == iid, UserVideoIdea.user_id == uid)
+        )
+        return self.db.scalar(stmt)
+
+    def list_by_user(
+        self,
+        user_id: str,
+        limit: int = 100,
+        offset: int = 0,
+        selected_only: bool = False,
+    ) -> List[UserVideoIdea]:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = (
+            select(UserVideoIdea)
+            .where(UserVideoIdea.user_id == uid)
+            .order_by(desc(UserVideoIdea.created_at))
+            .limit(limit)
+            .offset(offset)
+        )
+        if selected_only:
+            stmt = stmt.where(UserVideoIdea.selected_for_day.isnot(None))
+        return list(self.db.scalars(stmt).all())
+
+    def count_by_user(self, user_id: str) -> int:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(func.count()).select_from(UserVideoIdea).where(UserVideoIdea.user_id == uid)
+        return self.db.scalar(stmt) or 0
+
+    def set_selected_for_day(self, idea_id: str, user_id: str, day: Optional[int]) -> Optional[UserVideoIdea]:
+        """Atribui a ideia a um dia (9-18) ou remove (day=None)."""
+        idea = self.get_by_id(idea_id, user_id)
+        if not idea:
+            return None
+        if day is not None and (day < 9 or day > 18):
+            return None
+        idea.selected_for_day = day
+        self.db.commit()
+        self.db.refresh(idea)
+        return idea
+
+    def clear_selection_for_day(self, user_id: str, day: int) -> None:
+        """Remove qualquer ideia atribuída a este dia (para reassign)."""
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(UserVideoIdea).where(
+            and_(UserVideoIdea.user_id == uid, UserVideoIdea.selected_for_day == day)
+        )
+        for row in self.db.scalars(stmt).all():
+            row.selected_for_day = None
+        self.db.commit()
+
+    def get_selection_map(self, user_id: str) -> dict[int, str]:
+        """Retorna dict day_number -> idea_id para os dias 9-18."""
+        ideas = self.list_by_user(user_id, limit=500)
+        return {
+            int(r.selected_for_day): str(r.id)
+            for r in ideas
+            if r.selected_for_day is not None
+        }

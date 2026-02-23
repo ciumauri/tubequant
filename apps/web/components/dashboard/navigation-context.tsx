@@ -32,7 +32,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
   videos: { title: 'Vídeos em alta', subtitle: 'Por país e nicho — raspados do YouTube' },
   'starter-wizard': { title: 'Starter AI', subtitle: 'Encontre o nicho perfeito para você' },
-  'my-launch': { title: 'Meu Lançamento', subtitle: 'Roadmap de 21 dias para lançar seu canal' },
+  'my-launch': { title: 'Meu Lançamento', subtitle: 'Plano de ação de 21 dias para lançar seu canal' },
   niches: { title: 'Explorador de Nichos', subtitle: 'Descubra oportunidades com scores em tempo real' },
   'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
   'gerador-conteudo': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },

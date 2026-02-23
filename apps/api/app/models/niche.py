@@ -171,3 +171,18 @@ class UserLaunchState(Base):
     subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)
     current_day = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=1, server_default="1")
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class UserVideoIdea(Base):
+    """Ideia de vídeo gerada por IA (uma a uma). Usuário pode gerar 1, 2, 3... e depois selecionar as melhores para os 10 dias de geração de vídeos."""
+
+    __tablename__ = "user_video_ideas"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(500), nullable=False)
+    description = Column(Text, nullable=True)  # Por que essa ideia funciona (estilo TubeMagic)
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)
+    selected_for_day = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=True)  # 9-18 se atribuído a um dia do roadmap
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

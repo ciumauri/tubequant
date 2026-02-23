@@ -1,7 +1,7 @@
 """
 Estrutura fixa do roadmap "First 21 Days" (Meu Lançamento).
-Conforme planejamento: 4 fases — Escolha do Nicho (3d), Channel Setup (4d),
-Geração dos primeiros 30 vídeos (11d), Upload (3d).
+Conforme planejamento: 5 fases — Escolha do Nicho (3d), Channel Setup (4d),
+30 ideias de vídeo (1d), Geração de vídeos (10d), Upload (3d). Ideias e vídeos separados, como o upload.
 Cada tarefa tem day_number para ordenação/bloqueio e action_type para a UI.
 Status vem do banco (user_launch_progress).
 """
@@ -80,28 +80,29 @@ ROADMAP_TASKS_FLAT.extend([
     },
 ])
 
-# --- FASE 3: GERAÇÃO DOS PRIMEIROS 30 VÍDEOS (11 dias) ---
+# --- FASE 3: 30 IDEIAS DE VÍDEO (1 dia) — separado da geração de vídeos ---
 ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_8_video_ideas",
         "day_number": 8,
         "title": "30 ideias de vídeo",
-        "description": "Com os canais selecionados no Rastreador, gere seu plano de conteúdo de 21 dias. O plano aparecerá nos próximos 10 dias (Gerar vídeos).",
+        "description": "Gere 30 ideias de vídeo para seu banco de conteúdo.",
         "action_type": "generate_plan",
-        "action_label": "Gerar meu plano de vídeos",
+        "action_label": "Gerar 30 ideias",
     },
 ])
-# Dias 9-18: Gerar vídeos (10 dias)
+
+# --- FASE 4: GERAÇÃO DE VÍDEOS (10 dias) — separado das ideias ---
 for d in range(9, 19):
     ROADMAP_TASKS_FLAT.append({
         "task_id": f"day_{d}_video",
         "day_number": d,
-        "title": f"Gerar vídeos (Dia {d - 8}/10)",
-        "description": "Grave e produza o vídeo do dia. Conteúdo vem do plano gerado no Dia 8.",
+        "title": f"Geração de vídeos (Dia {d})",
+        "description": "Roteiro do dia. Grave e produza o vídeo.",
         "action_type": "video_execution",
     })
 
-# --- FASE 4: UPLOAD DE VÍDEOS (3 dias) ---
+# --- FASE 5: UPLOAD DE VÍDEOS (3 dias) ---
 ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_19_upload_private",
@@ -134,16 +135,18 @@ VALID_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
 
 
 def get_phases_grouped() -> list[dict]:
-    """Agrupa tarefas por fase conforme planejamento First 21 Days."""
+    """Agrupa tarefas por fase: ideias e geração de vídeos separados (como upload)."""
     phase_1 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 3]
     phase_2 = [t for t in ROADMAP_TASKS_FLAT if 4 <= t["day_number"] <= 7]
-    phase_3 = [t for t in ROADMAP_TASKS_FLAT if 8 <= t["day_number"] <= 18]
-    phase_4 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 19]
+    phase_3 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] == 8]   # 30 ideias (não atrelado aos vídeos)
+    phase_4 = [t for t in ROADMAP_TASKS_FLAT if 9 <= t["day_number"] <= 18]  # Geração de vídeos
+    phase_5 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 19]
     return [
         _phase("choose_niche", "Escolha do Nicho", "1-3", phase_1),
         _phase("channel_setup", "Configuração do Canal", "4-7", phase_2),
-        _phase("generating_videos", "Geração dos primeiros 30 vídeos", "8-18", phase_3),
-        _phase("upload_videos", "Upload de vídeos", "19-21", phase_4),
+        _phase("video_ideas", "30 ideias de vídeo", "8", phase_3),
+        _phase("generating_videos", "Geração de vídeos", "9-18", phase_4),
+        _phase("upload_videos", "Upload de vídeos", "19-21", phase_5),
     ]
 
 

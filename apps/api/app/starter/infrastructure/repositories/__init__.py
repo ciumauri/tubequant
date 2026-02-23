@@ -14,6 +14,7 @@ from app.repositories.niche_repository import (
     UserProgressRepository,
     UserLaunchProgressRepository,
     UserLaunchStateRepository,
+    UserVideoIdeaRepository,
 )
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
@@ -31,6 +32,7 @@ __all__ = [
     "UserProgressRepository",
     "UserLaunchProgressRepository",
     "UserLaunchStateRepository",
+    "UserVideoIdeaRepository",
     "ChannelRepository",
     "VideoRepository",
     "UserChannelRepository",

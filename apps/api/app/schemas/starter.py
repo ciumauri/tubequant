@@ -348,3 +348,35 @@ class TopOutlierVideo(BaseModel):
 class TopOutliersResponse(BaseModel):
     outliers: List[TopOutlierVideo]
     total: int
+
+
+# --- Ideias de vídeo (geradas uma a uma por IA) ---
+class VideoIdeaResponse(BaseModel):
+    id: str
+    title: str
+    description: Optional[str] = None
+    niche_id: Optional[int] = None
+    subniche_id: Optional[int] = None
+    selected_for_day: Optional[int] = None  # 9-18 se atribuído a um dia
+    created_at: Optional[str] = None
+
+
+class VideoIdeaGenerateRequest(BaseModel):
+    """Gera 1, 2, 3... ideias (uma a uma por IA)."""
+    niche: str = Field(..., min_length=1, description="Nome do nicho")
+    subniche: str = Field(..., min_length=1, description="Nome do subnicho")
+    niche_id: Optional[int] = None
+    subniche_id: Optional[int] = None
+    count: int = Field(1, ge=1, le=10, description="Quantas ideias gerar (1 a 10)")
+    language: str = Field("pt-br", description="Idioma do conteúdo")
+
+
+class VideoIdeaGenerateResponse(BaseModel):
+    """Resposta ao gerar ideias: lista das ideias salvas + metadata da última geração."""
+    ideas: List[VideoIdeaResponse]
+    metadata: Optional[Dict[str, Any]] = None
+
+
+class VideoIdeaSelectionUpdate(BaseModel):
+    """Atribui a ideia a um dia (9-18) ou remove (null)."""
+    selected_for_day: Optional[int] = Field(None, ge=9, le=18, description="Dia do roadmap (9-18) ou null para desatribuir")
