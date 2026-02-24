@@ -11,10 +11,9 @@
 
 ## Comportamento desejado
 
-### Dia 8
-- **Não** gerar 30 ideias de uma vez.
-- Ação: algo como **"Iniciar fase de gravação"** / **"Criar meu plano"**.
-- Ao concluir o Dia 8: criar o **plano de conteúdo** (estrutura vazia ou só metadados, sem ideias/roteiros pré-preenchidos) e desbloquear **apenas o Dia 9**.
+### Configuração do Canal (Dias 4–8)
+- **Dia 8** é o último dia da fase "Configuração do Canal" (tarefa "Revisar configurações").
+- Não existe mais a fase "Iniciar fase de gravação"; o plano é criado quando o usuário clica em **"Criar meu plano"** no topo da fase "Seus primeiros 30 vídeos" (visível quando Dias 1–8 estão concluídos e ainda não há plano).
 
 ### Dias 9–18 (cada dia)
 - Dia permanece **bloqueado** até o dia anterior estar **concluído** (comportamento atual mantido).
@@ -32,8 +31,8 @@
 ## Persistência
 
 - **Plano** (`content_plan.plan_json`):
-  - Criado no Dia 8 (sem preencher dias com IA).
-  - Estrutura sugerida para os 10 dias de gravação (9–18):
+  - Criado ao clicar **"Criar meu plano"** (quando Dias 1–8 estão concluídos), sem preencher dias com IA.
+  - Estrutura dos 10 dias de gravação (9–18):
     - `days`: array de 10 itens, índice `i` = dia de produção `i+1` (Dia 9 = índice 0, Dia 18 = índice 9).
     - Cada item: `{ "day": 9|10|...|18, "ideas": [...], "videos": [{ "title", "hook", "script" }, ... ] }`.
   - Ao "Gerar 3 ideias" do Dia N: preencher `days[i].ideas` para o dia correspondente.
@@ -52,6 +51,6 @@
 
 | Onde        | Ação |
 |------------|------|
-| Dia 8      | "Iniciar fase de gravação" → cria plano vazio e desbloqueia Dia 9. |
-| Dias 9–18  | Se desbloqueado: Gerar 3 ideias → ver 3 ideias → Gerar 3 roteiros → ver 3 roteiros → Marcar dia como concluído → próximo dia desbloqueia. |
+| Dias 4–8   | Configuração do Canal (5 dias); Dia 8 = "Revisar configurações". |
+| Fase 9–18  | Se ainda não tem plano: card "Criar meu plano" no topo. Depois: por dia, Gerar 3 ideias → Gerar 3 roteiros → Marcar como postado → próximo dia desbloqueia. |
 | Bloqueio   | Mantido: dia N só desbloqueia quando dia N−1 está concluído (retenção). |

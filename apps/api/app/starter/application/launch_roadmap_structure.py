@@ -1,8 +1,6 @@
 """
 Estrutura fixa do roadmap "First 21 Days" (Meu Lançamento).
-Conforme planejamento: 5 fases — Escolha do Nicho (3d), Channel Setup (4d),
-30 ideias de vídeo (1d), Geração de vídeos: 10 dias com 3 vídeos por dia (30 vídeos), Upload (3d).
-Ideias e vídeos separados, como o upload.
+Escolha do Nicho (3d), Configuração do Canal (5d), Geração de vídeos (10d, 3 vídeos/dia), Upload (3d).
 Cada tarefa tem day_number para ordenação/bloqueio e action_type para a UI.
 Status vem do banco (user_launch_progress).
 """
@@ -45,7 +43,7 @@ ROADMAP_TASKS_FLAT.extend([
     },
 ])
 
-# --- FASE 2: CONFIGURAÇÃO DO CANAL (4 dias) ---
+# --- FASE 2: CONFIGURAÇÃO DO CANAL (5 dias) ---
 ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_4_make_channel",
@@ -79,21 +77,16 @@ ROADMAP_TASKS_FLAT.extend([
         "description": "Adicione palavras-chave do canal e otimize para busca.",
         "action_type": "checklist",
     },
-])
-
-# --- FASE 3: INICIAR FASE DE GRAVAÇÃO (1 dia) ---
-ROADMAP_TASKS_FLAT.extend([
     {
-        "task_id": "day_8_video_ideas",
+        "task_id": "day_8_review",
         "day_number": 8,
-        "title": "Iniciar fase de gravação",
-        "description": "Crie seu plano. Nos Dias 9-18 você gerará 3 ideias e 3 roteiros por dia (cada dia desbloqueia ao marcar o anterior).",
-        "action_type": "generate_plan",
-        "action_label": "Iniciar fase de gravação",
+        "title": "Revisar configurações",
+        "description": "Revise arte, descrição e palavras-chave do canal. Depois você poderá criar seu plano e gerar 3 ideias e 3 roteiros por dia (Dias 9-18).",
+        "action_type": "checklist",
     },
 ])
 
-# --- FASE 4: GERAÇÃO DE VÍDEOS (10 dias — 3 vídeos por dia = 30 vídeos) ---
+# --- FASE 3: GERAÇÃO DE VÍDEOS (10 dias — 3 vídeos por dia = 30 vídeos) ---
 for d in range(9, 19):
     ROADMAP_TASKS_FLAT.append({
         "task_id": f"day_{d}_video",
@@ -103,7 +96,7 @@ for d in range(9, 19):
         "action_type": "video_execution",
     })
 
-# --- FASE 5: UPLOAD DE VÍDEOS (3 dias) ---
+# --- FASE 4: UPLOAD DE VÍDEOS (3 dias) ---
 ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_19_upload_private",
@@ -128,26 +121,24 @@ ROADMAP_TASKS_FLAT.extend([
     },
 ])
 
-# Task IDs que precisam estar completas para desbloquear "Gerar plano" (Dia 8)
-# Usuário conclui Fase 1 e Fase 2 (dias 1-7)
-PHASE_2_COMPLETE_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 7}
+# Task IDs que precisam estar completas para desbloquear "Criar plano"
+# Usuário conclui Fase 1 e Fase 2 (dias 1-8)
+PHASE_2_COMPLETE_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 8}
 
 VALID_TASK_IDS = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
 
 
 def get_phases_grouped() -> list[dict]:
-    """Agrupa tarefas por fase: ideias e geração de vídeos separados (como upload). 10 dias = 3 vídeos/dia."""
+    """Agrupa tarefas por fase. Configuração do canal = 5 dias (4-8); geração de vídeos = 9-18."""
     phase_1 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] <= 3]
-    phase_2 = [t for t in ROADMAP_TASKS_FLAT if 4 <= t["day_number"] <= 7]
-    phase_3 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] == 8]   # Iniciar fase de gravação
-    phase_4 = [t for t in ROADMAP_TASKS_FLAT if 9 <= t["day_number"] <= 18]  # 10 dias, 3 vídeos/dia
-    phase_5 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 19]
+    phase_2 = [t for t in ROADMAP_TASKS_FLAT if 4 <= t["day_number"] <= 8]
+    phase_3 = [t for t in ROADMAP_TASKS_FLAT if 9 <= t["day_number"] <= 18]
+    phase_4 = [t for t in ROADMAP_TASKS_FLAT if t["day_number"] >= 19]
     return [
         _phase("choose_niche", "Escolha do Nicho", "1-3", phase_1),
-        _phase("channel_setup", "Configuração do Canal", "4-7", phase_2),
-        _phase("video_ideas", "Iniciar fase de gravação", "8", phase_3),
-        _phase("generating_videos", "Seus primeiros 30 vídeos (3 por dia em 10 dias)", "9-18", phase_4),
-        _phase("upload_videos", "Upload de vídeos", "19-21", phase_5),
+        _phase("channel_setup", "Configuração do Canal", "4-8", phase_2),
+        _phase("generating_videos", "Seus primeiros 30 vídeos (3 por dia em 10 dias)", "9-18", phase_3),
+        _phase("upload_videos", "Upload de vídeos", "19-21", phase_4),
     ]
 
 

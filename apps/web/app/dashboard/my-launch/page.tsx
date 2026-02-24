@@ -263,7 +263,7 @@ export default function MyLaunchPage() {
             Meu Lançamento
           </h1>
           <p className="text-foreground-subtle mt-1">
-            Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-7) → 30 ideias de vídeo (8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).
+            Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).
           </p>
           {data?.can_generate_content_plan && (
             <Badge className="mt-2 bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
@@ -289,10 +289,35 @@ export default function MyLaunchPage() {
                   <span className="text-sm text-foreground-subtle">Dias {phase.days_range}</span>
                 </div>
                 <div className="divide-y divide-border">
+                  {phase.phase_id === 'generating_videos' &&
+                    data &&
+                    !data.content_plan_id &&
+                    data.can_generate_content_plan &&
+                    planGenerationPayload && (
+                    <div className="px-6 py-4 bg-primary-glow/30 border-b border-border">
+                      <p className="text-sm text-foreground mb-2">
+                        Crie seu plano para gerar 3 ideias e 3 roteiros por dia nos próximos 10 dias (cada dia desbloqueia ao marcar o anterior).
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleGeneratePlan}
+                        disabled={isGeneratingPlan}
+                      >
+                        {isGeneratingPlan ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin mr-1" />
+                            Criando…
+                          </>
+                        ) : (
+                          'Criar meu plano'
+                        )}
+                      </Button>
+                    </div>
+                  )}
                   {phase.tasks.map((task) => {
                     const isDay1Niche = task.task_id === 'day_1_niche'
                     const isDay6Channels = task.task_id === 'day_6_optimize'
-                    const isDay8Generate = task.task_id === 'day_8_video_ideas'
                     const isVideoExecution = task.action_type === 'video_execution'
                     const videoIndex = isVideoExecution && task.day_number >= 9 && task.day_number <= 18
                       ? task.day_number - 9
@@ -450,11 +475,13 @@ export default function MyLaunchPage() {
                             )}
                             {isVideoExecution && !planDay && data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">
-                                {planDaysLoadFailed ? 'Roteiros não disponíveis. Gere novamente no Dia 8.' : 'Carregando roteiros…'}
+                                {planDaysLoadFailed ? 'Plano sem roteiros. Crie o plano novamente.' : 'Carregando roteiros…'}
                               </p>
                             )}
                             {isVideoExecution && !data?.content_plan_id && (
-                              <p className="mt-2 text-sm text-foreground-subtle">Inicie a fase de gravação no Dia 8 para desbloquear os dias 9-18 (3 ideias e 3 roteiros por dia).</p>
+                              <p className="mt-2 text-sm text-foreground-subtle">
+                                Crie seu plano no card acima para desbloquear a geração de 3 ideias e 3 roteiros por dia.
+                              </p>
                             )}
                             {isDay6Channels && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
@@ -512,72 +539,11 @@ export default function MyLaunchPage() {
                                 ) : (
                                   <>
                                     <p className="text-foreground-subtle">
-                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá gerar sua estratégia no Dia 8.
+                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá criar seu plano e gerar 3 ideias por dia.
                                     </p>
                                     <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
                                       <Button type="button" size="sm">
                                         Ir para Descoberta de Canais
-                                      </Button>
-                                    </Link>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                            {isDay8Generate && (
-                              <div className="mt-3 space-y-2">
-                                {data?.content_plan_id ? (
-                                  <>
-                                    <p className="text-sm text-foreground-subtle">
-                                      Nos próximos 10 dias (9-18) gere 3 ideias e 3 roteiros por dia. Cada dia desbloqueia ao marcar o anterior.
-                                    </p>
-                                    {planGenerationPayload && (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={handleGeneratePlan}
-                                        disabled={isGeneratingPlan}
-                                      >
-                                        {isGeneratingPlan ? (
-                                          <>
-                                            <Loader2 className="size-4 animate-spin mr-1" />
-                                            Gerando…
-                                          </>
-                                        ) : (
-                                          'Gerar novamente'
-                                        )}
-                                      </Button>
-                                    )}
-                                  </>
-                                ) : planGenerationPayload ? (
-                                  <>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      onClick={handleGeneratePlan}
-                                      disabled={isGeneratingPlan}
-                                    >
-                                      {isGeneratingPlan ? (
-                                        <>
-                                          <Loader2 className="size-4 animate-spin mr-1" />
-                                          Gerando…
-                                        </>
-                                      ) : (
-                                        'Iniciar fase de gravação'
-                                      )}
-                                    </Button>
-                                    <p className="mt-1 text-xs text-foreground-subtle">
-                                      Cria seu plano. Depois, nos Dias 9-18, gere 3 ideias e 3 roteiros por dia (cada dia desbloqueia ao concluir o anterior).
-                                    </p>
-                                  </>
-                                ) : (
-                                  <>
-                                    <p className="text-sm text-foreground-subtle mb-2">
-                                      Escolha um nicho no Starter AI para poder gerar seu plano aqui.
-                                    </p>
-                                    <Link href="/dashboard/starter-wizard">
-                                      <Button type="button" size="sm" variant="outline">
-                                        Ir ao Starter AI e escolher meu nicho
                                       </Button>
                                     </Link>
                                   </>
@@ -652,7 +618,6 @@ export default function MyLaunchPage() {
                               </div>
                             )}
                             {!isLocked &&
-                              !isDay8Generate &&
                               !isVideoExecution &&
                               (task.action_label || task.action_type === 'confirm') &&
                               task.task_id !== 'day_1_niche' &&
