@@ -14,6 +14,8 @@ import { SummaryCards } from '@/components/dashboard/summary-cards'
 import { OutlierTable } from '@/components/dashboard/outlier-table'
 import { refreshDashboard } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { ExplorarNichos } from '@/components/dashboard/explorar-nichos'
 import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
@@ -36,6 +38,7 @@ import Link from 'next/link'
 import { Flame } from 'lucide-react'
 
 function PageContent() {
+  useLocale()
   const pathname = usePathname()
   const { currentPage, navigateTo } = useNavigation()
   const [refreshTrigger, setRefreshTrigger] = useState(0)
@@ -55,12 +58,14 @@ function PageContent() {
     setRefreshing(true)
     try {
       const res = await refreshDashboard()
-      toast.success('Dados atualizados', {
-        description: `${res.channels_processed} canal(is), ${res.videos_updated} vídeo(s), ${res.outliers_set} outlier(s) detectado(s).`,
-      })
+      const desc = t('dashboard.refreshSuccessDescription', '')
+        .replace('{{channels}}', String(res.channels_processed))
+        .replace('{{videos}}', String(res.videos_updated))
+        .replace('{{outliers}}', String(res.outliers_set))
+      toast.success(t('dashboard.refreshSuccess', 'Dados atualizados'), { description: desc || undefined })
       setRefreshTrigger((t) => t + 1)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Erro ao atualizar dados')
+      toast.error(e instanceof Error ? e.message : t('dashboard.refreshError', 'Erro ao atualizar dados'))
     } finally {
       setRefreshing(false)
     }
@@ -78,7 +83,7 @@ function PageContent() {
               className="flex w-fit items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} />
-              {refreshing ? 'Atualizando…' : 'Atualizar dados'}
+              {refreshing ? t('dashboard.refreshing', 'Atualizando…') : t('dashboard.refreshButton', 'Atualizar dados')}
             </button>
           </div>
           <SummaryCards refreshTrigger={refreshTrigger} />
@@ -97,8 +102,8 @@ function PageContent() {
           <LLMContentPanel
             compact={false}
             onContentGenerated={(type) => {
-              const label = type === 'script' ? 'Script' : type === 'titles' ? 'Títulos' : 'Ideias'
-              toast.success(`${label} gerado com sucesso!`)
+              const key = type === 'script' ? 'dashboard.scriptGenerated' : type === 'titles' ? 'dashboard.titlesGenerated' : 'dashboard.ideasGenerated'
+              toast.success(t(key, type === 'script' ? 'Script gerado com sucesso!' : type === 'titles' ? 'Títulos gerados com sucesso!' : 'Ideias geradas com sucesso!'))
             }}
           />
         </div>
@@ -150,7 +155,7 @@ function InnerShell({ content }: { content?: ReactNode }) {
           <button
             type="button"
             onClick={toggleMobile}
-            aria-label="Abrir menu"
+            aria-label={t('dashboard.openMenu', 'Abrir menu')}
             className="m-3 rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:m-4"
           >
             <Menu className="size-5" />

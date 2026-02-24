@@ -44,7 +44,8 @@ import {
   type SubnicheWithScore,
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
-import { translateNicheName } from '@/lib/i18n/translate'
+import { translateNicheName, t } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
 
 interface WizardStep {
   id: number
@@ -54,42 +55,12 @@ interface WizardStep {
 }
 
 const wizardSteps: WizardStep[] = [
-  {
-    id: 1,
-    title: 'Seu Objetivo',
-    description: 'O que você quer alcançar com seu canal?',
-    icon: Target,
-  },
-  {
-    id: 2,
-    title: 'Tempo Disponível',
-    description: 'Quanto tempo você pode dedicar por semana?',
-    icon: Clock,
-  },
-  {
-    id: 3,
-    title: 'Localização',
-    description: 'De onde você vai criar conteúdo?',
-    icon: Globe,
-  },
-  {
-    id: 4,
-    title: 'Recomendações',
-    description: 'Nichos perfeitos para você',
-    icon: Lightbulb,
-  },
-  {
-    id: 5,
-    title: 'Escolher Subnicho',
-    description: 'Refine sua escolha para melhor resultado',
-    icon: Target,
-  },
-  {
-    id: 6,
-    title: 'Modelo de Vídeo',
-    description: 'Formatos recomendados para seu nicho',
-    icon: Play,
-  },
+  { id: 1, title: '', description: '', icon: Target },
+  { id: 2, title: '', description: '', icon: Clock },
+  { id: 3, title: '', description: '', icon: Globe },
+  { id: 4, title: '', description: '', icon: Lightbulb },
+  { id: 5, title: '', description: '', icon: Target },
+  { id: 6, title: '', description: '', icon: Play },
 ]
 
 const goals = [
@@ -137,6 +108,7 @@ export type StarterWizardTestState = {
 
 export function StarterWizard(props?: { testInitialState?: StarterWizardTestState }) {
   const testState = props?.testInitialState
+  useLocale()
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(testState?.step ?? 1)
   const [isGenerating, setIsGenerating] = useState(false)
@@ -311,9 +283,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                   <Label htmlFor={g.value} className="flex flex-1 cursor-pointer flex-col gap-0.5">
                     <span className="flex items-center gap-2 font-medium text-foreground">
                       <g.icon className="size-4 shrink-0" />
-                      {g.label}
+                      {t(g.value === 'income' ? 'starterWizard.goalIncome' : g.value === 'growth' ? 'starterWizard.goalGrowth' : 'starterWizard.goalEngagement', g.label)}
                     </span>
-                    <span className="text-sm text-foreground-subtle">{g.description}</span>
+                    <span className="text-sm text-foreground-subtle">{t(g.value === 'income' ? 'starterWizard.goalIncomeDesc' : g.value === 'growth' ? 'starterWizard.goalGrowthDesc' : 'starterWizard.goalEngagementDesc', g.description)}</span>
                   </Label>
                 </div>
               ))}
@@ -329,8 +301,8 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 <div key={option.value} className="flex items-center gap-3">
                   <RadioGroupItem value={option.value} id={option.value} />
                   <Label htmlFor={option.value} className="flex flex-1 cursor-pointer flex-col gap-0.5">
-                    <span className="font-medium text-foreground">{option.label}</span>
-                    <span className="text-sm text-foreground-subtle">{option.description}</span>
+                    <span className="font-medium text-foreground">{t(option.value === 'low' ? 'starterWizard.timeLow' : option.value === 'medium' ? 'starterWizard.timeMedium' : 'starterWizard.timeHigh', option.label)}</span>
+                    <span className="text-sm text-foreground-subtle">{t(option.value === 'low' ? 'starterWizard.timeLowDesc' : option.value === 'medium' ? 'starterWizard.timeMediumDesc' : 'starterWizard.timeHighDesc', option.description)}</span>
                   </Label>
                 </div>
               ))}
@@ -346,7 +318,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 <Label htmlFor="country">País</Label>
                 <Select value={country || undefined} onValueChange={(v) => setCountry(v ?? '')}>
                   <SelectTrigger id="country">
-                    <SelectValue placeholder="Selecione seu país" />
+                    <SelectValue placeholder={t('starterWizard.countryPlaceholder', 'Selecione seu país')} />
                   </SelectTrigger>
                   <SelectContent>
                     {countries.map((c) => (
@@ -362,7 +334,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 <Label htmlFor="language">Idioma principal</Label>
                 <Select value={language || undefined} onValueChange={(v) => setLanguage(v ?? '')}>
                   <SelectTrigger id="language">
-                    <SelectValue placeholder="Selecione o idioma" />
+                    <SelectValue placeholder={t('starterWizard.languagePlaceholder', 'Selecione o idioma')} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="pt-BR">Português (Brasil)</SelectItem>
@@ -379,12 +351,12 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               <Label htmlFor="experience">Nível de experiência</Label>
               <Select value={experienceLevel || undefined} onValueChange={(v) => setExperienceLevel(v ?? '')}>
                 <SelectTrigger id="experience">
-                  <SelectValue placeholder="Selecione seu nível" />
+                  <SelectValue placeholder={t('starterWizard.levelPlaceholder', 'Selecione seu nível')} />
                 </SelectTrigger>
                 <SelectContent>
                   {experienceLevels.map((level) => (
                     <SelectItem key={level.value} value={level.value}>
-                      {level.label}
+                      {t(level.value === 'beginner' ? 'starterWizard.experienceBeginner' : level.value === 'intermediate' ? 'starterWizard.experienceIntermediate' : 'starterWizard.experienceAdvanced', level.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -623,7 +595,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       {/* Progress */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-sm text-foreground-subtle">
-          <span>Passo {currentStep} de {wizardSteps.length}</span>
+          <span>{t('starterWizard.stepXofY', 'Passo {{current}} de {{total}}').replace('{{current}}', String(currentStep)).replace('{{total}}', String(wizardSteps.length))}</span>
           <span className="font-medium text-foreground">{Math.round((currentStep / wizardSteps.length) * 100)}%</span>
         </div>
         <Progress value={(currentStep / wizardSteps.length) * 100} className="h-2" />
@@ -659,9 +631,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       >
         <div className="flex items-center gap-2">
           <CurrentIcon className="size-5 text-brand" />
-          <h3 className="font-semibold text-foreground">{currentStepData?.title}</h3>
+          <h3 className="font-semibold text-foreground">{currentStepData ? t(`starterWizard.step${currentStep}Title`, '') : ''}</h3>
         </div>
-        <p className="mt-1 text-sm text-foreground-subtle">{currentStepData?.description}</p>
+        <p className="mt-1 text-sm text-foreground-subtle">{currentStepData ? t(`starterWizard.step${currentStep}Description`, '') : ''}</p>
         <div className="mt-6">
           {isGenerating ? (
             <div className="flex flex-col items-center justify-center py-12 space-y-4">
@@ -691,7 +663,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             disabled={currentStep === 1 || isGenerating}
           >
             <ChevronLeft className="h-4 w-4 mr-2" />
-            Anterior
+            {t('starterWizard.back', 'Voltar')}
           </Button>
 
           <Button
@@ -726,7 +698,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
             </>
           ) : (
             <>
-              Próximo
+              {t('starterWizard.next', 'Próximo')}
               <ChevronRight className="h-4 w-4 ml-2" />
             </>
           )}
