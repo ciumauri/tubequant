@@ -21,6 +21,8 @@ import {
 import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import { changePassword as apiChangePassword, exportUserData, deleteAccount } from '@/lib/api/auth'
 import { HybridDataConfigPage } from './configuracao/hybrid-data-config-page'
 import { LLMConfigs } from './llm-configs'
@@ -91,12 +93,12 @@ function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPre
 type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos' | 'llm'
 
 const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
-  { id: 'perfil', label: 'Perfil', icon: User },
-  { id: 'notificacoes', label: 'Notificações', icon: Bell },
-  { id: 'preferencias', label: 'Preferências', icon: Palette },
-  { id: 'seguranca', label: 'Segurança', icon: Shield },
-  { id: 'dados_hibridos', label: 'Dados Híbridos', icon: Database },
-  { id: 'llm', label: 'Configurações LLM', icon: Key },
+  { id: 'perfil', labelKey: 'settings.tabProfile', icon: User },
+  { id: 'notificacoes', labelKey: 'settings.tabNotifications', icon: Bell },
+  { id: 'preferencias', labelKey: 'settings.tabPreferences', icon: Palette },
+  { id: 'seguranca', labelKey: 'settings.tabSecurity', icon: Shield },
+  { id: 'dados_hibridos', labelKey: 'settings.tabHybridData', icon: Database },
+  { id: 'llm', labelKey: 'settings.tabLLM', icon: Key },
 ]
 
 interface ToggleSwitchProps {
@@ -222,7 +224,7 @@ function NotificacoesTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSection title="Notificações por Email" description="Configure quais emails você deseja receber">
+      <SettingsSection title={t('settings.emailNotifications', 'Notificações por Email')} description={t('settings.emailNotificationsDesc', 'Configure quais emails você deseja receber')}>
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -247,7 +249,7 @@ function NotificacoesTab() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Notificações Push" description="Notificações em tempo real no navegador">
+      <SettingsSection title={t('settings.pushNotifications', 'Notificações Push')} description={t('settings.pushNotificationsDesc', 'Notificações em tempo real no navegador')}>
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -422,7 +424,7 @@ function PreferenciasTab() {
             onClick={() => setDeleteModalOpen(true)}
             className="w-fit rounded-lg border border-destructive/30 px-4 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Excluir Minha Conta
+            {t('settings.deleteMyAccount', 'Excluir Minha Conta')}
           </button>
         </div>
       </SettingsSection>
@@ -430,7 +432,7 @@ function PreferenciasTab() {
       <Dialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title="Excluir Conta"
+        title={t('settings.deleteAccount', 'Excluir Conta')}
         description="Tem certeza que deseja excluir sua conta?"
         preventCloseOnLoading={true}
         loading={deleteLoading}
@@ -485,7 +487,7 @@ function PreferenciasTab() {
                 Excluindo…
               </>
             ) : (
-              'Excluir conta'
+              t('settings.deleteAccount', 'Excluir Conta')
             )}
           </button>
         </DialogFooter>
@@ -523,7 +525,7 @@ function SegurancaTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSection title="Alterar Senha" description="Mantenha sua conta segura com uma senha forte">
+      <SettingsSection title={t('settings.changePassword', 'Alterar Senha')} description={t('settings.changePasswordDesc', 'Mantenha sua conta segura com uma senha forte')}>
         <form onSubmit={handleSubmitPassword} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="current-password" className="text-xs font-medium text-foreground-subtle">
@@ -583,6 +585,7 @@ function SegurancaTab() {
 }
 
 export function Configuracoes() {
+  useLocale()
   const [activeTab, setActiveTab] = useState<SettingsTab>('perfil')
 
   return (
@@ -602,7 +605,7 @@ export function Configuracoes() {
             )}
           >
             <tab.icon className="size-4" />
-            {tab.label}
+            {t(tab.labelKey, '')}
           </button>
         ))}
       </div>
@@ -627,7 +630,7 @@ export function Configuracoes() {
             className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Save className="size-4" />
-            Salvar Alterações
+            {t('settings.saveChanges', 'Salvar Alterações')}
           </button>
         </div>
       )}
