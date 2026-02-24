@@ -273,14 +273,11 @@ class StarterService:
         effort_type = request.effort or "30min"
         mode_type = request.mode or "viral"
         subniche_name = subniche.name if subniche else None
-        days = PlannerService.build_plan_days(
-            niche_name=niche.name,
-            subniche_name=subniche_name,
-            period_days=request.period_days,
-            format_type=format_type,
-            effort_type=effort_type,
-            mode_type=mode_type,
-        )
+        # Meu Lançamento: 10 dias (9-18) com 3 vídeos/dia; cada dia começa vazio (ideias e roteiros gerados depois, por dia)
+        days = [
+            {"day": d, "ideas": [], "videos": []}
+            for d in range(9, 19)
+        ]
         milestones = PlannerService.build_milestones(request.period_days)
         plan_data = {
             "niche": niche.name,
@@ -547,6 +544,40 @@ class StarterService:
             subniche_name=subniche_name,
             day_number=day_number,
         )
+
+    def update_plan_day_content(
+        self,
+        plan_id: str,
+        user_id: UUID,
+        day_number: int,
+        ideas: Optional[List[Dict[str, Any]]] = None,
+        videos: Optional[List[Dict[str, Any]]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Atualiza ideias e/ou vídeos de um dia (9-18) do plano. Retorna o day_entry atualizado ou None.
+        """
+        if day_number < 9 or day_number > 18:
+            return None
+        plan = self.content_plan_repo.get_by_id(plan_id)
+        if not plan or str(plan.user_id) != str(user_id):
+            return None
+        plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
+        days = plan_data.get("days", [])
+        day_index = day_number - 9
+        if day_index >= len(days):
+            return None
+        day_entry = days[day_index]
+        if not isinstance(day_entry, dict):
+            day_entry = {"day": day_number, "ideas": [], "videos": []}
+            if day_index < len(days):
+                days[day_index] = day_entry
+        if ideas is not None:
+            day_entry["ideas"] = ideas
+        if videos is not None:
+            day_entry["videos"] = videos
+        plan.plan_json = json.dumps(plan_data, ensure_ascii=False)
+        self.content_plan_repo.update(plan)
+        return day_entry
 
     def get_plan_progress(self, user_id: UUID, plan_id: str) -> Tuple[List[UserProgress], float]:
         """Retorna progresso detalhado de um plano."""

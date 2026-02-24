@@ -14,6 +14,7 @@ from app.starter.application.use_cases.get_user_content_plans import GetUserCont
 from app.starter.application.use_cases.get_content_plan_by_id import GetContentPlanByIdUseCase
 from app.starter.application.use_cases.delete_content_plan import DeleteContentPlanUseCase
 from app.starter.application.use_cases.generate_day_variation import GenerateDayVariationUseCase
+from app.starter.application.use_cases.update_plan_day_content import UpdatePlanDayContentUseCase
 from app.starter.application.use_cases.classify_video import ClassifyVideoUseCase
 from app.starter.application.use_cases.get_plan_progress import GetPlanProgressUseCase
 from app.starter.application.use_cases.batch_classify_videos import BatchClassifyVideosUseCase
@@ -48,6 +49,7 @@ __all__ = [
     "GetContentPlanByIdUseCase",
     "DeleteContentPlanUseCase",
     "GenerateDayVariationUseCase",
+    "UpdatePlanDayContentUseCase",
     "ClassifyVideoUseCase",
     "GetPlanProgressUseCase",
     "BatchClassifyVideosUseCase",

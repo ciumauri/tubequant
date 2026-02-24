@@ -75,6 +75,8 @@ class ScriptGenerationRequest(BaseModel):
     duration_minutes: int = Field(default=10, ge=1, le=60, description="Video duration in minutes")
     style: Optional[str] = Field(default="educational", description="Video style")
     language: Optional[str] = Field(default="pt-br", description="Content language")
+    topic: Optional[str] = Field(None, description="Video topic / idea title (for script based on an idea)")
+    idea_description: Optional[str] = Field(None, description="Idea description (for script based on an idea)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     key_points: Optional[List[str]] = Field(None, description="Key points to include")
     provider: Optional[str] = Field(None, description="LLM provider")
@@ -116,6 +118,145 @@ def get_llm_service(db, encryption_key: str = None):
     key = encryption_key or settings.encryption_key or "default-encryption-key-change-in-production"
     return HybridLLMService(db, key)
 
+
+def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count: int) -> List[Dict[str, Any]]:
+    """Extrai lista de ideias do texto gerado pela LLM (usado por generate_video_ideas e pelo starter)."""
+    ideas = []
+    lines = content.strip().split('\n')
+    current_idea = {}
+
+    def flush_idea():
+        if current_idea and current_idea.get('title') and current_idea['title'] not in ('Título atraente', 'Título', 'Title'):
+            ideas.append(current_idea.copy())
+
+    for line in lines:
+        raw = line
+        line = line.strip().strip('*').strip()
+        if not line:
+            continue
+        if re.match(r'^#+\s*\d+\.', raw) or re.match(r'^\d+\.\s+', line) or re.match(r'^\d+\.\s*$', line):
+            flush_idea()
+            current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
+            title_part = re.sub(r'^#+\s*', '', raw).strip()
+            title_match = re.match(r'^\d+\.\s*(.+)', title_part)
+            if title_match:
+                current_idea['title'] = title_match.group(1).strip('*').strip()
+            continue
+        if re.match(r'^(Título|Title|Titulo)\s*:?\s*', line, re.I):
+            flush_idea()
+            if not current_idea:
+                current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
+            t = re.sub(r'^(Título|Title|Titulo)\s*:?\s*', '', line, flags=re.I).strip()
+            if t and t not in ('atraente', 'atractivo'):
+                current_idea['title'] = t
+            continue
+        if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', line, re.I):
+            current_idea['description'] = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', line, flags=re.I).strip()
+            continue
+        if re.search(r'Potencial viral|Viral potential', line, re.I):
+            m = re.search(r'(\d+)\s*%?', line)
+            if m:
+                current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
+            continue
+        if re.search(r'Visualizações|Views|estimad', line, re.I):
+            current_idea['estimated_views'] = line.split(':', 1)[-1].strip() if ':' in line else line
+            continue
+        if re.search(r'Dificuldade|Difficulty|Nivel', line, re.I):
+            low = line.lower()
+            if 'easy' in low or 'fácil' in low or 'facil' in low:
+                current_idea['difficulty'] = 'easy'
+            elif 'hard' in low or 'difícil' in low or 'dificil' in low:
+                current_idea['difficulty'] = 'hard'
+            else:
+                current_idea['difficulty'] = 'medium'
+            continue
+        if current_idea:
+            if not current_idea.get('title') and len(line) > 2:
+                current_idea['title'] = line[:500]
+            elif current_idea.get('description'):
+                current_idea['description'] += ' ' + line
+            elif current_idea.get('title'):
+                current_idea['description'] = line
+    flush_idea()
+    if not ideas:
+        ideas = [{
+            'title': f'Ideia sobre {subniche}',
+            'description': content[:200],
+            'viral_potential': 70,
+            'estimated_views': '10K-50K',
+            'difficulty': 'medium'
+        }]
+    return ideas[:max_count]
+
+
+def generate_video_ideas_impl(
+    db: Session,
+    user_id: str,
+    niche: str,
+    subniche: str,
+    count: int = 3,
+    content_type: str = "video",
+    language: str = "pt-br",
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Gera ideias de vídeo via LLM. Usado pelo endpoint /generate-ideas e pelo starter (Meu Lançamento).
+    Retorna {"ideas": [...], "metadata": {...}}.
+    """
+    llm_service = get_llm_service(db)
+    language_map = {
+        "pt-br": "português do Brasil",
+        "pt-pt": "português de Portugal",
+        "en": "english",
+        "es": "español"
+    }
+    content_language = language_map.get(language or "pt-br", "português do Brasil")
+    if language and language.startswith("pt"):
+        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
+    elif language == "es":
+        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
+    else:
+        language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+    prompt = f"""
+    {language_instruction}
+
+    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.
+
+    Para cada ideia, inclua:
+    1. Título atraente
+    2. Descrição detalhada do conteúdo
+    3. Potencial viral (1-100)
+    4. Visualizações estimadas
+    5. Nível de dificuldade (easy/medium/hard)
+
+    Formate como uma lista numerada com cada seção claramente marcada.
+    """
+    result = llm_service.generate_content(
+        user_id=user_id,
+        prompt=prompt,
+        request_type="idea_generation",
+        max_tokens=1500,
+        temperature=0.9,
+        provider=provider,
+        model=model,
+    )
+    content = result["content"]
+    ideas = _parse_ideas_from_content(content, niche, subniche, count)
+    return {
+        "ideas": ideas,
+        "metadata": {
+            "niche": niche,
+            "subniche": subniche,
+            "content_type": content_type,
+            "count_requested": count,
+            "language": language or "pt-br",
+            "provider": result["provider"],
+            "model": result["model"],
+            "tokens_used": result["tokens_used"],
+            "cost_usd": result["cost_usd"]
+        }
+    }
 
 @router.get("/providers", response_model=List[LLMProviderSchema])
 def get_available_providers(
@@ -414,6 +555,14 @@ def generate_video_script(
         
         Gere um script para vídeo do YouTube de {request_data.duration_minutes} minutos sobre {request_data.subniche} no nicho de {request_data.niche}.
         Estilo: {request_data.style or 'educational'}
+        """
+        if request_data.topic or request_data.idea_description:
+            prompt += f"""
+        Baseie o conteúdo nesta ideia:
+        Título/tema: {request_data.topic or 'Não especificado'}
+        Descrição: {request_data.idea_description or 'Não especificada'}
+        """
+        prompt += """
         
         Por favor, inclua:
         1. Hook (primeiros 30 segundos)
@@ -423,6 +572,7 @@ def generate_video_script(
         5. Ideias de títulos sugeridos
         
         Formate o script claramente com timestamps e notas do apresentador.
+        Se possível, use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
         """
         
         result = llm_service.generate_content(
@@ -567,154 +717,19 @@ def generate_video_ideas(
     Gera ideias para vídeo usando LLM do usuário.
     """
     try:
-        llm_service = get_llm_service(db)
-        
-        # Determinar idioma para o prompt
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal", 
-            "en": "english",
-            "es": "español"
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
-        
-        # Instrução de idioma baseada no selecionado
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
-        else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-        
-        prompt = f"""
-        {language_instruction}
-        
-        Gere {request_data.count or 5} ideias virais para {request_data.content_type} sobre {request_data.subniche} no nicho de {request_data.niche}.
-        
-        Para cada ideia, inclua:
-        1. Título atraente
-        2. Descrição detalhada do conteúdo
-        3. Potencial viral (1-100)
-        4. Visualizações estimadas
-        5. Nível de dificuldade (easy/medium/hard)
-        
-        Formate como uma lista numerada com cada seção claramente marcada.
-        """
-        
-        result = llm_service.generate_content(
+        result = generate_video_ideas_impl(
+            db=db,
             user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="idea_generation",
-            max_tokens=request_data.max_tokens or 1500,
-            temperature=request_data.temperature or 0.9
+            niche=request_data.niche,
+            subniche=request_data.subniche,
+            count=request_data.count or 5,
+            content_type=request_data.content_type,
+            language=request_data.language or "pt-br",
+            provider=request_data.provider,
+            model=request_data.model,
         )
-        
-        # Processar o conteúdo para extrair ideias (vários formatos: Título:, **Titulo:**, ### 1., etc.)
-        content = result["content"]
-        ideas = []
-        lines = content.strip().split('\n')
-        current_idea = {}
-
-        def flush_idea():
-            if current_idea and current_idea.get('title') and current_idea['title'] not in ('Título atraente', 'Título', 'Title'):
-                ideas.append(current_idea.copy())
-
-        for line in lines:
-            raw = line
-            line = line.strip().strip('*').strip()
-            if not line:
-                continue
-
-            # Novo bloco: ### 1. ou 1. ou **1.**
-            if re.match(r'^#+\s*\d+\.', raw) or re.match(r'^\d+\.\s+', line) or re.match(r'^\d+\.\s*$', line):
-                flush_idea()
-                current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-                title_part = re.sub(r'^#+\s*', '', raw).strip()
-                title_match = re.match(r'^\d+\.\s*(.+)', title_part)
-                if title_match:
-                    current_idea['title'] = title_match.group(1).strip('*').strip()
-                continue
-
-            # Título: ou **Titulo:** ou **Título:**
-            if re.match(r'^(Título|Title|Titulo)\s*:?\s*', line, re.I):
-                flush_idea()
-                if not current_idea:
-                    current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-                t = re.sub(r'^(Título|Title|Titulo)\s*:?\s*', '', line, flags=re.I).strip()
-                if t and t not in ('atraente', 'atractivo'):
-                    current_idea['title'] = t
-                continue
-
-            # Descrição:
-            if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', line, re.I):
-                current_idea['description'] = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', line, flags=re.I).strip()
-                continue
-            # Potencial viral
-            if re.search(r'Potencial viral|Viral potential', line, re.I):
-                m = re.search(r'(\d+)\s*%?', line)
-                if m:
-                    current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
-                continue
-            # Visualizações
-            if re.search(r'Visualizações|Views|estimad', line, re.I):
-                current_idea['estimated_views'] = line.split(':', 1)[-1].strip() if ':' in line else line
-                continue
-            # Dificuldade
-            if re.search(r'Dificuldade|Difficulty|Nivel', line, re.I):
-                low = line.lower()
-                if 'easy' in low or 'fácil' in low or 'facil' in low:
-                    current_idea['difficulty'] = 'easy'
-                elif 'hard' in low or 'difícil' in low or 'dificil' in low:
-                    current_idea['difficulty'] = 'hard'
-                else:
-                    current_idea['difficulty'] = 'medium'
-                continue
-
-            # Continuação de título ou descrição
-            if current_idea:
-                if not current_idea.get('title') and len(line) > 2:
-                    current_idea['title'] = line[:500]
-                elif current_idea.get('description'):
-                    current_idea['description'] += ' ' + line
-                elif current_idea.get('title'):
-                    current_idea['description'] = line
-
-        flush_idea()
-
-        # Se não encontrou ideias formatadas, criar ideia genérica
-        if not ideas:
-            ideas = [{
-                'title': f'Ideia sobre {request_data.subniche}',
-                'description': content[:200],
-                'viral_potential': 70,
-                'estimated_views': '10K-50K',
-                'difficulty': 'medium'
-            }]
-        
-        return {
-            "ideas": ideas[:request_data.count or 5],
-            "metadata": {
-                "niche": request_data.niche,
-                "subniche": request_data.subniche,
-                "content_type": request_data.content_type,
-                "count_requested": request_data.count or 5,
-                "language": request_data.language or "pt-br",
-                "provider": result["provider"],
-                "model": result["model"],
-                "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"]
-            }
-        }
-        
+        result["ideas"] = result["ideas"][: request_data.count or 5]
+        return result
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

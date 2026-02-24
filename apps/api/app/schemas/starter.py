@@ -380,3 +380,10 @@ class VideoIdeaGenerateResponse(BaseModel):
 class VideoIdeaSelectionUpdate(BaseModel):
     """Atribui a ideia a um dia (9-18) ou remove (null)."""
     selected_for_day: Optional[int] = Field(None, ge=9, le=18, description="Dia do roadmap (9-18) ou null para desatribuir")
+
+
+# Meu Lançamento: atualizar ideias/vídeos de um dia (9-18)
+class PlanDayUpdateRequest(BaseModel):
+    """Atualiza ideias e/ou vídeos de um dia do plano (3 ideias, 3 vídeos por dia)."""
+    ideas: Optional[List[Dict[str, Any]]] = None  # lista de {title, description, viral_potential, ...}
+    videos: Optional[List[Dict[str, Any]]] = None  # lista de {title, hook, script} (script pode ser string ou array)

@@ -22,6 +22,7 @@ from app.schemas.starter import (
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
+    PlanDayUpdateRequest,
 )
 from app.starter.application.use_cases import (
     GetNicheRankingUseCase,
@@ -40,6 +41,7 @@ from app.starter.application.use_cases import (
     GetContentPlanByIdUseCase,
     DeleteContentPlanUseCase,
     GenerateDayVariationUseCase,
+    UpdatePlanDayContentUseCase,
     ClassifyVideoUseCase,
     GetPlanProgressUseCase,
     BatchClassifyVideosUseCase,
@@ -552,6 +554,68 @@ def generate_day_variation(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 1-30")
     use_case = GenerateDayVariationUseCase(db)
     return use_case.execute(current_user.id, plan_id, day_number)
+
+
+@router.patch("/content-plan/{plan_id}/days/{day_number}")
+def update_plan_day(
+    plan_id: str,
+    day_number: int,
+    body: PlanDayUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Atualiza ideias e/ou vídeos de um dia (9-18) do plano. Meu Lançamento: 3 ideias e 3 roteiros por dia.
+    """
+    if day_number < 9 or day_number > 18:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
+    use_case = UpdatePlanDayContentUseCase(db)
+    try:
+        day_entry = use_case.execute(
+            plan_id=plan_id,
+            user_id=current_user.id,
+            day_number=day_number,
+            ideas=body.ideas,
+            videos=body.videos,
+        )
+        return {"day": day_number, "ideas": day_entry.get("ideas", []), "videos": day_entry.get("videos", [])}
+    except Exception as e:
+        if "not found" in str(e).lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post("/content-plan/{plan_id}/days/{day_number}/generate-ideas")
+def generate_plan_day_ideas(
+    plan_id: str,
+    day_number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 3 ideias de vídeo para o dia (9-18) via IA e persiste no plano. Meu Lançamento.
+    """
+    if day_number < 9 or day_number > 18:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
+    plan_uc = GetContentPlanByIdUseCase(db)
+    plan = plan_uc.execute(plan_id, current_user.id)
+    plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
+    niche = plan_data.get("niche") or "Nicho"
+    subniche = plan_data.get("subniche") or niche
+    from app.api.llm import generate_video_ideas_impl
+    result = generate_video_ideas_impl(
+        db=db,
+        user_id=str(current_user.id),
+        niche=niche,
+        subniche=subniche,
+        count=3,
+        content_type="video",
+        language="pt-br",
+    )
+    ideas = result["ideas"]
+    update_uc = UpdatePlanDayContentUseCase(db)
+    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, ideas=ideas)
+    return {"ideas": ideas, "metadata": result.get("metadata", {})}
 
 
 @router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)

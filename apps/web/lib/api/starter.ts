@@ -580,6 +580,41 @@ export async function generateDayVariation(
   return response.json()
 }
 
+/** Meu Lançamento: atualiza ideias e/ou vídeos de um dia (9-18). */
+export async function updatePlanDay(
+  planId: string,
+  dayNumber: number,
+  body: { ideas?: Array<Record<string, unknown>>; videos?: Array<Record<string, unknown>> }
+): Promise<{ day: number; ideas: unknown[]; videos: unknown[] }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }
+  )
+  if (!response.ok) throw new Error('Falha ao atualizar dia do plano')
+  return response.json()
+}
+
+/** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
+export async function generatePlanDayIdeas(
+  planId: string,
+  dayNumber: number
+): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) throw new Error('Falha ao gerar ideias do dia')
+  return response.json()
+}
+
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
   niche: string
