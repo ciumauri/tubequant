@@ -378,6 +378,10 @@ export default function MyLaunchPage() {
                       : null
                     const isLocked = task.locked
                     const isCompleted = task.status === 'completed'
+                    const canCompleteVideoDay =
+                      isVideoExecution && planDay != null
+                        ? (planDay.ideas?.length ?? 0) >= 3 && (planDay.videos?.length ?? 0) >= 3
+                        : true
                     return (
                       <div
                         key={task.task_id}
@@ -392,10 +396,10 @@ export default function MyLaunchPage() {
                           <button
                             type="button"
                             onClick={() => !isLocked && handleTaskToggle(task)}
-                            disabled={updating === task.task_id || isLocked}
+                            disabled={updating === task.task_id || isLocked || (isVideoExecution && !isCompleted && !canCompleteVideoDay)}
                             className={cn(
                               'shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                              isLocked && 'cursor-not-allowed'
+                              (isLocked || (isVideoExecution && !isCompleted && !canCompleteVideoDay)) && 'cursor-not-allowed'
                             )}
                             aria-label={isCompleted ? 'Desmarcar' : 'Marcar como concluída'}
                           >
@@ -416,6 +420,9 @@ export default function MyLaunchPage() {
                               <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
                                 {task.title}
                               </p>
+                              {isVideoExecution && !isCompleted && !canCompleteVideoDay && !isLocked && (
+                                <span className="text-xs text-muted-foreground shrink-0">Gere ideias e roteiros para avançar</span>
+                              )}
                               {isCompleted && !isLocked && (
                                 <Button
                                   type="button"
@@ -544,10 +551,19 @@ export default function MyLaunchPage() {
                                       })}
                                     </Tabs>
                                     {!isLocked && (
-                                      <Button size="sm" onClick={() => handleTaskToggle(task)} disabled={updating === task.task_id} className="mt-2">
-                                        {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
-                                        {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
-                                      </Button>
+                                      <div className="mt-2 space-y-1">
+                                        <Button
+                                          size="sm"
+                                          onClick={() => handleTaskToggle(task)}
+                                          disabled={updating === task.task_id || (isVideoExecution && !canCompleteVideoDay)}
+                                        >
+                                          {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
+                                          {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
+                                        </Button>
+                                        {isVideoExecution && !isCompleted && !canCompleteVideoDay && (
+                                          <p className="text-xs text-muted-foreground">Gere as ideias e os roteiros deste dia para poder marcar como postado.</p>
+                                        )}
+                                      </div>
                                     )}
                                 </>
                               </div>
