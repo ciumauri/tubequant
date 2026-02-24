@@ -14,6 +14,18 @@ from app.core.database import get_db
 router = APIRouter(prefix="/api/llm")
 
 
+def _sanitize_text(text: str) -> str:
+    """Remove HTML e formatação markdown bruta para exibição em texto plano."""
+    if not text or not isinstance(text, str):
+        return text or ""
+    s = text.strip()
+    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.I)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    s = re.sub(r"\*([^*]+)\*", r"\1", s)
+    s = re.sub(r"^#+\s*", "", s)
+    return s.strip()
+
+
 # Schemas Pydantic
 class LLMModelSchema(BaseModel):
     name: str
@@ -186,6 +198,11 @@ def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count
             'estimated_views': '10K-50K',
             'difficulty': 'medium'
         }]
+    for idea in ideas:
+        if idea.get("title"):
+            idea["title"] = _sanitize_text(idea["title"])
+        if idea.get("description"):
+            idea["description"] = _sanitize_text(idea["description"])
     return ideas[:max_count]
 
 
@@ -199,10 +216,13 @@ def generate_video_ideas_impl(
     language: str = "pt-br",
     provider: Optional[str] = None,
     model: Optional[str] = None,
+    day_number: Optional[int] = None,
+    existing_titles: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Gera ideias de vídeo via LLM. Usado pelo endpoint /generate-ideas e pelo starter (Meu Lançamento).
     Retorna {"ideas": [...], "metadata": {...}}.
+    existing_titles: títulos já usados em outros dias para evitar repetição.
     """
     llm_service = get_llm_service(db)
     language_map = {
@@ -218,10 +238,20 @@ def generate_video_ideas_impl(
         language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
     else:
         language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+    day_context = ""
+    if day_number is not None and 9 <= day_number <= 18:
+        day_context = f"\nEste bloco é para o Dia {day_number - 8} de 10 da sequência de vídeos."
+    avoid_context = ""
+    if existing_titles:
+        avoid_context = "\nNÃO repita temas ou títulos já usados nestes dias anteriores:\n" + "\n".join(f"- {t}" for t in existing_titles[:30])
     prompt = f"""
     {language_instruction}
 
-    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.
+    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.{day_context}{avoid_context}
+
+    Regras importantes:
+    - Cada ideia deve ser ÚNICA e DIFERENTE das outras (ângulos, temas ou formatos distintos).
+    - Evite repetir o mesmo tipo de título ou abordagem.
 
     Para cada ideia, inclua:
     1. Título atraente
@@ -230,7 +260,7 @@ def generate_video_ideas_impl(
     4. Visualizações estimadas
     5. Nível de dificuldade (easy/medium/hard)
 
-    Formate como uma lista numerada com cada seção claramente marcada.
+    Formate como uma lista numerada com cada seção claramente marcada. Use apenas texto puro (sem HTML como <br>, sem **).
     """
     result = llm_service.generate_content(
         user_id=user_id,
@@ -789,6 +819,7 @@ def generate_script_impl(
     4. Call to action
 
     Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)
+    Use apenas texto puro: sem HTML (ex.: sem <br>), sem markdown (ex.: sem ** em volta de palavras).
     """
     result = llm_service.generate_content(
         user_id=user_id,
@@ -813,7 +844,7 @@ def generate_script_impl(
 
 
 def _parse_hook_and_script(raw_script: str) -> tuple:
-    """Extrai hook e roteiro do texto (formato HOOK: ... ROTEIRO: ... ou fallback)."""
+    """Extrai hook e roteiro do texto (formato HOOK: ... ROTEIRO: ... ou fallback). Sanitiza HTML/markdown."""
     raw = (raw_script or "").strip()
     hook = ""
     script = raw
@@ -837,4 +868,4 @@ def _parse_hook_and_script(raw_script: str) -> tuple:
         first_para = raw.split("\n\n")[0] if "\n\n" in raw else raw.split("\n")[0]
         hook = first_para[:300].strip() if len(first_para) > 300 else first_para
         script = raw
-    return hook or script[:200], script
+    return _sanitize_text(hook or script[:200]), _sanitize_text(script)

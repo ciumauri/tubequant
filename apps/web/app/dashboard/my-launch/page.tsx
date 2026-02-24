@@ -45,6 +45,16 @@ interface PlanDay {
   retention_tip?: string
 }
 
+/** Remove HTML e markdown bruto para exibição em texto plano (evita <br>, ** literais). */
+function sanitizeDisplayText(text: string | undefined): string {
+  if (text == null || typeof text !== 'string') return ''
+  return text
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .trim()
+}
+
 export default function MyLaunchPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
@@ -63,6 +73,7 @@ export default function MyLaunchPage() {
   const [planDaysLoadFailed, setPlanDaysLoadFailed] = useState(false)
   const [generatingIdeasDay, setGeneratingIdeasDay] = useState<number | null>(null)
   const [generatingScriptsDay, setGeneratingScriptsDay] = useState<number | null>(null)
+  const [resettingDay, setResettingDay] = useState<number | null>(null)
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
 
@@ -79,8 +90,10 @@ export default function MyLaunchPage() {
     if (!data?.content_plan_id) return
     try {
       const res = await getContentPlanById(data.content_plan_id)
-      const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
-      const parsed = JSON.parse(plan?.plan_json ?? '{}') as { days?: PlanDay[] }
+      const plan = (res as { plan?: { plan_json?: string | object } }).plan ?? (res as { plan_json?: string | object })
+      const raw = plan?.plan_json
+      const parsed: { days?: PlanDay[] } =
+        typeof raw === 'string' ? (JSON.parse(raw || '{}') as { days?: PlanDay[] }) : (typeof raw === 'object' && raw != null ? (raw as { days?: PlanDay[] }) : {})
       setPlanDays(parsed.days ?? [])
     } catch {
       setPlanDays([])
@@ -117,10 +130,11 @@ export default function MyLaunchPage() {
     setPlanDaysLoadFailed(false)
     getContentPlanById(data.content_plan_id)
       .then((res) => {
-        const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
-        const jsonStr = plan?.plan_json ?? ''
+        const plan = (res as { plan?: { plan_json?: string | object } }).plan ?? (res as { plan_json?: string | object })
+        const raw = plan?.plan_json
         try {
-          const parsed = JSON.parse(jsonStr || '{}') as { days?: PlanDay[] }
+          const parsed: { days?: PlanDay[] } =
+            typeof raw === 'string' ? (JSON.parse(raw || '{}') as { days?: PlanDay[] }) : (typeof raw === 'object' && raw != null ? (raw as { days?: PlanDay[] }) : {})
           const days = parsed.days ?? []
           setPlanDays(days)
           setPlanDaysLoadFailed(days.length === 0)
@@ -188,13 +202,14 @@ export default function MyLaunchPage() {
       })
       const fresh = await getLaunchRoadmap()
       setData(fresh)
-      toast.success('Fase de gravação iniciada!', { description: 'Gere 3 ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).' })
+      toast.success('Fase de gravação iniciada!', { description: 'Gere ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).' })
       if (fresh.content_plan_id) {
         const res = await getContentPlanById(fresh.content_plan_id)
-        const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
-        const jsonStr = plan?.plan_json ?? ''
+        const plan = (res as { plan?: { plan_json?: string | object } }).plan ?? (res as { plan_json?: string | object })
+        const raw = plan?.plan_json
         try {
-          const parsed = JSON.parse(jsonStr || '{}') as { days?: PlanDay[] }
+          const parsed: { days?: PlanDay[] } =
+            typeof raw === 'string' ? (JSON.parse(raw || '{}') as { days?: PlanDay[] }) : (typeof raw === 'object' && raw != null ? (raw as { days?: PlanDay[] }) : {})
           setPlanDays(parsed.days ?? [])
         } catch {
           setPlanDays([])
@@ -240,7 +255,7 @@ export default function MyLaunchPage() {
     try {
       await generatePlanDayIdeas(data.content_plan_id, dayNumber)
       await refreshPlanDays()
-      toast.success('3 ideias geradas!', { description: 'Agora você pode gerar os 3 roteiros do dia.' })
+      toast.success('Ideias geradas!', { description: 'Agora você pode gerar os roteiros do dia.' })
     } catch (e) {
       toast.error('Erro ao gerar ideias', { description: e instanceof Error ? e.message : undefined })
     } finally {
@@ -254,11 +269,25 @@ export default function MyLaunchPage() {
     try {
       await generatePlanDayScripts(data.content_plan_id, dayNumber)
       await refreshPlanDays()
-      toast.success('3 roteiros gerados!', { description: 'Marque o dia como postado para desbloquear o próximo.' })
+      toast.success('Roteiros gerados!', { description: 'Marque o dia como postado para desbloquear o próximo.' })
     } catch (e) {
       toast.error('Erro ao gerar roteiros', { description: e instanceof Error ? e.message : undefined })
     } finally {
       setGeneratingScriptsDay(null)
+    }
+  }
+
+  const handleResetDay = async (dayNumber: number) => {
+    if (!data?.content_plan_id || resettingDay !== null) return
+    setResettingDay(dayNumber)
+    try {
+      await updatePlanDay(data.content_plan_id, dayNumber, { ideas: [], videos: [] })
+      await refreshPlanDays()
+      toast.success('Dia limpo.', { description: 'Ideias e roteiros foram removidos. Gere novas ideias quando quiser.' })
+    } catch (e) {
+      toast.error('Erro ao resetar dia', { description: e instanceof Error ? e.message : undefined })
+    } finally {
+      setResettingDay(null)
     }
   }
 
@@ -314,7 +343,7 @@ export default function MyLaunchPage() {
                     planGenerationPayload && (
                     <div className="px-6 py-4 bg-primary-glow/30 border-b border-border">
                       <p className="text-sm text-foreground mb-2">
-                        Crie seu plano para gerar 3 ideias e 3 roteiros por dia nos próximos 10 dias (cada dia desbloqueia ao marcar o anterior).
+                        Crie seu plano para gerar ideias e roteiros por dia nos próximos 10 dias (cada dia desbloqueia ao marcar o anterior).
                       </p>
                       <Button
                         type="button"
@@ -340,7 +369,13 @@ export default function MyLaunchPage() {
                     const videoIndex = isVideoExecution && task.day_number >= 9 && task.day_number <= 18
                       ? task.day_number - 9
                       : -1
-                    const planDay = videoIndex >= 0 && planDays.length > 0 ? planDays[videoIndex % planDays.length] : null
+                    // Índice fixo: dia 9 = planDays[0], dia 10 = planDays[1], etc. Garante que dia 1 e dia 2 mostrem seus dados.
+                    const rawDay = videoIndex >= 0 ? planDays[videoIndex] : undefined
+                    const planDay = videoIndex >= 0
+                      ? (rawDay != null
+                          ? { ...rawDay, day: rawDay.day ?? task.day_number, ideas: rawDay.ideas ?? [], videos: rawDay.videos ?? [] }
+                          : ({ day: task.day_number, ideas: [], videos: [] } as PlanDay))
+                      : null
                     const isLocked = task.locked
                     const isCompleted = task.status === 'completed'
                     return (
@@ -409,46 +444,10 @@ export default function MyLaunchPage() {
                               <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
                                 <div className="flex items-center gap-2 text-brand">
                                   <Video className="size-4 shrink-0" />
-                                  <span className="text-sm font-medium">Dia {task.day_number} · 3 vídeos</span>
+                                  <span className="text-sm font-medium">Dia {task.day_number - 8} de 10 · 3 vídeos</span>
                                 </div>
-                                {/* Abas: Ideias (sempre visível) + 1º, 2º, 3º vídeo */}
-                                {(!planDay.videos || planDay.videos.length === 0) &&
-                                  (!planDay.ideas || planDay.ideas.length === 0) &&
-                                  planDay.title != null &&
-                                  planDay.title !== '' ? (
-                                  /* Legado: 1 roteiro por dia (plano antigo) */
-                                  <>
-                                    {planDay.title && (
-                                      <div>
-                                        <p className="text-xs font-medium text-foreground-subtle uppercase tracking-wide">Título</p>
-                                        <p className="mt-0.5 text-foreground">{planDay.title}</p>
-                                      </div>
-                                    )}
-                                    {planDay.hook && (
-                                      <div>
-                                        <p className="text-xs font-medium text-foreground-subtle uppercase tracking-wide">Hook</p>
-                                        <p className="mt-0.5 text-foreground">{planDay.hook}</p>
-                                      </div>
-                                    )}
-                                    {planDay.script && planDay.script.length > 0 && (
-                                      <div>
-                                        <p className="text-xs font-medium text-foreground-subtle uppercase tracking-wide">Roteiro</p>
-                                        <ul className="mt-0.5 list-disc list-inside space-y-1 text-sm text-foreground">
-                                          {planDay.script.map((line, i) => (
-                                            <li key={i}>{line}</li>
-                                          ))}
-                                        </ul>
-                                      </div>
-                                    )}
-                                    {!isLocked && (
-                                      <Button size="sm" onClick={() => handleTaskToggle(task)} disabled={updating === task.task_id}>
-                                        {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
-                                        {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
-                                      </Button>
-                                    )}
-                                  </>
-                                ) : (
-                                  <>
+                                {/* Sempre abas (Ideias + 3 vídeos). Ignora título/hook/script legado para não mostrar dados mocados. */}
+                                <>
                                     <Tabs defaultValue="ideias" className="w-full">
                                       <TabsList className="grid w-full grid-cols-4">
                                         <TabsTrigger value="ideias" className="text-xs sm:text-sm">Ideias</TabsTrigger>
@@ -461,8 +460,8 @@ export default function MyLaunchPage() {
                                           <>
                                             {planDay.ideas.map((idea, idx) => (
                                               <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
-                                                <p className="font-medium text-foreground">{idea.title ?? `Ideia ${idx + 1}`}</p>
-                                                {idea.description && <p className="mt-1 text-sm text-foreground-subtle">{idea.description}</p>}
+                                                <p className="font-medium text-foreground">{sanitizeDisplayText(idea.title) || `Ideia ${idx + 1}`}</p>
+                                                {idea.description && <p className="mt-1 text-sm text-foreground-subtle whitespace-pre-wrap">{sanitizeDisplayText(idea.description)}</p>}
                                               </div>
                                             ))}
                                             {(!planDay.videos || planDay.videos.length === 0) && !isLocked && (
@@ -472,9 +471,24 @@ export default function MyLaunchPage() {
                                                 disabled={generatingScriptsDay !== null}
                                               >
                                                 {generatingScriptsDay === task.day_number ? (
-                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 roteiros…</>
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando roteiros…</>
                                                 ) : (
-                                                  'Gerar 3 roteiros'
+                                                  'Gerar roteiros'
+                                                )}
+                                              </Button>
+                                            )}
+                                            {!isLocked && data?.content_plan_id && (
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() => handleResetDay(task.day_number)}
+                                                disabled={resettingDay !== null}
+                                                className="ml-2"
+                                              >
+                                                {resettingDay === task.day_number ? (
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />Limpando…</>
+                                                ) : (
+                                                  'Resetar dia'
                                                 )}
                                               </Button>
                                             )}
@@ -488,9 +502,9 @@ export default function MyLaunchPage() {
                                                 disabled={generatingIdeasDay !== null}
                                               >
                                                 {generatingIdeasDay === task.day_number ? (
-                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 ideias…</>
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando ideias…</>
                                                 ) : (
-                                                  'Gerar 3 ideias'
+                                                  'Gerar ideias'
                                                 )}
                                               </Button>
                                             ) : isLocked && (
@@ -505,24 +519,24 @@ export default function MyLaunchPage() {
                                           <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
                                             {v ? (
                                               <>
-                                                {v.title && <p className="font-medium text-foreground">{v.title}</p>}
+                                                {v.title && <p className="font-medium text-foreground">{sanitizeDisplayText(v.title)}</p>}
                                                 {v.hook && (
-                                                  <p className="text-sm text-foreground">
-                                                    <span className="text-foreground-subtle">Hook:</span> {v.hook}
+                                                  <p className="text-sm text-foreground whitespace-pre-wrap">
+                                                    <span className="text-foreground-subtle">Hook:</span> {sanitizeDisplayText(v.hook)}
                                                   </p>
                                                 )}
                                                 {v.script && (
                                                   <div className="text-sm text-foreground whitespace-pre-wrap rounded-lg border border-border bg-surface-raised p-3 max-h-[320px] overflow-y-auto">
                                                     <span className="text-foreground-subtle">Roteiro:</span>
-                                                    <div className="mt-1">{Array.isArray(v.script) ? v.script.join('\n') : String(v.script)}</div>
+                                                    <div className="mt-1">{sanitizeDisplayText(Array.isArray(v.script) ? v.script.join('\n') : String(v.script))}</div>
                                                   </div>
                                                 )}
                                               </>
                                             ) : (
                                               <p className="text-sm text-foreground-subtle">
                                                 {planDay.ideas && planDay.ideas.length > 0
-                                                  ? 'Gere os 3 roteiros na aba Ideias.'
-                                                  : 'Gere as 3 ideias primeiro.'}
+                                                  ? 'Gere os roteiros na aba Ideias.'
+                                                  : 'Gere as ideias primeiro.'}
                                               </p>
                                             )}
                                           </TabsContent>
@@ -535,8 +549,7 @@ export default function MyLaunchPage() {
                                         {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
                                       </Button>
                                     )}
-                                  </>
-                                )}
+                                </>
                               </div>
                             )}
                             {isVideoExecution && !planDay && data?.content_plan_id && (
@@ -546,7 +559,7 @@ export default function MyLaunchPage() {
                             )}
                             {isVideoExecution && !data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">
-                                Crie seu plano no card acima para desbloquear a geração de 3 ideias e 3 roteiros por dia.
+                                Crie seu plano no card acima para desbloquear a geração de ideias e roteiros por dia.
                               </p>
                             )}
                             {isDay6Channels && (
@@ -605,7 +618,7 @@ export default function MyLaunchPage() {
                                 ) : (
                                   <>
                                     <p className="text-foreground-subtle">
-                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá criar seu plano e gerar 3 ideias por dia.
+                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá criar seu plano e gerar ideias por dia.
                                     </p>
                                     <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
                                       <Button type="button" size="sm">

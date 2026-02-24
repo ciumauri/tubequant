@@ -602,6 +602,14 @@ def generate_plan_day_ideas(
     plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
     niche = plan_data.get("niche") or "Nicho"
     subniche = plan_data.get("subniche") or niche
+    days = plan_data.get("days", [])
+    existing_titles = []
+    for i, d in enumerate(days):
+        if i != day_number - 9:
+            for idea in (d.get("ideas") or []):
+                t = (idea.get("title") or "").strip()
+                if t:
+                    existing_titles.append(t)
     from app.api.llm import generate_video_ideas_impl
     result = generate_video_ideas_impl(
         db=db,
@@ -611,6 +619,8 @@ def generate_plan_day_ideas(
         count=3,
         content_type="video",
         language="pt-br",
+        day_number=day_number,
+        existing_titles=existing_titles if existing_titles else None,
     )
     ideas = result["ideas"]
     update_uc = UpdatePlanDayContentUseCase(db)
