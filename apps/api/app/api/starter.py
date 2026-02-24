@@ -68,17 +68,17 @@ router = APIRouter(prefix="/api/starter", tags=["starter"])
 
 @router.get("/niches", response_model=NichesResponse)
 def get_niches(
-    limit: int = Query(20, ge=1, le=100),
-    sort_by: str = Query("score", pattern="^(score|growth|monetization|competition)$"),
+    limit: int = Query(20, ge=1, le=200),
+    sort_by: str = Query("score", pattern="^(score|growth|monetization|competition|name)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Lista nichos disponíveis com seus scores de oportunidade.
-    
+
     - **limit**: número máximo de nichos retornados
-    - **sort_by**: campo de ordenação (score, growth, monetization, competition)
+    - **sort_by**: campo de ordenação (score, growth, monetization, competition, name)
     - **order**: ordem (asc, desc)
     """
     use_case = GetNicheRankingUseCase(db)
@@ -293,12 +293,12 @@ def get_niche_score(
 @router.get("/niches/{niche_id}/subniches", response_model=SubnichesResponse)
 def get_niche_subniches(
     niche_id: int,
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(200, ge=1, le=500),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Lista subnichos de um nicho específico com seus scores.
+    Lista subnichos de um nicho específico com seus scores (ordenados por nome).
     """
     use_case = GetNicheSubnichesUseCase(db)
     subniches_with_score = use_case.execute(niche_id)

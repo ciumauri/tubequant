@@ -190,6 +190,10 @@ export async function getNiches(params?: {
   /** Filtrar por agrupamento do nicho (ex.: "Technology"). */
   category?: string
   min_score?: number
+  /** Ordenação: score, growth, monetization, competition, name */
+  sort_by?: string
+  /** asc | desc */
+  order?: string
 }): Promise<{ niches: NicheWithScore[]; total: number }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -200,6 +204,8 @@ export async function getNiches(params?: {
   if (params?.offset) searchParams.set('offset', params.offset.toString())
   if (params?.category) searchParams.set('category', params.category)
   if (params?.min_score) searchParams.set('min_score', params.min_score.toString())
+  if (params?.sort_by) searchParams.set('sort_by', params.sort_by)
+  if (params?.order) searchParams.set('order', params.order)
 
   const response = await fetch(`${API_BASE_URL}/api/starter/niches?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }

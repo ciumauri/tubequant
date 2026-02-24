@@ -158,7 +158,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       return
     }
     if (typeof selectedNiche === 'number') {
-      getSubnichesByNicheId(selectedNiche)
+      getSubnichesByNicheId(selectedNiche, { limit: 300 })
         .then((r) => setSubnichesForSelectedNiche(r.subniches ?? []))
         .catch(() => setSubnichesForSelectedNiche([]))
     }
@@ -273,7 +273,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       const response = await getRecommendations(request)
       setRecommendations(response)
       if (!response.niches?.length) {
-        getNiches({ limit: 50 })
+        getNiches({ limit: 200, sort_by: 'name', order: 'asc' })
           .then((r) => setAllNichesFallback(r.niches ?? []))
           .catch(() => setAllNichesFallback([]))
       }
@@ -390,7 +390,10 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         )
 
       case 4: {
-        const nichesToShow = recommendations?.niches?.length ? recommendations.niches : allNichesFallback
+        const rawNiches = recommendations?.niches?.length ? recommendations.niches : allNichesFallback
+        const nichesToShow = [...rawNiches].sort((a, b) =>
+          (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
+        )
         return (
           <div className="space-y-6">
             {recommendations && (
@@ -459,7 +462,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       }
 
       case 5: {
-        const subniches = subnichesForSelectedNiche
+        const subniches = [...subnichesForSelectedNiche].sort((a, b) =>
+          (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
+        )
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>

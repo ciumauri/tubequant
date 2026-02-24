@@ -48,4 +48,6 @@ class GetNicheRankingUseCase:
             niches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=(order == "desc"))
         elif sort_by == "competition":
             niches_with_score.sort(key=lambda x: x.competition_score or 100, reverse=(order != "desc"))
+        elif sort_by == "name":
+            niches_with_score.sort(key=lambda x: (x.name or "").lower(), reverse=(order == "desc"))
         return NichesResponse(niches=niches_with_score[:limit], total=len(niches_with_score))

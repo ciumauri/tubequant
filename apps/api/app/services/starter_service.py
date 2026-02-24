@@ -203,14 +203,17 @@ class StarterService:
         return niches_sorted, subniches_sorted
 
     def get_niche_subniches(self, niche_id: int) -> List[SubnicheWithScore]:
-        """Retorna subnichos de um nicho específico com seus scores."""
+        """Retorna subnichos de um nicho específico com seus scores.
+        Inclui todos os subnichos do nicho; os que não tiverem score aparecem com score=None."""
         subniche_scores = self.subniche_score_repo.get_latest_by_niche_id(niche_id)
         subniches_with_score = []
-        
+        seen_subniche_ids = set()
+
         for score in subniche_scores:
             subniche = self.subniche_repo.get_by_id(score.subniche_id)
             if subniche:
-                subniche_with_score = SubnicheWithScore(
+                seen_subniche_ids.add(subniche.id)
+                subniches_with_score.append(SubnicheWithScore(
                     id=subniche.id,
                     name=subniche.name,
                     description=subniche.description,
@@ -223,10 +226,28 @@ class StarterService:
                     outlier_rate=score.outlier_rate,
                     avg_vph=score.avg_vph,
                     score_calculated_at=score.calculated_at
-                )
-                subniches_with_score.append(subniche_with_score)
-        
-        return sorted(subniches_with_score, key=lambda x: x.score or 0, reverse=True)
+                ))
+
+        # Fallback: subnichos do nicho que ainda não têm score (ex.: novos no JSON, seed_scores não rodou)
+        for subniche in self.subniche_repo.get_by_niche_id(niche_id):
+            if subniche.id not in seen_subniche_ids:
+                subniches_with_score.append(SubnicheWithScore(
+                    id=subniche.id,
+                    name=subniche.name,
+                    description=subniche.description,
+                    niche_id=subniche.niche_id,
+                    created_at=subniche.created_at,
+                    score=None,
+                    competition_score=None,
+                    growth_score=None,
+                    monetization_score=None,
+                    outlier_rate=None,
+                    avg_vph=None,
+                    score_calculated_at=None
+                ))
+
+        # Ordenação alfabética por nome (case-insensitive)
+        return sorted(subniches_with_score, key=lambda x: (x.name or "").lower())
 
     def get_subniche_formats(self, subniche_id: int) -> List:
         """Retorna formatos de vídeo recomendados para um subnicho.
