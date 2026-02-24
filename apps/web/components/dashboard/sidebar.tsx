@@ -32,59 +32,30 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'
 import { useAuth } from '@/lib/contexts/auth-context'
-import type { PageId } from './navigation-context'
+import { PAGE_TITLES, type PageId } from './navigation-context'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
-const navGroups = [
-  {
-    label: 'TubeQuant Starter',
-    items: [
-      { label: 'Meu Lançamento', icon: Rocket, page: 'my-launch' as const },
-      { label: 'Explorador de Nichos', icon: Compass, page: 'niches' as const },
-      { label: 'Vídeos em alta', icon: Flame, page: 'videos' as const },
-    ]
-  },
-  {
-    label: 'TubeQuant Pro',
-    items: [
-      { label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard' as const },
-      { label: 'Descoberta de Canais', icon: Search, page: 'channel-discovery' as const },
-      { label: 'Rastreador de Canais', icon: Radio, page: 'rastreador-canais' as const },
-      { label: 'Ranking', icon: Trophy, page: 'ranking' as const },
-      { label: 'Explorar Nichos', icon: Compass, page: 'explorar-nichos' as const },
-      { label: 'Banco de Títulos', icon: BookOpen, page: 'banco-titulos' as const },
-      { label: 'Estatísticas', icon: TrendingUp, page: 'channel-stats' as const },
-      { label: 'Insights', icon: BarChart3, page: 'insights' as const },
-      { label: 'Earnings Estimator', icon: DollarSign, page: 'earnings-estimator' as const },
-      { label: 'Gerador de Conteúdo', icon: Sparkles, page: 'gerador-conteudo' as const },
-    ]
-  },
-  {
-    label: 'Configurações',
-    items: [
-      { label: 'Configurações Gerais', icon: Settings, page: 'configuracoes' as const },
-    ]
-  },
-  {
-    label: 'Suporte',
-    items: [
-      { label: 'Ajuda', icon: HelpCircle, page: 'ajuda' as const },
-    ]
-  },
+type NavItem = { icon: typeof Rocket; page: PageId }
+type NavGroupBase = { groupKey: string; items: NavItem[] }
+
+const navGroupsBase: NavGroupBase[] = [
+  { groupKey: 'starter', items: [{ icon: Rocket, page: 'my-launch' }, { icon: Compass, page: 'niches' }, { icon: Flame, page: 'videos' }] },
+  { groupKey: 'pro', items: [{ icon: LayoutDashboard, page: 'dashboard' }, { icon: Search, page: 'channel-discovery' }, { icon: Radio, page: 'rastreador-canais' }, { icon: Trophy, page: 'ranking' }, { icon: Compass, page: 'explorar-nichos' }, { icon: BookOpen, page: 'banco-titulos' }, { icon: TrendingUp, page: 'channel-stats' }, { icon: BarChart3, page: 'insights' }, { icon: DollarSign, page: 'earnings-estimator' }, { icon: Sparkles, page: 'gerador-conteudo' }] },
+  { groupKey: 'config', items: [{ icon: Settings, page: 'configuracoes' }] },
+  { groupKey: 'support', items: [{ icon: HelpCircle, page: 'ajuda' }] },
 ]
 
-const adminNavGroup = {
-  label: 'Admin',
-  items: [
-    { label: 'Usuários', icon: Shield, page: 'admin-users' as const },
-    { label: 'Scrapers', icon: RefreshCw, page: 'admin-scrapers' as const },
-  ]
+const adminNavGroupBase: NavGroupBase = {
+  groupKey: 'admin',
+  items: [{ icon: Shield, page: 'admin-users' }, { icon: RefreshCw, page: 'admin-scrapers' }],
 }
 
 export function Sidebar() {
   const { collapsed, mobileOpen, mounted, toggle, closeMobile } = useSidebar()
   const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
-  const navGroupsToShow = [...navGroups, ...(isAdmin ? [adminNavGroup] : [])]
+  const navGroupsToShow: NavGroupBase[] = [...navGroupsBase, ...(isAdmin ? [adminNavGroupBase] : [])]
 
   return (
     <>
@@ -145,8 +116,6 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'llm-configs': '/dashboard/configuracoes',
 }
 
-type NavGroup = { label: string; items: { label: string; icon: typeof Zap; page: PageId }[] }
-
 function SidebarContent({
   navGroups,
   collapsed,
@@ -154,24 +123,21 @@ function SidebarContent({
   showClose,
   onClose,
 }: {
-  navGroups: NavGroup[]
+  navGroups: NavGroupBase[]
   collapsed: boolean
   toggle: () => void
   showClose: boolean
   onClose?: () => void
 }) {
+  useLocale()
   const pathname = usePathname()
   const { closeMobile } = useSidebar()
   const isOnChannelPage = pathname?.startsWith('/dashboard/channel/')
-  
-  // Estado para controlar quais grupos estão expandidos
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['TubeQuant Starter', 'TubeQuant Pro'])
-  
-  const toggleGroup = (groupLabel: string) => {
-    setExpandedGroups(prev => 
-      prev.includes(groupLabel) 
-        ? prev.filter(g => g !== groupLabel)
-        : [...prev, groupLabel]
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(['starter', 'pro'])
+
+  const toggleGroup = (groupKey: string) => {
+    setExpandedGroups((prev) =>
+      prev.includes(groupKey) ? prev.filter((g) => g !== groupKey) : [...prev, groupKey]
     )
   }
 
@@ -192,7 +158,7 @@ function SidebarContent({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar menu"
+            aria-label={t('common.closeMenu', 'Fechar menu')}
             className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="size-4" />
@@ -202,15 +168,15 @@ function SidebarContent({
 
       <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-1 px-3 py-4 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-500">
         {navGroups.map((group) => {
-          const isExpanded = expandedGroups.includes(group.label)
-          
+          const groupLabel = t(`nav.groups.${group.groupKey}`, group.groupKey)
+          const isExpanded = expandedGroups.includes(group.groupKey)
+
           return (
-            <div key={group.label} className="space-y-1">
-              {/* Header do grupo - só mostra se não estiver colapsado */}
+            <div key={group.groupKey} className="space-y-1">
               {!collapsed && (
                 <button
                   type="button"
-                  onClick={() => toggleGroup(group.label)}
+                  onClick={() => toggleGroup(group.groupKey)}
                   className={cn(
                     'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
@@ -219,7 +185,7 @@ function SidebarContent({
                   )}
                 >
                   <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
-                    {group.label}
+                    {groupLabel}
                   </span>
                   {isExpanded ? (
                     <ChevronUp className="size-4" />
@@ -235,14 +201,14 @@ function SidebarContent({
                 !collapsed && isExpanded && 'px-2'
               )}>
                 {group.items.map((item) => {
+                  const itemLabel = t(`nav.pages.${item.page}.title`, PAGE_TITLES[item.page].title)
                   const route = PAGE_ROUTES[item.page]
                   const isActive = isOnChannelPage
                     ? item.page === 'channel-stats'
                     : pathname === route
-                  
-                  // Se não estiver colapsado e o grupo não estiver expandido, não mostra os itens
+
                   if (!collapsed && !isExpanded) return null
-                  
+
                   return (
                     <Link
                       key={item.page}
@@ -260,7 +226,7 @@ function SidebarContent({
                         collapsed && 'justify-center px-2'
                       )}
                       aria-current={isActive ? 'page' : undefined}
-                      title={collapsed ? item.label : undefined}
+                      title={collapsed ? itemLabel : undefined}
                     >
                       <item.icon
                         className={cn(
@@ -268,7 +234,7 @@ function SidebarContent({
                           isActive ? 'text-brand' : 'text-muted-foreground group-hover:text-foreground'
                         )}
                       />
-                      {!collapsed && <span>{item.label}</span>}
+                      {!collapsed && <span>{itemLabel}</span>}
                     </Link>
                   )
                 })}
@@ -283,7 +249,7 @@ function SidebarContent({
           <button
             type="button"
             onClick={toggle}
-            aria-label={collapsed ? 'Expandir sidebar' : 'Recolher sidebar'}
+            aria-label={collapsed ? t('common.sidebarExpand', 'Expandir menu') : t('common.sidebarCollapse', 'Recolher menu')}
             className="flex w-full items-center justify-center rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}

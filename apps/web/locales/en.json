@@ -7,7 +7,43 @@
     "cancel": "Cancel",
     "close": "Close",
     "error": "Error",
-    "success": "Success"
+    "success": "Success",
+    "profileMenu": "Profile menu",
+    "closeMenu": "Close menu",
+    "logout": "Log out",
+    "sidebarExpand": "Expand menu",
+    "sidebarCollapse": "Collapse menu"
+  },
+  "nav": {
+    "groups": {
+      "starter": "TubeQuant Starter",
+      "pro": "TubeQuant Pro",
+      "config": "Settings",
+      "support": "Support",
+      "admin": "Admin"
+    },
+    "pages": {
+      "dashboard": { "title": "Dashboard", "subtitle": "Real-time monitoring" },
+      "videos": { "title": "Trending videos", "subtitle": "By country and niche — scraped from YouTube" },
+      "starter-wizard": { "title": "Starter AI", "subtitle": "Find the perfect niche for you" },
+      "my-launch": { "title": "My Launch", "subtitle": "21-day action plan: 10 days with 3 videos per day to launch your channel" },
+      "niches": { "title": "Niche Explorer", "subtitle": "Discover opportunities with real-time scores" },
+      "content-plans": { "title": "Content Plans", "subtitle": "Manage your plans and track progress" },
+      "gerador-conteudo": { "title": "AI Content Generator", "subtitle": "Scripts, titles and ideas with AI" },
+      "explorar-nichos": { "title": "Explore Niches", "subtitle": "Discover opportunities in YouTube niches" },
+      "rastreador-canais": { "title": "Channel Tracker", "subtitle": "Track your favorite channels' performance" },
+      "banco-titulos": { "title": "Title Bank", "subtitle": "Get inspired by viral titles" },
+      "channel-discovery": { "title": "Channel Discovery", "subtitle": "Find top-performing channels globally" },
+      "ranking": { "title": "Channel Ranking", "subtitle": "Explore the best YouTube channels" },
+      "channel-stats": { "title": "Channel Stats", "subtitle": "Detailed performance analysis" },
+      "insights": { "title": "Strategic Insights", "subtitle": "Advanced metrics and performance analysis" },
+      "earnings-estimator": { "title": "Earnings Estimator", "subtitle": "Revenue estimates for YouTube channels" },
+      "admin-scrapers": { "title": "Admin – Scrapers", "subtitle": "Status and manual execution of scrapers" },
+      "admin-users": { "title": "Admin – Users", "subtitle": "System user management" },
+      "ajuda": { "title": "Help Center", "subtitle": "Everything you need to use TubeQuant" },
+      "configuracoes": { "title": "Settings", "subtitle": "Customize your TubeQuant experience" },
+      "llm-configs": { "title": "LLM Settings", "subtitle": "Manage your AI providers and API keys" }
+    }
   },
   "dashboard": {
     "myLaunch": {

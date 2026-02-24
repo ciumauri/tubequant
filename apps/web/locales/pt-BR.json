@@ -7,7 +7,43 @@
     "cancel": "Cancelar",
     "close": "Fechar",
     "error": "Erro",
-    "success": "Sucesso"
+    "success": "Sucesso",
+    "profileMenu": "Menu do perfil",
+    "closeMenu": "Fechar menu",
+    "logout": "Sair",
+    "sidebarExpand": "Expandir menu",
+    "sidebarCollapse": "Recolher menu"
+  },
+  "nav": {
+    "groups": {
+      "starter": "TubeQuant Starter",
+      "pro": "TubeQuant Pro",
+      "config": "Configurações",
+      "support": "Suporte",
+      "admin": "Admin"
+    },
+    "pages": {
+      "dashboard": { "title": "Dashboard", "subtitle": "Monitoramento em tempo real" },
+      "videos": { "title": "Vídeos em alta", "subtitle": "Por país e nicho — raspados do YouTube" },
+      "starter-wizard": { "title": "Starter AI", "subtitle": "Encontre o nicho perfeito para você" },
+      "my-launch": { "title": "Meu Lançamento", "subtitle": "Plano de ação de 21 dias: 10 dias com 3 vídeos por dia para lançar seu canal" },
+      "niches": { "title": "Explorador de Nichos", "subtitle": "Descubra oportunidades com scores em tempo real" },
+      "content-plans": { "title": "Planos de Conteúdo", "subtitle": "Gerencie seus planos e acompanhe o progresso" },
+      "gerador-conteudo": { "title": "Gerador de Conteúdo AI", "subtitle": "Scripts, títulos e ideias com IA" },
+      "explorar-nichos": { "title": "Explorar Nichos", "subtitle": "Descubra oportunidades em nichos do YouTube" },
+      "rastreador-canais": { "title": "Rastreador de Canais", "subtitle": "Acompanhe o desempenho dos seus canais favoritos" },
+      "banco-titulos": { "title": "Banco de Títulos", "subtitle": "Inspire-se com títulos que viralizaram" },
+      "channel-discovery": { "title": "Descoberta de Canais", "subtitle": "Encontre canais performáticos globalmente" },
+      "ranking": { "title": "Ranking de Canais", "subtitle": "Explore os melhores canais do YouTube" },
+      "channel-stats": { "title": "Estatísticas do Canal", "subtitle": "Análise detalhada de desempenho" },
+      "insights": { "title": "Insights Estratégicos", "subtitle": "Métricas avançadas e análise de performance" },
+      "earnings-estimator": { "title": "Earnings Estimator", "subtitle": "Estimativa de receitas para canais do YouTube" },
+      "admin-scrapers": { "title": "Admin – Scrapers", "subtitle": "Status e execução manual dos scrapers" },
+      "admin-users": { "title": "Admin – Usuários", "subtitle": "Controle de usuários do sistema" },
+      "ajuda": { "title": "Central de Ajuda", "subtitle": "Tudo que você precisa saber para usar o TubeQuant" },
+      "configuracoes": { "title": "Configurações", "subtitle": "Personalize sua experiência no TubeQuant" },
+      "llm-configs": { "title": "Configurações LLM", "subtitle": "Gerencie seus provedores de IA e chaves API" }
+    }
   },
   "dashboard": {
     "myLaunch": {
