@@ -29,6 +29,7 @@ import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { NotificationBell } from './notification-bell'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { LocaleSwitcher } from '@/components/dashboard/locale-switcher'
 
 const PAGE_ICONS: Record<PageId, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -95,6 +96,7 @@ export function DashboardHeader() {
       </div>
 
       <div data-slot="header-right" className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <LocaleSwitcher />
         <ThemeToggle />
         <NotificationBell />
 

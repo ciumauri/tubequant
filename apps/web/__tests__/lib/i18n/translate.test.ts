@@ -4,6 +4,10 @@
 import { setLocale, getLocale, translateNicheName, t } from '@/lib/i18n/translate'
 
 describe('translate', () => {
+  beforeEach(() => {
+    setLocale('pt-BR')
+  })
+
   it('getLocale returns default pt-BR', () => {
     expect(getLocale()).toBe('pt-BR')
   })
@@ -38,9 +42,18 @@ describe('translate', () => {
   })
 
   describe('t', () => {
-    it('returns fallback for any key', () => {
+    it('returns fallback when key is missing', () => {
       expect(t('any.key', 'Fallback text')).toBe('Fallback text')
       expect(t('niche.tech', 'Tech')).toBe('Tech')
+    })
+
+    it('returns translation when key exists', () => {
+      setLocale('pt-BR')
+      expect(t('common.expand', '')).toBe('Expandir')
+      expect(t('common.collapse', '')).toBe('Recolher')
+      setLocale('en')
+      expect(t('common.expand', '')).toBe('Expand')
+      expect(t('dashboard.myLaunch.title', '')).toBe('My Launch')
     })
   })
 })

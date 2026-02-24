@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Toaster } from '@/components/toaster';
 import { ThemeProvider } from '@/components/theme-provider';
 import { AuthProvider } from '@/lib/contexts/auth-context';
+import { LocaleProvider } from '@/lib/contexts/locale-context';
 import { DiscoveryProvider } from '@/contexts/DiscoveryContext';
 import './fonts.css';
 import './globals.css';
@@ -29,7 +30,9 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <AuthProvider>
-            <DiscoveryProvider>{children}</DiscoveryProvider>
+            <LocaleProvider>
+              <DiscoveryProvider>{children}</DiscoveryProvider>
+            </LocaleProvider>
           </AuthProvider>
         </ThemeProvider>
         <Toaster />

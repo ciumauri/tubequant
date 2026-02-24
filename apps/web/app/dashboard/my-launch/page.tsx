@@ -22,7 +22,8 @@ import {
   type ChannelConfigChecklistItem,
   type ChannelConfigChecklistSubItem,
 } from '@/lib/api/starter'
-import { translateNicheName } from '@/lib/i18n/translate'
+import { translateNicheName, t } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -60,6 +61,7 @@ function sanitizeDisplayText(text: string | undefined): string {
 
 export default function MyLaunchPage() {
   const { user, isLoading } = useAuth()
+  useLocale() // subscreve ao locale para re-render ao trocar idioma
   const router = useRouter()
   const [data, setData] = useState<LaunchRoadmapResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -216,7 +218,7 @@ export default function MyLaunchPage() {
       })
       const fresh = await getLaunchRoadmap()
       setData(fresh)
-      toast.success('Fase de gravação iniciada!', { description: 'Gere ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).' })
+      toast.success(t('dashboard.myLaunch.recordingPhaseStarted', 'Fase de gravação iniciada!'), { description: t('dashboard.myLaunch.recordingPhaseDescription', 'Gere ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).') })
       if (fresh.content_plan_id) {
         const res = await getContentPlanById(fresh.content_plan_id)
         const plan = (res as { plan?: { plan_json?: string | object } }).plan ?? (res as { plan_json?: string | object })
@@ -257,7 +259,7 @@ export default function MyLaunchPage() {
         toast.success('Tarefa concluída!', { description: 'As próximas etapas foram desbloqueadas.' })
       }
     } catch {
-      toast.error('Erro ao atualizar tarefa')
+      toast.error(t('dashboard.myLaunch.taskUpdateError', 'Erro ao atualizar tarefa'))
     } finally {
       setUpdating(null)
     }
@@ -271,8 +273,8 @@ export default function MyLaunchPage() {
       const fresh = await getChannelConfigChecklist()
       setChannelConfigChecklist(fresh.items)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erro ao atualizar checklist'
-      toast.error('Erro ao atualizar checklist', { description: message })
+      const message = err instanceof Error ? err.message : t('dashboard.myLaunch.checklistUpdateError', 'Erro ao atualizar checklist')
+      toast.error(t('dashboard.myLaunch.checklistUpdateError', 'Erro ao atualizar checklist'), { description: message })
     } finally {
       setUpdating(null)
     }
@@ -345,10 +347,10 @@ export default function MyLaunchPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Rocket className="size-6 text-brand" />
-            Meu Lançamento
+            {t('dashboard.myLaunch.title', 'Meu Lançamento')}
           </h1>
           <p className="text-foreground-subtle mt-1">
-            Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).
+            {t('dashboard.myLaunch.subtitle', 'Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).')}
           </p>
           {data?.can_generate_content_plan && (
             <Badge className="mt-2 bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
@@ -371,7 +373,7 @@ export default function MyLaunchPage() {
               >
                 <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface">
                   <h2 className="text-lg font-semibold text-foreground">{phase.title}</h2>
-                  <span className="text-sm text-foreground-subtle">Dias {phase.days_range}</span>
+                  <span className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}</span>
                 </div>
                 <div className="divide-y divide-border">
                   {phase.phase_id === 'channel_setup' && channelConfigChecklist.length > 0 && channelConfigChecklist[0]?.item_id === 'google_account' && (() => {
@@ -394,7 +396,7 @@ export default function MyLaunchPage() {
                             }
                             disabled={!item.task_id || updating === item.task_id}
                             className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            aria-label={isCompleted ? 'Desmarcar' : 'Marcar como concluída'}
+                            aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsCompleted', 'Marcar como concluída')}
                           >
                             {item.task_id && updating === item.task_id ? (
                               <Loader2 className="size-5 animate-spin text-brand" />
@@ -409,7 +411,7 @@ export default function MyLaunchPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
-                                Primeiro passo: conta Google
+                                {t('dashboard.myLaunch.firstStepGoogle', 'Primeiro passo: conta Google')}
                               </p>
                               {isCompleted && (
                                 <Button
@@ -420,9 +422,9 @@ export default function MyLaunchPage() {
                                   onClick={() => toggleChannelConfigItemExpanded('google_account')}
                                 >
                                   {isGoogleExpanded ? (
-                                    <>Recolher <ChevronUp className="ml-1 size-4" /></>
+                                    <>{t('common.collapse', 'Recolher')} <ChevronUp className="ml-1 size-4" /></>
                                   ) : (
-                                    <>Expandir <ChevronDown className="ml-1 size-4" /></>
+                                    <>{t('common.expand', 'Expandir')} <ChevronDown className="ml-1 size-4" /></>
                                   )}
                                 </Button>
                               )}
@@ -430,15 +432,15 @@ export default function MyLaunchPage() {
                             {(!isCompleted || isGoogleExpanded) && (
                               <>
                                 <p className="mt-0.5 text-sm text-foreground-subtle">
-                                  Crie ou use uma conta Google segura antes de criar o canal.
+                                  {t('dashboard.myLaunch.firstStepGoogleDescription', 'Crie ou use uma conta Google segura antes de criar o canal.')}
                                 </p>
                                 <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
                                   <h4 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
                                     <Check className="size-4 text-brand" />
-                                    Checklist de configuração do canal
+                                    {t('dashboard.myLaunch.channelConfigChecklistTitle', 'Checklist de configuração do canal')}
                                   </h4>
                                   <p className="text-xs text-foreground-subtle mb-3">
-                                    Marque cada item conforme for concluindo.
+                                    {t('dashboard.myLaunch.channelConfigChecklistHint', 'Marque cada item conforme for concluindo.')}
                                   </p>
                                   <ul className="space-y-2">
                                     {item.sub_items.map((sub: ChannelConfigChecklistSubItem) => {
@@ -450,7 +452,7 @@ export default function MyLaunchPage() {
                                             onClick={() => !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
                                             disabled={updating === sub.task_id}
                                             className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                            aria-label={isSubCompleted ? 'Desmarcar' : 'Marcar como concluído'}
+                                            aria-label={isSubCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsDone', 'Marcar como concluído')}
                                           >
                                             {updating === sub.task_id ? (
                                               <Loader2 className="size-5 animate-spin text-brand" />
@@ -484,7 +486,7 @@ export default function MyLaunchPage() {
                     planGenerationPayload && (
                     <div className="px-6 py-4 bg-primary-glow/30 border-b border-border">
                       <p className="text-sm text-foreground mb-2">
-                        Crie seu plano para gerar ideias e roteiros por dia nos próximos 10 dias (cada dia desbloqueia ao marcar o anterior).
+                        {t('dashboard.myLaunch.createPlanPrompt', 'Crie seu plano para gerar ideias e roteiros por dia nos próximos 10 dias (cada dia desbloqueia ao marcar o anterior).')}
                       </p>
                       <Button
                         type="button"
@@ -495,10 +497,10 @@ export default function MyLaunchPage() {
                         {isGeneratingPlan ? (
                           <>
                             <Loader2 className="size-4 animate-spin mr-1" />
-                            Criando…
+                            {t('dashboard.myLaunch.creatingPlan', 'Criando…')}
                           </>
                         ) : (
-                          'Criar meu plano'
+                          t('dashboard.myLaunch.createMyPlan', 'Criar meu plano')
                         )}
                       </Button>
                     </div>
@@ -542,9 +544,9 @@ export default function MyLaunchPage() {
                               'shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                               (isLocked || (isVideoExecution && !isCompleted && !canCompleteVideoDay)) && 'cursor-not-allowed'
                             )}
-                            aria-label={isCompleted ? 'Desmarcar' : 'Marcar como concluída'}
-                          >
-                            {isLocked ? (
+aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsCompleted', 'Marcar como concluída')}
+                            >
+                              {isLocked ? (
                               <Lock className="size-5 text-muted-foreground" />
                             ) : updating === task.task_id ? (
                               <Loader2 className="size-5 animate-spin text-brand" />
@@ -562,7 +564,7 @@ export default function MyLaunchPage() {
                                 {task.title}
                               </p>
                               {isVideoExecution && !isCompleted && !canCompleteVideoDay && !isLocked && (
-                                <span className="text-xs text-muted-foreground shrink-0">Gere ideias e roteiros para avançar</span>
+                                <span className="text-xs text-muted-foreground shrink-0">{t('dashboard.myLaunch.generateIdeasToAdvance', 'Gere ideias e roteiros para avançar')}</span>
                               )}
                               {isCompleted && !isLocked && (
                                 <Button
@@ -573,15 +575,15 @@ export default function MyLaunchPage() {
                                   onClick={() => toggleTaskExpanded(task.task_id)}
                                 >
                                   {expandedTasks.has(task.task_id) ? (
-                                    <>Recolher <ChevronUp className="ml-1 size-4" /></>
+                                    <>{t('common.collapse', 'Recolher')} <ChevronUp className="ml-1 size-4" /></>
                                   ) : (
-                                    <>Expandir <ChevronDown className="ml-1 size-4" /></>
+                                    <>{t('common.expand', 'Expandir')} <ChevronDown className="ml-1 size-4" /></>
                                   )}
                                 </Button>
                               )}
                             </div>
                             {isLocked && (
-                              <p className="mt-1 text-sm text-muted-foreground">Conclua a tarefa anterior para desbloquear.</p>
+                              <p className="mt-1 text-sm text-muted-foreground">{t('dashboard.myLaunch.completePreviousToUnlock', 'Conclua a tarefa anterior para desbloquear.')}</p>
                             )}
                             {!isLocked && (!isCompleted || expandedTasks.has(task.task_id)) && (
                             <>
@@ -592,10 +594,10 @@ export default function MyLaunchPage() {
                               <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
                                 <h4 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
                                   <Check className="size-4 text-brand" />
-                                  Checklist de configuração do canal
+                                  {t('dashboard.myLaunch.channelConfigChecklistTitle', 'Checklist de configuração do canal')}
                                 </h4>
                                 <p className="text-xs text-foreground-subtle mb-3">
-                                  Marque cada item conforme for concluindo.
+                                  {t('dashboard.myLaunch.channelConfigChecklistHint', 'Marque cada item conforme for concluindo.')}
                                 </p>
                                 <ul className="space-y-2">
                                   {channelConfigChecklist.filter((item) => item.item_id !== 'google_account').map((item) => (
@@ -630,7 +632,7 @@ export default function MyLaunchPage() {
                                                       onClick={() => !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
                                                       disabled={updating === sub.task_id}
                                                       className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                      aria-label={isSubCompleted ? 'Desmarcar' : 'Marcar como concluído'}
+                                                      aria-label={isSubCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsDone', 'Marcar como concluído')}
                                                     >
                                                       {updating === sub.task_id ? (
                                                         <Loader2 className="size-5 animate-spin text-brand" />
@@ -660,7 +662,7 @@ export default function MyLaunchPage() {
                                             }
                                             disabled={!item.task_id || updating === item.task_id}
                                             className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                            aria-label={item.status === 'completed' ? 'Desmarcar' : 'Marcar como concluído'}
+                                            aria-label={item.status === 'completed' ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsDone', 'Marcar como concluído')}
                                           >
                                             {item.task_id && updating === item.task_id ? (
                                               <Loader2 className="size-5 animate-spin text-brand" />

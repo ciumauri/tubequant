@@ -1,0 +1,35 @@
+{
+  "common": {
+    "expand": "Expandir",
+    "collapse": "Recolher",
+    "loading": "Carregando…",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "close": "Fechar",
+    "error": "Erro",
+    "success": "Sucesso"
+  },
+  "dashboard": {
+    "myLaunch": {
+      "title": "Meu Lançamento",
+      "subtitle": "Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).",
+      "days": "Dias",
+      "firstStepGoogle": "Primeiro passo: conta Google",
+      "firstStepGoogleDescription": "Crie ou use uma conta Google segura antes de criar o canal.",
+      "channelConfigChecklistTitle": "Checklist de configuração do canal",
+      "channelConfigChecklistHint": "Marque cada item conforme for concluindo.",
+      "markAsCompleted": "Marcar como concluída",
+      "unmark": "Desmarcar",
+      "markAsDone": "Marcar como concluído",
+      "createPlanPrompt": "Crie seu plano para gerar ideias e roteiros por dia nos próximos 10 dias (cada dia desbloqueia ao marcar o anterior).",
+      "creatingPlan": "Criando…",
+      "createMyPlan": "Criar meu plano",
+      "completePreviousToUnlock": "Conclua a tarefa anterior para desbloquear.",
+      "generateIdeasToAdvance": "Gere ideias e roteiros para avançar",
+      "recordingPhaseStarted": "Fase de gravação iniciada!",
+      "recordingPhaseDescription": "Gere ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).",
+      "checklistUpdateError": "Erro ao atualizar checklist",
+      "taskUpdateError": "Erro ao atualizar tarefa"
+    }
+  }
+}
