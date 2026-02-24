@@ -648,12 +648,19 @@ export default function MyLaunchPage() {
                             {isDay1Niche && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
                                 {(nicheStatus?.selected_niche || nicheStatus?.selected_subniche) && (
-                                  <p className="text-foreground">
-                                    <span className="font-medium">Seu nicho:</span>{' '}
-                                    {nicheStatus.selected_subniche
-                                      ? `${translateNicheName(nicheStatus.selected_niche ?? '')} → ${translateNicheName(nicheStatus.selected_subniche)}`
-                                      : translateNicheName(nicheStatus.selected_niche ?? '')}
-                                  </p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-foreground">
+                                      <span className="font-medium">Seu nicho:</span>{' '}
+                                      {nicheStatus.selected_subniche
+                                        ? `${translateNicheName(nicheStatus.selected_niche ?? '')} → ${translateNicheName(nicheStatus.selected_subniche)}`
+                                        : translateNicheName(nicheStatus.selected_niche ?? '')}
+                                    </p>
+                                    <Link href="/dashboard/starter-wizard">
+                                      <Button type="button" variant="outline" size="sm">
+                                        Alterar nicho
+                                      </Button>
+                                    </Link>
+                                  </div>
                                 )}
                                 {nicheIntelligence ? (
                                   <>

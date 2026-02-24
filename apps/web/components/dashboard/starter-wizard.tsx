@@ -337,7 +337,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       case 3:
         return (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="country">País</Label>
                 <Select value={country || undefined} onValueChange={(v) => setCountry(v ?? '')}>
@@ -586,7 +586,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   return (
     <div
       data-slot="starter-wizard"
-      className="flex min-w-0 max-w-4xl flex-col gap-6 md:mx-auto"
+      className="flex min-w-0 w-full max-w-4xl flex-col gap-6 md:mx-auto xl:max-w-6xl"
     >
       {/* Progress */}
       <div className="space-y-2">
@@ -622,7 +622,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
 
       {/* Current Step */}
       <div
-        className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300"
+        className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 w-full min-w-0"
         data-slot="starter-wizard-step"
       >
         <div className="flex items-center gap-2">

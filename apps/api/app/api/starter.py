@@ -207,10 +207,21 @@ def update_launch_state_niche(
 ):
     """
     Salva a escolha de nicho/subnicho do usuário (wizard). Não gera plano de conteúdo.
-    Usado ao clicar em "Ir para Meu Lançamento" após escolher o nicho.
+    Se o usuário já tiver um plano vinculado, atualiza o nicho do plano também (refazer o start).
     """
     state_repo = UserLaunchStateRepository(db)
-    state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
+    state = state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
+    if state and state.content_plan_id:
+        try:
+            use_case = UpdatePlanNicheUseCase(db)
+            use_case.execute(
+                plan_id=str(state.content_plan_id),
+                user_id=current_user.id,
+                niche_id=body.niche_id,
+                subniche_id=body.subniche_id,
+            )
+        except Exception:
+            pass
     return {"ok": True}
 
 
