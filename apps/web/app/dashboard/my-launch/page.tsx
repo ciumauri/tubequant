@@ -21,7 +21,7 @@ import {
 } from '@/lib/api/starter'
 import { translateNicheName } from '@/lib/i18n/translate'
 import { listChannels, type Channel } from '@/lib/api/channels'
-import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video, Users } from 'lucide-react'
+import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -63,6 +63,17 @@ export default function MyLaunchPage() {
   const [planDaysLoadFailed, setPlanDaysLoadFailed] = useState(false)
   const [generatingIdeasDay, setGeneratingIdeasDay] = useState<number | null>(null)
   const [generatingScriptsDay, setGeneratingScriptsDay] = useState<number | null>(null)
+  /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
+  const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
+
+  const toggleTaskExpanded = (taskId: string) => {
+    setExpandedTasks((prev) => {
+      const next = new Set(prev)
+      if (next.has(taskId)) next.delete(taskId)
+      else next.add(taskId)
+      return next
+    })
+  }
 
   const refreshPlanDays = async () => {
     if (!data?.content_plan_id) return
@@ -204,7 +215,13 @@ export default function MyLaunchPage() {
     setUpdating(task.task_id)
     try {
       await updateLaunchRoadmapTask({ task_id: task.task_id, status: nextStatus })
-      // Recarregar o roadmap para atualizar o estado "locked" das próximas tarefas
+      if (nextStatus === 'completed') {
+        setExpandedTasks((prev) => {
+          const next = new Set(prev)
+          next.delete(task.task_id)
+          return next
+        })
+      }
       const fresh = await getLaunchRoadmap()
       setData(fresh)
       if (nextStatus === 'completed') {
@@ -360,19 +377,41 @@ export default function MyLaunchPage() {
                             )}
                           </button>
                           <div className="min-w-0 flex-1">
-                            <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
-                              {task.title}
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
+                                {task.title}
+                              </p>
+                              {isCompleted && !isLocked && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="shrink-0 text-muted-foreground hover:text-foreground h-8"
+                                  onClick={() => toggleTaskExpanded(task.task_id)}
+                                >
+                                  {expandedTasks.has(task.task_id) ? (
+                                    <>Recolher <ChevronUp className="ml-1 size-4" /></>
+                                  ) : (
+                                    <>Expandir <ChevronDown className="ml-1 size-4" /></>
+                                  )}
+                                </Button>
+                              )}
+                            </div>
+                            {isLocked && (
+                              <p className="mt-1 text-sm text-muted-foreground">Conclua a tarefa anterior para desbloquear.</p>
+                            )}
+                            {!isLocked && (!isCompleted || expandedTasks.has(task.task_id)) && (
+                            <>
                             {task.description && !isVideoExecution && (
                               <p className="mt-0.5 text-sm text-foreground-subtle">{task.description}</p>
                             )}
                             {isVideoExecution && planDay && (
                               <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
                                 <div className="flex items-center gap-2 text-brand">
-                                  <Video className="size-4" />
+                                  <Video className="size-4 shrink-0" />
                                   <span className="text-sm font-medium">Dia {task.day_number} · 3 vídeos</span>
                                 </div>
-                                {/* Abas: Ideias (sempre visível) + 1º, 2º, 3º vídeo — evita perder as ideias ao gerar roteiros */}
+                                {/* Abas: Ideias (sempre visível) + 1º, 2º, 3º vídeo */}
                                 {(!planDay.videos || planDay.videos.length === 0) &&
                                   (!planDay.ideas || planDay.ideas.length === 0) &&
                                   planDay.title != null &&
@@ -681,6 +720,8 @@ export default function MyLaunchPage() {
                                   {task.status === 'completed' ? 'Desfazer' : 'Confirmar meu nicho'}
                                 </Button>
                               </div>
+                            )}
+                            </>
                             )}
                           </div>
                         </div>
