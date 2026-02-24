@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 /** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 9-18). */
 interface PlanDay {
@@ -371,75 +372,12 @@ export default function MyLaunchPage() {
                                   <Video className="size-4" />
                                   <span className="text-sm font-medium">Dia {task.day_number} · 3 vídeos</span>
                                 </div>
-                                {/* Novo formato: 3 ideias e 3 roteiros por dia */}
-                                {planDay.videos && planDay.videos.length > 0 ? (
-                                  <>
-                                    {planDay.videos.map((v, idx) => (
-                                      <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3 space-y-2">
-                                        <p className="text-xs font-medium text-foreground-subtle uppercase tracking-wide">Vídeo {idx + 1}</p>
-                                        {v.title && <p className="font-medium text-foreground">{v.title}</p>}
-                                        {v.hook && <p className="text-sm text-foreground"><span className="text-foreground-subtle">Hook:</span> {v.hook}</p>}
-                                        {v.script && (
-                                          <div className="text-sm text-foreground">
-                                            <span className="text-foreground-subtle">Roteiro:</span>{' '}
-                                            {Array.isArray(v.script) ? v.script.join(' ') : String(v.script)}
-                                          </div>
-                                        )}
-                                      </div>
-                                    ))}
-                                    {!isLocked && (
-                                      <Button size="sm" onClick={() => handleTaskToggle(task)} disabled={updating === task.task_id}>
-                                        {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
-                                        {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
-                                      </Button>
-                                    )}
-                                  </>
-                                ) : planDay.ideas && planDay.ideas.length > 0 ? (
-                                  <>
-                                    <p className="text-sm text-foreground-subtle">3 ideias do dia. Gere os 3 roteiros a partir delas.</p>
-                                    {planDay.ideas.map((idea, idx) => (
-                                      <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
-                                        <p className="font-medium text-foreground">{idea.title ?? `Ideia ${idx + 1}`}</p>
-                                        {idea.description && <p className="mt-1 text-sm text-foreground-subtle line-clamp-2">{idea.description}</p>}
-                                      </div>
-                                    ))}
-                                    {!isLocked && (
-                                      <Button
-                                        size="sm"
-                                        onClick={() => handleGenerateDayScripts(task.day_number)}
-                                        disabled={generatingScriptsDay !== null}
-                                      >
-                                        {generatingScriptsDay === task.day_number ? (
-                                          <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 roteiros…</>
-                                        ) : (
-                                          'Gerar 3 roteiros'
-                                        )}
-                                      </Button>
-                                    )}
-                                  </>
-                                ) : (
-                                  <>
-                                    {!isLocked && data?.content_plan_id && (
-                                      <Button
-                                        size="sm"
-                                        onClick={() => handleGenerateDayIdeas(task.day_number)}
-                                        disabled={generatingIdeasDay !== null}
-                                      >
-                                        {generatingIdeasDay === task.day_number ? (
-                                          <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 ideias…</>
-                                        ) : (
-                                          'Gerar 3 ideias'
-                                        )}
-                                      </Button>
-                                    )}
-                                    {isLocked && <p className="text-sm text-foreground-subtle">Complete o dia anterior para desbloquear.</p>}
-                                  </>
-                                )}
-                                {/* Legado: 1 roteiro por dia (plano antigo) — só se não tiver ideias nem videos */}
+                                {/* Abas: Ideias (sempre visível) + 1º, 2º, 3º vídeo — evita perder as ideias ao gerar roteiros */}
                                 {(!planDay.videos || planDay.videos.length === 0) &&
                                   (!planDay.ideas || planDay.ideas.length === 0) &&
                                   planDay.title != null &&
-                                  planDay.title !== '' && (
+                                  planDay.title !== '' ? (
+                                  /* Legado: 1 roteiro por dia (plano antigo) */
                                   <>
                                     {planDay.title && (
                                       <div>
@@ -465,6 +403,95 @@ export default function MyLaunchPage() {
                                     )}
                                     {!isLocked && (
                                       <Button size="sm" onClick={() => handleTaskToggle(task)} disabled={updating === task.task_id}>
+                                        {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
+                                        {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
+                                      </Button>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    <Tabs defaultValue="ideias" className="w-full">
+                                      <TabsList className="grid w-full grid-cols-4">
+                                        <TabsTrigger value="ideias" className="text-xs sm:text-sm">Ideias</TabsTrigger>
+                                        <TabsTrigger value="video-1">1º vídeo</TabsTrigger>
+                                        <TabsTrigger value="video-2">2º vídeo</TabsTrigger>
+                                        <TabsTrigger value="video-3">3º vídeo</TabsTrigger>
+                                      </TabsList>
+                                      <TabsContent value="ideias" className="space-y-3 mt-3">
+                                        {planDay.ideas && planDay.ideas.length > 0 ? (
+                                          <>
+                                            {planDay.ideas.map((idea, idx) => (
+                                              <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
+                                                <p className="font-medium text-foreground">{idea.title ?? `Ideia ${idx + 1}`}</p>
+                                                {idea.description && <p className="mt-1 text-sm text-foreground-subtle">{idea.description}</p>}
+                                              </div>
+                                            ))}
+                                            {(!planDay.videos || planDay.videos.length === 0) && !isLocked && (
+                                              <Button
+                                                size="sm"
+                                                onClick={() => handleGenerateDayScripts(task.day_number)}
+                                                disabled={generatingScriptsDay !== null}
+                                              >
+                                                {generatingScriptsDay === task.day_number ? (
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 roteiros…</>
+                                                ) : (
+                                                  'Gerar 3 roteiros'
+                                                )}
+                                              </Button>
+                                            )}
+                                          </>
+                                        ) : (
+                                          <>
+                                            {!isLocked && data?.content_plan_id ? (
+                                              <Button
+                                                size="sm"
+                                                onClick={() => handleGenerateDayIdeas(task.day_number)}
+                                                disabled={generatingIdeasDay !== null}
+                                              >
+                                                {generatingIdeasDay === task.day_number ? (
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 ideias…</>
+                                                ) : (
+                                                  'Gerar 3 ideias'
+                                                )}
+                                              </Button>
+                                            ) : isLocked && (
+                                              <p className="text-sm text-foreground-subtle">Complete o dia anterior para desbloquear.</p>
+                                            )}
+                                          </>
+                                        )}
+                                      </TabsContent>
+                                      {[1, 2, 3].map((num) => {
+                                        const v = planDay.videos && planDay.videos[num - 1]
+                                        return (
+                                          <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
+                                            {v ? (
+                                              <>
+                                                {v.title && <p className="font-medium text-foreground">{v.title}</p>}
+                                                {v.hook && (
+                                                  <p className="text-sm text-foreground">
+                                                    <span className="text-foreground-subtle">Hook:</span> {v.hook}
+                                                  </p>
+                                                )}
+                                                {v.script && (
+                                                  <div className="text-sm text-foreground whitespace-pre-wrap rounded-lg border border-border bg-surface-raised p-3 max-h-[320px] overflow-y-auto">
+                                                    <span className="text-foreground-subtle">Roteiro:</span>
+                                                    <div className="mt-1">{Array.isArray(v.script) ? v.script.join('\n') : String(v.script)}</div>
+                                                  </div>
+                                                )}
+                                              </>
+                                            ) : (
+                                              <p className="text-sm text-foreground-subtle">
+                                                {planDay.ideas && planDay.ideas.length > 0
+                                                  ? 'Gere os 3 roteiros na aba Ideias.'
+                                                  : 'Gere as 3 ideias primeiro.'}
+                                              </p>
+                                            )}
+                                          </TabsContent>
+                                        )
+                                      })}
+                                    </Tabs>
+                                    {!isLocked && (
+                                      <Button size="sm" onClick={() => handleTaskToggle(task)} disabled={updating === task.task_id} className="mt-2">
                                         {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
                                         {isCompleted ? 'Desmarcar postagem' : 'Marcar como postado'}
                                       </Button>
