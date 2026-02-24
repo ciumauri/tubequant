@@ -16,6 +16,7 @@ import {
   DollarSign,
   Users,
   ExternalLink,
+  Search,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -26,6 +27,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import {
   getRecommendations,
   getVideoFormatsBySubnicheId,
@@ -144,6 +146,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const [formats, setFormats] = useState<VideoFormat[]>([])
   const [subnichesForSelectedNiche, setSubnichesForSelectedNiche] = useState<SubnicheWithScore[]>([])
   const [allNichesFallback, setAllNichesFallback] = useState<NicheWithScore[]>([])
+  const [subnicheSearch, setSubnicheSearch] = useState('')
 
   useEffect(() => {
     if (currentStep !== 6 || selectedSubniche === null) return
@@ -155,6 +158,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   useEffect(() => {
     if (selectedNiche === null) {
       setSubnichesForSelectedNiche([])
+      setSubnicheSearch('')
       return
     }
     if (typeof selectedNiche === 'number') {
@@ -462,41 +466,64 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       }
 
       case 5: {
-        const subniches = [...subnichesForSelectedNiche].sort((a, b) =>
+        const subnichesSorted = [...subnichesForSelectedNiche].sort((a, b) =>
           (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
         )
+        const searchLower = subnicheSearch.trim().toLowerCase()
+        const subniches = searchLower
+          ? subnichesSorted.filter((s) => (s.name || '').toLowerCase().includes(searchLower))
+          : subnichesSorted
         return (
           <div className="space-y-6">
             <h3 className="font-medium">Escolha um Subnicho</h3>
-            {subniches.length === 0 ? (
+            {subnichesForSelectedNiche.length > 0 && (
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  placeholder="Buscar subnicho..."
+                  value={subnicheSearch}
+                  onChange={(e) => setSubnicheSearch(e.target.value)}
+                  className="pl-9"
+                  aria-label="Buscar subnicho"
+                />
+              </div>
+            )}
+            {subnichesForSelectedNiche.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nenhum subnicho disponível para este nicho no banco. Você pode continuar no próximo passo.</p>
+            ) : subniches.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nenhum subnicho encontrado para &quot;{subnicheSearch}&quot;. Tente outro termo.
+              </p>
             ) : (
-              subniches.map((sub) => (
-                <div
-                  key={sub.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedSubniche(sub.id)}
-                  onKeyDown={(e) => e.key === 'Enter' && setSelectedSubniche(sub.id)}
-                  className={cn(
-                    'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
-                    selectedSubniche === sub.id && 'ring-2 ring-brand bg-primary-glow'
-                  )}
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <h5 className="font-medium">{translateNicheName(sub.name)}</h5>
-                      {(sub.score != null || sub.growth_score != null) && (
-                        <div className="flex items-center gap-2 mt-2">
-                          {sub.score != null && <Badge variant="secondary">Score: {sub.score.toFixed(1)}</Badge>}
-                          {sub.growth_score != null && <Badge variant="outline">Crescimento: {sub.growth_score.toFixed(1)}</Badge>}
-                        </div>
-                      )}
+              <div className="grid gap-4 max-h-[60vh] overflow-y-auto pr-1">
+                {subniches.map((sub) => (
+                  <div
+                    key={sub.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedSubniche(sub.id)}
+                    onKeyDown={(e) => e.key === 'Enter' && setSelectedSubniche(sub.id)}
+                    className={cn(
+                      'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
+                      selectedSubniche === sub.id && 'ring-2 ring-brand bg-primary-glow'
+                    )}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1">
+                        <h5 className="font-medium">{translateNicheName(sub.name)}</h5>
+                        {(sub.score != null || sub.growth_score != null) && (
+                          <div className="flex items-center gap-2 mt-2">
+                            {sub.score != null && <Badge variant="secondary">Score: {sub.score.toFixed(1)}</Badge>}
+                            {sub.growth_score != null && <Badge variant="outline">Crescimento: {sub.growth_score.toFixed(1)}</Badge>}
+                          </div>
+                        )}
+                      </div>
+                      {selectedSubniche === sub.id && <Check className="size-5 text-brand" />}
                     </div>
-                    {selectedSubniche === sub.id && <Check className="size-5 text-brand" />}
                   </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         )
