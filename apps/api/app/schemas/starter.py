@@ -304,6 +304,25 @@ class LaunchRoadmapUpdateRequest(BaseModel):
     status: str = Field(..., pattern="^(pending|completed|skipped)$")
 
 
+class ChannelConfigChecklistSubItem(BaseModel):
+    id: str
+    title: str
+    task_id: str
+    status: str = "pending"
+
+
+class ChannelConfigChecklistItem(BaseModel):
+    item_id: str
+    title: str
+    task_id: Optional[str] = None
+    status: Optional[str] = None
+    sub_items: List["ChannelConfigChecklistSubItem"] = []
+
+
+class ChannelConfigChecklistResponse(BaseModel):
+    items: List[ChannelConfigChecklistItem]
+
+
 class LaunchStateNicheRequest(BaseModel):
     """Salva apenas a escolha de nicho/subnicho no Meu Lançamento (sem gerar plano)."""
     niche_id: int = Field(..., description="ID do nicho escolhido no wizard")

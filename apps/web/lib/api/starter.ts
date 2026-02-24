@@ -381,7 +381,41 @@ export async function updateLaunchRoadmapTask(body: LaunchRoadmapUpdateRequest):
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body)
   })
-  if (!response.ok) throw new Error('Failed to update launch roadmap task')
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}))
+    const detail = typeof (errBody as { detail?: string }).detail === 'string' ? (errBody as { detail: string }).detail : undefined
+    throw new Error(detail || `Falha ao atualizar (${response.status})`)
+  }
+}
+
+/** Checklist de configuração do canal (cada item pode ter subitens). */
+export interface ChannelConfigChecklistSubItem {
+  id: string
+  title: string
+  task_id: string
+  status: string
+}
+
+export interface ChannelConfigChecklistItem {
+  item_id: string
+  title: string
+  task_id: string | null
+  status: string | null
+  sub_items: ChannelConfigChecklistSubItem[]
+}
+
+export interface ChannelConfigChecklistResponse {
+  items: ChannelConfigChecklistItem[]
+}
+
+export async function getChannelConfigChecklist(): Promise<ChannelConfigChecklistResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/channel-config-checklist`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch channel config checklist')
+  return response.json()
 }
 
 /** Salva apenas a escolha de nicho/subnicho (sem gerar plano). Usado ao ir para Meu Lançamento. */

@@ -21,6 +21,7 @@ from app.schemas.starter import (
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
+    ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
 )
@@ -55,6 +56,7 @@ from app.starter.application.use_cases import (
     GetLlmUsageStatsUseCase,
     GetLaunchRoadmapUseCase,
     UpdateLaunchRoadmapTaskUseCase,
+    GetChannelConfigChecklistUseCase,
     GenerateVideoIdeasUseCase,
     ListVideoIdeasUseCase,
     SetVideoIdeaSelectionUseCase,
@@ -193,10 +195,34 @@ def update_launch_roadmap_task(
 ):
     """
     Atualiza o status de uma tarefa do roadmap (pending | completed | skipped).
+    Aceita também task_id do checklist de configuração do canal (channel_config_*).
     """
-    use_case = UpdateLaunchRoadmapTaskUseCase(db)
-    use_case.execute(current_user.id, body)
-    return {"ok": True}
+    from app.shared.exceptions import ValidationError
+    try:
+        use_case = UpdateLaunchRoadmapTaskUseCase(db)
+        use_case.execute(current_user.id, body)
+        return {"ok": True}
+    except ValidationError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.message or str(e))
+    except Exception as e:
+        logger.exception("update_launch_roadmap_task failed: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e),
+        )
+
+
+@router.get("/channel-config-checklist", response_model=ChannelConfigChecklistResponse)
+def get_channel_config_checklist(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o checklist de configuração do canal com progresso do usuário.
+    Cada item pode ter subitens; marque via PATCH /launch-roadmap com task_id do item/subitem.
+    """
+    use_case = GetChannelConfigChecklistUseCase(db)
+    return use_case.execute(current_user.id)
 
 
 @router.patch("/launch-state")

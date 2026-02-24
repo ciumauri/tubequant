@@ -28,6 +28,7 @@ from app.starter.application.use_cases.get_user_llm_configs import GetUserLlmCon
 from app.starter.application.use_cases.get_llm_usage_stats import GetLlmUsageStatsUseCase
 from app.starter.application.use_cases.get_launch_roadmap import GetLaunchRoadmapUseCase
 from app.starter.application.use_cases.update_launch_roadmap_task import UpdateLaunchRoadmapTaskUseCase
+from app.starter.application.use_cases.get_channel_config_checklist import GetChannelConfigChecklistUseCase
 from app.starter.application.use_cases.generate_video_ideas import GenerateVideoIdeasUseCase
 from app.starter.application.use_cases.list_video_ideas import ListVideoIdeasUseCase
 from app.starter.application.use_cases.set_video_idea_selection import SetVideoIdeaSelectionUseCase
@@ -63,6 +64,7 @@ __all__ = [
     "GetLlmUsageStatsUseCase",
     "GetLaunchRoadmapUseCase",
     "UpdateLaunchRoadmapTaskUseCase",
+    "GetChannelConfigChecklistUseCase",
     "GenerateVideoIdeasUseCase",
     "ListVideoIdeasUseCase",
     "SetVideoIdeaSelectionUseCase",

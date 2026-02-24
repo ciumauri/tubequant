@@ -8,6 +8,7 @@ import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 import {
   getLaunchRoadmap,
   updateLaunchRoadmapTask,
+  getChannelConfigChecklist,
   getContentPlanStatus,
   getNicheIntelligence,
   getSubnicheIntelligence,
@@ -18,6 +19,8 @@ import {
   generatePlanDayScripts,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
+  type ChannelConfigChecklistItem,
+  type ChannelConfigChecklistSubItem,
 } from '@/lib/api/starter'
 import { translateNicheName } from '@/lib/i18n/translate'
 import { listChannels, type Channel } from '@/lib/api/channels'
@@ -76,6 +79,10 @@ export default function MyLaunchPage() {
   const [resettingDay, setResettingDay] = useState<number | null>(null)
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
+  /** Checklist de configuração do canal (itens com subitens). */
+  const [channelConfigChecklist, setChannelConfigChecklist] = useState<ChannelConfigChecklistItem[]>([])
+  /** Itens do checklist de configuração expandidos (item_id). */
+  const [expandedChannelConfigItems, setExpandedChannelConfigItems] = useState<Set<string>>(new Set())
 
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
@@ -112,6 +119,13 @@ export default function MyLaunchPage() {
       .then(setData)
       .catch(() => toast.error('Erro ao carregar roadmap'))
       .finally(() => setLoading(false))
+  }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    getChannelConfigChecklist()
+      .then((r) => setChannelConfigChecklist(r.items))
+      .catch(() => setChannelConfigChecklist([]))
   }, [user])
 
   useEffect(() => {
@@ -249,6 +263,30 @@ export default function MyLaunchPage() {
     }
   }
 
+  const handleChannelConfigToggle = async (taskId: string, currentStatus: string) => {
+    const nextStatus = currentStatus === 'completed' ? 'pending' : 'completed'
+    setUpdating(taskId)
+    try {
+      await updateLaunchRoadmapTask({ task_id: taskId, status: nextStatus })
+      const fresh = await getChannelConfigChecklist()
+      setChannelConfigChecklist(fresh.items)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erro ao atualizar checklist'
+      toast.error('Erro ao atualizar checklist', { description: message })
+    } finally {
+      setUpdating(null)
+    }
+  }
+
+  const toggleChannelConfigItemExpanded = (itemId: string) => {
+    setExpandedChannelConfigItems((prev) => {
+      const next = new Set(prev)
+      if (next.has(itemId)) next.delete(itemId)
+      else next.add(itemId)
+      return next
+    })
+  }
+
   const handleGenerateDayIdeas = async (dayNumber: number) => {
     if (!data?.content_plan_id || generatingIdeasDay !== null) return
     setGeneratingIdeasDay(dayNumber)
@@ -336,6 +374,109 @@ export default function MyLaunchPage() {
                   <span className="text-sm text-foreground-subtle">Dias {phase.days_range}</span>
                 </div>
                 <div className="divide-y divide-border">
+                  {phase.phase_id === 'channel_setup' && channelConfigChecklist.length > 0 && channelConfigChecklist[0]?.item_id === 'google_account' && (() => {
+                    const item = channelConfigChecklist[0]
+                    const isCompleted = item.status === 'completed'
+                    const isGoogleExpanded = expandedChannelConfigItems.has('google_account')
+                    return (
+                      <div
+                        data-slot="roadmap-task"
+                        className={cn(
+                          'px-6 py-4 transition-colors',
+                          isCompleted && 'bg-green-500/5 border-l-4 border-l-green-500'
+                        )}
+                      >
+                        <div className="flex items-start gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              item.task_id && !(updating === item.task_id) && handleChannelConfigToggle(item.task_id, item.status ?? 'pending')
+                            }
+                            disabled={!item.task_id || updating === item.task_id}
+                            className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={isCompleted ? 'Desmarcar' : 'Marcar como concluída'}
+                          >
+                            {item.task_id && updating === item.task_id ? (
+                              <Loader2 className="size-5 animate-spin text-brand" />
+                            ) : isCompleted ? (
+                              <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
+                                <Check className="size-3" />
+                              </span>
+                            ) : (
+                              <Circle className="size-5 text-muted-foreground hover:text-foreground" />
+                            )}
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
+                                Primeiro passo: conta Google
+                              </p>
+                              {isCompleted && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="shrink-0 text-muted-foreground hover:text-foreground h-8"
+                                  onClick={() => toggleChannelConfigItemExpanded('google_account')}
+                                >
+                                  {isGoogleExpanded ? (
+                                    <>Recolher <ChevronUp className="ml-1 size-4" /></>
+                                  ) : (
+                                    <>Expandir <ChevronDown className="ml-1 size-4" /></>
+                                  )}
+                                </Button>
+                              )}
+                            </div>
+                            {(!isCompleted || isGoogleExpanded) && (
+                              <>
+                                <p className="mt-0.5 text-sm text-foreground-subtle">
+                                  Crie ou use uma conta Google segura antes de criar o canal.
+                                </p>
+                                <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
+                                  <h4 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
+                                    <Check className="size-4 text-brand" />
+                                    Checklist de configuração do canal
+                                  </h4>
+                                  <p className="text-xs text-foreground-subtle mb-3">
+                                    Marque cada item conforme for concluindo.
+                                  </p>
+                                  <ul className="space-y-2">
+                                    {item.sub_items.map((sub: ChannelConfigChecklistSubItem) => {
+                                      const isSubCompleted = sub.status === 'completed'
+                                      return (
+                                        <li key={sub.task_id} className="flex items-center gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() => !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
+                                            disabled={updating === sub.task_id}
+                                            className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            aria-label={isSubCompleted ? 'Desmarcar' : 'Marcar como concluído'}
+                                          >
+                                            {updating === sub.task_id ? (
+                                              <Loader2 className="size-5 animate-spin text-brand" />
+                                            ) : isSubCompleted ? (
+                                              <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
+                                                <Check className="size-3" />
+                                              </span>
+                                            ) : (
+                                              <Circle className="size-5 text-muted-foreground hover:text-foreground" />
+                                            )}
+                                          </button>
+                                          <span className={cn('text-sm', isSubCompleted && 'text-foreground-subtle line-through')}>
+                                            {sub.title}
+                                          </span>
+                                        </li>
+                                      )
+                                    })}
+                                  </ul>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })()}
                   {phase.phase_id === 'generating_videos' &&
                     data &&
                     !data.content_plan_id &&
@@ -446,6 +587,100 @@ export default function MyLaunchPage() {
                             <>
                             {task.description && !isVideoExecution && (
                               <p className="mt-0.5 text-sm text-foreground-subtle">{task.description}</p>
+                            )}
+                            {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
+                              <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
+                                <h4 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
+                                  <Check className="size-4 text-brand" />
+                                  Checklist de configuração do canal
+                                </h4>
+                                <p className="text-xs text-foreground-subtle mb-3">
+                                  Marque cada item conforme for concluindo.
+                                </p>
+                                <ul className="space-y-2">
+                                  {channelConfigChecklist.filter((item) => item.item_id !== 'google_account').map((item) => (
+                                    <li key={item.item_id} className="rounded-lg border border-border bg-surface p-3">
+                                      {item.sub_items.length > 0 ? (
+                                        <>
+                                          <div className="flex items-center gap-2">
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              className="h-8 w-8 p-0 shrink-0"
+                                              onClick={() => toggleChannelConfigItemExpanded(item.item_id)}
+                                              aria-expanded={expandedChannelConfigItems.has(item.item_id)}
+                                            >
+                                              {expandedChannelConfigItems.has(item.item_id) ? (
+                                                <ChevronUp className="size-4" />
+                                              ) : (
+                                                <ChevronDown className="size-4" />
+                                              )}
+                                            </Button>
+                                            <span className="font-medium text-foreground">{item.title}</span>
+                                          </div>
+                                          {expandedChannelConfigItems.has(item.item_id) && (
+                                            <ul className="mt-3 ml-6 space-y-2 border-l-2 border-border pl-4">
+                                              {item.sub_items.map((sub: ChannelConfigChecklistSubItem) => {
+                                                const isSubCompleted = sub.status === 'completed'
+                                                return (
+                                                  <li key={sub.task_id} className="flex items-center gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
+                                                      disabled={updating === sub.task_id}
+                                                      className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                      aria-label={isSubCompleted ? 'Desmarcar' : 'Marcar como concluído'}
+                                                    >
+                                                      {updating === sub.task_id ? (
+                                                        <Loader2 className="size-5 animate-spin text-brand" />
+                                                      ) : isSubCompleted ? (
+                                                        <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
+                                                          <Check className="size-3" />
+                                                        </span>
+                                                      ) : (
+                                                        <Circle className="size-5 text-muted-foreground hover:text-foreground" />
+                                                      )}
+                                                    </button>
+                                                    <span className={cn('text-sm', isSubCompleted && 'text-foreground-subtle line-through')}>
+                                                      {sub.title}
+                                                    </span>
+                                                  </li>
+                                                )
+                                              })}
+                                            </ul>
+                                          )}
+                                        </>
+                                      ) : (
+                                        <div className="flex items-center gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              item.task_id && !(updating === item.task_id) && handleChannelConfigToggle(item.task_id, item.status ?? 'pending')
+                                            }
+                                            disabled={!item.task_id || updating === item.task_id}
+                                            className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                            aria-label={item.status === 'completed' ? 'Desmarcar' : 'Marcar como concluído'}
+                                          >
+                                            {item.task_id && updating === item.task_id ? (
+                                              <Loader2 className="size-5 animate-spin text-brand" />
+                                            ) : item.status === 'completed' ? (
+                                              <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
+                                                <Check className="size-3" />
+                                              </span>
+                                            ) : (
+                                              <Circle className="size-5 text-muted-foreground hover:text-foreground" />
+                                            )}
+                                          </button>
+                                          <span className={cn('text-sm font-medium', item.status === 'completed' && 'text-foreground-subtle line-through')}>
+                                            {item.title}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
                             )}
                             {isVideoExecution && planDay && (
                               <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
