@@ -615,6 +615,24 @@ export async function generatePlanDayIdeas(
   return response.json()
 }
 
+/** Meu Lançamento: gera 3 roteiros para o dia (9-18) a partir das 3 ideias via IA. */
+export async function generatePlanDayScripts(
+  planId: string,
+  dayNumber: number
+): Promise<{ videos: Array<{ title?: string; hook?: string; script?: string }> }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) {
+    const msg = await response.json().catch(() => ({}))
+    throw new Error((msg as { detail?: string }).detail ?? 'Falha ao gerar roteiros do dia')
+  }
+  return response.json()
+}
+
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
   niche: string

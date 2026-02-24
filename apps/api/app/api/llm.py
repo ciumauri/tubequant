@@ -735,3 +735,106 @@ def generate_video_ideas(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error generating ideas: {str(e)}"
         )
+
+
+def generate_script_impl(
+    db: Session,
+    user_id: str,
+    niche: str,
+    subniche: str,
+    topic: Optional[str] = None,
+    idea_description: Optional[str] = None,
+    duration_minutes: int = 10,
+    style: str = "educational",
+    language: str = "pt-br",
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
+    Retorna {"script": str, "metadata": {...}}. O texto pode conter "HOOK: ... ROTEIRO: ..." para parsing.
+    """
+    llm_service = get_llm_service(db)
+    language_map = {
+        "pt-br": "português do Brasil",
+        "pt-pt": "português de Portugal",
+        "en": "english",
+        "es": "español"
+    }
+    content_language = language_map.get(language or "pt-br", "português do Brasil")
+    if language and language.startswith("pt"):
+        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
+    elif language == "es":
+        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
+    else:
+        language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+    prompt = f"""
+    {language_instruction}
+
+    Gere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.
+    Estilo: {style}
+    """
+    if topic or idea_description:
+        prompt += f"""
+    Baseie o conteúdo nesta ideia:
+    Título/tema: {topic or 'Não especificado'}
+    Descrição: {idea_description or 'Não especificada'}
+    """
+    prompt += """
+
+    Por favor, inclua:
+    1. Hook (primeiros 30 segundos)
+    2. Estrutura do conteúdo principal
+    3. Pontos-chave a abordar
+    4. Call to action
+
+    Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)
+    """
+    result = llm_service.generate_content(
+        user_id=user_id,
+        prompt=prompt,
+        request_type="script_generation",
+        max_tokens=2000,
+        temperature=0.7,
+        provider=provider,
+        model=model,
+    )
+    return {
+        "script": result["content"],
+        "metadata": {
+            "niche": niche,
+            "subniche": subniche,
+            "provider": result["provider"],
+            "model": result["model"],
+            "tokens_used": result["tokens_used"],
+            "cost_usd": result["cost_usd"]
+        }
+    }
+
+
+def _parse_hook_and_script(raw_script: str) -> tuple:
+    """Extrai hook e roteiro do texto (formato HOOK: ... ROTEIRO: ... ou fallback)."""
+    raw = (raw_script or "").strip()
+    hook = ""
+    script = raw
+    if "ROTEIRO:" in raw.upper():
+        parts = re.split(r"\s*ROTEIRO\s*:\s*", raw, maxsplit=1, flags=re.I)
+        if len(parts) >= 2:
+            hook_part = parts[0].strip()
+            if "HOOK:" in hook_part.upper():
+                hook = re.sub(r"^.*?HOOK\s*:\s*", "", hook_part, flags=re.I).strip()
+            else:
+                hook = hook_part
+            script = parts[1].strip()
+    elif "HOOK:" in raw.upper():
+        parts = re.split(r"\s*HOOK\s*:\s*", raw, maxsplit=1, flags=re.I)
+        if len(parts) >= 2:
+            hook = parts[1].strip()
+            script = raw
+        else:
+            script = raw
+    if not hook and raw:
+        first_para = raw.split("\n\n")[0] if "\n\n" in raw else raw.split("\n")[0]
+        hook = first_para[:300].strip() if len(first_para) > 300 else first_para
+        script = raw
+    return hook or script[:200], script

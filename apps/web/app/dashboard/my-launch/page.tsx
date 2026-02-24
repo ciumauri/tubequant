@@ -15,6 +15,7 @@ import {
   generateContentPlan,
   updatePlanDay,
   generatePlanDayIdeas,
+  generatePlanDayScripts,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
 } from '@/lib/api/starter'
@@ -60,6 +61,7 @@ export default function MyLaunchPage() {
   const [planDays, setPlanDays] = useState<PlanDay[]>([])
   const [planDaysLoadFailed, setPlanDaysLoadFailed] = useState(false)
   const [generatingIdeasDay, setGeneratingIdeasDay] = useState<number | null>(null)
+  const [generatingScriptsDay, setGeneratingScriptsDay] = useState<number | null>(null)
 
   const refreshPlanDays = async () => {
     if (!data?.content_plan_id) return
@@ -228,6 +230,20 @@ export default function MyLaunchPage() {
     }
   }
 
+  const handleGenerateDayScripts = async (dayNumber: number) => {
+    if (!data?.content_plan_id || generatingScriptsDay !== null) return
+    setGeneratingScriptsDay(dayNumber)
+    try {
+      await generatePlanDayScripts(data.content_plan_id, dayNumber)
+      await refreshPlanDays()
+      toast.success('3 roteiros gerados!', { description: 'Marque o dia como postado para desbloquear o próximo.' })
+    } catch (e) {
+      toast.error('Erro ao gerar roteiros', { description: e instanceof Error ? e.message : undefined })
+    } finally {
+      setGeneratingScriptsDay(null)
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface">
@@ -355,16 +371,24 @@ export default function MyLaunchPage() {
                                   </>
                                 ) : planDay.ideas && planDay.ideas.length > 0 ? (
                                   <>
-                                    <p className="text-sm text-foreground-subtle">3 ideias do dia. Em breve: botão para gerar 3 roteiros a partir delas.</p>
+                                    <p className="text-sm text-foreground-subtle">3 ideias do dia. Gere os 3 roteiros a partir delas.</p>
                                     {planDay.ideas.map((idea, idx) => (
                                       <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
                                         <p className="font-medium text-foreground">{idea.title ?? `Ideia ${idx + 1}`}</p>
-                                        {idea.description && <p className="mt-1 text-sm text-foreground-subtle">{idea.description}</p>}
+                                        {idea.description && <p className="mt-1 text-sm text-foreground-subtle line-clamp-2">{idea.description}</p>}
                                       </div>
                                     ))}
                                     {!isLocked && (
-                                      <Button size="sm" variant="outline" disabled>
-                                        Gerar 3 roteiros (em breve)
+                                      <Button
+                                        size="sm"
+                                        onClick={() => handleGenerateDayScripts(task.day_number)}
+                                        disabled={generatingScriptsDay !== null}
+                                      >
+                                        {generatingScriptsDay === task.day_number ? (
+                                          <><Loader2 className="size-4 animate-spin mr-1" />Gerando 3 roteiros…</>
+                                        ) : (
+                                          'Gerar 3 roteiros'
+                                        )}
                                       </Button>
                                     )}
                                   </>

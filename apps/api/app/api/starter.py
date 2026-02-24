@@ -618,6 +618,62 @@ def generate_plan_day_ideas(
     return {"ideas": ideas, "metadata": result.get("metadata", {})}
 
 
+@router.post("/content-plan/{plan_id}/days/{day_number}/generate-scripts")
+def generate_plan_day_scripts(
+    plan_id: str,
+    day_number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 3 roteiros (título, hook, script) para o dia (9-18) a partir das 3 ideias do dia via IA. Meu Lançamento.
+    """
+    if day_number < 9 or day_number > 18:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
+    plan_uc = GetContentPlanByIdUseCase(db)
+    plan = plan_uc.execute(plan_id, current_user.id)
+    plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
+    days = plan_data.get("days", [])
+    day_index = day_number - 9
+    if day_index >= len(days):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Day not found in plan")
+    day_entry = days[day_index]
+    ideas = day_entry.get("ideas") or []
+    if len(ideas) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gere as 3 ideias do dia antes de gerar os roteiros.",
+        )
+    niche = plan_data.get("niche") or "Nicho"
+    subniche = plan_data.get("subniche") or niche
+    from app.api.llm import generate_script_impl, _parse_hook_and_script
+    videos = []
+    for i, idea in enumerate(ideas[:3]):
+        idea_title = idea.get("title") or idea.get("title_idea") or f"Ideia {i + 1}"
+        idea_desc = idea.get("description") or ""
+        script_result = generate_script_impl(
+            db=db,
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            topic=idea_title,
+            idea_description=idea_desc,
+            duration_minutes=8,
+            style="educational",
+            language="pt-br",
+        )
+        raw = script_result.get("script") or ""
+        hook, script = _parse_hook_and_script(raw)
+        videos.append({
+            "title": idea_title,
+            "hook": hook,
+            "script": script,
+        })
+    update_uc = UpdatePlanDayContentUseCase(db)
+    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=videos)
+    return {"videos": videos}
+
+
 @router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_content_plan(
     plan_id: str,
