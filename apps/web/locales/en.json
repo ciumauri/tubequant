@@ -64,7 +64,15 @@
     "catHowTo": "How to Use",
     "catFeatures": "Features",
     "catStrategies": "Strategies",
-    "quickTips": "Quick Tips"
+    "quickTips": "Quick Tips",
+    "tipMonitorTitle": "Monitor Daily",
+    "tipMonitorText": "Outliers appear quickly. Check the dashboard every day.",
+    "tipAnalyzeTitle": "Analyze Patterns",
+    "tipAnalyzeText": "Look for similarities between videos that go viral.",
+    "tipCompareTitle": "Compare Periods",
+    "tipCompareText": "See evolution over time.",
+    "tipTestTitle": "Test Hypotheses",
+    "tipTestText": "Use learnings in new videos."
   },
   "settings": {
     "tabProfile": "Profile",
@@ -331,7 +339,17 @@
       "cpmBenchmarks": "CPM Benchmarks - United States",
       "min": "Minimum",
       "avg": "Average",
-      "max": "Maximum"
+      "max": "Maximum",
+    "resultsTitle": "Estimate Results",
+    "earningsLabel": "Earnings",
+    "average": "Average",
+    "viewsEstimatedLabel": "Estimated views",
+    "perMonth": "per Month",
+    "perYear": "per Year",
+    "confidence": "Confidence",
+    "earningsDetails": "Earnings Details",
+    "currency": "Currency",
+    "cpmUsed": "CPM Used"
     }
   },
   "nav": {
@@ -610,6 +628,14 @@
   },
   "contentPlansExt": {
     "newPlanQuick": "Quick new plan",
+    "quickCreateDesc": "Choose content type and time per day. You get a 21-day plan (10 days of content with 3 videos per day — title and script).",
+    "planMode": "Plan mode",
+    "generatePlanDays": "Generate my {{days}}-day plan",
+    "goToStarter": "Go to Starter AI",
+    "viewsEst": "Est. Views",
+    "revenueEst": "Est. Revenue",
+    "usingSameNiche": "Using the same niche as your last plan. To change niche, use Starter AI in the menu.",
+    "clickToStart": "Click here to get started. Then you can generate your 21-day plan (10 days with 3 videos per day — title + script) directly on this page.",
     "planDuration": "Plan duration",
     "whatContentType": "What type of content?",
     "howMuchTimePerDay": "How much time do you have per day?",
@@ -698,7 +724,17 @@
     "typicalRpm": "Typical RPM in this niche:",
     "referenceChannels": "Reference channels in this niche",
     "referenceChannelsDesc": "Check out channels already in this area for inspiration.",
-    "recommendedFormats": "Recommended Video Formats"
+    "recommendedFormats": "Recommended Video Formats",
+    "countryBR": "Brazil",
+    "countryUS": "United States",
+    "countryPT": "Portugal",
+    "countryES": "Spain",
+    "countryMX": "Mexico",
+    "countryAR": "Argentina",
+    "countryCO": "Colombia",
+    "countryPE": "Peru",
+    "countryCL": "Chile",
+    "countryOTHER": "Other"
   },
   "rastreadorExt": {
     "channelCol": "Channel",

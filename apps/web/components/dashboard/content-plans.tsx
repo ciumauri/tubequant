@@ -341,7 +341,7 @@ export function ContentPlans() {
             <h3 className="font-semibold text-foreground">{t('contentPlansExt.newPlanQuick', 'Novo plano rápido')}</h3>
           </div>
           <p className="mt-1 text-sm text-foreground-subtle">
-            Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (10 dias de conteúdo com 3 vídeos por dia — título e roteiro).
+            {t('contentPlansExt.quickCreateDesc', 'Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (10 dias de conteúdo com 3 vídeos por dia — título e roteiro).')}
           </p>
           <div className="mt-4 space-y-6">
             <div>
@@ -389,7 +389,7 @@ export function ContentPlans() {
               </div>
             </div>
             <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Modo do plano</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.planMode', 'Modo do plano')}</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: 'safe' as const, labelKey: 'contentPlansExt.safeEasier' },
@@ -419,10 +419,10 @@ export function ContentPlans() {
               ) : (
                 <Zap className="h-4 w-4" />
               )}
-              Gerar meu plano de {quickPeriod} dias
+              {t('contentPlansExt.generatePlanDays', 'Gerar meu plano de {{days}} dias').replace('{{days}}', String(quickPeriod))}
             </Button>
             <p className="text-xs text-foreground-subtle">
-              Usando o mesmo nicho do seu último plano. Para trocar de nicho, use Starter AI no menu.
+              {t('contentPlansExt.usingSameNiche', 'Usando o mesmo nicho do seu último plano. Para trocar de nicho, use Starter AI no menu.')}
             </p>
           </div>
         </div>
@@ -440,14 +440,14 @@ export function ContentPlans() {
             </div>
             <h3 className="mt-4 font-semibold text-foreground">{t('contentPlansExt.noNicheChosen', 'Você ainda não escolheu seu nicho')}</h3>
             <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
-              Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (10 dias com 3 vídeos por dia — título + roteiro) direto nesta página.
+              {t('contentPlansExt.clickToStart', 'Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (10 dias com 3 vídeos por dia — título + roteiro) direto nesta página.')}
             </p>
             <Button
               onClick={() => router.push('/dashboard/starter-wizard')}
               className="mt-6 gap-2"
             >
               <Zap className="size-4" />
-              Ir para Starter AI
+              {t('contentPlansExt.goToStarter', 'Ir para Starter AI')}
             </Button>
           </div>
         ) : (
@@ -481,12 +481,12 @@ export function ContentPlans() {
                     <div className="rounded-lg border border-border bg-surface/50 py-2 text-center">
                       <Eye className="mx-auto size-4 text-info" />
                       <div className="mt-1 font-medium text-foreground">{metrics.estimatedViews}</div>
-                      <div className="text-xs text-foreground-subtle">Views Est.</div>
+                      <div className="text-xs text-foreground-subtle">{t('contentPlansExt.viewsEst', 'Views Est.')}</div>
                     </div>
                     <div className="rounded-lg border border-border bg-surface/50 py-2 text-center">
                       <DollarSign className="mx-auto size-4 text-success" />
                       <div className="mt-1 font-medium text-foreground">{metrics.estimatedEarnings}</div>
-                      <div className="text-xs text-foreground-subtle">Receita Est.</div>
+                      <div className="text-xs text-foreground-subtle">{t('contentPlansExt.revenueEst', 'Receita Est.')}</div>
                     </div>
                   </div>
                 </div>

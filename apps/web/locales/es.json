@@ -64,7 +64,15 @@
     "catHowTo": "Cómo Usar",
     "catFeatures": "Funcionalidades",
     "catStrategies": "Estrategias",
-    "quickTips": "Consejos Rápidos"
+    "quickTips": "Consejos Rápidos",
+    "tipMonitorTitle": "Monitorea Diariamente",
+    "tipMonitorText": "Los outliers aparecen rápido. Revisa el dashboard todos los días.",
+    "tipAnalyzeTitle": "Analiza Patrones",
+    "tipAnalyzeText": "Busca similitudes entre vídeos que viralizan.",
+    "tipCompareTitle": "Compara Períodos",
+    "tipCompareText": "Ve la evolución a lo largo del tiempo.",
+    "tipTestTitle": "Prueba Hipótesis",
+    "tipTestText": "Usa aprendizajes en nuevos vídeos."
   },
   "settings": {
     "tabProfile": "Perfil",
@@ -331,7 +339,17 @@
       "cpmBenchmarks": "Benchmarks CPM - Estados Unidos",
       "min": "Mínimo",
       "avg": "Medio",
-      "max": "Máximo"
+      "max": "Máximo",
+    "resultsTitle": "Resultados de la Estimativa",
+    "earningsLabel": "Ganancias",
+    "average": "Media",
+    "viewsEstimatedLabel": "Views estimadas",
+    "perMonth": "por Mes",
+    "perYear": "por Año",
+    "confidence": "Confianza",
+    "earningsDetails": "Detalles de Ganancias",
+    "currency": "Moneda",
+    "cpmUsed": "CPM Utilizado"
     }
   },
   "nav": {
@@ -610,6 +628,14 @@
   },
   "contentPlansExt": {
     "newPlanQuick": "Nuevo plan rápido",
+    "quickCreateDesc": "Elige tipo de contenido y tiempo al día. Recibes el plan de 21 días (10 días de contenido con 3 vídeos por día — título y guion).",
+    "planMode": "Modo del plan",
+    "generatePlanDays": "Generar mi plan de {{days}} días",
+    "goToStarter": "Ir a Starter AI",
+    "viewsEst": "Views Est.",
+    "revenueEst": "Ingresos Est.",
+    "usingSameNiche": "Usando el mismo nicho que tu último plan. Para cambiar de nicho, usa Starter AI en el menú.",
+    "clickToStart": "Haz clic aquí para empezar. Después podrás generar tu plan de 21 días (10 días con 3 vídeos por día — título + guion) directamente en esta página.",
     "planDuration": "Duración del plan",
     "whatContentType": "¿Qué tipo de contenido?",
     "howMuchTimePerDay": "¿Cuánto tiempo tienes al día?",
@@ -698,7 +724,17 @@
     "typicalRpm": "RPM típico en este nicho:",
     "referenceChannels": "Canales de referencia en este nicho",
     "referenceChannelsDesc": "Revisa canales que ya actúan en esta área para inspiración.",
-    "recommendedFormats": "Formatos de Vídeo Recomendados"
+    "recommendedFormats": "Formatos de Vídeo Recomendados",
+    "countryBR": "Brasil",
+    "countryUS": "Estados Unidos",
+    "countryPT": "Portugal",
+    "countryES": "España",
+    "countryMX": "México",
+    "countryAR": "Argentina",
+    "countryCO": "Colombia",
+    "countryPE": "Perú",
+    "countryCL": "Chile",
+    "countryOTHER": "Otro"
   },
   "rastreadorExt": {
     "channelCol": "Canal",

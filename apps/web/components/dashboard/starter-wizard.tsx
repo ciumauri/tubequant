@@ -323,7 +323,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                   <SelectContent>
                     {countries.map((c) => (
                       <SelectItem key={c.value} value={c.value}>
-                        {c.label}
+                        {t(`starterExt.country${c.value}` as 'starterExt.countryBR', c.label)}
                       </SelectItem>
                     ))}
                   </SelectContent>
