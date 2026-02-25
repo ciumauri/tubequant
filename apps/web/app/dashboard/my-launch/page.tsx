@@ -25,7 +25,7 @@ import {
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
-import { Check, Circle, Loader2, Rocket, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp } from 'lucide-react'
+import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -391,20 +391,11 @@ export default function MyLaunchPage() {
   return (
     <DashboardShell>
       <div data-slot="my-launch-page" className="space-y-8">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Rocket className="size-6 text-brand" />
-            {t('dashboard.myLaunch.title', 'Meu Lançamento')}
-          </h1>
-          <p className="text-foreground-subtle mt-1">
-            {t('dashboard.myLaunch.subtitle', 'Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).')}
-          </p>
-          {data?.can_generate_content_plan && (
-            <Badge className="mt-2 bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
-              {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
-            </Badge>
-          )}
-        </div>
+        {data?.can_generate_content_plan && (
+          <Badge className="bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
+            {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
+          </Badge>
+        )}
 
         {loading ? (
           <div className="flex justify-center py-12">
