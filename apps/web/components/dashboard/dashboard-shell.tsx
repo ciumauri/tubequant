@@ -10,6 +10,7 @@ import { NotificationProvider } from '@/components/dashboard/notification-contex
 import { useOutlierNotifications } from '@/components/dashboard/use-outlier-notifications'
 import { Sidebar } from '@/components/dashboard/sidebar'
 import { DashboardHeader } from '@/components/dashboard/dashboard-header'
+import { DashboardHeaderActions } from '@/components/dashboard/dashboard-header-actions'
 import { SummaryCards } from '@/components/dashboard/summary-cards'
 import { OutlierTable } from '@/components/dashboard/outlier-table'
 import { refreshDashboard } from '@/lib/api/dashboard'
@@ -151,15 +152,16 @@ function InnerShell({ content }: { content?: ReactNode }) {
         className="ml-0 flex min-w-0 w-full flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
         style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       >
-        <div className="flex items-center md:hidden">
+        <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2 md:hidden">
           <button
             type="button"
             onClick={toggleMobile}
             aria-label={t('dashboard.openMenu', 'Abrir menu')}
-            className="m-3 rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:m-4"
+            className="rounded-lg p-2 text-foreground-subtle hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Menu className="size-5" />
           </button>
+          <DashboardHeaderActions />
         </div>
         <DashboardHeader />
         <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col overflow-x-auto p-4 md:p-6" style={{ width: '100%' }}>
