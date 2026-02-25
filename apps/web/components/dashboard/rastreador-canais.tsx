@@ -115,7 +115,7 @@ export function RastreadorCanais() {
     e.preventDefault()
     const channelId = parseChannelId(addInput)
     if (!channelId) {
-      setAddError('Informe o ID do canal (ex: UC...) ou a URL do canal no YouTube.')
+      setAddError(t('rastreadorExt.channelIdRequired', 'Informe o ID do canal (ex: UC...) ou a URL do canal no YouTube.'))
       return
     }
     setAddError(null)
@@ -135,8 +135,8 @@ export function RastreadorCanais() {
       
       await addChannel(channelId, finalCategory)
       const categoryMsg = finalCategory && !category ? ` (nicho: ${finalCategory})` : '';
-      toast.success(`Canal adicionado${categoryMsg}`, { 
-        description: `O canal foi adicionado ao rastreamento.${categoryMsg ? ' Nicho detectado automaticamente.' : ''}` 
+      toast.success(t('rastreadorExt.addSuccess', 'Canal adicionado') + categoryMsg, { 
+        description: t('rastreadorExt.addSuccessDesc', 'O canal foi adicionado ao rastreamento.') + (categoryMsg ? ' ' + t('rastreadorExt.nicheAutoDetected', 'Nicho detectado automaticamente.') : '')
       });
       setModalOpen(false)
       setAddInput('')
@@ -144,7 +144,7 @@ export function RastreadorCanais() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao adicionar canal'
       setAddError(msg)
-      toast.error('Erro ao adicionar canal', { description: msg })
+      toast.error(t('rastreadorExt.addError', 'Erro ao adicionar canal'), { description: msg })
     } finally {
       setAddLoading(false)
     }
@@ -190,13 +190,13 @@ export function RastreadorCanais() {
     setRemovingId(channelToDelete)
     try {
       await removeChannel(channelToDelete)
-      toast.success('Canal removido')
+      toast.success(t('rastreadorExt.channelRemoved', 'Canal removido'))
       fetchChannels()
       setDeleteModalOpen(false)
       setChannelToDelete(null)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao remover'
-      toast.error('Erro ao remover canal', { description: msg })
+      toast.error(t('rastreadorExt.removeError', 'Erro ao remover canal'), { description: msg })
     } finally {
       setRemovingId(null)
       setDeleteLoading(false)
@@ -210,7 +210,7 @@ export function RastreadorCanais() {
         open={modalOpen}
         onOpenChange={setModalOpen}
         title={t('pages.rastreador.addChannel', 'Adicionar canal')}
-        description="Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube."
+        description={t('rastreadorExt.addModalDesc', 'Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube.')}
         preventCloseOnLoading={true}
         loading={addLoading}
       >
@@ -235,7 +235,7 @@ export function RastreadorCanais() {
             </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="add-input" className="text-xs font-medium text-foreground-subtle">
-                  ID ou URL do canal
+                  {t('rastreadorExt.channelIdLabel', 'ID ou URL do canal')}
                 </label>
               <input
                 type="text"
@@ -261,7 +261,7 @@ export function RastreadorCanais() {
                   onClick={() => !addLoading && setModalOpen(false)}
                   className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
                 >
-                  Cancelar
+                  {t('common.cancel', 'Cancelar')}
                 </button>
                 <button
                   type="submit"
@@ -269,7 +269,7 @@ export function RastreadorCanais() {
                   className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {addLoading ? <Loader2 className="size-4 animate-spin" /> : null}
-                  Adicionar
+                  {t('rastreadorExt.addButton', 'Adicionar')}
                 </button>
               </div>
             </form>
@@ -285,7 +285,7 @@ export function RastreadorCanais() {
             <Users className="size-5 text-success" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Canais Rastreados</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.channelsTracked', 'Canais Rastreados')}</p>
             <p className="text-xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
           </div>
         </div>
@@ -311,7 +311,7 @@ export function RastreadorCanais() {
             <Eye className="size-5 text-warning" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Views Semanais</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.viewsWeekly', 'Views Semanais')}</p>
             <p className="text-xl font-bold text-foreground">
               {loading ? '—' : formatViewCount(totalViews7d)}
             </p>
@@ -372,12 +372,12 @@ export function RastreadorCanais() {
                 <tr className="border-b border-border">
                   <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.channelCol', 'Canal')}</th>
                   <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('pages.rastreador.nicheCol', 'Nicho')}</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Inscritos</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Views</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.subscribersCol', 'Inscritos')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.viewsCol', 'Views')}</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.videosCol', 'Vídeos')}</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Cresc. 7d</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ganhos est.</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">VPH base</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.growth7d', 'Cresc. 7d')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.estimatedEarnings', 'Ganhos est.')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.vphBase', 'VPH base')}</th>
                   <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.actionsCol', 'Ações')}</th>
                 </tr>
               </thead>
@@ -415,7 +415,7 @@ export function RastreadorCanais() {
                             onClick={() => router.push(`/dashboard/channel/${channel.id}`)}
                             className="mt-1 text-xs text-brand hover:underline"
                           >
-                            Ver estatísticas →
+                            {t('rastreadorExt.viewStats', 'Ver estatísticas →')}
                           </button>
                         </div>
                       </div>
@@ -455,7 +455,7 @@ export function RastreadorCanais() {
                     <td className="px-5 py-4 text-right">
                       <span className="text-xs text-foreground-subtle">
                         {channel.views_gained_7d != null && channel.subscribers_gained_7d != null
-                          ? `+${formatViewCount(channel.views_gained_7d)} views / ${channel.subscribers_gained_7d >= 0 ? '+' : ''}${channel.subscribers_gained_7d} insc.`
+                          ? t('rastreadorExt.growthCellFormat', '+{{views}} views / {{subs}} insc.').replace('{{views}}', formatViewCount(channel.views_gained_7d)).replace('{{subs}}', `${channel.subscribers_gained_7d >= 0 ? '+' : ''}${channel.subscribers_gained_7d}`)
                           : '—'}
                       </span>
                     </td>
@@ -547,13 +547,13 @@ export function RastreadorCanais() {
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
         title={t('pages.rastreador.removeChannelTitle', 'Remover Canal')}
-        description="Tem certeza que deseja remover este canal?"
+        description={t('rastreadorExt.removeConfirm', 'Tem certeza que deseja remover este canal?')}
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >
         <DialogContent>
           <p className="text-sm text-foreground-subtle">
-            Esta ação não pode ser desfeita.
+            {t('rastreadorExt.actionIrreversible', 'Esta ação não pode ser desfeita.')}
           </p>
         </DialogContent>
         
@@ -564,7 +564,7 @@ export function RastreadorCanais() {
             onClick={() => setDeleteModalOpen(false)}
             disabled={deleteLoading}
           >
-            Cancelar
+            {t('common.cancel', 'Cancelar')}
           </Button>
           <Button
             type="button"
@@ -575,7 +575,7 @@ export function RastreadorCanais() {
             {deleteLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Removendo...
+                {t('rastreadorExt.removing', 'Removendo...')}
               </>
             ) : (
               t('pages.rastreador.remove', 'Remover')
