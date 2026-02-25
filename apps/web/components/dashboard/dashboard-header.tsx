@@ -65,17 +65,17 @@ export function DashboardHeader() {
   return (
     <header
       data-slot="header"
-      className="sticky top-0 z-20 flex h-auto min-h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 py-3 sm:px-4 md:px-6"
+      className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 md:px-6"
     >
       <div data-slot="header-left" className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-glow text-brand">
           <Icon className="size-5" />
         </div>
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-semibold text-foreground sm:text-lg" title={title}>
+        <div className="min-w-0 overflow-hidden">
+          <h1 className="truncate text-base font-semibold leading-tight text-foreground sm:text-lg" title={title}>
             {title}
           </h1>
-          <p className="truncate text-xs text-foreground-subtle" title={subtitle}>
+          <p className="truncate text-xs leading-tight text-foreground-subtle" title={subtitle}>
             {subtitle}
           </p>
         </div>

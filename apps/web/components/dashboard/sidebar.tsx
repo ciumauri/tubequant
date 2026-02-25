@@ -143,10 +143,10 @@ function SidebarContent({
 
   return (
     <>
-      <div data-slot="sidebar-header" className="flex h-16 items-center justify-between gap-2 border-b border-sidebar-border px-4">
+      <div data-slot="sidebar-header" className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-4">
         <div className="flex items-center gap-2 overflow-hidden">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand">
-            <Zap className="size-4 text-brand-foreground" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand">
+            <Zap className="size-5 text-brand-foreground" />
           </div>
           {!collapsed && (
             <span className="whitespace-nowrap text-lg font-bold tracking-tight text-foreground">
