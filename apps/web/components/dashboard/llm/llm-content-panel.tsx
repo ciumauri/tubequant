@@ -85,7 +85,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
     if (type === 'script') setPersistedScript(content)
     else if (type === 'titles') setPersistedTitles(content)
     else if (type === 'ideas') setPersistedIdeas(content)
-    setMessage({ type: 'success', text: 'Conteúdo gerado com sucesso!' })
+    setMessage({ type: 'success', text: t('pages.llm.contentGeneratedSuccess', 'Conteúdo gerado com sucesso!') })
     onContentGenerated?.(type, content)
   }
 
@@ -158,7 +158,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
         </TabsTrigger>
         <TabsTrigger value="titles" className="gap-2" role="tab">
           <Type className="size-4 shrink-0" />
-          Títulos
+          {t('pages.llm.titlesTab', 'Títulos')}
         </TabsTrigger>
         <TabsTrigger value="ideas" className="gap-2" role="tab">
           <Lightbulb className="size-4 shrink-0" />
@@ -205,7 +205,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-sm">
               <Zap className="h-4 w-4" />
-              Gerador de Conteúdo AI
+              {t('pages.llm.contentGeneratorTitle', 'Gerador de Conteúdo AI')}
             </CardTitle>
           </CardHeader>
           <CardContent>{tabsContent}</CardContent>

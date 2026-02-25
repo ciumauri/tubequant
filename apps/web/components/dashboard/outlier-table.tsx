@@ -120,7 +120,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
   const fetchChannels = useCallback(async () => {
     try {
       const res = await listChannels()
-      setChannels(res.map(c => ({ id: c.id, title: c.title || 'Canal sem título' })))
+      setChannels(res.map(c => ({ id: c.id, title: c.title || t('dashboard.noTitleChannel', 'Canal sem título') })))
     } catch {
       // Silently fail
     }
@@ -151,7 +151,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
     try {
       await exportOutliersToCSV(filters)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro ao exportar CSV')
+      setError(e instanceof Error ? e.message : t('dashboard.exportCsvError', 'Erro ao exportar CSV'))
     } finally {
       setExporting(false)
     }

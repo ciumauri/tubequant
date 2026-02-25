@@ -21,6 +21,8 @@ import {
 } from '@/components/ui/select'
 import { toast } from '@/lib/utils/toast'
 import { adminListUsers, adminDeleteUser, type AdminUser, type AdminUserRole } from '@/lib/api/admin-users'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const ROLE_LABELS: Record<AdminUserRole, string> = {
   USER: 'Usuário',
@@ -37,6 +39,7 @@ function formatDate(dateStr: string) {
 }
 
 export function AdminUsersPage() {
+  useLocale()
   const [users, setUsers] = useState<AdminUser[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -74,8 +77,8 @@ export function AdminUsersPage() {
   }, [loadUsers])
 
   useEffect(() => {
-    const t = setTimeout(() => setSearchEmailDebounced(searchEmail), 400)
-    return () => clearTimeout(t)
+    const timeoutId = setTimeout(() => setSearchEmailDebounced(searchEmail), 400)
+    return () => clearTimeout(timeoutId)
   }, [searchEmail])
 
   const handleDelete = async (user: AdminUser) => {
@@ -111,7 +114,7 @@ export function AdminUsersPage() {
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <div className="flex-1 space-y-2">
-            <Label htmlFor="search-email">Buscar por email</Label>
+            <Label htmlFor="search-email">{t('admin.searchByEmail', 'Buscar por email')}</Label>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
               <Input
@@ -131,7 +134,7 @@ export function AdminUsersPage() {
                 <SelectValue placeholder="Todos" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="all">{t('admin.allOption', 'Todos')}</SelectItem>
                 <SelectItem value="USER">{ROLE_LABELS.USER}</SelectItem>
                 <SelectItem value="ADMIN">{ROLE_LABELS.ADMIN}</SelectItem>
               </SelectContent>
@@ -240,7 +243,7 @@ export function AdminUsersPage() {
       <Dialog
         open={!!deleteConfirm}
         onOpenChange={(open) => !open && setDeleteConfirm(null)}
-        title="Excluir usuário"
+        title={t('admin.deleteUserTitle', 'Excluir usuário')}
         description={
           deleteConfirm
             ? `Desativar "${deleteConfirm.email}"? A conta não poderá mais fazer login. Esta ação não remove dados históricos.`

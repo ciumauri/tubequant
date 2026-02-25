@@ -22,6 +22,8 @@ import { getChannelGrade, getSimilarChannels, compareChannels, type ChannelGrade
 import { listChannels, getChannelGrowthHistory, type Channel, type GrowthHistoryEntry } from '@/lib/api/channels'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 type CompareResult = Awaited<ReturnType<typeof compareChannels>>
 
@@ -38,6 +40,7 @@ interface ChannelStats extends Channel {
 }
 
 export function ChannelStatsPage() {
+  useLocale()
   const params = useParams()
   const router = useRouter()
   const channelIdFromRoute = params.id as string | undefined
@@ -273,7 +276,7 @@ export function ChannelStatsPage() {
         data-slot="channel-stats-loading"
       >
         <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-        <p className="mt-3 text-sm text-foreground-subtle">Carregando canal...</p>
+        <p className="mt-3 text-sm text-foreground-subtle">{t('channelStats.loadingChannel', 'Carregando canal...')}</p>
       </div>
     )
   }
@@ -655,7 +658,7 @@ export function ChannelStatsPage() {
             </div>
           ) : !similarError ? (
             <div className="rounded-xl border border-border bg-surface-raised py-8 text-center">
-              <p className="text-foreground-subtle">Nenhum canal similar encontrado (mesmo nicho no rastreador).</p>
+              <p className="text-foreground-subtle">{t('channelStats.noSimilarChannel', 'Nenhum canal similar encontrado (mesmo nicho no rastreador).')}</p>
             </div>
           ) : null}
         </div>

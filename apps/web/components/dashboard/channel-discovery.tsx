@@ -348,7 +348,7 @@ export function ChannelDiscovery() {
               </svg>
             </div>
             <div className="flex-1">
-              <h3 className="text-sm font-medium text-red-800">Erro na busca</h3>
+              <h3 className="text-sm font-medium text-red-800">{t('pages.channelDiscovery.searchError', 'Erro na busca')}</h3>
               <p className="mt-1 text-sm text-red-700">{state.error}</p>
             </div>
             <button
@@ -373,7 +373,7 @@ export function ChannelDiscovery() {
               </label>
               <div className="flex gap-2">
                 <Input
-                  placeholder="Ex: tecnologia, gaming, culinária..."
+                  placeholder={t('pages.channelDiscovery.keywordPlaceholder', 'Ex: tecnologia, gaming, culinária...')}
                   value={state.searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="flex-1"

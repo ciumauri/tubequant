@@ -114,7 +114,7 @@ export function InsightsDashboard() {
                 {insights.top_performing_channel.title || t('pages.insights.noVphData', 'Canal sem título')}
               </p>
               <p className="mt-1 text-xs text-foreground-subtle">
-                {formatNumber(insights.top_performing_channel.avg_vph)} views/hora em média
+                {formatNumber(insights.top_performing_channel.avg_vph)} {t('pages.insights.viewsPerHourAvg', 'views/hora em média')}
               </p>
             </div>
           ) : (
@@ -218,21 +218,21 @@ export function InsightsDashboard() {
         <ChannelComparisonChart
           data={comparisonData}
           metric="avg_vph"
-          title="Top Canais por VPH Médio"
+          title={t('pages.insights.topChannelsByVph', 'Top Canais por VPH Médio')}
         />
       )}
 
       {/* Breakdown por Nicho */}
       {insights.category_breakdown.length > 0 && (
         <div className="rounded-xl border border-border bg-surface-raised p-5">
-          <h3 className="font-semibold text-foreground">Breakdown por Nicho</h3>
+          <h3 className="font-semibold text-foreground">{t('pages.insights.breakdownByNiche', 'Breakdown por Nicho')}</h3>
           <div className="mt-4 space-y-3">
             {insights.category_breakdown.map((cat) => (
               <div key={cat.category} className="flex items-center justify-between">
                 <span className="text-sm text-foreground">{cat.category}</span>
                 <div className="flex gap-4 text-xs text-foreground-subtle">
                   <span>{cat.total_channels} canais</span>
-                  <span>{formatNumber(cat.total_videos)} vídeos</span>
+                  <span>{formatNumber(cat.total_videos)} {t('pages.insights.videosWord', 'vídeos')}</span>
                   <span className="text-brand">{formatNumber(cat.avg_vph)} VPH</span>
                 </div>
               </div>

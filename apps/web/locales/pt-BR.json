@@ -113,13 +113,46 @@
     "pushChannelTitle": "Alerta de Canal",
     "pushChannelDesc": "Quando um canal rastreado publicar novo vídeo",
     "pushNicheTitle": "Atualização de Nicho",
-    "pushNicheDesc": "Mudanças significativas nos nichos monitorados"
+    "pushNicheDesc": "Mudanças significativas nos nichos monitorados",
+    "twoFactorTitle": "Autenticação de Dois Fatores",
+    "twoFactorDesc": "Adicione uma camada extra de segurança",
+    "comingSoon": "Em breve.",
+    "activeSessions": "Sessões Ativas",
+    "activeSessionsDesc": "Gerencie os dispositivos conectados",
+    "sessionsComingSoon": "Visualização e encerramento de sessões em breve.",
+    "weeklyReportLabel": "Relatório semanal por email",
+    "pushNicheLabel": "Push de atualização de nicho",
+    "pushOutlierLabel": "Push de novo outlier",
+    "settingsSaved": "Configurações salvas.",
+    "passwordChangeError": "Não foi possível alterar a senha.",
+    "savingPassword": "Salvando…",
+    "updatePasswordButton": "Atualizar Senha",
+    "brasiliaTz": "Brasília (GMT-3)"
   },
   "pages": {
     "videos": {
       "viewOnYouTube": "Ver no YouTube",
       "noTitle": "Sem título",
-      "nicheLabel": "Nicho / subnicho"
+      "nicheLabel": "Nicho / subnicho",
+      "scrapedCount": "{{count}} vídeo(s) raspado(s)",
+      "sectionTitle": "Vídeos em alta — por país e nicho",
+      "sectionSubtitle": "Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.",
+      "sectionSubtitleWatch": "Vídeos em destaque raspados do YouTube. Filtre por país e nicho/subnicho e clique para assistir.",
+      "filtersLabel": "Filtros:",
+      "countryLabel": "País",
+      "nicheLabelFilter": "Nicho",
+      "subnicheLabel": "Subnicho",
+      "allOption": "Todos",
+      "searchLabel": "Buscar",
+      "searchPlaceholder": "Título ou canal",
+      "sortLabel": "Ordenar",
+      "sortRecent": "Recentes",
+      "sortTitle": "Título A-Z",
+      "clearFilters": "Limpar filtros",
+      "loadingVideos": "Carregando vídeos...",
+      "updating": "Atualizando…",
+      "noVideosForFilters": "Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.",
+      "noVideosScrapedYet": "Nenhum vídeo raspado ainda. Um admin pode executar o scraper em Admin → Scrapers para popular esta seção."
     },
     "niches": {
       "filters": "Filtros",
@@ -131,12 +164,30 @@
       "nichesCountHint": "nicho(s) — dados dos vídeos raspados. Clique em \"Ver vídeos\" para filtrar na página de Vídeos em alta.",
       "viewVideos": "Ver vídeos",
       "loadError": "Erro ao carregar nichos",
-      "loadErrorHint": "Os nichos vêm dos vídeos raspados do YouTube. Execute o scraper em Admin → Scrapers."
+      "loadErrorHint": "Os nichos vêm dos vídeos raspados do YouTube. Execute o scraper em Admin → Scrapers.",
+      "loadingNiches": "Carregando nichos...",
+      "noNicheFound": "Nenhum nicho encontrado",
+      "noNicheHint": "Os nichos vêm dos vídeos raspados. Um admin pode executar o scraper em Admin → Scrapers para popular esta lista."
     },
     "rastreador": {
       "loadError": "Erro ao carregar canais",
       "addChannel": "Adicionar canal",
-      "myChannels": "Meus canais"
+      "myChannels": "Meus canais",
+      "dataUpdated": "Dados atualizados",
+      "dataUpdatedDesc": "Título, thumbnail e inscritos foram atualizados.",
+      "updateError": "Erro ao atualizar",
+      "removeError": "Erro ao remover",
+      "remove": "Remover",
+      "noneOption": "Nenhuma",
+      "loadingChannels": "Carregando canais...",
+      "nicheCol": "Nicho",
+      "nicheTooltip": "Nicho do canal (usado para CPM e análises)",
+      "updateMetaTitle": "Atualizar título, thumbnail e inscritos",
+      "removeChannelTitle": "Remover Canal",
+      "nicheOptional": "Nicho do canal (opcional)",
+      "nicheUpdated": "Nicho atualizado",
+      "nicheUpdateError": "Erro ao atualizar nicho",
+      "updateChannelError": "Erro ao atualizar canal"
     },
     "ranking": {
       "all": "Todas",
@@ -144,19 +195,40 @@
       "views": "Visualizações",
       "growth": "Crescimento",
       "grade": "Nota",
-      "global": "Global"
+      "global": "Global",
+      "advancedFilters": "Filtros Avançados",
+      "filtersShort": "Filtros",
+      "nicheLabel": "Nicho",
+      "sortBy": "Ordenar por",
+      "noChannelsForFilters": "Nenhum canal encontrado com os filtros selecionados"
     },
     "explorarNichos": {
       "saturationLow": "Baixa",
       "saturationMedium": "Média",
       "saturationHigh": "Alta",
-      "loadError": "Erro ao carregar nichos"
+      "loadError": "Erro ao carregar nichos",
+      "loadingChannels": "Carregando canais...",
+      "loadingNiches": "Carregando nichos...",
+      "trendingNiches": "Nichos em Alta",
+      "monitoredNiches": "Nichos Monitorados",
+      "sortLabel": "Ordenar:",
+      "growth": "Crescimento",
+      "vph": "VPH",
+      "saturation": "Saturação",
+      "details": "Detalhes",
+      "searchPlaceholder": "Buscar nichos...",
+      "highestGrowth": "Maior Crescimento",
+      "noNicheForSearch": "Nenhum nicho encontrado com essa busca."
     },
     "bancoTitulos": {
       "loadError": "Erro ao carregar títulos",
       "exportSuccess": "CSV exportado com sucesso!",
       "exportError": "Erro ao exportar CSV",
-      "exportCsv": "Exportar CSV"
+      "exportCsv": "Exportar CSV",
+      "noTitlesFound": "Nenhum título encontrado",
+      "noTitlesWithFilters": "Nenhum título encontrado com os Filtros atuais",
+      "copyError": "Erro ao copiar",
+      "copyTitle": "Copiar título"
     },
     "channelDiscovery": {
       "search": "Buscar",
@@ -164,14 +236,33 @@
       "nichesTab": "Nichos",
       "searchChannels": "Buscar canais",
       "addToTracker": "Adicionar ao rastreador",
-      "youtubeQuotaError": "Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos."
+      "youtubeQuotaError": "Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.",
+      "searchError": "Erro na busca",
+      "keywordPlaceholder": "Ex: tecnologia, gaming, culinária..."
     },
     "llm": {
-    "noConfigTitle": "Nenhuma configuração LLM",
-    "noConfigDesc": "Configure um provedor de IA em Configurações para usar o gerador de scripts, títulos e ideias.",
-    "goToSettings": "Ir para Configurações",
-    "loadingConfig": "Carregando configurações...",
-    "loadError": "Erro ao carregar configurações LLM"
+      "noConfigTitle": "Nenhuma configuração LLM",
+      "noConfigDesc": "Configure um provedor de IA em Configurações para usar o gerador de scripts, títulos e ideias.",
+      "goToSettings": "Ir para Configurações",
+      "loadingConfig": "Carregando configurações...",
+      "loadError": "Erro ao carregar configurações LLM",
+      "contentGeneratedSuccess": "Conteúdo gerado com sucesso!",
+      "titlesTab": "Títulos",
+      "contentGeneratorTitle": "Gerador de Conteúdo AI",
+      "selectProvider": "Selecione um provedor",
+      "selectModel": "Selecione um modelo",
+      "noConfig": "Nenhuma configuração",
+      "newConfigTitle": "Nova configuração LLM",
+      "newConfigDesc": "Adicione um provedor de IA para geração de conteúdo",
+      "editConfigTitle": "Editar configuração",
+      "editConfigDesc": "Atualize provedor, modelo e chave API",
+      "providersDesc": "Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações.",
+      "testConnection": "Testar conexão",
+      "usageAndStats": "Uso e estatísticas",
+      "deleteConfigTitle": "Excluir Configuração",
+      "deleteConfigDesc": "Tem certeza que deseja excluir esta configuração?",
+      "topicPlaceholder": "Ex: Programação",
+      "titleExamplePlaceholder": "Ex: Como aprender programação do zero"
     },
     "insights": {
     "channelsTracked": "Canais Rastreados",
@@ -192,7 +283,11 @@
     "trendStable": "Estáveis",
     "trendDown": "Em Queda",
     "tryAgain": "Tentar novamente",
-    "loadError": "Erro ao carregar insights"
+    "loadError": "Erro ao carregar insights",
+      "viewsPerHourAvg": "views/hora em média",
+      "breakdownByNiche": "Breakdown por Nicho",
+      "videosWord": "vídeos",
+      "topChannelsByVph": "Top Canais por VPH Médio"
     },
     "earnings": {
     "configureEstimate": "Configurar Estimativa",
@@ -260,7 +355,9 @@
       "recordingPhaseStarted": "Fase de gravação iniciada!",
       "recordingPhaseDescription": "Gere ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).",
       "checklistUpdateError": "Erro ao atualizar checklist",
-      "taskUpdateError": "Erro ao atualizar tarefa"
+      "taskUpdateError": "Erro ao atualizar tarefa",
+      "confirmNiche": "Confirmar meu nicho",
+      "undo": "Desfazer"
     },
     "refreshSuccess": "Dados atualizados",
     "refreshSuccessDescription": "{{channels}} canal(is), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",
@@ -288,6 +385,8 @@
     "outlierNoTitle": "Sem título",
     "outlierAgo": "atrás",
     "outlierOpenYouTube": "Abrir no YouTube",
+    "noTitleChannel": "Canal sem título",
+    "exportCsvError": "Erro ao exportar CSV",
     "outlierFilters": {
       "advancedFilters": "Filtros Avançados",
       "active": "Ativos",
@@ -350,6 +449,28 @@
     "experienceAdvancedDesc": "Criador experiente",
     "next": "Próximo",
     "back": "Voltar",
-    "stepXofY": "Passo {{current}} de {{total}}"
+    "stepXofY": "Passo {{current}} de {{total}}",
+    "saveError": "Erro ao salvar",
+    "noSubnicheHint": "Nenhum subnicho disponível para este nicho no banco. Você pode continuar no próximo passo."
+  },
+  "contentPlans": {
+    "loadingPlans": "Carregando planos...",
+    "loadingProgress": "Carregando progresso...",
+    "noContentForDay": "Nenhum conteúdo para este dia.",
+    "noExtraDetails": "Nenhum detalhe adicional.",
+    "planActionsAria": "Ações do plano",
+    "createPlanTitle": "Criar novo plano (edição em breve)"
+  },
+  "admin": {
+    "loading": "Carregando...",
+    "noScrapers": "Nenhum scraper configurado ou sem permissão de admin.",
+    "noRuns": "Nenhuma execução recente.",
+    "searchByEmail": "Buscar por email",
+    "allOption": "Todos",
+    "deleteUserTitle": "Excluir usuário"
+  },
+  "channelStats": {
+    "loadingChannel": "Carregando canal...",
+    "noSimilarChannel": "Nenhum canal similar encontrado (mesmo nicho no rastreador)."
   }
 }

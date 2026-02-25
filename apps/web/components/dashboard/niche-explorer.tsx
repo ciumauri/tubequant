@@ -104,7 +104,7 @@ export function NicheExplorer() {
           data-slot="niche-explorer-loading"
         >
           <Loader2 className="size-8 animate-spin text-brand" />
-          <p className="mt-3 text-sm text-foreground-subtle">Carregando nichos...</p>
+          <p className="mt-3 text-sm text-foreground-subtle">{t('pages.niches.loadingNiches', 'Carregando nichos...')}</p>
         </div>
       ) : filteredAndSorted.length === 0 ? (
         <div
@@ -114,9 +114,9 @@ export function NicheExplorer() {
           <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary-glow text-brand">
             <BarChart3 className="size-6" />
           </div>
-          <p className="mt-4 font-medium text-foreground">Nenhum nicho encontrado</p>
+          <p className="mt-4 font-medium text-foreground">{t('pages.niches.noNicheFound', 'Nenhum nicho encontrado')}</p>
           <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
-            Os nichos vêm dos vídeos raspados. Um admin pode executar o scraper em Admin → Scrapers para popular esta lista.
+            {t('pages.niches.noNicheHint', 'Os nichos vêm dos vídeos raspados. Um admin pode executar o scraper em Admin → Scrapers para popular esta lista.')}
           </p>
         </div>
       ) : (
@@ -137,7 +137,7 @@ export function NicheExplorer() {
                   </h3>
                   <p className="mt-1 flex items-center gap-1.5 text-xs text-foreground-subtle">
                     <Video className="size-4 shrink-0 text-foreground-subtle" />
-                    {item.video_count} vídeo(s) raspado(s)
+                    {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(item.video_count))}
                   </p>
                 </div>
                 <Link

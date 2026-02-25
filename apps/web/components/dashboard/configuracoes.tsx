@@ -244,7 +244,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">{t('settings.notifWeeklyDesc', 'Resumo semanal dos nichos monitorados')}</p>
               </div>
             </div>
-            <ToggleSwitch enabled={settings.emailWeekly} onToggle={() => persist({ emailWeekly: !settings.emailWeekly })} label="Relatório semanal por email" />
+            <ToggleSwitch enabled={settings.emailWeekly} onToggle={() => persist({ emailWeekly: !settings.emailWeekly })} label={t('settings.weeklyReportLabel', 'Relatório semanal por email')} />
           </div>
         </div>
       </SettingsSection>
@@ -259,7 +259,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">{t('settings.pushNewOutlierDesc', 'Notificação imediata ao detectar um outlier')}</p>
               </div>
             </div>
-            <ToggleSwitch enabled={settings.pushNewOutlier} onToggle={() => persist({ pushNewOutlier: !settings.pushNewOutlier })} label="Push de novo outlier" />
+            <ToggleSwitch enabled={settings.pushNewOutlier} onToggle={() => persist({ pushNewOutlier: !settings.pushNewOutlier })} label={t('settings.pushOutlierLabel', 'Push de novo outlier')} />
           </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -279,7 +279,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">{t('settings.pushNicheDesc', 'Mudanças significativas nos nichos monitorados')}</p>
               </div>
             </div>
-            <ToggleSwitch enabled={settings.pushNicheUpdate} onToggle={() => persist({ pushNicheUpdate: !settings.pushNicheUpdate })} label="Push de atualização de nicho" />
+            <ToggleSwitch enabled={settings.pushNicheUpdate} onToggle={() => persist({ pushNicheUpdate: !settings.pushNicheUpdate })} label={t('settings.pushNicheLabel', 'Push de atualização de nicho')} />
           </div>
         </div>
       </SettingsSection>
@@ -374,7 +374,7 @@ function PreferenciasTab() {
               onChange={(e) => persist({ timezone: e.target.value })}
               className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              <option value="America/Sao_Paulo">Brasília (GMT-3)</option>
+              <option value="America/Sao_Paulo">{t('settings.brasiliaTz', 'Brasília (GMT-3)')}</option>
               <option value="America/New_York">Nova York (GMT-5)</option>
               <option value="Europe/London">Londres (GMT+0)</option>
             </select>
@@ -473,7 +473,7 @@ function PreferenciasTab() {
             className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
             disabled={deleteLoading}
           >
-            Cancelar
+            {t('common.cancel', 'Cancelar')}
           </button>
           <button
             type="button"
@@ -517,7 +517,7 @@ function SegurancaTab() {
       setCurrentPassword('')
       setNewPassword('')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível alterar a senha.')
+      toast.error(err instanceof Error ? err.message : t('settings.passwordChangeError', 'Não foi possível alterar a senha.'))
     } finally {
       setLoading(false)
     }
@@ -558,26 +558,26 @@ function SegurancaTab() {
             disabled={loading}
             className="w-fit rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            {loading ? 'Salvando…' : 'Atualizar Senha'}
+            {loading ? t('settings.savingPassword', 'Salvando…') : t('settings.updatePasswordButton', 'Atualizar Senha')}
           </button>
         </form>
       </SettingsSection>
 
-      <SettingsSection title="Autenticação de Dois Fatores" description="Adicione uma camada extra de segurança">
+      <SettingsSection title={t('settings.twoFactorTitle', 'Autenticação de Dois Fatores')} description={t('settings.twoFactorDesc', 'Adicione uma camada extra de segurança')}>
         <div className="flex items-center justify-between rounded-lg border border-border bg-surface/50 p-4">
           <div className="flex items-center gap-3">
             <Shield className="size-5 text-foreground-subtle" />
             <div>
               <p className="text-sm font-medium text-foreground">2FA via Aplicativo</p>
-              <p className="text-xs text-foreground-subtle">Em breve.</p>
+              <p className="text-xs text-foreground-subtle">{t('settings.comingSoon', 'Em breve.')}</p>
             </div>
           </div>
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Sessões Ativas" description="Gerencie os dispositivos conectados">
+      <SettingsSection title={t('settings.activeSessions', 'Sessões Ativas')} description={t('settings.activeSessionsDesc', 'Gerencie os dispositivos conectados')}>
         <div className="rounded-lg border border-border bg-surface/50 p-4">
-          <p className="text-sm text-foreground-subtle">Visualização e encerramento de sessões em breve.</p>
+          <p className="text-sm text-foreground-subtle">{t('settings.sessionsComingSoon', 'Visualização e encerramento de sessões em breve.')}</p>
         </div>
       </SettingsSection>
     </div>
@@ -625,7 +625,7 @@ export function Configuracoes() {
             type="button"
             onClick={() => {
               saveSettings(loadStoredNotifications(), loadStoredPreferencias())
-              toast.success('Configurações salvas.')
+              toast.success(t('settings.settingsSaved', 'Configurações salvas.'))
             }}
             className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >

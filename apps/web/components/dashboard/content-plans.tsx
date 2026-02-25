@@ -45,6 +45,8 @@ import {
   type DayVariationResponse
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 function planTitle(plan: ContentPlan): string {
   try {
@@ -96,6 +98,7 @@ function parsePlanJson(plan: ContentPlan | null): PlanData {
 }
 
 export function ContentPlans() {
+  useLocale()
   const router = useRouter()
   const searchParams = useSearchParams()
   const [plans, setPlans] = useState<ContentPlan[]>([])
@@ -257,7 +260,7 @@ export function ContentPlans() {
         data-slot="content-plans-loading"
       >
         <Loader2 className="size-8 animate-spin text-brand" />
-        <p className="mt-3 text-sm text-foreground-subtle">Carregando planos...</p>
+        <p className="mt-3 text-sm text-foreground-subtle">{t('contentPlans.loadingPlans', 'Carregando planos...')}</p>
       </div>
     )
   }
@@ -511,13 +514,13 @@ export function ContentPlans() {
                   className="flex items-center gap-2"
                   onClick={(e) => e.stopPropagation()}
                   role="group"
-                  aria-label="Ações do plano"
+                  aria-label={t('contentPlans.planActionsAria', 'Ações do plano')}
                 >
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    title="Criar novo plano (edição em breve)"
+                    title={t('contentPlans.createPlanTitle', 'Criar novo plano (edição em breve)')}
                     onClick={(e) => {
                       e.preventDefault()
                       e.stopPropagation()
@@ -548,7 +551,7 @@ export function ContentPlans() {
             {loadingProgress ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface/50 py-12">
                 <Loader2 className="size-6 animate-spin text-brand" />
-                <p className="mt-2 text-sm text-foreground-subtle">Carregando progresso...</p>
+                <p className="mt-2 text-sm text-foreground-subtle">{t('contentPlans.loadingProgress', 'Carregando progresso...')}</p>
               </div>
             ) : (
               <>
@@ -873,7 +876,7 @@ export function ContentPlans() {
                                       )}
                                     </>
                                   ) : (
-                                    <p className="text-sm text-muted-foreground">Nenhum conteúdo para este dia.</p>
+                                    <p className="text-sm text-muted-foreground">{t('contentPlans.noContentForDay', 'Nenhum conteúdo para este dia.')}</p>
                                   )
                                 ) : milestoneInfo ? (
                                   <>
@@ -896,7 +899,7 @@ export function ContentPlans() {
                                     )}
                                   </>
                                 ) : (
-                                  <p className="text-sm text-muted-foreground">Nenhum detalhe adicional.</p>
+                                  <p className="text-sm text-muted-foreground">{t('contentPlans.noExtraDetails', 'Nenhum detalhe adicional.')}</p>
                                 )}
                               </div>
                             )}

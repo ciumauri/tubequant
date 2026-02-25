@@ -118,7 +118,7 @@ export function VideosEmAlta() {
       sort,
     })
       .then(setVideos)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Erro'))
+      .catch((e) => setError(e instanceof Error ? e.message : t('common.error', 'Erro')))
       .finally(() => setLoading(false))
   }, [country, niche, subniche, appliedSearch, sort])
 
@@ -144,18 +144,18 @@ export function VideosEmAlta() {
 
   const showFilters = (
     <div className="mb-6 rounded-lg border border-border bg-muted/30 p-4">
-      <span className="block text-sm font-medium text-foreground mb-4">Filtros:</span>
+      <span className="block text-sm font-medium text-foreground mb-4">{t('pages.videos.filtersLabel', 'Filtros:')}</span>
       
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 items-end">
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted-foreground">País</span>
+          <span className="text-sm text-muted-foreground">{t('pages.videos.countryLabel', 'País')}</span>
           <select
             value={country}
             onChange={(e) => setCountry(e.target.value)}
             disabled={loading}
             className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
-            <option value="">Todos</option>
+            <option value="">{t('pages.videos.allOption', 'Todos')}</option>
             {filters.countries.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
@@ -163,14 +163,14 @@ export function VideosEmAlta() {
         </div>
         
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted-foreground">Nicho</span>
+          <span className="text-sm text-muted-foreground">{t('pages.videos.nicheLabelFilter', 'Nicho')}</span>
           <select
             value={niche}
             onChange={(e) => setNiche(e.target.value)}
             disabled={loading}
             className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
-            <option value="">Todos</option>
+            <option value="">{t('pages.videos.allOption', 'Todos')}</option>
             {niches.filter(n => !n.is_subniche).map((n) => (
               <option key={n.source} value={n.source}>{n.source}</option>
             ))}
@@ -178,14 +178,14 @@ export function VideosEmAlta() {
         </div>
         
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted-foreground">Subnicho</span>
+          <span className="text-sm text-muted-foreground">{t('pages.videos.subnicheLabel', 'Subnicho')}</span>
           <select
             value={subniche}
             onChange={(e) => setSubniche(e.target.value)}
             disabled={loading || !niche}
             className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
-            <option value="">Todos</option>
+            <option value="">{t('pages.videos.allOption', 'Todos')}</option>
             {niche && subniches
               .filter((s) => s.parent_niche === niche)
               .map((s) => {
@@ -199,10 +199,10 @@ export function VideosEmAlta() {
         </div>
         
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted-foreground">Buscar</span>
+          <span className="text-sm text-muted-foreground">{t('pages.videos.searchLabel', 'Buscar')}</span>
           <input
             type="text"
-            placeholder="Título ou canal"
+            placeholder={t('pages.videos.searchPlaceholder', 'Título ou canal')}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && setAppliedSearch(searchInput.trim())}
@@ -219,20 +219,20 @@ export function VideosEmAlta() {
             disabled={loading}
             className="w-full rounded-md bg-brand px-2 py-1.5 text-sm font-medium text-white hover:bg-brand/90 disabled:opacity-60"
           >
-            Buscar
+            {t('pages.videos.searchLabel', 'Buscar')}
           </button>
         </div>
         
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted-foreground">Ordenar</span>
+          <span className="text-sm text-muted-foreground">{t('pages.videos.sortLabel', 'Ordenar')}</span>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as 'recent' | 'title')}
             disabled={loading}
             className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
-            <option value="recent">Recentes</option>
-            <option value="title">Título A-Z</option>
+            <option value="recent">{t('pages.videos.sortRecent', 'Recentes')}</option>
+            <option value="title">{t('pages.videos.sortTitle', 'Título A-Z')}</option>
           </select>
         </div>
         
@@ -244,7 +244,7 @@ export function VideosEmAlta() {
               onClick={clearFilters}
               className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground hover:bg-surface-overlay focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
             >
-              Limpar filtros
+              {t('pages.videos.clearFilters', 'Limpar filtros')}
             </button>
           ) : null}
         </div>
@@ -257,15 +257,15 @@ export function VideosEmAlta() {
       <section className="rounded-xl border border-border bg-surface-raised p-6">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
           <Flame className="size-5 text-amber-500" />
-          Vídeos em alta — por país e nicho
+          {t('pages.videos.sectionTitle', 'Vídeos em alta — por país e nicho')}
         </h2>
         <p className="mb-4 text-sm text-muted-foreground">
-          Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.
+          {t('pages.videos.sectionSubtitle', 'Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.')}
         </p>
         {showFilters}
         <div className="flex items-center justify-center gap-2 py-12">
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">Carregando vídeos...</span>
+          <span className="text-sm text-muted-foreground">{t('pages.videos.loadingVideos', 'Carregando vídeos...')}</span>
         </div>
       </section>
     )
@@ -276,7 +276,7 @@ export function VideosEmAlta() {
       <section className="rounded-xl border border-border bg-surface-raised p-6">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
           <Flame className="size-5 text-amber-500" />
-          Vídeos em alta
+          {t('pages.videos.sectionTitle', 'Vídeos em alta — por país e nicho')}
         </h2>
         {showFilters}
         <p className="text-sm text-destructive">{error}</p>
@@ -289,16 +289,16 @@ export function VideosEmAlta() {
       <section className="rounded-xl border border-border bg-surface-raised p-6">
         <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
           <Flame className="size-5 text-amber-500" />
-          Vídeos em alta — por país e nicho
+          {t('pages.videos.sectionTitle', 'Vídeos em alta — por país e nicho')}
         </h2>
         <p className="mb-2 text-sm text-muted-foreground">
-          Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.
+          {t('pages.videos.sectionSubtitle', 'Vídeos em destaque raspados do YouTube. Use os filtros por país e nicho/subnicho.')}
         </p>
         {showFilters}
         <p className="text-sm text-muted-foreground">
           {hasActiveFilters
-            ? 'Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.'
-            : 'Nenhum vídeo raspado ainda. Um admin pode executar o scraper em Admin → Scrapers para popular esta seção.'}
+            ? t('pages.videos.noVideosForFilters', 'Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.')
+            : t('pages.videos.noVideosScrapedYet', 'Nenhum vídeo raspado ainda. Um admin pode executar o scraper em Admin → Scrapers para popular esta seção.')}
         </p>
       </section>
     )
@@ -308,16 +308,19 @@ export function VideosEmAlta() {
     <section className="rounded-xl border border-border bg-surface-raised p-6">
       <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
         <Flame className="size-5 text-amber-500" />
-        Vídeos em alta — por país e nicho
+        {t('pages.videos.sectionTitle', 'Vídeos em alta — por país e nicho')}
       </h2>
       <p className="mb-2 text-sm text-muted-foreground">
-        Vídeos em destaque raspados do YouTube. Filtre por país e nicho/subnicho e clique para assistir.
+        {t('pages.videos.sectionSubtitleWatch', 'Vídeos em destaque raspados do YouTube. Filtre por país e nicho/subnicho e clique para assistir.')}
       </p>
       {showFilters}
+      <p className="mb-2 text-sm text-muted-foreground">
+        {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(uniqueVideos.length))}
+      </p>
       {loading && (
         <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
-          Atualizando…
+          {t('pages.videos.updating', 'Atualizando…')}
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

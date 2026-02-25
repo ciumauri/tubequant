@@ -24,6 +24,7 @@ import {
   Target
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n/translate'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import {
@@ -225,7 +226,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-12">
           <Settings className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-semibold mb-2">Nenhuma configuração LLM</h3>
+          <h3 className="text-lg font-semibold mb-2">{t('pages.llm.noConfigTitle', 'Nenhuma configuração LLM')}</h3>
           <p className="text-muted-foreground text-center mb-4">
             Configure um provedor LLM para começar a gerar conteúdo
           </p>

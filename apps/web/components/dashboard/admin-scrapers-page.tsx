@@ -13,6 +13,8 @@ import {
   type ScraperStatusItem,
   type ScraperRunItem,
 } from '@/lib/api/admin-scrapers'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const LOG = (msg: string, data?: unknown) => {
   console.log('[AdminScrapers]', msg, data !== undefined ? data : '')
@@ -29,6 +31,7 @@ function formatDate(s: string | null): string {
 }
 
 export function AdminScrapersPage() {
+  useLocale()
   const [statusList, setStatusList] = useState<ScraperStatusItem[]>([])
   const [runs, setRuns] = useState<ScraperRunItem[]>([])
   const [selectedScraper, setSelectedScraper] = useState<string | null>(null)
@@ -161,7 +164,7 @@ export function AdminScrapersPage() {
     return (
       <div className="flex items-center justify-center gap-2 py-12">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
-        <span className="text-muted-foreground">Carregando...</span>
+        <span className="text-muted-foreground">{t('admin.loading', 'Carregando...')}</span>
       </div>
     )
   }
@@ -259,7 +262,7 @@ export function AdminScrapersPage() {
       </div>
 
       {statusList.length === 0 && (
-        <p className="text-sm text-muted-foreground">Nenhum scraper configurado ou sem permissão de admin.</p>
+        <p className="text-sm text-muted-foreground">{t('admin.noScrapers', 'Nenhum scraper configurado ou sem permissão de admin.')}</p>
       )}
 
       {lastResult && (
@@ -313,7 +316,7 @@ export function AdminScrapersPage() {
                   )}
                 </div>
               ))}
-              {runs.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma execução recente.</p>}
+              {runs.length === 0 && <p className="text-sm text-muted-foreground">{t('admin.noRuns', 'Nenhuma execução recente.')}</p>}
             </div>
           </CardContent>
         </Card>

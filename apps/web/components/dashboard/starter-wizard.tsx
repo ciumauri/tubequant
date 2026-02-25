@@ -216,7 +216,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       toast.success('Nicho salvo!', { description: 'Redirecionando para Meu Lançamento...' })
       router.push('/dashboard/my-launch')
     } catch (err) {
-      toast.error('Erro ao salvar', {
+      toast.error(t('starterWizard.saveError', 'Erro ao salvar'), {
         description: err instanceof Error ? err.message : 'Tente novamente.',
       })
     } finally {
@@ -462,7 +462,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               </div>
             )}
             {subnichesForSelectedNiche.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum subnicho disponível para este nicho no banco. Você pode continuar no próximo passo.</p>
+              <p className="text-sm text-muted-foreground">{t('starterWizard.noSubnicheHint', 'Nenhum subnicho disponível para este nicho no banco. Você pode continuar no próximo passo.')}</p>
             ) : subniches.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Nenhum subnicho encontrado para &quot;{subnicheSearch}&quot;. Tente outro termo.

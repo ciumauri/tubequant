@@ -68,7 +68,7 @@ export function EarningsEstimatorForm({
               value={period}
               onChange={(e) => setPeriod(e.target.value as 'monthly' | 'annual')}
               className={selectClass}
-              aria-label="Período da estimativa"
+              aria-label={t('pages.earnings.periodLabel', 'Período')}
             >
               <option value="monthly">{t('pages.earnings.monthly', 'Mensal')}</option>
               <option value="annual">{t('pages.earnings.annual', 'Anual')}</option>

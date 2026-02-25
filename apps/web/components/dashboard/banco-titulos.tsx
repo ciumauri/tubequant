@@ -89,7 +89,7 @@ export function BancoTitulos() {
       toast.success('Título copiado!')
       setTimeout(() => setCopiedId(null), 2000)
     } catch {
-      toast.error('Erro ao copiar')
+      toast.error(t('pages.bancoTitulos.copyError', 'Erro ao copiar'))
     }
   }
 
@@ -155,10 +155,10 @@ export function BancoTitulos() {
       {!loading && !error && filteredTitles.length === 0 && (
         <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
           <Sparkles className="mx-auto size-8 text-foreground-subtle" />
-          <h3 className="mt-4 text-sm font-medium text-foreground">Nenhum título encontrado</h3>
+          <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.bancoTitulos.noTitlesFound', 'Nenhum título encontrado')}</h3>
           <p className="mt-1 text-xs text-foreground-subtle">
             {titles.length === 0 && !loading
-              ? 'Nenhum título encontrado com os filtros atuais'
+              ? t('pages.bancoTitulos.noTitlesWithFilters', 'Nenhum título encontrado com os Filtros atuais')
               : 'Aguarde o próximo processamento de outliers para ver títulos aqui'}
           </p>
         </div>
@@ -199,7 +199,7 @@ export function BancoTitulos() {
                     ? 'bg-success/10 text-success scale-110'
                     : 'text-foreground-subtle hover:text-foreground hover:bg-accent'
                 )}
-                title="Copiar título"
+                title={t('pages.bancoTitulos.copyTitle', 'Copiar título')}
               >
                 {copiedId === title.id ? (
                   <Check className="size-4" />

@@ -183,8 +183,8 @@ export function RankingPage() {
           className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-overlay sm:ml-2 sm:px-4 sm:text-sm"
         >
           <Filter className="size-4 shrink-0" />
-          <span className="hidden sm:inline">Filtros Avançados</span>
-          <span className="sm:hidden">Filtros</span>
+          <span className="hidden sm:inline">{t('pages.ranking.advancedFilters', 'Filtros Avançados')}</span>
+          <span className="sm:hidden">{t('pages.ranking.filtersShort', 'Filtros')}</span>
           <ChevronDown className={`size-4 shrink-0 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
         </button>
       </div>
@@ -212,7 +212,7 @@ export function RankingPage() {
         <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Nicho</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.nicheLabel', 'Nicho')}</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
@@ -225,7 +225,7 @@ export function RankingPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Ordenar por</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.sortBy', 'Ordenar por')}</label>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as RankingFilters['sort_by'])}
@@ -319,7 +319,7 @@ export function RankingPage() {
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">#</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Canal</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nicho</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.nicheLabel', 'Nicho')}</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Inscritos</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Visualizações</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nota</th>
@@ -400,7 +400,7 @@ export function RankingPage() {
 
         {!loading && channels.length === 0 && (
           <div className="text-center py-8">
-            <p className="text-foreground-subtle">Nenhum canal encontrado com os filtros selecionados</p>
+            <p className="text-foreground-subtle">{t('pages.ranking.noChannelsForFilters', 'Nenhum canal encontrado com os filtros selecionados')}</p>
           </div>
         )}
 

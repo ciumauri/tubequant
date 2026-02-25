@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/utils/toast'
+import { t } from '@/lib/i18n/translate'
 import {
   SourceCard,
   PriorityList,
@@ -159,7 +160,7 @@ export function HybridDataConfigPage() {
           data-slot="hybrid-data-loading"
         >
           <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-          <p className="mt-3 text-sm text-foreground-subtle">Carregando configuração...</p>
+          <p className="mt-3 text-sm text-foreground-subtle">{t('pages.llm.loadingConfig', 'Carregando configuração...')}</p>
         </div>
       </div>
     )

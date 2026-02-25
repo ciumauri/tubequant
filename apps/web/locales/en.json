@@ -113,13 +113,46 @@
     "pushChannelTitle": "Channel Alert",
     "pushChannelDesc": "When a tracked channel publishes a new video",
     "pushNicheTitle": "Niche Update",
-    "pushNicheDesc": "Significant changes in monitored niches"
+    "pushNicheDesc": "Significant changes in monitored niches",
+    "twoFactorTitle": "Two-Factor Authentication",
+    "twoFactorDesc": "Add an extra layer of security",
+    "comingSoon": "Coming soon.",
+    "activeSessions": "Active Sessions",
+    "activeSessionsDesc": "Manage connected devices",
+    "sessionsComingSoon": "View and end sessions coming soon.",
+    "weeklyReportLabel": "Weekly report by email",
+    "pushNicheLabel": "Niche update push",
+    "pushOutlierLabel": "New outlier push",
+    "settingsSaved": "Settings saved.",
+    "passwordChangeError": "Could not change password.",
+    "savingPassword": "Saving…",
+    "updatePasswordButton": "Update Password",
+    "brasiliaTz": "Brasília (GMT-3)"
   },
   "pages": {
     "videos": {
       "viewOnYouTube": "Watch on YouTube",
       "noTitle": "No title",
-      "nicheLabel": "Niche / subniche"
+      "nicheLabel": "Niche / subniche",
+      "scrapedCount": "{{count}} video(s) scraped",
+      "sectionTitle": "Trending videos — by country and niche",
+      "sectionSubtitle": "Featured videos scraped from YouTube. Use filters by country and niche/subniche.",
+      "sectionSubtitleWatch": "Featured videos scraped from YouTube. Filter by country and niche/subniche and click to watch.",
+      "filtersLabel": "Filters:",
+      "countryLabel": "Country",
+      "nicheLabelFilter": "Niche",
+      "subnicheLabel": "Subniche",
+      "allOption": "All",
+      "searchLabel": "Search",
+      "searchPlaceholder": "Title or channel",
+      "sortLabel": "Order",
+      "sortRecent": "Recent",
+      "sortTitle": "Title A-Z",
+      "clearFilters": "Clear filters",
+      "loadingVideos": "Loading videos...",
+      "updating": "Updating…",
+      "noVideosForFilters": "No videos for the selected filters. Try another country, niche or search.",
+      "noVideosScrapedYet": "No scraped videos yet. An admin can run the scraper in Admin → Scrapers to populate this section."
     },
     "niches": {
       "filters": "Filters",
@@ -131,12 +164,30 @@
       "nichesCountHint": "niche(s) — data from scraped videos. Click \"View videos\" to filter on the Trending videos page.",
       "viewVideos": "View videos",
       "loadError": "Error loading niches",
-      "loadErrorHint": "Niches come from scraped YouTube videos. Run the scraper in Admin → Scrapers."
+      "loadErrorHint": "Niches come from scraped YouTube videos. Run the scraper in Admin → Scrapers.",
+      "loadingNiches": "Loading niches...",
+      "noNicheFound": "No niche found",
+      "noNicheHint": "Niches come from scraped videos. An admin can run the scraper in Admin → Scrapers to populate this list."
     },
     "rastreador": {
       "loadError": "Error loading channels",
       "addChannel": "Add channel",
-      "myChannels": "My channels"
+      "myChannels": "My channels",
+      "dataUpdated": "Data updated",
+      "dataUpdatedDesc": "Title, thumbnail and subscribers have been updated.",
+      "updateError": "Error updating",
+      "removeError": "Error removing",
+      "remove": "Remove",
+      "noneOption": "None",
+      "loadingChannels": "Loading channels...",
+      "nicheCol": "Niche",
+      "nicheTooltip": "Channel niche (used for CPM and analytics)",
+      "updateMetaTitle": "Update title, thumbnail and subscribers",
+      "removeChannelTitle": "Remove Channel",
+      "nicheOptional": "Channel niche (optional)",
+      "nicheUpdated": "Niche updated",
+      "nicheUpdateError": "Error updating niche",
+      "updateChannelError": "Error updating channel"
     },
     "ranking": {
       "all": "All",
@@ -144,19 +195,40 @@
       "views": "Views",
       "growth": "Growth",
       "grade": "Grade",
-      "global": "Global"
+      "global": "Global",
+      "advancedFilters": "Advanced Filters",
+      "filtersShort": "Filters",
+      "nicheLabel": "Niche",
+      "sortBy": "Sort by",
+      "noChannelsForFilters": "No channels found with the selected filters"
     },
     "explorarNichos": {
       "saturationLow": "Low",
       "saturationMedium": "Medium",
       "saturationHigh": "High",
-      "loadError": "Error loading niches"
+      "loadError": "Error loading niches",
+      "loadingChannels": "Loading channels...",
+      "loadingNiches": "Loading niches...",
+      "trendingNiches": "Trending Niches",
+      "monitoredNiches": "Monitored Niches",
+      "sortLabel": "Sort:",
+      "growth": "Growth",
+      "vph": "VPH",
+      "saturation": "Saturation",
+      "details": "Details",
+      "searchPlaceholder": "Search niches...",
+      "highestGrowth": "Highest Growth",
+      "noNicheForSearch": "No niche found for this search."
     },
     "bancoTitulos": {
       "loadError": "Error loading titles",
       "exportSuccess": "CSV exported successfully!",
       "exportError": "Error exporting CSV",
-      "exportCsv": "Export CSV"
+      "exportCsv": "Export CSV",
+      "noTitlesFound": "No titles found",
+      "noTitlesWithFilters": "No titles found with the current filters",
+      "copyError": "Error copying",
+      "copyTitle": "Copy title"
     },
     "channelDiscovery": {
       "search": "Search",
@@ -164,14 +236,33 @@
       "nichesTab": "Niches",
       "searchChannels": "Search channels",
       "addToTracker": "Add to tracker",
-      "youtubeQuotaError": "YouTube API daily limit reached. Try again tomorrow or use more specific search terms."
+      "youtubeQuotaError": "YouTube API daily limit reached. Try again tomorrow or use more specific search terms.",
+      "searchError": "Search error",
+      "keywordPlaceholder": "E.g. technology, gaming, cooking..."
     },
     "llm": {
       "noConfigTitle": "No LLM configuration",
       "noConfigDesc": "Configure an AI provider in Settings to use the script, title and idea generator.",
       "goToSettings": "Go to Settings",
       "loadingConfig": "Loading configuration...",
-      "loadError": "Error loading LLM configuration"
+      "loadError": "Error loading LLM configuration",
+      "contentGeneratedSuccess": "Content generated successfully!",
+      "titlesTab": "Titles",
+      "contentGeneratorTitle": "AI Content Generator",
+      "selectProvider": "Select a provider",
+      "selectModel": "Select a model",
+      "noConfig": "No configuration",
+      "newConfigTitle": "New LLM configuration",
+      "newConfigDesc": "Add an AI provider for content generation",
+      "editConfigTitle": "Edit configuration",
+      "editConfigDesc": "Update provider, model and API key",
+      "providersDesc": "AI providers for script, title and idea generation. Add or edit settings.",
+      "testConnection": "Test connection",
+      "usageAndStats": "Usage and statistics",
+      "deleteConfigTitle": "Delete Configuration",
+      "deleteConfigDesc": "Are you sure you want to delete this configuration?",
+      "topicPlaceholder": "E.g. Programming",
+      "titleExamplePlaceholder": "E.g. How to learn programming from scratch"
     },
     "insights": {
       "channelsTracked": "Channels Tracked",
@@ -186,6 +277,10 @@
       "shorts": "Shorts",
       "longVideos": "Long Videos",
       "pctShorts": "% Shorts",
+      "viewsPerHourAvg": "views/hour on average",
+      "breakdownByNiche": "Breakdown by Niche",
+      "videosWord": "videos",
+      "topChannelsByVph": "Top Channels by Avg VPH",
       "performanceTrends": "Performance Trends",
       "trendDesc": "Based on views gained in the last 7 days",
       "trendUp": "Improving",
@@ -260,7 +355,9 @@
       "recordingPhaseStarted": "Recording phase started!",
       "recordingPhaseDescription": "Generate ideas per day on Days 9-18 (each day unlocks when you mark the previous one).",
       "checklistUpdateError": "Error updating checklist",
-      "taskUpdateError": "Error updating task"
+      "taskUpdateError": "Error updating task",
+      "confirmNiche": "Confirm my niche",
+      "undo": "Undo"
     },
     "refreshSuccess": "Data updated",
     "refreshSuccessDescription": "{{channels}} channel(s), {{videos}} video(s), {{outliers}} outlier(s) detected.",
@@ -288,6 +385,8 @@
     "outlierNoTitle": "No title",
     "outlierAgo": "ago",
     "outlierOpenYouTube": "Open on YouTube",
+    "noTitleChannel": "Channel without title",
+    "exportCsvError": "Error exporting CSV",
     "outlierFilters": {
       "advancedFilters": "Advanced Filters",
       "active": "Active",
@@ -350,6 +449,28 @@
     "experienceAdvancedDesc": "Experienced creator",
     "next": "Next",
     "back": "Back",
-    "stepXofY": "Step {{current}} of {{total}}"
+    "stepXofY": "Step {{current}} of {{total}}",
+    "saveError": "Error saving",
+    "noSubnicheHint": "No subniche available for this niche in the database. You can continue in the next step."
+  },
+  "contentPlans": {
+    "loadingPlans": "Loading plans...",
+    "loadingProgress": "Loading progress...",
+    "noContentForDay": "No content for this day.",
+    "noExtraDetails": "No extra details.",
+    "planActionsAria": "Plan actions",
+    "createPlanTitle": "Create new plan (editing coming soon)"
+  },
+  "admin": {
+    "loading": "Loading...",
+    "noScrapers": "No scraper configured or no admin permission.",
+    "noRuns": "No recent runs.",
+    "searchByEmail": "Search by email",
+    "allOption": "All",
+    "deleteUserTitle": "Delete user"
+  },
+  "channelStats": {
+    "loadingChannel": "Loading channel...",
+    "noSimilarChannel": "No similar channel found (same niche in tracker)."
   }
 }

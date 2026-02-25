@@ -15,6 +15,7 @@ import {
   Clock
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n/translate'
 import {
   generateVideoTitles,
   getNiches,
@@ -159,7 +160,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-8">
           <Hash className="h-8 w-8 text-muted-foreground mb-3" />
-          <h3 className="text-sm font-medium mb-2">Nenhuma configuração LLM</h3>
+          <h3 className="text-sm font-medium mb-2">{t('pages.llm.noConfigTitle', 'Nenhuma configuração LLM')}</h3>
           <p className="text-xs text-muted-foreground text-center">
             Configure um provedor LLM para gerar títulos
           </p>

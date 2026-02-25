@@ -990,7 +990,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                   onClick={() => handleTaskToggle(task)}
                                   disabled={updating === task.task_id}
                                 >
-                                  {task.status === 'completed' ? 'Desfazer' : 'Confirmar meu nicho'}
+                                  {task.status === 'completed' ? t('dashboard.myLaunch.undo', 'Desfazer') : t('dashboard.myLaunch.confirmNiche', 'Confirmar meu nicho')}
                                 </Button>
                               </div>
                             )}

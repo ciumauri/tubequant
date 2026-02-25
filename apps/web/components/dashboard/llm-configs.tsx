@@ -24,6 +24,8 @@ import {
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 interface LLMProvider {
   name: string
@@ -74,6 +76,7 @@ function SettingsSection({ title, description, children }: { title: string; desc
 }
 
 export function LLMConfigs() {
+  useLocale()
   const [providers, setProviders] = useState<LLMProvider[]>([])
   const [configs, setConfigs] = useState<LLMConfig[]>([])
   const [usageStats, setUsageStats] = useState<UsageStats | null>(null)
@@ -345,7 +348,7 @@ export function LLMConfigs() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16">
           <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-          <p className="mt-3 text-sm text-foreground-subtle">Carregando configurações...</p>
+          <p className="mt-3 text-sm text-foreground-subtle">{t('pages.llm.loadingConfig', 'Carregando configurações...')}</p>
         </div>
       </div>
     )
@@ -367,7 +370,7 @@ export function LLMConfigs() {
       )}
 
       {showAddForm && (
-        <SettingsSection title="Nova configuração LLM" description="Adicione um provedor de IA para geração de conteúdo">
+        <SettingsSection title={t('pages.llm.newConfigTitle', 'Nova configuração LLM')} description={t('pages.llm.newConfigDesc', 'Adicione um provedor de IA para geração de conteúdo')}>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
@@ -378,7 +381,7 @@ export function LLMConfigs() {
                   onChange={(e) => setNewConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um provedor</option>
+                  <option value="">{t('pages.llm.selectProvider', 'Selecione um provedor')}</option>
                   {providers.map((provider) => (
                     <option key={provider.name} value={provider.name}>
                       {provider.display_name}
@@ -396,7 +399,7 @@ export function LLMConfigs() {
                   disabled={!selectedProvider}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um modelo</option>
+                  <option value="">{t('pages.llm.selectModel', 'Selecione um modelo')}</option>
                   {selectedProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
                       {model.name}{model.free && ' (grátis)'}
@@ -477,7 +480,7 @@ export function LLMConfigs() {
 
       {/* Edit Configuration Form */}
       {showEditForm && (
-        <SettingsSection title="Editar configuração" description="Atualize provedor, modelo e chave API">
+        <SettingsSection title={t('pages.llm.editConfigTitle', 'Editar configuração')} description={t('pages.llm.editConfigDesc', 'Atualize provedor, modelo e chave API')}>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
@@ -488,7 +491,7 @@ export function LLMConfigs() {
                   onChange={(e) => setEditConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um provedor</option>
+                  <option value="">{t('pages.llm.selectProvider', 'Selecione um provedor')}</option>
                   {providers.map((provider) => (
                     <option key={provider.name} value={provider.name}>
                       {provider.display_name}
@@ -506,7 +509,7 @@ export function LLMConfigs() {
                   disabled={!selectedEditProvider}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um modelo</option>
+                  <option value="">{t('pages.llm.selectModel', 'Selecione um modelo')}</option>
                   {selectedEditProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
                       {model.name}{model.free && ' (grátis)'}
@@ -563,7 +566,7 @@ export function LLMConfigs() {
       {!showEditForm && (
         <SettingsSection
           title="Provedores LLM"
-          description="Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações."
+          description={t('pages.llm.providersDesc', 'Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações.')}
         >
           <div className="flex flex-col gap-4">
             <div className="flex justify-end">
@@ -576,7 +579,7 @@ export function LLMConfigs() {
             {configs.length === 0 && !showAddForm ? (
               <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface/30 py-12 text-center">
                 <Key className="mx-auto size-10 text-foreground-subtle" />
-                <h3 className="mt-4 text-sm font-medium text-foreground">Nenhuma configuração</h3>
+                <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.llm.noConfig', 'Nenhuma configuração')}</h3>
                 <p className="mt-1 max-w-sm text-xs text-foreground-subtle">
                   Adicione seu primeiro provedor de IA para usar o gerador de conteúdo.
                 </p>

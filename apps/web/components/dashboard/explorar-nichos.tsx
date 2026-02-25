@@ -110,7 +110,7 @@ export function ExplorarNichos() {
             {detailChannels === null ? (
               <div className="flex items-center justify-center gap-2 py-8">
                 <Loader2 className="size-5 animate-spin text-brand" />
-                <span className="text-sm text-foreground-subtle">Carregando canais...</span>
+                <span className="text-sm text-foreground-subtle">{t('pages.explorarNichos.loadingChannels', 'Carregando canais...')}</span>
               </div>
             ) : detailChannels.length === 0 ? (
               <div className="py-8 text-center text-sm text-foreground-subtle">
@@ -151,7 +151,7 @@ export function ExplorarNichos() {
             <Flame className="size-5 text-success" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Nichos em Alta</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.trendingNiches', 'Nichos em Alta')}</p>
             <p className="text-2xl font-bold text-foreground">{loading ? '—' : (data?.total_hot ?? 0)}</p>
           </div>
         </div>
@@ -163,7 +163,7 @@ export function ExplorarNichos() {
             <BarChart3 className="size-5 text-info" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Nichos Monitorados</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.monitoredNiches', 'Nichos Monitorados')}</p>
             <p className="text-2xl font-bold text-foreground">{loading ? '—' : (data?.total_monitored ?? 0)}</p>
           </div>
         </div>
@@ -175,7 +175,7 @@ export function ExplorarNichos() {
             <ArrowUpRight className="size-5 text-warning" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Maior Crescimento</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.highestGrowth', 'Maior Crescimento')}</p>
             <p className="text-2xl font-bold text-foreground">
               {loading ? '—' : data?.max_growth != null ? `${data.max_growth >= 0 ? '+' : ''}${data.max_growth.toFixed(1)}%` : '—'}
             </p>
@@ -188,14 +188,14 @@ export function ExplorarNichos() {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
           <input
             type="text"
-            placeholder="Buscar nichos..."
+            placeholder={t('pages.explorarNichos.searchPlaceholder', 'Buscar nichos...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full rounded-lg border border-border bg-surface-raised py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-foreground-subtle">Ordenar:</span>
+          <span className="text-xs text-foreground-subtle">{t('pages.explorarNichos.sortLabel', 'Ordenar:')}</span>
           {(['growth', 'vph', 'saturation'] as const).map((option) => (
             <button
               key={option}
@@ -208,7 +208,7 @@ export function ExplorarNichos() {
                   : 'bg-surface-raised text-foreground-subtle hover:text-foreground'
               )}
             >
-              {option === 'growth' ? 'Crescimento' : option === 'vph' ? 'VPH' : 'Saturação'}
+              {option === 'growth' ? t('pages.explorarNichos.growth', 'Crescimento') : option === 'vph' ? t('pages.explorarNichos.vph', 'VPH') : t('pages.explorarNichos.saturation', 'Saturação')}
             </button>
           ))}
         </div>
@@ -223,7 +223,7 @@ export function ExplorarNichos() {
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-3 py-16">
           <Loader2 className="size-8 animate-spin text-brand" />
-          <p className="text-sm text-foreground-subtle">Carregando nichos...</p>
+          <p className="text-sm text-foreground-subtle">{t('pages.explorarNichos.loadingNiches', 'Carregando nichos...')}</p>
         </div>
       ) : (
       <div data-slot="niche-grid" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -317,7 +317,7 @@ export function ExplorarNichos() {
                 className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Eye className="size-3.5" />
-                Detalhes
+                {t('pages.explorarNichos.details', 'Detalhes')}
               </button>
             </div>
           </div>
@@ -329,7 +329,7 @@ export function ExplorarNichos() {
         <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface-raised py-12">
           <Search className="size-8 text-foreground-subtle" />
           <p className="text-sm text-foreground-subtle text-center">
-            Nenhum nicho encontrado com essa busca.
+            {t('pages.explorarNichos.noNicheForSearch', 'Nenhum nicho encontrado com essa busca.')}
           </p>
         </div>
       )}
