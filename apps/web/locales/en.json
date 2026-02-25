@@ -17,7 +17,13 @@
     "unreadNotifications": "{{count}} unread notifications",
     "markAllRead": "Mark all as read",
     "clearAll": "Clear all",
-    "markAsRead": "Mark as read"
+    "markAsRead": "Mark as read",
+    "languageLabel": "Language",
+    "language": {
+      "english": "English",
+      "spanish": "Español",
+      "portuguese": "Português"
+    }
   },
   "auth": {
     "loginTitle": "Sign in",

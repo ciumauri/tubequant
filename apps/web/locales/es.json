@@ -17,7 +17,13 @@
     "unreadNotifications": "{{count}} notificaciones no leídas",
     "markAllRead": "Marcar todas como leídas",
     "clearAll": "Limpiar todas",
-    "markAsRead": "Marcar como leída"
+    "markAsRead": "Marcar como leída",
+    "languageLabel": "Idioma",
+    "language": {
+      "english": "English",
+      "spanish": "Español",
+      "portuguese": "Português"
+    }
   },
   "auth": {
     "loginTitle": "Iniciar sesión",
