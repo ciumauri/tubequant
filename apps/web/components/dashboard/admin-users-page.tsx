@@ -24,10 +24,10 @@ import { adminListUsers, adminDeleteUser, type AdminUser, type AdminUserRole } f
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 
-const ROLE_LABELS: Record<AdminUserRole, string> = {
-  USER: 'Usuário',
-  ADMIN: 'Administrador',
-}
+const getRoleLabels = (tFn: (key: string, fallback: string) => string): Record<AdminUserRole, string> => ({
+  USER: tFn('adminExt.user', 'Usuário'),
+  ADMIN: tFn('adminExt.administrator', 'Administrador'),
+})
 
 function formatDate(dateStr: string) {
   try {
@@ -64,7 +64,7 @@ export function AdminUsersPage() {
       setUsers(res.items)
       setTotal(res.total)
     } catch (err) {
-      toast.error('Erro ao carregar usuários', {
+      toast.error(t('adminExt.loadUsersError', 'Erro ao carregar usuários'), {
         description: err instanceof Error ? err.message : 'Tente novamente.',
       })
     } finally {
@@ -85,13 +85,13 @@ export function AdminUsersPage() {
     setDeleting(true)
     try {
       await adminDeleteUser(user.id)
-      toast.success('Usuário excluído', {
+      toast.success(t('adminExt.userDeleted', 'Usuário excluído'), {
         description: `${user.email} foi desativado (exclusão lógica).`,
       })
       setDeleteConfirm(null)
       await loadUsers()
     } catch (err) {
-      toast.error('Erro ao excluir usuário', {
+      toast.error(t('adminExt.deleteUserError', 'Erro ao excluir usuário'), {
         description: err instanceof Error ? err.message : 'Tente novamente.',
       })
     } finally {
@@ -106,9 +106,9 @@ export function AdminUsersPage() {
     <div data-slot="admin-users-page" className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
         <div>
-          <h3 className="text-sm font-semibold text-foreground">Lista de usuários</h3>
+          <h3 className="text-sm font-semibold text-foreground">{t('adminExt.userList', 'Lista de usuários')}</h3>
           <p className="mt-0.5 text-xs text-foreground-subtle">
-            Filtre por papel ou email. Excluir desativa a conta (exclusão lógica).
+            {t('adminExt.filterHint', 'Filtre por papel ou email. Excluir desativa a conta (exclusão lógica).')}
           </p>
         </div>
 
@@ -120,7 +120,7 @@ export function AdminUsersPage() {
               <Input
                 id="search-email"
                 type="search"
-                placeholder="ex: usuario@email.com"
+                placeholder={t('adminExt.emailPlaceholder', 'ex: usuario@email.com')}
                 value={searchEmail}
                 onChange={(e) => setSearchEmail(e.target.value)}
                 className="pl-9"
@@ -131,12 +131,12 @@ export function AdminUsersPage() {
             <Label>Papel</Label>
             <Select value={roleFilter} onValueChange={(v) => setRoleFilter(String(v ?? ''))}>
               <SelectTrigger>
-                <SelectValue placeholder="Todos" />
+                <SelectValue placeholder={t('admin.allOption', 'Todos')} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('admin.allOption', 'Todos')}</SelectItem>
-                <SelectItem value="USER">{ROLE_LABELS.USER}</SelectItem>
-                <SelectItem value="ADMIN">{ROLE_LABELS.ADMIN}</SelectItem>
+                <SelectItem value="USER">{getRoleLabels(t).USER}</SelectItem>
+                <SelectItem value="ADMIN">{getRoleLabels(t).ADMIN}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -156,14 +156,14 @@ export function AdminUsersPage() {
                     <th className="px-4 py-2 text-left font-medium text-foreground">Papel</th>
                     <th className="px-4 py-2 text-left font-medium text-foreground">Plano</th>
                     <th className="px-4 py-2 text-left font-medium text-foreground">Cadastro</th>
-                    <th className="px-4 py-2 text-right font-medium text-foreground">Ações</th>
+                    <th className="px-4 py-2 text-right font-medium text-foreground">{t('adminExt.actions', 'Ações')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {users.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-foreground-subtle">
-                        Nenhum usuário encontrado.
+                        {t('adminExt.noUsersFound', 'Nenhum usuário encontrado.')}
                       </td>
                     </tr>
                   ) : (
@@ -174,7 +174,7 @@ export function AdminUsersPage() {
                         </td>
                         <td className="px-4 py-2">
                           <Badge variant={user.role === 'ADMIN' ? 'default' : 'secondary'} className="text-xs">
-                            {ROLE_LABELS[user.role]}
+                            {getRoleLabels(t)[user.role]}
                           </Badge>
                         </td>
                         <td className="px-4 py-2 text-foreground-subtle">{user.subscription_plan}</td>
@@ -189,7 +189,7 @@ export function AdminUsersPage() {
                               className="h-8 text-destructive hover:text-destructive"
                               onClick={() => setDeleteConfirm(user)}
                               disabled={!!actionLoading}
-                              title="Excluir (desativar conta)"
+                              title={t('adminExt.deleteDeactivate', 'Excluir (desativar conta)')}
                             >
                               {actionLoading === user.id ? (
                                 <Loader2 className="size-4 animate-spin" />
@@ -246,7 +246,7 @@ export function AdminUsersPage() {
         title={t('admin.deleteUserTitle', 'Excluir usuário')}
         description={
           deleteConfirm
-            ? `Desativar "${deleteConfirm.email}"? A conta não poderá mais fazer login. Esta ação não remove dados históricos.`
+            ? t('adminExt.deactivateConfirm', 'Desativar "{{email}}"? A conta não poderá mais fazer login. Esta ação não remove dados históricos.').replace('{{email}}', deleteConfirm.email)
             : ''
         }
         preventCloseOnLoading={true}
@@ -259,7 +259,7 @@ export function AdminUsersPage() {
         </DialogContent>
         <DialogFooter>
           <Button variant="outline" onClick={() => setDeleteConfirm(null)} disabled={deleting}>
-            Cancelar
+            {t('common.cancel', 'Cancelar')}
           </Button>
           <Button
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
@@ -267,7 +267,7 @@ export function AdminUsersPage() {
             disabled={deleting}
           >
             {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-            Excluir
+            {t('llmGen.delete', 'Excluir')}
           </Button>
         </DialogFooter>
       </Dialog>

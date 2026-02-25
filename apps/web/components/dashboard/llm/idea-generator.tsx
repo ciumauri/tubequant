@@ -126,7 +126,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
 
   const handleGenerateIdeas = async () => {
     if (!ideaRequest.niche || !ideaRequest.subniche || !ideaRequest.content_type) {
-      setMessage({ type: 'error', text: 'Preencha niche, subniche e tipo de conteúdo' })
+      setMessage({ type: 'error', text: t('llmGen.fillNicheSubnicheType', 'Preencha niche, subniche e tipo de conteúdo') })
       return
     }
 
@@ -147,7 +147,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
 
       const result = await generateVideoIdeas(request)
       setIdeasResult(result)
-      setMessage({ type: 'success', text: 'Ideias geradas com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.ideasGeneratedSuccess', 'Ideias geradas com sucesso!') })
       onIdeasGenerated?.(result)
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
@@ -200,7 +200,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
               disabled={loadingNiches}
             >
               <SelectTrigger id="idea-niche" className="h-8 text-xs">
-                <SelectValue placeholder={loadingNiches ? 'Carregando...' : 'Selecione o nicho'} />
+                <SelectValue placeholder={loadingNiches ? t('common.loading', 'Carregando...') : t('llmGen.selectNiche', 'Selecione o nicho')} />
               </SelectTrigger>
               <SelectContent>
                 {nichesList.map((n) => (
@@ -223,7 +223,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
               disabled={!selectedNicheId || subnichesList.length === 0}
             >
               <SelectTrigger id="idea-subniche" className="h-8 text-xs">
-                <SelectValue placeholder={!selectedNicheId ? 'Selecione o nicho antes' : 'Selecione o subnicho'} />
+                <SelectValue placeholder={!selectedNicheId ? t('llmGen.selectNicheFirst', 'Selecione o nicho antes') : t('llmGen.selectSubniche', 'Selecione o subnicho')} />
               </SelectTrigger>
               <SelectContent>
                 {subnichesList.map((s) => (
@@ -238,14 +238,14 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label htmlFor="idea-content-type" className="text-xs font-medium">Tipo de Conteúdo</Label>
+            <Label htmlFor="idea-content-type" className="text-xs font-medium">{t('llmGen.contentTypeLabel', 'Tipo de Conteúdo')}</Label>
             <Select value={ideaRequest.content_type} onValueChange={(value) => setIdeaRequest(prev => ({ ...prev, content_type: value }))}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Tipo" />
+                <SelectValue placeholder={t('llmGen.type', 'Tipo')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="video">Vídeo</SelectItem>
-                <SelectItem value="series">Série</SelectItem>
+                <SelectItem value="video">{t('llmGen.videoOption', 'Vídeo')}</SelectItem>
+                <SelectItem value="series">{t('llmGen.seriesOption', 'Série')}</SelectItem>
                 <SelectItem value="shorts">Shorts</SelectItem>
                 <SelectItem value="tutorial">Tutorial</SelectItem>
                 <SelectItem value="review">Review</SelectItem>
@@ -272,13 +272,13 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
             <Label htmlFor="idea-language" className="text-xs font-medium">Idioma</Label>
             <Select value={ideaRequest.language || 'pt-br'} onValueChange={(value) => setIdeaRequest(prev => ({ ...prev, language: value }))}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Idioma" />
+                <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="pt-br">Português (BR)</SelectItem>
-                <SelectItem value="pt-pt">Português (PT)</SelectItem>
+                <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
+                <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
                 <SelectItem value="en">English</SelectItem>
-                <SelectItem value="es">Español</SelectItem>
+                <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -286,7 +286,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
             <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
             <Select value={selectedConfig} onValueChange={setSelectedConfig}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Selecione" />
+                <SelectValue placeholder={t('llmGen.select', 'Selecione')} />
               </SelectTrigger>
               <SelectContent>
                 {configs.map((config) => (
@@ -301,7 +301,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
 
         {summaryNiche && (
           <p className="text-xs text-muted-foreground bg-muted/50 rounded-md px-3 py-2">
-            Serão geradas <strong>{count}</strong> ideia{count !== 1 ? 's' : ''} de vídeo para <strong>{summaryNiche}</strong>.
+            {t('llmGen.ideasCountMessage', 'Serão geradas {{count}} ideia(s) de vídeo para {{niche}}.').replace('{{count}}', String(count)).replace('{{niche}}', summaryNiche)}
           </p>
         )}
 
@@ -350,13 +350,13 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
             </div>
             {!displayResult.ideas?.length ? (
               <p className="text-xs text-muted-foreground py-2">
-                Nenhuma ideia retornada. Tente gerar novamente ou altere nicho/subnicho.
+                {t('llmGen.noIdeasReturned', 'Nenhuma ideia retornada. Tente gerar novamente ou altere nicho/subnicho.')}
               </p>
             ) : (
               <div className="space-y-3 max-h-96 overflow-y-auto">
                 {displayResult.ideas.map((idea, index) => {
                   const d = idea.difficulty?.toLowerCase?.() || 'medium'
-                  const diffLabel = d === 'easy' ? 'Fácil' : d === 'hard' ? 'Difícil' : 'Médio'
+                  const diffLabel = d === 'easy' ? t('llmGen.difficultyEasy', 'Fácil') : d === 'hard' ? t('llmGen.difficultyHard', 'Difícil') : t('llmGen.difficultyMedium', 'Médio')
                   return (
                     <Card key={index} className="bg-surface">
                       <CardContent className="pt-3 pb-3">

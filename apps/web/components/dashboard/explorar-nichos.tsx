@@ -115,8 +115,8 @@ export function ExplorarNichos() {
             ) : detailChannels.length === 0 ? (
               <div className="py-8 text-center text-sm text-foreground-subtle">
                 {detailNiche?.total_channels === 0
-                  ? 'Adicione canais com este nicho no Rastreador para vê-los aqui.'
-                  : 'Nenhum canal encontrado.'}
+                  ? t('pages.explorarNichos.addChannelsHint', 'Adicione canais com este nicho no Rastreador para vê-los aqui.')
+                  : t('pages.explorarNichos.noChannelFound', 'Nenhum canal encontrado.')}
               </div>
             ) : (
               <ul className="divide-y divide-border">
@@ -251,7 +251,7 @@ export function ExplorarNichos() {
 
             <div className="mt-4 flex items-end justify-between">
               <div className="flex flex-col gap-0.5">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">VPH Médio</span>
+                <span className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.avgVphLabel', 'VPH Médio')}</span>
                 <span className="text-xl font-bold tabular-nums text-foreground">
                   {niche.avg_vph.toLocaleString('pt-BR')}
                 </span>
@@ -273,14 +273,14 @@ export function ExplorarNichos() {
                 </span>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">Vídeos</span>
+                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.videosLabel', 'Vídeos')}</span>
                 <span className="flex items-center gap-1 text-xs font-semibold text-foreground">
                   <Video className="size-3 text-foreground-subtle" />
                   {niche.total_videos}
                 </span>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">Saturação</span>
+                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.saturationLabel', 'Saturação')}</span>
                 <span
                   className={cn(
                     'inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold',

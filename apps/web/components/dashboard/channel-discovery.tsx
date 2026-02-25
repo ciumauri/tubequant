@@ -393,7 +393,7 @@ export function ChannelDiscovery() {
               type="number"
               value={minSubscribers}
               onChange={(e) => setMinSubscribers(Number(e.target.value))}
-              placeholder="10.000"
+              placeholder={t('channelDiscoveryExt.minSubsPlaceholder', '10.000')}
             />
           </div>
 
@@ -405,7 +405,7 @@ export function ChannelDiscovery() {
               type="number"
               value={maxSubscribers}
               onChange={(e) => setMaxSubscribers(e.target.value)}
-              placeholder="Opcional"
+              placeholder={t('channelDiscoveryExt.optionalPlaceholder', 'Opcional')}
             />
           </div>
         </div>

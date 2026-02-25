@@ -74,7 +74,7 @@ export function ChannelStatsPage() {
         setChannelList(list)
         if (list.length === 1 && !selectedChannelId) setSelectedChannelId(list[0].id)
       } catch (e) {
-        toast.error('Erro ao carregar canais', { description: (e as Error).message })
+        toast.error(t('channelStats.loadChannelsError', 'Erro ao carregar canais'), { description: (e as Error).message })
       } finally {
         setLoadingList(false)
       }
@@ -102,7 +102,7 @@ export function ChannelStatsPage() {
         const channelData = channels.find(ch => ch.id === channelId)
 
         if (!channelData) {
-          toast.error('Canal não encontrado')
+          toast.error(t('channelStats.channelNotFound', 'Canal não encontrado'))
           if (channelIdFromRoute) router.push('/dashboard/rastreador-canais')
           return
         }
@@ -147,7 +147,7 @@ export function ChannelStatsPage() {
           setSimilarChannels([])
         }
       } catch (error) {
-        toast.error('Erro ao carregar dados do canal', { description: (error as Error).message })
+        toast.error(t('channelStats.loadChannelError', 'Erro ao carregar dados do canal'), { description: (error as Error).message })
       } finally {
         setLoading(false)
       }
@@ -221,7 +221,7 @@ export function ChannelStatsPage() {
     if (channelList.length === 0) {
       return (
         <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
-          <h2 className="text-lg font-semibold text-foreground">Estatísticas do Canal</h2>
+          <h2 className="text-lg font-semibold text-foreground">{t('channelStats.channelStatsTitle', 'Estatísticas do Canal')}</h2>
           <p className="mt-2 text-foreground-subtle">
             Você ainda não tem canais rastreados. Adicione canais no Rastreador de Canais para ver estatísticas.
           </p>
@@ -284,7 +284,7 @@ export function ChannelStatsPage() {
   if (!channel) {
     return (
       <div className="rounded-xl border border-border bg-surface-raised py-12 text-center">
-        <p className="text-foreground-subtle">Canal não encontrado</p>
+        <p className="text-foreground-subtle">{t('channelStats.channelNotFound', 'Canal não encontrado')}</p>
       </div>
     )
   }
@@ -352,7 +352,7 @@ export function ChannelStatsPage() {
       <div className="min-w-0 border-b border-border">
         <nav className="flex gap-4 overflow-x-auto py-1 sm:gap-6" aria-label="Abas do canal">
           {[
-            { id: 'overview', label: 'Visão Geral', icon: BarChart3 },
+            { id: 'overview', label: t('channelStats.overview', 'Visão Geral'), icon: BarChart3 },
             { id: 'growth', label: 'Crescimento', icon: TrendingUp },
             { id: 'similar', label: 'Canais Similares', icon: Users },
             { id: 'compare', label: 'Comparar', icon: Target },
@@ -699,7 +699,7 @@ export function ChannelStatsPage() {
                   const result = await compareChannels(channelId, compareChannelId)
                   setCompareResult(result)
                 } catch (e) {
-                  toast.error('Erro ao comparar', { description: (e as Error).message })
+                  toast.error(t('channelStats.compareError', 'Erro ao comparar'), { description: (e as Error).message })
                 } finally {
                   setLoadingCompare(false)
                 }

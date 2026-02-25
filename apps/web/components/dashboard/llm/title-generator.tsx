@@ -124,7 +124,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
 
   const handleGenerateTitles = async () => {
     if (!titleRequest.topic || !titleRequest.niche) {
-      setMessage({ type: 'error', text: 'Preencha tópico e niche' })
+      setMessage({ type: 'error', text: t('llmGen.fillTopicNiche', 'Preencha tópico e niche') })
       return
     }
 
@@ -146,7 +146,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
 
       const result = await generateVideoTitles(request)
       setTitlesResult(result)
-      setMessage({ type: 'success', text: 'Títulos gerados com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.titlesGeneratedSuccess', 'Títulos gerados com sucesso!') })
       onTitlesGenerated?.(result)
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
@@ -194,7 +194,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
               disabled={loadingNiches}
             >
               <SelectTrigger id="title-niche" className="h-8 text-xs">
-                <SelectValue placeholder={loadingNiches ? 'Carregando...' : 'Selecione o nicho'} />
+                <SelectValue placeholder={loadingNiches ? t('common.loading', 'Carregando...') : t('llmGen.selectNiche', 'Selecione o nicho')} />
               </SelectTrigger>
               <SelectContent>
                 {nichesList.map((n) => (
@@ -215,7 +215,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
               disabled={!selectedNicheId || subnichesList.length === 0}
             >
               <SelectTrigger id="title-subniche" className="h-8 text-xs">
-                <SelectValue placeholder={!selectedNicheId ? 'Selecione o nicho antes' : 'Selecione o subnicho'} />
+                <SelectValue placeholder={!selectedNicheId ? t('llmGen.selectNicheFirst', 'Selecione o nicho antes') : t('llmGen.selectSubniche', 'Selecione o subnicho')} />
               </SelectTrigger>
               <SelectContent>
                 {subnichesList.map((s) => (
@@ -228,12 +228,12 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label htmlFor="title-topic" className="text-xs font-medium">Tópico</Label>
+            <Label htmlFor="title-topic" className="text-xs font-medium">{t('llmGen.topicLabel', 'Tópico')}</Label>
             <Input
               id="title-topic"
               value={titleRequest.topic || ''}
               onChange={(e) => setTitleRequest(prev => ({ ...prev, topic: e.target.value }))}
-              placeholder="Ex: Como aprender programação do zero"
+              placeholder={t('llmGen.titleExamplePlaceholder', 'Ex: Como aprender programação do zero')}
               className="h-8 text-xs"
             />
           </div>
@@ -255,13 +255,13 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
             <Label htmlFor="title-language" className="text-xs font-medium">Idioma</Label>
             <Select value={titleRequest.language || 'pt-br'} onValueChange={(value) => setTitleRequest(prev => ({ ...prev, language: value }))}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Idioma" />
+                <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="pt-br">Português (BR)</SelectItem>
-                <SelectItem value="pt-pt">Português (PT)</SelectItem>
+                <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
+                <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
                 <SelectItem value="en">English</SelectItem>
-                <SelectItem value="es">Español</SelectItem>
+                <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -269,7 +269,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
             <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
             <Select value={selectedConfig} onValueChange={setSelectedConfig}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Selecione" />
+                <SelectValue placeholder={t('llmGen.select', 'Selecione')} />
               </SelectTrigger>
               <SelectContent>
                 {configs.map((config) => (
@@ -312,7 +312,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
         {displayResult && (
           <div className="space-y-3 border-t border-border pt-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.</span>
+              <span className="text-xs text-muted-foreground">{t('llmGen.resultKeptHint', 'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.')}</span>
               {displayResult.metadata?.tokens_used != null && (
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
                   <Clock className="h-3 w-3" />

@@ -70,7 +70,7 @@ export function HybridDataConfigPage() {
       setConfig(configWithDefaults)
     } catch (error) {
       console.error('Error loading config:', error)
-      toast.error('Erro ao carregar configuração')
+      toast.error(t('hybridData.loadError', 'Erro ao carregar configuração'))
     } finally {
       setLoading(false)
     }
@@ -90,11 +90,11 @@ export function HybridDataConfigPage() {
     setSaving(true)
     try {
       await saveHybridConfig(config)
-      toast.success('Configuração salva com sucesso!')
+      toast.success(t('hybridData.saveSuccess', 'Configuração salva com sucesso!'))
       // Não recarregar status aqui para não sobrescrever o status do teste
     } catch (error) {
       console.error('Error saving config:', error)
-      toast.error('Erro ao salvar configuração')
+      toast.error(t('hybridData.saveError', 'Erro ao salvar configuração'))
     } finally {
       setSaving(false)
     }
@@ -127,7 +127,7 @@ export function HybridDataConfigPage() {
       
       // Mostrar toast apenas se realmente for sucesso
       if (result.status === 'success') {
-        toast.success(`${source} testado com sucesso!`)
+        toast.success(t('hybridData.testSuccess', '{{source}} testado com sucesso!').replace('{{source}}', source))
       } else {
         toast.error(`Falha no teste de ${source}: ${result.message}`)
       }
@@ -135,9 +135,9 @@ export function HybridDataConfigPage() {
       console.error('Error testing source:', error)
       setSourceStatus(prev => ({
         ...prev,
-        [source]: { status: 'error', message: 'Erro ao testar fonte' }
+        [source]: { status: 'error', message: t('hybridData.testSourceError', 'Erro ao testar fonte') }
       }))
-      toast.error(`Erro ao testar ${source}`)
+      toast.error(t('hybridData.testError', 'Erro ao testar {{source}}').replace('{{source}}', source))
     } finally {
       setTesting(null)
     }
@@ -175,7 +175,7 @@ export function HybridDataConfigPage() {
         >
           <Alert variant="destructive">
             <AlertDescription>
-              Não foi possível carregar a configuração das fontes de dados. Tente novamente mais tarde.
+              {t('hybridData.loadConfigError', 'Não foi possível carregar a configuração das fontes de dados. Tente novamente mais tarde.')}
             </AlertDescription>
           </Alert>
         </div>
@@ -188,7 +188,7 @@ export function HybridDataConfigPage() {
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Configuração de Dados Híbridos</h3>
+            <h3 className="text-sm font-semibold text-foreground">{t('hybridData.configTitle', 'Configuração de Dados Híbridos')}</h3>
             <p className="mt-0.5 text-xs text-foreground-subtle">
               Defina as fontes de dados (API do YouTube, yt-dlp, Playwright) e a ordem de prioridade para metadados.
             </p>
@@ -207,7 +207,7 @@ export function HybridDataConfigPage() {
             ) : (
               <>
                 <CheckCircle className="size-4" />
-                Salvar configuração
+                {t('hybridData.saveButton', 'Salvar configuração')}
               </>
             )}
           </Button>

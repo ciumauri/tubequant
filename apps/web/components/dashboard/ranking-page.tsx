@@ -241,7 +241,7 @@ export function RankingPage() {
               <label className="mb-2 block text-sm font-medium text-foreground">Mín. Inscritos</label>
               <Input
                 type="number"
-                placeholder="Ex: 10000"
+                placeholder={t('rankingExt.minSubsPlaceholder', 'Ex: 10000')}
                 value={minSubs}
                 onChange={(e) => setMinSubs(e.target.value)}
                 className="text-sm"
@@ -252,7 +252,7 @@ export function RankingPage() {
               <label className="mb-2 block text-sm font-medium text-foreground">Máx. Inscritos</label>
               <Input
                 type="number"
-                placeholder="Ex: 1000000"
+                placeholder={t('rankingExt.maxSubsPlaceholder', 'Ex: 1000000')}
                 value={maxSubs}
                 onChange={(e) => setMaxSubs(e.target.value)}
                 className="text-sm"

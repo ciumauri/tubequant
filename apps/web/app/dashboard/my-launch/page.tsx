@@ -119,7 +119,7 @@ export default function MyLaunchPage() {
     if (!user) return
     getLaunchRoadmap()
       .then(setData)
-      .catch(() => toast.error('Erro ao carregar roadmap'))
+      .catch(() => toast.error(t('myLaunchExt.loadRoadmapError', 'Erro ao carregar roadmap')))
       .finally(() => setLoading(false))
   }, [user])
 
@@ -232,7 +232,7 @@ export default function MyLaunchPage() {
         }
       }
     } catch (err) {
-      toast.error('Erro ao gerar plano', {
+      toast.error(t('myLaunchExt.generatePlanError', 'Erro ao gerar plano'), {
         description: err instanceof Error ? err.message : 'Tente novamente.',
       })
     } finally {
@@ -297,7 +297,7 @@ export default function MyLaunchPage() {
       await refreshPlanDays()
       toast.success('Ideias geradas!', { description: 'Agora você pode gerar os roteiros do dia.' })
     } catch (e) {
-      toast.error('Erro ao gerar ideias', { description: e instanceof Error ? e.message : undefined })
+      toast.error(t('myLaunchExt.generateIdeasError', 'Erro ao gerar ideias'), { description: e instanceof Error ? e.message : undefined })
     } finally {
       setGeneratingIdeasDay(null)
     }
@@ -311,7 +311,7 @@ export default function MyLaunchPage() {
       await refreshPlanDays()
       toast.success('Roteiros gerados!', { description: 'Marque o dia como postado para desbloquear o próximo.' })
     } catch (e) {
-      toast.error('Erro ao gerar roteiros', { description: e instanceof Error ? e.message : undefined })
+      toast.error(t('myLaunchExt.generateScriptsError', 'Erro ao gerar roteiros'), { description: e instanceof Error ? e.message : undefined })
     } finally {
       setGeneratingScriptsDay(null)
     }
@@ -325,7 +325,7 @@ export default function MyLaunchPage() {
       await refreshPlanDays()
       toast.success('Dia limpo.', { description: 'Ideias e roteiros foram removidos. Gere novas ideias quando quiser.' })
     } catch (e) {
-      toast.error('Erro ao resetar dia', { description: e instanceof Error ? e.message : undefined })
+      toast.error(t('myLaunchExt.resetDayError', 'Erro ao resetar dia'), { description: e instanceof Error ? e.message : undefined })
     } finally {
       setResettingDay(null)
     }

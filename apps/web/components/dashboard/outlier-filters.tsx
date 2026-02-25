@@ -219,7 +219,7 @@ export function OutlierFiltersPanel({
               <input
                 id="min-vph"
                 type="number"
-                placeholder="Ex: 1000"
+                placeholder={t('outlierFiltersExt.minVphPlaceholder', 'Ex: 1000')}
                 value={filters.min_vph || ''}
                 onChange={(e) =>
                   handleChange(
@@ -239,7 +239,7 @@ export function OutlierFiltersPanel({
               <input
                 id="max-vph"
                 type="number"
-                placeholder="Ex: 50000"
+                placeholder={t('outlierFiltersExt.maxVphPlaceholder', 'Ex: 50000')}
                 value={filters.max_vph || ''}
                 onChange={(e) =>
                   handleChange(
@@ -307,7 +307,7 @@ export function OutlierFiltersPanel({
               <input
                 id="search"
                 type="text"
-                placeholder="Ex: tutorial, review..."
+                placeholder={t('outlierFiltersExt.searchPlaceholder', 'Ex: tutorial, review...')}
                 value={filters.search || ''}
                 onChange={(e) => handleChange('search', e.target.value || undefined)}
                 className={inputStyles()}

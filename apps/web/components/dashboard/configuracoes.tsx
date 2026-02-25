@@ -92,7 +92,7 @@ function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPre
 
 type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos' | 'llm'
 
-const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
+const tabs: { id: SettingsTab; labelKey: string; icon: typeof User }[] = [
   { id: 'perfil', labelKey: 'settings.tabProfile', icon: User },
   { id: 'notificacoes', labelKey: 'settings.tabNotifications', icon: Bell },
   { id: 'preferencias', labelKey: 'settings.tabPreferences', icon: Palette },
@@ -458,7 +458,7 @@ function PreferenciasTab() {
                 type="password"
                 value={deletePassword}
                 onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder="Digite sua senha"
+                placeholder={t('settings.passwordPlaceholder', 'Digite sua senha')}
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 disabled={deleteLoading}
               />
@@ -513,7 +513,7 @@ function SegurancaTab() {
         current_password: currentPassword,
         new_password: newPassword,
       })
-      toast.success('Senha alterada com sucesso.')
+      toast.success(t('settings.passwordChangedSuccess', 'Senha alterada com sucesso.'))
       setCurrentPassword('')
       setNewPassword('')
     } catch (err) {
@@ -536,7 +536,7 @@ function SegurancaTab() {
               type="password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Digite sua senha atual"
+              placeholder={t('settings.passwordCurrentPlaceholder', 'Digite sua senha atual')}
               className="max-w-sm rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -549,7 +549,7 @@ function SegurancaTab() {
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Digite a nova senha"
+              placeholder={t('settings.passwordNewPlaceholder', 'Digite a nova senha')}
               className="max-w-sm rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>

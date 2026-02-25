@@ -149,7 +149,7 @@ export function LLMConfigs() {
       }
 
     } catch (error) {
-      setMessage({ type: 'error', text: 'Erro ao carregar configurações' })
+      setMessage({ type: 'error', text: t('llmGen.configLoadError', 'Erro ao carregar configurações') })
     } finally {
       setLoading(false)
     }
@@ -171,10 +171,10 @@ export function LLMConfigs() {
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.detail || 'Falha ao salvar configuração')
+        throw new Error(errorData.detail || t('llmGen.configSaveFail', 'Falha ao salvar configuração'))
       }
 
-      setMessage({ type: 'success', text: 'Configuração salva com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.configSaveSuccess', 'Configuração salva com sucesso!') })
       setShowAddForm(false)
       setNewConfig({ provider: '', api_key: '', model: '' })
       fetchData()
@@ -202,13 +202,13 @@ export function LLMConfigs() {
       const result = await response.json()
 
       if (result.success) {
-        setMessage({ type: 'success', text: `Conexão OK! Tempo de resposta: ${result.response_time_ms}ms` })
+        setMessage({ type: 'success', text: t('llmGen.testConnectionOk', 'Conexão OK! Tempo de resposta: {{ms}}ms').replace('{{ms}}', String(result.response_time_ms)) })
       } else {
         setMessage({ type: 'error', text: `Falha no teste: ${result.error}` })
       }
 
     } catch (error: any) {
-      setMessage({ type: 'error', text: `Falha no teste de conexão: ${error.message}` })
+      setMessage({ type: 'error', text: t('llmGen.testConnectionFail', 'Falha no teste de conexão: {{message}}').replace('{{message}}', error.message) })
     } finally {
       setTesting(null)
     }
@@ -236,10 +236,10 @@ export function LLMConfigs() {
       })
 
       if (!response.ok) {
-        throw new Error('Falha ao excluir configuração')
+        throw new Error(t('llmGen.configDeleteFail', 'Falha ao excluir configuração'))
       }
 
-      setMessage({ type: 'success', text: 'Configuração excluída com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.configDeleteSuccess', 'Configuração excluída com sucesso!') })
       setDeleteModalOpen(false)
       setConfigToDelete(null)
       fetchData()
@@ -303,10 +303,10 @@ export function LLMConfigs() {
       })
 
       if (!response.ok) {
-        throw new Error('Falha ao atualizar configuração')
+        throw new Error(t('llmGen.configUpdateFail', 'Falha ao atualizar configuração'))
       }
 
-      setMessage({ type: 'success', text: 'Configuração atualizada com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.configUpdateSuccess', 'Configuração atualizada com sucesso!') })
       setShowEditForm(false)
       setEditingConfig(null)
       fetchData()
@@ -336,7 +336,7 @@ export function LLMConfigs() {
       
     } catch (error) {
       console.error('Error fetching API key:', error)
-      setMessage({ type: 'error', text: 'Erro ao obter chave API' })
+      setMessage({ type: 'error', text: t('llmGen.apiKeyError', 'Erro ao obter chave API') })
     }
   }
 
@@ -402,7 +402,7 @@ export function LLMConfigs() {
                   <option value="">{t('pages.llm.selectModel', 'Selecione um modelo')}</option>
                   {selectedProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name}{model.free && ' (grátis)'}
+                      {model.name}{model.free && t('llmGen.freeBadge', ' (grátis)')}
                     </option>
                   ))}
                 </select>
@@ -415,7 +415,7 @@ export function LLMConfigs() {
                 <Input
                   id="api_key"
                   type={showApiKey ? 'text' : 'password'}
-                  placeholder="Sua chave API"
+                  placeholder={t('llmGen.apiKeyPlaceholder', 'Sua chave API')}
                   value={newConfig.api_key}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, api_key: e.target.value }))}
                   className="w-full pr-10"
@@ -456,7 +456,7 @@ export function LLMConfigs() {
                 onClick={handleAddConfig}
                 disabled={!newConfig.provider || !newConfig.model || !newConfig.api_key}
               >
-                Salvar configuração
+                {t('llmGen.saveConfig', 'Salvar configuração')}
               </Button>
               <Button
                 variant="outline"
@@ -471,7 +471,7 @@ export function LLMConfigs() {
                 Testar conexão
               </Button>
               <Button variant="ghost" onClick={() => setShowAddForm(false)}>
-                Cancelar
+                {t('common.cancel', 'Cancelar')}
               </Button>
             </div>
           </div>
@@ -512,7 +512,7 @@ export function LLMConfigs() {
                   <option value="">{t('pages.llm.selectModel', 'Selecione um modelo')}</option>
                   {selectedEditProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name}{model.free && ' (grátis)'}
+                      {model.name}{model.free && t('llmGen.freeBadge', ' (grátis)')}
                     </option>
                   ))}
                 </select>
@@ -527,7 +527,7 @@ export function LLMConfigs() {
                   type={showEditApiKey ? 'text' : 'password'}
                   value={editConfig.api_key}
                   onChange={(e) => setEditConfig(prev => ({ ...prev, api_key: e.target.value }))}
-                  placeholder="Nova chave API (deixe em branco para manter)"
+                  placeholder={t('llmGen.apiKeyNewPlaceholder', 'Nova chave API (deixe em branco para manter)')}
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
                 <button
@@ -546,7 +546,7 @@ export function LLMConfigs() {
                 onClick={handleUpdateConfig}
                 disabled={!editConfig.provider || !editConfig.model || !editConfig.api_key}
               >
-                Atualizar configuração
+                {t('llmGen.updateConfig', 'Atualizar configuração')}
               </Button>
               <Button
                 variant="outline"
@@ -556,7 +556,7 @@ export function LLMConfigs() {
                   setEditConfig({ provider: '', api_key: '', model: '' })
                 }}
               >
-                Cancelar
+                {t('common.cancel', 'Cancelar')}
               </Button>
             </div>
           </div>
@@ -572,7 +572,7 @@ export function LLMConfigs() {
             <div className="flex justify-end">
               <Button onClick={() => setShowAddForm(true)} className="gap-2" size="sm">
                 <Plus className="h-4 w-4" />
-                Adicionar configuração
+                {t('llmGen.addConfig', 'Adicionar configuração')}
               </Button>
             </div>
 
@@ -585,7 +585,7 @@ export function LLMConfigs() {
                 </p>
                 <Button onClick={() => setShowAddForm(true)} className="mt-4 gap-2" size="sm">
                   <Plus className="h-4 w-4" />
-                  Adicionar configuração
+                  {t('llmGen.addConfig', 'Adicionar configuração')}
                 </Button>
               </div>
             ) : (
@@ -608,7 +608,7 @@ export function LLMConfigs() {
                         </p>
                       </div>
                       <div className="flex gap-2">
-                        <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title="Editar">
+                        <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title={t('llmGen.edit', 'Editar')}>
                           <Edit className="h-4 w-4" />
                         </Button>
                         <Button
@@ -622,7 +622,7 @@ export function LLMConfigs() {
                             })
                           }
                           disabled={testing === config.provider}
-                          title="Testar conexão"
+                          title={t('llmGen.testConnection', 'Testar conexão')}
                         >
                           {testing === config.provider ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -635,7 +635,7 @@ export function LLMConfigs() {
                           size="sm"
                           onClick={() => handleDeleteConfig(config.id)}
                           data-testid="delete-config-btn"
-                          title="Excluir"
+                          title={t('llmGen.delete', 'Excluir')}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -683,7 +683,7 @@ export function LLMConfigs() {
 
       {usageStats && (
         <SettingsSection
-          title="Uso e estatísticas"
+          title={t('llmGen.usageAndStats', 'Uso e estatísticas')}
           description={`Últimos ${usageStats?.period_days ?? 30} dias — requisições, tokens e custo por provedor`}
         >
           <div className="flex flex-col gap-6">
@@ -776,8 +776,8 @@ export function LLMConfigs() {
       <Dialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title="Excluir Configuração"
-        description="Tem certeza que deseja excluir esta configuração?"
+        title={t('llmGen.deleteConfigTitle', 'Excluir Configuração')}
+        description={t('llmGen.deleteConfigConfirm', 'Tem certeza que deseja excluir esta configuração?')}
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >
@@ -794,7 +794,7 @@ export function LLMConfigs() {
             onClick={() => setDeleteModalOpen(false)}
             disabled={deleteLoading}
           >
-            Cancelar
+            {t('common.cancel', 'Cancelar')}
           </Button>
           <Button
             type="button"
@@ -808,7 +808,7 @@ export function LLMConfigs() {
                 Excluindo...
               </>
             ) : (
-              'Excluir'
+              t('llmGen.delete', 'Excluir')
             )}
           </Button>
         </DialogFooter>
