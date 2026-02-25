@@ -7,6 +7,8 @@ import { getOutliers, exportOutliersToCSV, type OutlierVideoItem, type OutlierFi
 import { listChannels } from '@/lib/api/channels'
 import { OutlierFiltersPanel } from './outlier-filters'
 import { CardSkeleton } from './skeletons'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const YOUTUBE_VIDEO_URL = 'https://www.youtube.com/watch?v='
 
@@ -90,6 +92,7 @@ interface OutlierTableProps {
 }
 
 export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
+  useLocale()
   const [outliers, setOutliers] = useState<OutlierVideoItem[]>([])
   const [channels, setChannels] = useState<Array<{ id: string; title: string }>>([])
   const [loading, setLoading] = useState(true)
@@ -108,7 +111,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
       const res = await getOutliers(filters)
       setOutliers(res)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro ao carregar')
+      setError(e instanceof Error ? e.message : t('dashboard.summaryLoadError', 'Erro ao carregar'))
     } finally {
       setLoading(false)
     }
@@ -158,14 +161,14 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
     <OutlierTableRoot>
       <OutlierTableHeader>
         <div>
-          <h2 className="text-base font-semibold text-foreground">Outliers Detectados</h2>
+          <h2 className="text-base font-semibold text-foreground">{t('dashboard.outlierTitle', 'Outliers Detectados')}</h2>
           <p className="mt-0.5 text-xs text-foreground-subtle">
-            Vídeos com performance acima do esperado (VPH alto)
+            {t('dashboard.outlierSubtitle', 'Vídeos com performance acima do esperado (VPH alto)')}
           </p>
         </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-glow px-3 py-1 text-xs font-semibold text-success animate-pulse">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-            Ao vivo
+            {t('dashboard.outlierLive', 'Ao vivo')}
           </span>
       </OutlierTableHeader>
 
@@ -185,10 +188,10 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
       <OutlierTableContent>
         <thead>
           <tr className="border-b border-border">
-            <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Vídeo</th>
-            <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Canal</th>
-            <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">VPH</th>
-            <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ações</th>
+            <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('dashboard.tableVideo', 'Vídeo')}</th>
+            <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('dashboard.tableChannel', 'Canal')}</th>
+            <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('dashboard.tableVph', 'VPH')}</th>
+            <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('dashboard.tableActions', 'Ações')}</th>
           </tr>
         </thead>
         <tbody>
@@ -197,7 +200,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
               <td colSpan={4} className="px-5 py-10 text-center">
                 <div className="flex items-center justify-center gap-2 text-foreground-subtle">
                   <Loader2 className="size-5 animate-spin" />
-                  <span className="text-sm">Carregando...</span>
+                  <span className="text-sm">{t('dashboard.outlierLoading', 'Carregando...')}</span>
                 </div>
               </td>
             </tr>
@@ -210,7 +213,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
           ) : outliers.length === 0 ? (
             <tr>
               <td colSpan={4} className="px-5 py-10 text-center text-sm text-foreground-subtle">
-                Nenhum outlier no momento. Os outliers aparecem quando o worker de análise estiver preenchendo VPH dos vídeos.
+                {t('dashboard.outlierEmpty', 'Nenhum outlier no momento. Os outliers aparecem quando o worker de análise estiver preenchendo VPH dos vídeos.')}
               </td>
             </tr>
           ) : (
@@ -237,8 +240,8 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
                           <ThumbnailPlaceholder title={video.title ?? video.id} />
                         )}
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground max-w-[280px]">{video.title ?? 'Sem título'}</p>
-                          <p className="mt-0.5 text-[11px] text-foreground-subtle">{formatPublishedAgo(video.published_at)} atrás</p>
+                          <p className="truncate text-sm font-medium text-foreground max-w-[280px]">{video.title ?? t('dashboard.outlierNoTitle', 'Sem título')}</p>
+                          <p className="mt-0.5 text-[11px] text-foreground-subtle">{formatPublishedAgo(video.published_at)} {t('dashboard.outlierAgo', 'atrás')}</p>
                         </div>
                       </div>
                     </td>
@@ -262,7 +265,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
                           href={`${YOUTUBE_VIDEO_URL}${video.id}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          aria-label={`Abrir "${video.title ?? video.id}" no YouTube`}
+                          aria-label={t('dashboard.outlierOpenYouTube', 'Abrir no YouTube')}
                           className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <ExternalLink className="size-4" />

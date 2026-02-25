@@ -7,8 +7,11 @@ import { getInsights, getGrowthTimeline, getChannelComparison, type InsightsData
 import { toast } from '@/lib/utils/toast'
 import { ContentTypeDistribution, CategoryBreakdownChart, GrowthTimelineChart, ChannelComparisonChart } from './charts'
 import { InsightsDashboardSkeleton } from './skeletons'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 export function InsightsDashboard() {
+  useLocale()
   const [insights, setInsights] = useState<InsightsData | null>(null)
   const [timelineData, setTimelineData] = useState<TimelineData[]>([])
   const [comparisonData, setComparisonData] = useState<ChannelComparisonData[]>([])
@@ -28,9 +31,9 @@ export function InsightsDashboard() {
       setTimelineData(timelineRes)
       setComparisonData(comparisonRes)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar insights'
+      const msg = e instanceof Error ? e.message : t('pages.insights.loadError', 'Erro ao carregar insights')
       setError(msg)
-      toast.error('Erro ao carregar insights', { description: msg })
+      toast.error(t('pages.insights.loadError', 'Erro ao carregar insights'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -54,12 +57,12 @@ export function InsightsDashboard() {
   if (error || !insights) {
     return (
       <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-center">
-        <p className="text-sm text-destructive">{error || 'Erro ao carregar dados'}</p>
+        <p className="text-sm text-destructive">{error || t('pages.insights.loadError', 'Erro ao carregar dados')}</p>
         <button
           onClick={fetchInsights}
           className="mt-2 text-xs font-medium text-brand hover:underline"
         >
-          Tentar novamente
+          {t('pages.insights.tryAgain', 'Tentar novamente')}
         </button>
       </div>
     )
@@ -73,25 +76,25 @@ export function InsightsDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           icon={Target}
-          label="Canais Rastreados"
+          label={t('pages.insights.channelsTracked', 'Canais Rastreados')}
           value={insights.total_channels}
           color="primary"
         />
         <StatCard
           icon={BarChart3}
-          label="Total de Vídeos"
+          label={t('pages.insights.totalVideos', 'Total de Vídeos')}
           value={formatNumber(insights.total_videos)}
           color="info"
         />
         <StatCard
           icon={Zap}
-          label="Outliers Detectados"
+          label={t('pages.insights.outliersDetected', 'Outliers Detectados')}
           value={insights.total_outliers}
           color="warning"
         />
         <StatCard
           icon={TrendingUp}
-          label="VPH Médio"
+          label={t('pages.insights.avgVph', 'VPH Médio')}
           value={formatNumber(insights.avg_vph)}
           color="success"
         />
@@ -103,19 +106,19 @@ export function InsightsDashboard() {
         <div className="rounded-xl border border-border bg-surface-raised p-5">
           <div className="flex items-center gap-2">
             <Award className="size-5 text-warning" />
-            <h3 className="font-semibold text-foreground">Canal com Maior VPH</h3>
+            <h3 className="font-semibold text-foreground">{t('pages.insights.topVphChannel', 'Canal com Maior VPH')}</h3>
           </div>
           {insights.top_performing_channel ? (
             <div className="mt-4">
               <p className="text-sm font-medium text-foreground">
-                {insights.top_performing_channel.title || 'Canal sem título'}
+                {insights.top_performing_channel.title || t('pages.insights.noVphData', 'Canal sem título')}
               </p>
               <p className="mt-1 text-xs text-foreground-subtle">
                 {formatNumber(insights.top_performing_channel.avg_vph)} views/hora em média
               </p>
             </div>
           ) : (
-            <p className="mt-4 text-sm text-foreground-subtle">Nenhum canal com dados de VPH</p>
+            <p className="mt-4 text-sm text-foreground-subtle">{t('pages.insights.noVphData', 'Nenhum canal com dados de VPH')}</p>
           )}
         </div>
 
@@ -123,12 +126,12 @@ export function InsightsDashboard() {
         <div className="rounded-xl border border-border bg-surface-raised p-5">
           <div className="flex items-center gap-2">
             <TrendingUp className="size-5 text-success" />
-            <h3 className="font-semibold text-foreground">Maior Crescimento (7d)</h3>
+            <h3 className="font-semibold text-foreground">{t('pages.insights.fastestGrowth', 'Maior Crescimento (7d)')}</h3>
           </div>
           {insights.fastest_growing_channel ? (
             <div className="mt-4">
               <p className="text-sm font-medium text-foreground">
-                {insights.fastest_growing_channel.title || 'Canal sem título'}
+                {insights.fastest_growing_channel.title || t('pages.insights.noVphData', 'Canal sem título')}
               </p>
               <div className="mt-1 flex gap-4 text-xs text-foreground-subtle">
                 <span>+{formatNumber(insights.fastest_growing_channel.views_gained_7d)} views</span>
@@ -136,7 +139,7 @@ export function InsightsDashboard() {
               </div>
             </div>
           ) : (
-            <p className="mt-4 text-sm text-foreground-subtle">Dados de crescimento insuficientes</p>
+            <p className="mt-4 text-sm text-foreground-subtle">{t('pages.insights.insufficientGrowthData', 'Dados de crescimento insuficientes')}</p>
           )}
         </div>
       </div>
@@ -145,20 +148,20 @@ export function InsightsDashboard() {
       <div className="rounded-xl border border-border bg-surface-raised p-5">
         <div className="flex items-center gap-2">
           <PieChart className="size-5 text-brand" />
-          <h3 className="font-semibold text-foreground">Distribuição de Conteúdo</h3>
+          <h3 className="font-semibold text-foreground">{t('pages.insights.contentDistribution', 'Distribuição de Conteúdo')}</h3>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <div className="text-center">
             <p className="text-2xl font-bold text-foreground">{insights.content_distribution.shorts}</p>
-            <p className="text-xs text-foreground-subtle">Shorts</p>
+            <p className="text-xs text-foreground-subtle">{t('pages.insights.shorts', 'Shorts')}</p>
           </div>
           <div className="text-center">
             <p className="text-2xl font-bold text-foreground">{insights.content_distribution.longs}</p>
-            <p className="text-xs text-foreground-subtle">Vídeos Longos</p>
+            <p className="text-xs text-foreground-subtle">{t('pages.insights.longVideos', 'Vídeos Longos')}</p>
           </div>
           <div className="text-center">
             <p className="text-2xl font-bold text-brand">{insights.content_distribution.shorts_percentage}%</p>
-            <p className="text-xs text-foreground-subtle">% Shorts</p>
+            <p className="text-xs text-foreground-subtle">{t('pages.insights.pctShorts', '% Shorts')}</p>
           </div>
         </div>
       </div>
@@ -166,26 +169,26 @@ export function InsightsDashboard() {
       {/* Performance Trends */}
       {totalPerformance > 0 && (
         <div className="rounded-xl border border-border bg-surface-raised p-5">
-          <h3 className="font-semibold text-foreground">Tendências de Performance</h3>
-          <p className="text-xs text-foreground-subtle mb-4">Baseado em views ganhos nos últimos 7 dias</p>
+          <h3 className="font-semibold text-foreground">{t('pages.insights.performanceTrends', 'Tendências de Performance')}</h3>
+          <p className="text-xs text-foreground-subtle mb-4">{t('pages.insights.trendDesc', 'Baseado em views ganhos nos últimos 7 dias')}</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <TrendCard
               icon={TrendingUp}
-              label="Em Alta"
+              label={t('pages.insights.trendUp', 'Em Alta')}
               value={insights.performance_trends.improving}
               total={totalPerformance}
               color="success"
             />
             <TrendCard
               icon={Minus}
-              label="Estáveis"
+              label={t('pages.insights.trendStable', 'Estáveis')}
               value={insights.performance_trends.stable}
               total={totalPerformance}
               color="warning"
             />
             <TrendCard
               icon={TrendingDown}
-              label="Em Queda"
+              label={t('pages.insights.trendDown', 'Em Queda')}
               value={insights.performance_trends.declining}
               total={totalPerformance}
               color="destructive"

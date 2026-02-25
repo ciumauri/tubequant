@@ -3,6 +3,8 @@
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { BookOpen, ArrowRight, Users, TrendingUp, DollarSign, BarChart3 } from 'lucide-react'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const TUTORIALS = [
   {
@@ -49,11 +51,12 @@ function getDifficultyColor(difficulty: string): string {
 }
 
 export function AjudaTutorials() {
+  useLocale()
   return (
     <div data-slot="ajuda-tutorials">
       <h2 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
         <BookOpen className="size-5 text-brand" />
-        Tutoriais Guiados
+        {t('ajuda.tutorialsTitle', 'Tutoriais Guiados')}
       </h2>
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {TUTORIALS.map((tutorial, index) => (
@@ -76,7 +79,7 @@ export function AjudaTutorials() {
             </div>
             <p className="mt-4 text-foreground-subtle">{tutorial.description}</p>
             <div className="mt-4 space-y-2">
-              <h4 className="text-sm font-semibold text-foreground">Passos:</h4>
+              <h4 className="text-sm font-semibold text-foreground">{t('ajuda.stepsLabel', 'Passos:')}</h4>
               <ol className="space-y-1">
                 {tutorial.steps.map((step, stepIndex) => (
                   <li key={stepIndex} className="flex items-center gap-2 text-sm">
@@ -89,7 +92,7 @@ export function AjudaTutorials() {
               </ol>
             </div>
             <Button className="mt-4 w-full">
-              Começar Tutorial
+              {t('ajuda.startTutorial', 'Começar Tutorial')}
               <ArrowRight className="ml-2 size-4" />
             </Button>
           </div>

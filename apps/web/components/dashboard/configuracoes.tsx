@@ -167,7 +167,7 @@ function PerfilTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSection title="Informações Pessoais" description="Seus dados do perfil">
+      <SettingsSection title={t('settings.personalInfo', 'Informações Pessoais')} description={t('settings.personalInfoDesc', 'Seus dados do perfil')}>
         <div className="flex items-center gap-4">
           <div
             data-slot="avatar"
@@ -184,7 +184,7 @@ function PerfilTab() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="email" className="text-xs font-medium text-foreground-subtle">
-              Email
+              {t('settings.emailLabel', 'Email')}
             </label>
             <input
               id="email"
@@ -197,11 +197,11 @@ function PerfilTab() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Plano Atual" description="Assinaturas em breve">
+      <SettingsSection title={t('settings.planCurrent', 'Plano Atual')} description={t('settings.planCurrentDesc', 'Assinaturas em breve')}>
         <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
           <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-bold text-foreground">Plano gratuito</span>
-            <span className="text-xs text-foreground-subtle">Assinaturas e planos pagos serão lançados em breve.</span>
+            <span className="text-sm font-bold text-foreground">{t('settings.planFree', 'Plano gratuito')}</span>
+            <span className="text-xs text-foreground-subtle">{t('settings.planFreeDesc', 'Assinaturas e planos pagos serão lançados em breve.')}</span>
           </div>
         </div>
       </SettingsSection>
@@ -230,8 +230,8 @@ function NotificacoesTab() {
             <div className="flex items-center gap-3">
               <Mail className="size-4 text-foreground-subtle" />
               <div>
-                <p className="text-sm font-medium text-foreground">Alertas de Outliers</p>
-                <p className="text-xs text-foreground-subtle">Receba emails quando novos outliers forem detectados</p>
+                <p className="text-sm font-medium text-foreground">{t('settings.notifOutlierTitle', 'Alertas de Outliers')}</p>
+                <p className="text-xs text-foreground-subtle">{t('settings.notifOutlierDesc', 'Receba emails quando novos outliers forem detectados')}</p>
               </div>
             </div>
             <ToggleSwitch enabled={settings.emailOutliers} onToggle={() => persist({ emailOutliers: !settings.emailOutliers })} label="Alertas de outliers por email" />
@@ -240,8 +240,8 @@ function NotificacoesTab() {
             <div className="flex items-center gap-3">
               <Mail className="size-4 text-foreground-subtle" />
               <div>
-                <p className="text-sm font-medium text-foreground">Relatório Semanal</p>
-                <p className="text-xs text-foreground-subtle">Resumo semanal dos nichos monitorados</p>
+                <p className="text-sm font-medium text-foreground">{t('settings.notifWeeklyTitle', 'Relatório Semanal')}</p>
+                <p className="text-xs text-foreground-subtle">{t('settings.notifWeeklyDesc', 'Resumo semanal dos nichos monitorados')}</p>
               </div>
             </div>
             <ToggleSwitch enabled={settings.emailWeekly} onToggle={() => persist({ emailWeekly: !settings.emailWeekly })} label="Relatório semanal por email" />
@@ -255,8 +255,8 @@ function NotificacoesTab() {
             <div className="flex items-center gap-3">
               <Smartphone className="size-4 text-foreground-subtle" />
               <div>
-                <p className="text-sm font-medium text-foreground">Novo Outlier Detectado</p>
-                <p className="text-xs text-foreground-subtle">Notificação imediata ao detectar um outlier</p>
+                <p className="text-sm font-medium text-foreground">{t('settings.pushNewOutlierTitle', 'Novo Outlier Detectado')}</p>
+                <p className="text-xs text-foreground-subtle">{t('settings.pushNewOutlierDesc', 'Notificação imediata ao detectar um outlier')}</p>
               </div>
             </div>
             <ToggleSwitch enabled={settings.pushNewOutlier} onToggle={() => persist({ pushNewOutlier: !settings.pushNewOutlier })} label="Push de novo outlier" />
@@ -265,8 +265,8 @@ function NotificacoesTab() {
             <div className="flex items-center gap-3">
               <Smartphone className="size-4 text-foreground-subtle" />
               <div>
-                <p className="text-sm font-medium text-foreground">Alerta de Canal</p>
-                <p className="text-xs text-foreground-subtle">Quando um canal rastreado publicar novo vídeo</p>
+                <p className="text-sm font-medium text-foreground">{t('settings.pushChannelTitle', 'Alerta de Canal')}</p>
+                <p className="text-xs text-foreground-subtle">{t('settings.pushChannelDesc', 'Quando um canal rastreado publicar novo vídeo')}</p>
               </div>
             </div>
             <ToggleSwitch enabled={settings.pushChannelAlert} onToggle={() => persist({ pushChannelAlert: !settings.pushChannelAlert })} label="Push de alerta de canal" />
@@ -275,8 +275,8 @@ function NotificacoesTab() {
             <div className="flex items-center gap-3">
               <Smartphone className="size-4 text-foreground-subtle" />
               <div>
-                <p className="text-sm font-medium text-foreground">Atualização de Nicho</p>
-                <p className="text-xs text-foreground-subtle">Mudanças significativas nos nichos monitorados</p>
+                <p className="text-sm font-medium text-foreground">{t('settings.pushNicheTitle', 'Atualização de Nicho')}</p>
+                <p className="text-xs text-foreground-subtle">{t('settings.pushNicheDesc', 'Mudanças significativas nos nichos monitorados')}</p>
               </div>
             </div>
             <ToggleSwitch enabled={settings.pushNicheUpdate} onToggle={() => persist({ pushNicheUpdate: !settings.pushNicheUpdate })} label="Push de atualização de nicho" />
@@ -317,9 +317,9 @@ function PreferenciasTab() {
       a.download = `tubequant-export-${new Date().toISOString().slice(0, 10)}.json`
       a.click()
       URL.revokeObjectURL(url)
-      toast.success('Dados exportados com sucesso')
+      toast.success(t('settings.exportSuccess', 'Dados exportados com sucesso'))
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Erro ao exportar dados')
+      toast.error(e instanceof Error ? e.message : t('settings.exportError', 'Erro ao exportar dados'))
     } finally {
       setExportLoading(false)
     }
@@ -327,17 +327,17 @@ function PreferenciasTab() {
 
   const handleDeleteAccount = async () => {
     if (!deleteConfirm) {
-      toast.error('Marque a confirmação para excluir sua conta')
+      toast.error(t('settings.deleteConfirmHint', 'Marque a confirmação para excluir sua conta'))
       return
     }
     setDeleteLoading(true)
     try {
       await deleteAccount({ password: deletePassword || undefined, confirm: deleteConfirm })
-      toast.success('Conta excluída')
+      toast.success(t('settings.deleteSuccess', 'Conta excluída'))
       logout()
       window.location.href = '/'
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Erro ao excluir conta')
+      toast.error(e instanceof Error ? e.message : t('settings.deleteError', 'Erro ao excluir conta'))
     } finally {
       setDeleteLoading(false)
     }
@@ -345,12 +345,12 @@ function PreferenciasTab() {
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsSection title="Localização" description="Idioma e fuso horário da aplicação">
+      <SettingsSection title={t('settings.location', 'Localização')} description={t('settings.locationDesc', 'Idioma e fuso horário da aplicação')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="language" className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
               <Globe className="size-3.5" />
-              Idioma
+              {t('settings.languageLabel', 'Idioma')}
             </label>
             <select
               id="language"
@@ -366,7 +366,7 @@ function PreferenciasTab() {
           <div className="flex flex-col gap-1.5">
             <label htmlFor="timezone" className="flex items-center gap-1.5 text-xs font-medium text-foreground-subtle">
               <Clock className="size-3.5" />
-              Fuso Horário
+              {t('settings.timezoneLabel', 'Fuso Horário')}
             </label>
             <select
               id="timezone"
@@ -382,11 +382,11 @@ function PreferenciasTab() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Detecção de Outliers" description="Configure os parâmetros de detecção (salvo localmente)">
+      <SettingsSection title={t('settings.outlierDetection', 'Detecção de Outliers')} description={t('settings.outlierDetectionDesc', 'Configure os parâmetros de detecção (salvo localmente)')}>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="vph-threshold" className="text-xs font-medium text-foreground-subtle">
-              Limite mínimo de VPH para outlier
+              {t('settings.vphThresholdLabel', 'Limite mínimo de VPH para outlier')}
             </label>
             <input
               id="vph-threshold"
@@ -396,13 +396,13 @@ function PreferenciasTab() {
               className="max-w-[200px] rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <p className="text-[11px] text-foreground-subtle">
-              Vídeos com VPH acima deste valor serão classificados como outliers
+              {t('settings.vphThresholdHint', 'Vídeos com VPH acima deste valor serão classificados como outliers')}
             </p>
           </div>
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Dados e Privacidade" description="Controle seus dados na plataforma">
+      <SettingsSection title={t('settings.dataPrivacy', 'Dados e Privacidade')} description={t('settings.dataPrivacyDesc', 'Controle seus dados na plataforma')}>
         <div className="flex flex-col gap-3">
           <button
             type="button"
@@ -413,10 +413,10 @@ function PreferenciasTab() {
             {exportLoading ? (
               <>
                 <Loader2 className="mr-2 inline size-4 animate-spin" />
-                Exportando…
+                {t('settings.exporting', 'Exportando…')}
               </>
             ) : (
-              'Exportar Meus Dados'
+              t('settings.exportMyData', 'Exportar Meus Dados')
             )}
           </button>
           <button

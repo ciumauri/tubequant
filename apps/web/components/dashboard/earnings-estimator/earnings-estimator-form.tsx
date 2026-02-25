@@ -5,6 +5,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Target, TrendingUp } from 'lucide-react'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 interface EarningsEstimatorFormProps {
   channelId: string
@@ -28,6 +30,7 @@ export function EarningsEstimatorForm({
   error,
   onEstimate,
 }: EarningsEstimatorFormProps) {
+  useLocale()
   return (
     <div
       className="rounded-2xl border border-border bg-surface-raised p-4 shadow-sm transition-all duration-200 sm:p-5 sm:shadow-md md:p-6 hover:border-brand/15 hover:shadow-lg"
@@ -39,18 +42,18 @@ export function EarningsEstimatorForm({
           <Target className="size-4 text-brand" />
         </div>
         <h3 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
-          Configurar Estimativa
+          {t('pages.earnings.configureEstimate', 'Configurar Estimativa')}
         </h3>
       </div>
       <div className="mt-5 space-y-4 sm:mt-6 sm:space-y-5">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_auto] md:items-end">
           <div className="space-y-2">
             <Label htmlFor="channel-id" className="text-foreground/90">
-              ID do Canal do YouTube
+              {t('pages.earnings.channelIdLabel', 'ID do Canal do YouTube')}
             </Label>
             <Input
               id="channel-id"
-              placeholder="UC... ou URL do canal (ex: youtube.com/@CazeTV)"
+              placeholder={t('pages.earnings.channelIdPlaceholder', 'UC... ou URL do canal (ex: youtube.com/@CazeTV)')}
               value={channelId}
               onChange={(e) => setChannelId(e.target.value)}
               className="min-h-11 font-mono text-sm"
@@ -58,7 +61,7 @@ export function EarningsEstimatorForm({
           </div>
           <div className="space-y-2 md:w-36">
             <Label htmlFor="period" className="text-foreground/90">
-              Período
+              {t('pages.earnings.periodLabel', 'Período')}
             </Label>
             <select
               id="period"
@@ -67,8 +70,8 @@ export function EarningsEstimatorForm({
               className={selectClass}
               aria-label="Período da estimativa"
             >
-              <option value="monthly">Mensal</option>
-              <option value="annual">Anual</option>
+              <option value="monthly">{t('pages.earnings.monthly', 'Mensal')}</option>
+              <option value="annual">{t('pages.earnings.annual', 'Anual')}</option>
             </select>
           </div>
         </div>
@@ -81,12 +84,12 @@ export function EarningsEstimatorForm({
           {loading ? (
             <>
               <Loader2 className="mr-2 size-4 animate-spin" />
-              Calculando...
+              {t('pages.earnings.calculating', 'Calculando...')}
             </>
           ) : (
             <>
               <TrendingUp className="mr-2 size-5" />
-              Calcular Estimativa
+              {t('pages.earnings.calculateEstimate', 'Calcular Estimativa')}
             </>
           )}
         </Button>
