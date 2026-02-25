@@ -21,6 +21,8 @@ import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
 import { translateNicheName } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',
@@ -29,13 +31,14 @@ const TREND_COLOR_MAP: Record<string, string> = {
   info: 'var(--info)',
 }
 
-const saturationLabels: Record<string, { label: string; className: string }> = {
-  low: { label: 'Baixa', className: 'text-success bg-success/10' },
-  medium: { label: 'Média', className: 'text-warning bg-warning/10' },
-  high: { label: 'Alta', className: 'text-destructive bg-destructive/10' },
+const saturationLabels: Record<string, { labelKey: 'saturationLow' | 'saturationMedium' | 'saturationHigh'; className: string }> = {
+  low: { labelKey: 'saturationLow', className: 'text-success bg-success/10' },
+  medium: { labelKey: 'saturationMedium', className: 'text-warning bg-warning/10' },
+  high: { labelKey: 'saturationHigh', className: 'text-destructive bg-destructive/10' },
 }
 
 export function ExplorarNichos() {
+  useLocale()
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<'growth' | 'vph' | 'saturation'>('growth')
   const [data, setData] = useState<{ niches: NicheItem[]; total_hot: number; total_monitored: number; max_growth: number } | null>(null)
@@ -51,9 +54,9 @@ export function ExplorarNichos() {
       const res = await getNichesExplore()
       setData(res)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar nichos'
+      const msg = e instanceof Error ? e.message : t('pages.explorarNichos.loadError', 'Erro ao carregar nichos')
       setError(msg)
-      toast.error('Erro ao carregar nichos', { description: msg })
+      toast.error(t('pages.explorarNichos.loadError', 'Erro ao carregar nichos'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -284,7 +287,7 @@ export function ExplorarNichos() {
                     saturationLabels[niche.saturation].className
                   )}
                 >
-                  {saturationLabels[niche.saturation].label}
+                  {t(`pages.explorarNichos.${saturationLabels[niche.saturation].labelKey}`, saturationLabels[niche.saturation].labelKey === 'saturationLow' ? 'Baixa' : saturationLabels[niche.saturation].labelKey === 'saturationMedium' ? 'Média' : 'Alta')}
                 </span>
               </div>
             </div>

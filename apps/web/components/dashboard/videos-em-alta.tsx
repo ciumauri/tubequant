@@ -4,12 +4,14 @@ import { useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Flame, Globe, Search, ArrowUpDown } from 'lucide-react'
 import { getScrapedVideos, getScrapedVideosFilters, getScrapedNiches, getScrapedSubniches, type ScrapedVideoItem } from '@/lib/api/dashboard'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
 
 function VideoCard({ v }: { v: ScrapedVideoItem }) {
-  const title = (v.title || 'Sem título').slice(0, 70)
+  const title = (v.title || t('pages.videos.noTitle', 'Sem título')).slice(0, 70)
   const channel = (v.channel_title || '—').slice(0, 40)
   const views = v.view_count_text || '—'
   const source = (v.source || '').trim() || 'trending'
@@ -44,12 +46,12 @@ function VideoCard({ v }: { v: ScrapedVideoItem }) {
         <p className="mt-0.5 truncate text-xs text-foreground-subtle">{channel}</p>
         <p className="mt-1 text-xs text-foreground-subtle">{views}</p>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground" title="Nicho / subnicho">
+          <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground" title={t('pages.videos.nicheLabel', 'Nicho / subnicho')}>
             {source}
           </span>
           <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
             <ExternalLink className="size-3" />
-            Ver no YouTube
+            {t('pages.videos.viewOnYouTube', 'Ver no YouTube')}
           </span>
         </div>
       </div>
@@ -60,6 +62,7 @@ function VideoCard({ v }: { v: ScrapedVideoItem }) {
 const LIMIT = 80
 
 export function VideosEmAlta() {
+  useLocale()
   const searchParams = useSearchParams()
   const nicheFromUrl = searchParams.get('niche') ?? ''
 

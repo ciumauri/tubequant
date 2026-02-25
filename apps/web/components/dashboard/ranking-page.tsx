@@ -7,13 +7,16 @@ import { getSuggestedCategories } from '@/lib/utils/category-auto'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
-const CATEGORIES = ['Todas', ...getSuggestedCategories()]
+const CATEGORIES_ALL = 'Todas'
+const CATEGORIES = [CATEGORIES_ALL, ...getSuggestedCategories()]
 const SORT_OPTIONS = [
-  { value: 'subscribers', label: 'Inscritos' },
-  { value: 'views', label: 'Visualizações' },
-  { value: 'growth', label: 'Crescimento' },
-  { value: 'grade', label: 'Nota' },
+  { value: 'subscribers' as const, labelKey: 'subscribers' },
+  { value: 'views' as const, labelKey: 'views' },
+  { value: 'growth' as const, labelKey: 'growth' },
+  { value: 'grade' as const, labelKey: 'grade' },
 ]
 
 const GRADE_COLORS: Record<string, string> = {
@@ -33,6 +36,7 @@ const GRADE_COLORS: Record<string, string> = {
 }
 
 export function RankingPage() {
+  useLocale()
   const [channels, setChannels] = useState<ChannelRanking[]>([])
   const [loading, setLoading] = useState(true)
   const [total, setTotal] = useState(0)
@@ -68,10 +72,10 @@ export function RankingPage() {
       const useGlobal = overrides?.globalActive ?? globalActive
       const useSortBy = overrides?.sortBy ?? sortBy
       const useOrder = overrides?.order ?? order
-      const effectiveCategory = useGlobal ? 'Todas' : category
+      const effectiveCategory = useGlobal ? CATEGORIES_ALL : category
       const offsetValue = overrides?.offset ?? (reset ? 0 : page * 50)
       const rankingFilters: RankingFilters = {
-        category: effectiveCategory === 'Todas' ? undefined : effectiveCategory,
+        category: effectiveCategory === CATEGORIES_ALL ? undefined : effectiveCategory,
         sort_by: useSortBy,
         order: useOrder,
         min_subscribers: minSubs ? parseInt(minSubs) : undefined,
@@ -130,12 +134,12 @@ export function RankingPage() {
           onClick={() => {
             const next = !globalActive
             setGlobalActive(next)
-            if (next) setCategory('Todas')
+            if (next) setCategory(CATEGORIES_ALL)
             fetchRanking(true, { globalActive: next })
           }}
         >
           <Globe className="size-4 mr-1" />
-          Global
+          {t('pages.ranking.global', 'Global')}
         </Button>
 
         <Button
@@ -215,7 +219,7 @@ export function RankingPage() {
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {CATEGORIES.map(cat => (
-                  <option key={cat} value={cat}>{cat}</option>
+                  <option key={cat} value={cat}>{cat === CATEGORIES_ALL ? t('pages.ranking.all', 'Todas') : cat}</option>
                 ))}
               </select>
             </div>
@@ -228,7 +232,7 @@ export function RankingPage() {
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {SORT_OPTIONS.map(option => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
+                  <option key={option.value} value={option.value}>{t(`pages.ranking.${option.labelKey}` as 'pages.ranking.subscribers', option.labelKey === 'subscribers' ? 'Inscritos' : option.labelKey === 'views' ? 'Visualizações' : option.labelKey === 'growth' ? 'Crescimento' : 'Nota')}</option>
                 ))}
               </select>
             </div>

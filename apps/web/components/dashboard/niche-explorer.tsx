@@ -16,8 +16,11 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { getScrapedNiches, type ScrapedNicheItem } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 export function NicheExplorer() {
+  useLocale()
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<'count' | 'name'>('count')
   const [niches, setNiches] = useState<ScrapedNicheItem[]>([])
@@ -28,8 +31,8 @@ export function NicheExplorer() {
     getScrapedNiches()
       .then(setNiches)
       .catch((e) => {
-        toast.error('Erro ao carregar nichos', {
-          description: e instanceof Error ? e.message : 'Os nichos vêm dos vídeos raspados do YouTube. Execute o scraper em Admin → Scrapers.',
+        toast.error(t('pages.niches.loadError', 'Erro ao carregar nichos'), {
+          description: e instanceof Error ? e.message : t('pages.niches.loadErrorHint', 'Os nichos vêm dos vídeos raspados do YouTube. Execute o scraper em Admin → Scrapers.'),
         })
         setNiches([])
       })
@@ -60,16 +63,16 @@ export function NicheExplorer() {
       >
         <div className="flex items-center gap-2">
           <Filter className="size-5 text-brand" />
-          <h3 className="font-semibold text-foreground">Filtros</h3>
+          <h3 className="font-semibold text-foreground">{t('pages.niches.filters', 'Filtros')}</h3>
         </div>
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-4">
           <div className="space-y-2">
-            <Label htmlFor="niche-search">Buscar nicho</Label>
+            <Label htmlFor="niche-search">{t('pages.niches.searchNiche', 'Buscar nicho')}</Label>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
               <Input
                 id="niche-search"
-                placeholder="Ex: Music, Gaming..."
+                placeholder={t('pages.niches.searchPlaceholder', 'Ex: Music, Gaming...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
@@ -77,14 +80,14 @@ export function NicheExplorer() {
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="niche-sort">Ordenar por</Label>
+            <Label htmlFor="niche-sort">{t('pages.niches.sortBy', 'Ordenar por')}</Label>
             <Select value={sortBy} onValueChange={(v: 'count' | 'name') => setSortBy(v)}>
               <SelectTrigger id="niche-sort">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="count">Mais vídeos primeiro</SelectItem>
-                <SelectItem value="name">Nome A–Z</SelectItem>
+                <SelectItem value="count">{t('pages.niches.sortByCount', 'Mais vídeos primeiro')}</SelectItem>
+                <SelectItem value="name">{t('pages.niches.sortByName', 'Nome A–Z')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -92,7 +95,7 @@ export function NicheExplorer() {
       </div>
 
       <p className="text-sm text-foreground-subtle">
-        {filteredAndSorted.length} nicho(s) — dados dos vídeos raspados. Clique em &quot;Ver vídeos&quot; para filtrar na página de Vídeos em alta.
+        {filteredAndSorted.length} {t('pages.niches.nichesCountHint', 'nicho(s) — dados dos vídeos raspados. Clique em "Ver vídeos" para filtrar na página de Vídeos em alta.')}
       </p>
 
       {loading ? (
@@ -145,7 +148,7 @@ export function NicheExplorer() {
                   )}
                 >
                   <ExternalLink className="size-4" />
-                  Ver vídeos
+                  {t('pages.niches.viewVideos', 'Ver vídeos')}
                 </Link>
               </div>
             </div>

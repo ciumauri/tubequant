@@ -62,6 +62,58 @@
     "deleteAccount": "Excluir Conta",
     "deleteMyAccount": "Excluir Minha Conta"
   },
+  "pages": {
+    "videos": {
+      "viewOnYouTube": "Ver no YouTube",
+      "noTitle": "Sem título",
+      "nicheLabel": "Nicho / subnicho"
+    },
+    "niches": {
+      "filters": "Filtros",
+      "searchNiche": "Buscar nicho",
+      "searchPlaceholder": "Ex: Music, Gaming...",
+      "sortBy": "Ordenar por",
+      "sortByCount": "Mais vídeos primeiro",
+      "sortByName": "Nome A–Z",
+      "nichesCountHint": "nicho(s) — dados dos vídeos raspados. Clique em \"Ver vídeos\" para filtrar na página de Vídeos em alta.",
+      "viewVideos": "Ver vídeos",
+      "loadError": "Erro ao carregar nichos",
+      "loadErrorHint": "Os nichos vêm dos vídeos raspados do YouTube. Execute o scraper em Admin → Scrapers."
+    },
+    "rastreador": {
+      "loadError": "Erro ao carregar canais",
+      "addChannel": "Adicionar canal",
+      "myChannels": "Meus canais"
+    },
+    "ranking": {
+      "all": "Todas",
+      "subscribers": "Inscritos",
+      "views": "Visualizações",
+      "growth": "Crescimento",
+      "grade": "Nota",
+      "global": "Global"
+    },
+    "explorarNichos": {
+      "saturationLow": "Baixa",
+      "saturationMedium": "Média",
+      "saturationHigh": "Alta",
+      "loadError": "Erro ao carregar nichos"
+    },
+    "bancoTitulos": {
+      "loadError": "Erro ao carregar títulos",
+      "exportSuccess": "CSV exportado com sucesso!",
+      "exportError": "Erro ao exportar CSV",
+      "exportCsv": "Exportar CSV"
+    },
+    "channelDiscovery": {
+      "search": "Buscar",
+      "trending": "Em alta",
+      "nichesTab": "Nichos",
+      "searchChannels": "Buscar canais",
+      "addToTracker": "Adicionar ao rastreador",
+      "youtubeQuotaError": "Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos."
+    }
+  },
   "nav": {
     "groups": {
       "starter": "TubeQuant Starter",

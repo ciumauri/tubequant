@@ -5,6 +5,8 @@ import { tv } from 'tailwind-variants';
 import { twMerge } from 'tailwind-merge';
 import { Download } from 'lucide-react';
 import type { OutlierFilters } from '@/lib/api/dashboard';
+import { useLocale } from '@/lib/contexts/locale-context';
+import { t } from '@/lib/i18n/translate';
 
 const filterStyles = tv({
   base: 'space-y-4',
@@ -61,6 +63,7 @@ export function OutlierFiltersPanel({
   isLoading = false,
   isExporting = false,
 }: OutlierFiltersProps) {
+  useLocale();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const handleChange = useCallback(
@@ -119,7 +122,7 @@ export function OutlierFiltersPanel({
             disabled={isLoading || isExporting}
           >
             <Download className="w-4 h-4" />
-            {isExporting ? 'Exportando...' : 'CSV'}
+            {isExporting ? 'Exportando...' : t('pages.bancoTitulos.exportCsv', 'Exportar CSV')}
           </button>
         )}
       </div>

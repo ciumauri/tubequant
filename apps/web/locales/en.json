@@ -62,6 +62,58 @@
     "deleteAccount": "Delete Account",
     "deleteMyAccount": "Delete My Account"
   },
+  "pages": {
+    "videos": {
+      "viewOnYouTube": "Watch on YouTube",
+      "noTitle": "No title",
+      "nicheLabel": "Niche / subniche"
+    },
+    "niches": {
+      "filters": "Filters",
+      "searchNiche": "Search niche",
+      "searchPlaceholder": "E.g. Music, Gaming...",
+      "sortBy": "Sort by",
+      "sortByCount": "Most videos first",
+      "sortByName": "Name A–Z",
+      "nichesCountHint": "niche(s) — data from scraped videos. Click \"View videos\" to filter on the Trending videos page.",
+      "viewVideos": "View videos",
+      "loadError": "Error loading niches",
+      "loadErrorHint": "Niches come from scraped YouTube videos. Run the scraper in Admin → Scrapers."
+    },
+    "rastreador": {
+      "loadError": "Error loading channels",
+      "addChannel": "Add channel",
+      "myChannels": "My channels"
+    },
+    "ranking": {
+      "all": "All",
+      "subscribers": "Subscribers",
+      "views": "Views",
+      "growth": "Growth",
+      "grade": "Grade",
+      "global": "Global"
+    },
+    "explorarNichos": {
+      "saturationLow": "Low",
+      "saturationMedium": "Medium",
+      "saturationHigh": "High",
+      "loadError": "Error loading niches"
+    },
+    "bancoTitulos": {
+      "loadError": "Error loading titles",
+      "exportSuccess": "CSV exported successfully!",
+      "exportError": "Error exporting CSV",
+      "exportCsv": "Export CSV"
+    },
+    "channelDiscovery": {
+      "search": "Search",
+      "trending": "Trending",
+      "nichesTab": "Niches",
+      "searchChannels": "Search channels",
+      "addToTracker": "Add to tracker",
+      "youtubeQuotaError": "YouTube API daily limit reached. Try again tomorrow or use more specific search terms."
+    }
+  },
   "nav": {
     "groups": {
       "starter": "TubeQuant Starter",

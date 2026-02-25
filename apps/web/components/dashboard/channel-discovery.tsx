@@ -11,6 +11,8 @@ import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { toast } from '@/lib/utils/toast';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 import { translateNicheName } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
+import { t } from '@/lib/i18n/translate';
 
 interface ChannelResult {
   channel_id: string;
@@ -34,6 +36,7 @@ interface NicheCategory {
 }
 
 export function ChannelDiscovery() {
+  useLocale();
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState('');
@@ -114,7 +117,7 @@ export function ChannelDiscovery() {
 
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
-        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+        setError(t('pages.channelDiscovery.youtubeQuotaError', 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.'));
       } else {
         setResults(data);
         // Salvar no cache
@@ -151,7 +154,7 @@ export function ChannelDiscovery() {
 
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
-        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+        setError(t('pages.channelDiscovery.youtubeQuotaError', 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.'));
       } else {
         setResults(data);
         // Salvar no cache
@@ -307,7 +310,7 @@ export function ChannelDiscovery() {
           )}
         >
           <Search className="mr-2 inline h-4 w-4" />
-          Buscar Canais
+          {t('pages.channelDiscovery.searchChannels', 'Buscar canais')}
         </button>
         <button
           onClick={() => setActiveTab('trending')}
@@ -319,7 +322,7 @@ export function ChannelDiscovery() {
           )}
         >
           <TrendingUp className="mr-2 inline h-4 w-4" />
-          Em Alta
+          {t('pages.channelDiscovery.trending', 'Em Alta')}
         </button>
         <button
           onClick={() => setActiveTab('niches')}
@@ -331,7 +334,7 @@ export function ChannelDiscovery() {
           )}
         >
           <Globe className="mr-2 inline h-4 w-4" />
-          Nichos
+          {t('pages.channelDiscovery.nichesTab', 'Nichos')}
         </button>
       </div>
 
@@ -557,7 +560,7 @@ export function ChannelDiscovery() {
                             Já Rastreado
                           </>
                         ) : (
-                          'Adicionar ao Rastreamento'
+                          t('pages.channelDiscovery.addToTracker', 'Adicionar ao rastreador')
                         )}
                       </Button>
                     </div>

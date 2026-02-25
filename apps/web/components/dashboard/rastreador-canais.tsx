@@ -30,6 +30,8 @@ import { useAuth } from '@/lib/contexts/auth-context'
 import { useRouter } from 'next/navigation'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -48,6 +50,7 @@ function formatViewCount(n: number | null): string {
 }
 
 export function RastreadorCanais() {
+  useLocale()
   const { user, isLoading } = useAuth()
   const router = useRouter()
   const [channels, setChannels] = useState<Channel[]>([])
@@ -73,9 +76,9 @@ export function RastreadorCanais() {
       const data = await listChannels()
       setChannels(data)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar canais'
+      const msg = e instanceof Error ? e.message : t('pages.rastreador.loadError', 'Erro ao carregar canais')
       setError(msg)
-      toast.error('Erro ao carregar canais', { description: msg })
+      toast.error(t('pages.rastreador.loadError', 'Erro ao carregar canais'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -206,7 +209,7 @@ export function RastreadorCanais() {
       <Dialog
         open={modalOpen}
         onOpenChange={setModalOpen}
-        title="Adicionar canal"
+        title={t('pages.rastreador.addChannel', 'Adicionar canal')}
         description="Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube."
         preventCloseOnLoading={true}
         loading={addLoading}

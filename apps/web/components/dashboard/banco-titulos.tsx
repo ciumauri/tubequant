@@ -8,8 +8,11 @@ import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { OutlierFiltersPanel } from './outlier-filters'
 import { CardSkeleton } from './skeletons'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 export function BancoTitulos() {
+  useLocale()
   const [titles, setTitles] = useState<OutlierTitleItem[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
   const [loading, setLoading] = useState(true)
@@ -29,9 +32,9 @@ export function BancoTitulos() {
       const res = await getOutlierTitles(filters)
       setTitles(res)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar títulos'
+      const msg = e instanceof Error ? e.message : t('pages.bancoTitulos.loadError', 'Erro ao carregar títulos')
       setError(msg)
-      toast.error('Erro ao carregar títulos', { description: msg })
+      toast.error(t('pages.bancoTitulos.loadError', 'Erro ao carregar títulos'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -70,10 +73,10 @@ export function BancoTitulos() {
     setExporting(true)
     try {
       await exportOutlierTitlesToCSV(filters)
-      toast.success('CSV exportado com sucesso!')
+      toast.success(t('pages.bancoTitulos.exportSuccess', 'CSV exportado com sucesso!'))
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao exportar CSV'
-      toast.error('Erro ao exportar CSV', { description: msg })
+      const msg = e instanceof Error ? e.message : t('pages.bancoTitulos.exportError', 'Erro ao exportar CSV')
+      toast.error(t('pages.bancoTitulos.exportError', 'Erro ao exportar CSV'), { description: msg })
     } finally {
       setExporting(false)
     }
