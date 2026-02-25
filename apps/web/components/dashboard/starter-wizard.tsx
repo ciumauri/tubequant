@@ -207,13 +207,13 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   /** Salva o nicho escolhido e redireciona para Meu Lançamento (não cria plano de conteúdo). */
   const goToLaunch = async () => {
     if (selectedNiche == null || typeof selectedNiche !== 'number') {
-      toast.error('Nenhum nicho selecionado')
+      toast.error(t('starterExt.noNicheSelected', 'Nenhum nicho selecionado'))
       return
     }
     setIsGenerating(true)
     try {
       await saveLaunchStateNiche(selectedNiche, selectedSubniche ?? undefined)
-      toast.success('Nicho salvo!', { description: 'Redirecionando para Meu Lançamento...' })
+      toast.success(t('starterExt.nicheSaved', 'Nicho salvo!'), { description: t('starterExt.redirectingLaunch', 'Redirecionando para Meu Lançamento...') })
       router.push('/dashboard/my-launch')
     } catch (err) {
       toast.error(t('starterWizard.saveError', 'Erro ao salvar'), {
@@ -255,11 +255,11 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
       }
       setCurrentStep(4)
       const count = (response.niches?.length ?? 0) + (response.subniches?.length ?? 0)
-      toast.success('Recomendações geradas!', {
+      toast.success(t('starterExt.recommendationsGenerated', 'Recomendações geradas!'), {
         description: count > 0 ? `Encontramos ${response.niches?.length ?? 0} nichos para você.` : 'Carregando lista de nichos...',
       })
     } catch (error) {
-      toast.error('Erro ao gerar recomendações', {
+      toast.error(t('starterExt.recommendationsError', 'Erro ao gerar recomendações'), {
         description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
       })
     } finally {
@@ -315,7 +315,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="country">País</Label>
+                <Label htmlFor="country">{t('starterExt.country', 'País')}</Label>
                 <Select value={country || undefined} onValueChange={(v) => setCountry(v ?? '')}>
                   <SelectTrigger id="country">
                     <SelectValue placeholder={t('starterWizard.countryPlaceholder', 'Selecione seu país')} />
@@ -337,18 +337,18 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                     <SelectValue placeholder={t('starterWizard.languagePlaceholder', 'Selecione o idioma')} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="pt-BR">Português (Brasil)</SelectItem>
-                    <SelectItem value="pt-PT">Português (Portugal)</SelectItem>
-                    <SelectItem value="es-ES">Espanhol</SelectItem>
-                    <SelectItem value="en-US">Inglês (EUA)</SelectItem>
-                    <SelectItem value="en-GB">Inglês (UK)</SelectItem>
+                    <SelectItem value="pt-BR">{t('starterExt.langPtBrFull', 'Português (Brasil)')}</SelectItem>
+                    <SelectItem value="pt-PT">{t('starterExt.langPtPtFull', 'Português (Portugal)')}</SelectItem>
+                    <SelectItem value="es-ES">{t('starterExt.langEs', 'Espanhol')}</SelectItem>
+                    <SelectItem value="en-US">{t('starterExt.langEnUs', 'Inglês (EUA)')}</SelectItem>
+                    <SelectItem value="en-GB">{t('starterExt.langEnGb', 'Inglês (UK)')}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="experience">Nível de experiência</Label>
+              <Label htmlFor="experience">{t('starterExt.experienceLabel', 'Nível de experiência')}</Label>
               <Select value={experienceLevel || undefined} onValueChange={(v) => setExperienceLevel(v ?? '')}>
                 <SelectTrigger id="experience">
                   <SelectValue placeholder={t('starterWizard.levelPlaceholder', 'Selecione seu nível')} />

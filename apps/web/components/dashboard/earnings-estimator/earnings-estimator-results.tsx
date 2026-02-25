@@ -2,6 +2,8 @@
 
 import { DollarSign, Eye, Award, Shield } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
 import type { EarningsEstimate } from './types'
 import {
   getConfidenceColor,
@@ -15,7 +17,8 @@ interface EarningsEstimatorResultsProps {
 }
 
 export function EarningsEstimatorResults({ estimate }: EarningsEstimatorResultsProps) {
-  const periodLabel = estimate.period === 'monthly' ? 'Mensais' : 'Anuais'
+  useLocale()
+  const periodLabel = estimate.period === 'monthly' ? t('pages.earnings.monthly', 'Mensais') : t('pages.earnings.annual', 'Anuais')
   const viewsLabel = estimate.period === 'monthly' ? 'por Mês' : 'por Ano'
 
   return (
@@ -97,19 +100,19 @@ export function EarningsEstimatorResults({ estimate }: EarningsEstimatorResultsP
           </h4>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
             <div className="flex items-center justify-between rounded-lg border border-border bg-surface/40 px-3 py-2.5 sm:px-4 sm:py-3">
-              <span className="text-sm text-muted-foreground">Mínimo</span>
+              <span className="text-sm text-muted-foreground">{t('pages.earnings.min', 'Mínimo')}</span>
               <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                 {formatEarningsCurrency(estimate.earnings.min_usd)}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border bg-surface/40 px-3 py-2.5 sm:px-4 sm:py-3">
-              <span className="text-sm text-muted-foreground">Médio</span>
+              <span className="text-sm text-muted-foreground">{t('pages.earnings.avg', 'Médio')}</span>
               <span className="font-semibold tabular-nums text-brand">
                 {formatEarningsCurrency(estimate.earnings.avg_usd)}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border bg-surface/40 px-3 py-2.5 sm:px-4 sm:py-3">
-              <span className="text-sm text-muted-foreground">Máximo</span>
+              <span className="text-sm text-muted-foreground">{t('pages.earnings.max', 'Máximo')}</span>
               <span className="font-semibold tabular-nums text-blue-600 dark:text-blue-400">
                 {formatEarningsCurrency(estimate.earnings.max_usd)}
               </span>

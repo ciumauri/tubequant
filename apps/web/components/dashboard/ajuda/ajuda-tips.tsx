@@ -1,6 +1,7 @@
 'use client'
 
 import { Star, Target, Zap, BarChart3, Lightbulb } from 'lucide-react'
+import { t } from '@/lib/i18n/translate'
 
 const TIPS = [
   { icon: Target, title: 'Monitore Diariamente', text: 'Outliers aparecem rapidamente. Verifique o dashboard todos os dias.', iconClass: 'text-brand' },
@@ -17,7 +18,7 @@ export function AjudaTips() {
     >
       <div className="flex items-center gap-2">
         <Star className="size-5 text-brand" />
-        <h3 className="font-semibold text-foreground">Dicas Rápidas</h3>
+        <h3 className="font-semibold text-foreground">{t('ajuda.quickTips', 'Dicas Rápidas')}</h3>
       </div>
       <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         {TIPS.map(({ icon: Icon, title, text, iconClass }) => (

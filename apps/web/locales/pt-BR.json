@@ -12,7 +12,8 @@
     "closeMenu": "Fechar menu",
     "logout": "Sair",
     "sidebarExpand": "Expandir menu",
-    "sidebarCollapse": "Recolher menu"
+    "sidebarCollapse": "Recolher menu",
+    "notificationsTitle": "Notificações"
   },
   "auth": {
     "loginTitle": "Entrar",
@@ -62,7 +63,8 @@
     "catConcepts": "Conceitos",
     "catHowTo": "Como Usar",
     "catFeatures": "Funcionalidades",
-    "catStrategies": "Estratégias"
+    "catStrategies": "Estratégias",
+    "quickTips": "Dicas Rápidas"
   },
   "settings": {
     "tabProfile": "Perfil",
@@ -128,6 +130,9 @@
     "savingPassword": "Salvando…",
     "updatePasswordButton": "Atualizar Senha",
     "brasiliaTz": "Brasília (GMT-3)",
+    "langPtBr": "Português (BR)",
+    "langEn": "English",
+    "langEs": "Español",
     "passwordPlaceholder": "Digite sua senha",
     "passwordCurrentPlaceholder": "Digite sua senha atual",
     "passwordNewPlaceholder": "Digite a nova senha",
@@ -247,7 +252,18 @@
       "addToTracker": "Adicionar ao rastreador",
       "youtubeQuotaError": "Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.",
       "searchError": "Erro na busca",
-      "keywordPlaceholder": "Ex: tecnologia, gaming, culinária..."
+      "keywordPlaceholder": "Ex: tecnologia, gaming, culinária...",
+      "apiNotConfiguredDesc": "Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.",
+      "apiNotConfiguredDescAdd": "Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.",
+      "nowYouCanMetrics": "Agora você pode: Ver as métricas na página \"Rastreador de Canais\" • Analisar o desempenho detalhado • Comparar com outros canais",
+      "youCanMetricsUpdated": "Você pode: Ver as métricas atualizadas em \"Rastreador de Canais\" • Analisar o desempenho clicando em \"Analisar Canal\"",
+      "viewsPerVideo": "Views/vídeo",
+      "videosLabel": "Vídeos",
+      "countryLabel": "País",
+      "needLoginAnalyze": "Você precisa estar logado para analisar canais. Faça login e tente novamente.",
+      "needLoginAdd": "Você precisa estar logado para adicionar canais. Faça login e tente novamente.",
+      "connectGoogle": "Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.",
+      "apiNotConfigured": "API do YouTube não configurada"
     },
     "llm": {
       "noConfigTitle": "Nenhuma configuração LLM",
@@ -365,6 +381,12 @@
       "recordingPhaseDescription": "Gere ideias por dia nos Dias 9-18 (cada dia desbloqueia ao marcar o anterior).",
       "checklistUpdateError": "Erro ao atualizar checklist",
       "taskUpdateError": "Erro ao atualizar tarefa",
+      "taskCompleted": "Tarefa concluída!",
+      "nextStepsUnlocked": "As próximas etapas foram desbloqueadas.",
+      "ideasGenerated": "Ideias geradas!",
+      "ideasGeneratedDesc": "Agora você pode gerar os roteiros do dia.",
+      "scriptsGenerated": "Roteiros gerados!",
+      "scriptsGeneratedDesc": "Marque o dia como postado para desbloquear o próximo.",
       "confirmNiche": "Confirmar meu nicho",
       "undo": "Desfazer"
     },
@@ -550,6 +572,14 @@
     "configSaveSuccess": "Configuração salva com sucesso!",
     "configDeleteFail": "Falha ao excluir configuração",
     "configDeleteSuccess": "Configuração excluída com sucesso!",
+    "yes": "Sim",
+    "no": "Não",
+    "maxTokensLabel": "Máx. tokens:",
+    "functionsLabel": "Funções:",
+    "totalRequests": "Total de requisições",
+    "inputOutput": "Entrada + saída",
+    "avgResponseTime": "Tempo médio de resposta",
+    "avgCostPerRequest": "Custo médio por requisição",
     "configUpdateFail": "Falha ao atualizar configuração",
     "configUpdateSuccess": "Configuração atualizada com sucesso!",
     "testConnectionOk": "Conexão OK! Tempo de resposta: {{ms}}ms",
@@ -576,6 +606,16 @@
     "freeBadge": " (grátis)"
   },
   "contentPlansExt": {
+    "newPlanQuick": "Novo plano rápido",
+    "planDuration": "Duração do plano",
+    "whatContentType": "Qual tipo de conteúdo?",
+    "howMuchTimePerDay": "Quanto tempo você tem por dia?",
+    "noNicheChosen": "Você ainda não escolheu seu nicho",
+    "duration": "Duração",
+    "title": "Título",
+    "durationLabel": "Duração:",
+    "timeLabel": "Horário:",
+    "retentionTips": "Dicas de retenção",
     "planDeleted": "Plano excluído.",
     "titleCopied": "Título copiado.",
     "variationGenerated": "Nova versão gerada. Copie o que preferir.",
@@ -587,6 +627,7 @@
     "planDurationDefault": "21 dias (padrão do Starter)",
     "whatContentType": "Qual tipo de conteúdo?",
     "shortsEasier": "Shorts (mais fácil)",
+    "mixedShortsLong": "Shorts + Longos",
     "longVideos": "Vídeos longos",
     "timePerDay": "Quanto tempo você tem por dia?",
     "safeEasier": "Seguro (mais fácil)",
@@ -629,7 +670,9 @@
     "scraperRunning": "Scraper em execução — aguarde terminar",
     "lastRunNow": "Última execução (agora)",
     "lastRuns": "Últimas execuções –",
-    "refresh": "Atualizar"
+    "refresh": "Atualizar",
+    "running": "Em execução…",
+    "stubMessage": "O scraper youtube_trending_scraper está em modo stub (retorna 0 itens). Quando a coleta real for implementada, os itens aparecerão aqui."
   },
   "starterExt": {
     "noNicheSelected": "Nenhum nicho selecionado",
@@ -648,14 +691,29 @@
     "langPtBrFull": "Português (Brasil)",
     "langPtPtFull": "Português (Portugal)",
     "langEnUs": "Inglês (EUA)",
-    "langEnGb": "Inglês (UK)"
+    "langEnGb": "Inglês (UK)",
+    "langEs": "Espanhol",
+    "timeOptionLow": "1-5 horas/semana",
+    "timeOptionLowDesc": "Pouco tempo disponível",
+    "experienceLabel": "Nível de experiência",
+    "competitionLabel": "Competição",
+    "monetizationLabel": "Monetização",
+    "nicheChosenMessage": "Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 21 dias (10 dias com 3 vídeos por dia) será gerado e você será levado ao Meu Lançamento.",
+    "typicalRpm": "RPM típico neste nicho:",
+    "referenceChannels": "Canais de referência neste nicho",
+    "referenceChannelsDesc": "Confira canais que já atuam nessa área para inspiração.",
+    "recommendedFormats": "Formatos de Vídeo Recomendados"
   },
   "rastreadorExt": {
     "channelCol": "Canal",
     "videosCol": "Vídeos",
     "actionsCol": "Ações",
     "addChannelPlaceholder": "UC... ou https://www.youtube.com/channel/UC...",
-    "searchChannelsPlaceholder": "Buscar canais..."
+    "searchChannelsPlaceholder": "Buscar canais...",
+    "noChannelsTracked": "Nenhum canal rastreado. Adicione um canal para começar.",
+    "noChannelsSearch": "Nenhum canal encontrado na busca.",
+    "addChannel": "Adicionar Canal",
+    "avgVphGeneral": "VPH Médio Geral"
   },
   "rankingExt": {
     "minSubsPlaceholder": "Ex: 10000",

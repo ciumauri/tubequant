@@ -256,7 +256,7 @@ export default function MyLaunchPage() {
       const fresh = await getLaunchRoadmap()
       setData(fresh)
       if (nextStatus === 'completed') {
-        toast.success('Tarefa concluída!', { description: 'As próximas etapas foram desbloqueadas.' })
+        toast.success(t('dashboard.myLaunch.taskCompleted', 'Tarefa concluída!'), { description: t('dashboard.myLaunch.nextStepsUnlocked', 'As próximas etapas foram desbloqueadas.') })
       }
     } catch {
       toast.error(t('dashboard.myLaunch.taskUpdateError', 'Erro ao atualizar tarefa'))
@@ -309,7 +309,7 @@ export default function MyLaunchPage() {
     try {
       await generatePlanDayScripts(data.content_plan_id, dayNumber)
       await refreshPlanDays()
-      toast.success('Roteiros gerados!', { description: 'Marque o dia como postado para desbloquear o próximo.' })
+      toast.success(t('dashboard.myLaunch.scriptsGenerated', 'Roteiros gerados!'), { description: t('dashboard.myLaunch.scriptsGeneratedDesc', 'Marque o dia como postado para desbloquear o próximo.') })
     } catch (e) {
       toast.error(t('myLaunchExt.generateScriptsError', 'Erro ao gerar roteiros'), { description: e instanceof Error ? e.message : undefined })
     } finally {

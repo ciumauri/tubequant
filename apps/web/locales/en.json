@@ -12,7 +12,8 @@
     "closeMenu": "Close menu",
     "logout": "Log out",
     "sidebarExpand": "Expand menu",
-    "sidebarCollapse": "Collapse menu"
+    "sidebarCollapse": "Collapse menu",
+    "notificationsTitle": "Notifications"
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -62,7 +63,8 @@
     "catConcepts": "Concepts",
     "catHowTo": "How to Use",
     "catFeatures": "Features",
-    "catStrategies": "Strategies"
+    "catStrategies": "Strategies",
+    "quickTips": "Quick Tips"
   },
   "settings": {
     "tabProfile": "Profile",
@@ -128,6 +130,9 @@
     "savingPassword": "Saving…",
     "updatePasswordButton": "Update Password",
     "brasiliaTz": "Brasília (GMT-3)",
+    "langPtBr": "Portuguese (BR)",
+    "langEn": "English",
+    "langEs": "Español",
     "passwordPlaceholder": "Enter your password",
     "passwordCurrentPlaceholder": "Enter your current password",
     "passwordNewPlaceholder": "Enter the new password",
@@ -204,7 +209,12 @@
       "filtersShort": "Filters",
       "nicheLabel": "Niche",
       "sortBy": "Sort by",
-      "noChannelsForFilters": "No channels found with the selected filters"
+      "noChannelsForFilters": "No channels found with the selected filters",
+      "minSubsLabel": "Min. Subscribers",
+      "maxSubsLabel": "Max. Subscribers",
+      "avgScore": "Average Score",
+      "avgGrowth": "Average Growth",
+      "viewsCol": "Views"
     },
     "explorarNichos": {
       "saturationLow": "Low",
@@ -247,7 +257,18 @@
       "addToTracker": "Add to tracker",
       "youtubeQuotaError": "YouTube API daily limit reached. Try again tomorrow or use more specific search terms.",
       "searchError": "Search error",
-      "keywordPlaceholder": "E.g. technology, gaming, cooking..."
+      "keywordPlaceholder": "E.g. technology, gaming, cooking...",
+      "apiNotConfiguredDesc": "Configure the API key in Settings > Hybrid Data Configuration to analyze channels.",
+      "apiNotConfiguredDescAdd": "Configure the API key in Settings > Hybrid Data Configuration to add channels.",
+      "nowYouCanMetrics": "You can now: View metrics on the \"Channel Tracker\" page • Analyze detailed performance • Compare with other channels",
+      "youCanMetricsUpdated": "You can: View updated metrics in \"Channel Tracker\" • Analyze performance by clicking \"Analyze Channel\"",
+      "viewsPerVideo": "Views/video",
+      "videosLabel": "Videos",
+      "countryLabel": "Country",
+      "needLoginAnalyze": "You need to be logged in to analyze channels. Log in and try again.",
+      "needLoginAdd": "You need to be logged in to add channels. Log in and try again.",
+      "connectGoogle": "Connect your Google account to see detailed analytics. Go to Settings > Connect Google account.",
+      "apiNotConfigured": "YouTube API not configured"
     },
     "llm": {
       "noConfigTitle": "No LLM configuration",
@@ -365,6 +386,12 @@
       "recordingPhaseDescription": "Generate ideas per day on Days 9-18 (each day unlocks when you mark the previous one).",
       "checklistUpdateError": "Error updating checklist",
       "taskUpdateError": "Error updating task",
+      "taskCompleted": "Task completed!",
+      "nextStepsUnlocked": "The next steps have been unlocked.",
+      "ideasGenerated": "Ideas generated!",
+      "ideasGeneratedDesc": "You can now generate the scripts for the day.",
+      "scriptsGenerated": "Scripts generated!",
+      "scriptsGeneratedDesc": "Mark the day as posted to unlock the next one.",
       "confirmNiche": "Confirm my niche",
       "undo": "Undo"
     },
@@ -560,6 +587,12 @@
     "functions": "Functions:",
     "yes": "Yes",
     "no": "No",
+    "maxTokensLabel": "Max tokens:",
+    "functionsLabel": "Functions:",
+    "totalRequests": "Total requests",
+    "inputOutput": "Input + output",
+    "avgResponseTime": "Average response time",
+    "avgCostPerRequest": "Average cost per request",
     "saveConfig": "Save configuration",
     "updateConfig": "Update configuration",
     "addConfig": "Add configuration",
@@ -576,26 +609,30 @@
     "freeBadge": " (free)"
   },
   "contentPlansExt": {
+    "newPlanQuick": "Quick new plan",
+    "planDuration": "Plan duration",
+    "whatContentType": "What type of content?",
+    "howMuchTimePerDay": "How much time do you have per day?",
+    "noNicheChosen": "You have not chosen your niche yet",
+    "duration": "Duration",
+    "title": "Title",
+    "durationLabel": "Duration:",
+    "timeLabel": "Time:",
+    "retentionTips": "Retention tips",
     "planDeleted": "Plan deleted.",
     "titleCopied": "Title copied.",
     "variationGenerated": "New version generated. Copy what you prefer.",
     "variationFail": "Failed to generate variation.",
     "stepMarked": "Step \"{{step}}\" marked as {{status}}.",
     "completed": "completed",
-    "newPlanQuick": "Quick new plan",
-    "planDuration": "Plan duration",
     "planDurationDefault": "21 days (Starter default)",
-    "whatContentType": "What type of content?",
     "shortsEasier": "Shorts (easier)",
+    "mixedShortsLong": "Shorts + Long",
     "longVideos": "Long videos",
     "timePerDay": "How much time do you have per day?",
     "safeEasier": "Safe (easier)",
     "viral": "Viral (grow fast)",
     "authority": "Authority (solid)",
-    "noNicheChosen": "You have not chosen your niche yet",
-    "duration": "Duration",
-    "title": "Title",
-    "retentionTips": "Retention tips",
     "deletePlan": "Delete Plan",
     "deletePlanShort": "Delete plan",
     "exclude": "Delete",
@@ -629,7 +666,9 @@
     "scraperRunning": "Scraper running — wait for it to finish",
     "lastRunNow": "Last run (now)",
     "lastRuns": "Last runs –",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "running": "Running…",
+    "stubMessage": "The youtube_trending_scraper is in stub mode (returns 0 items). When real collection is implemented, items will appear here."
   },
   "starterExt": {
     "noNicheSelected": "No niche selected",
@@ -648,14 +687,29 @@
     "langPtBrFull": "Portuguese (Brazil)",
     "langPtPtFull": "Portuguese (Portugal)",
     "langEnUs": "English (US)",
-    "langEnGb": "English (UK)"
+    "langEnGb": "English (UK)",
+    "langEs": "Spanish",
+    "timeOptionLow": "1-5 hours/week",
+    "timeOptionLowDesc": "Limited time available",
+    "experienceLabel": "Experience level",
+    "competitionLabel": "Competition",
+    "monetizationLabel": "Monetization",
+    "nicheChosenMessage": "Your niche has been chosen. Check the recommended formats and, by clicking the button below, your 21-day plan (10 days with 3 videos per day) will be generated and you'll be taken to My Launch.",
+    "typicalRpm": "Typical RPM in this niche:",
+    "referenceChannels": "Reference channels in this niche",
+    "referenceChannelsDesc": "Check out channels already in this area for inspiration.",
+    "recommendedFormats": "Recommended Video Formats"
   },
   "rastreadorExt": {
     "channelCol": "Channel",
     "videosCol": "Videos",
     "actionsCol": "Actions",
     "addChannelPlaceholder": "UC... or https://www.youtube.com/channel/UC...",
-    "searchChannelsPlaceholder": "Search channels..."
+    "searchChannelsPlaceholder": "Search channels...",
+    "noChannelsTracked": "No channels tracked. Add a channel to get started.",
+    "noChannelsSearch": "No channels found in search.",
+    "addChannel": "Add Channel",
+    "avgVphGeneral": "Overall Avg VPH"
   },
   "rankingExt": {
     "minSubsPlaceholder": "E.g. 10000",

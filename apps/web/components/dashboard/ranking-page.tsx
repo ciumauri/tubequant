@@ -238,7 +238,7 @@ export function RankingPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Mín. Inscritos</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.minSubsLabel', 'Mín. Inscritos')}</label>
               <Input
                 type="number"
                 placeholder={t('rankingExt.minSubsPlaceholder', 'Ex: 10000')}
@@ -287,7 +287,7 @@ export function RankingPage() {
         <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Star className="size-4 text-green-500" />
-            <span className="text-sm text-foreground-subtle">Nota Média</span>
+            <span className="text-sm text-foreground-subtle">{t('pages.ranking.avgScore', 'Nota Média')}</span>
           </div>
           <div className="mt-1 text-lg font-semibold text-foreground">
             {channels.length > 0
@@ -300,7 +300,7 @@ export function RankingPage() {
         <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <TrendingUp className="size-4 text-blue-500" />
-            <span className="text-sm text-foreground-subtle">Crescimento Médio</span>
+            <span className="text-sm text-foreground-subtle">{t('pages.ranking.avgGrowth', 'Crescimento Médio')}</span>
           </div>
           <div className="mt-1 text-lg font-semibold text-foreground">
             {channels.length > 0
@@ -321,7 +321,7 @@ export function RankingPage() {
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Canal</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.nicheLabel', 'Nicho')}</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Inscritos</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Visualizações</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.viewsCol', 'Visualizações')}</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nota</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Crescimento 30d</th>
               </tr>

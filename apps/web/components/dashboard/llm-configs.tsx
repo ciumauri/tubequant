@@ -434,18 +434,18 @@ export function LLMConfigs() {
             {selectedProvider && (
               <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-surface/50 p-4 sm:grid-cols-3">
                 <div className="text-sm text-foreground-subtle">
-                  <span className="font-medium text-foreground">Máx. tokens:</span> {selectedProvider.max_tokens.toLocaleString('pt-BR')}
+                  <span className="font-medium text-foreground">{t('llmGen.maxTokensLabel', 'Máx. tokens:')}</span> {selectedProvider.max_tokens.toLocaleString('pt-BR')}
                 </div>
                 <div className="text-sm text-foreground-subtle">
                   <span className="font-medium text-foreground">Streaming:</span>{' '}
                   <span className={selectedProvider.supports_streaming ? 'text-green-600' : 'text-destructive'}>
-                    {selectedProvider.supports_streaming ? 'Sim' : 'Não'}
+                    {selectedProvider.supports_streaming ? t('llmGen.yes', 'Sim') : t('llmGen.no', 'Não')}
                   </span>
                 </div>
                 <div className="text-sm text-foreground-subtle">
-                  <span className="font-medium text-foreground">Funções:</span>{' '}
+                  <span className="font-medium text-foreground">{t('llmGen.functionsLabel', 'Funções:')}</span>{' '}
                   <span className={selectedProvider.supports_functions ? 'text-green-600' : 'text-destructive'}>
-                    {selectedProvider.supports_functions ? 'Sim' : 'Não'}
+                    {selectedProvider.supports_functions ? t('llmGen.yes', 'Sim') : t('llmGen.no', 'Não')}
                   </span>
                 </div>
               </div>
@@ -689,7 +689,7 @@ export function LLMConfigs() {
           <div className="flex flex-col gap-6">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="rounded-lg border border-border bg-surface/50 p-4">
-                <p className="text-xs font-medium text-foreground-subtle">Total de requisições</p>
+                <p className="text-xs font-medium text-foreground-subtle">{t('llmGen.totalRequests', 'Total de requisições')}</p>
                 <p className="mt-1 text-2xl font-bold text-foreground">
                   {usageStats?.total_requests?.toLocaleString('pt-BR') ?? '0'}
                 </p>
@@ -711,7 +711,7 @@ export function LLMConfigs() {
                 <p className="mt-1 text-2xl font-bold text-foreground">
                   {usageStats?.total_tokens?.toLocaleString('pt-BR') ?? '0'}
                 </p>
-                <p className="mt-0.5 text-xs text-foreground-subtle">Entrada + saída</p>
+                <p className="mt-0.5 text-xs text-foreground-subtle">{t('llmGen.inputOutput', 'Entrada + saída')}</p>
               </div>
               <div className="rounded-lg border border-border bg-surface/50 p-4">
                 <p className="flex items-center gap-1 text-xs font-medium text-foreground-subtle">
@@ -754,13 +754,13 @@ export function LLMConfigs() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-lg border border-border bg-surface/30 p-4">
-                <Label className="text-xs font-medium text-foreground-subtle">Tempo médio de resposta</Label>
+                <Label className="text-xs font-medium text-foreground-subtle">{t('llmGen.avgResponseTime', 'Tempo médio de resposta')}</Label>
                 <p className="mt-1 text-xl font-bold text-foreground">
                   {usageStats?.avg_response_time_ms ?? 0} ms
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-surface/30 p-4">
-                <Label className="text-xs font-medium text-foreground-subtle">Custo médio por requisição</Label>
+                <Label className="text-xs font-medium text-foreground-subtle">{t('llmGen.avgCostPerRequest', 'Custo médio por requisição')}</Label>
                 <p className="mt-1 text-xl font-bold text-foreground">
                   {usageStats?.total_requests && usageStats?.total_cost_usd
                     ? (parseFloat(usageStats.total_cost_usd) / usageStats.total_requests).toFixed(6)

@@ -6,8 +6,11 @@ import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels'
 import { useDiscovery } from '@/contexts/DiscoveryContext'
 import { toast } from '@/lib/utils/toast'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
+import { t } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
 
 export default function DiscoveryPage() {
+  useLocale()
   const [minSubscribers, setMinSubscribers] = useState(10000)
 
   const {
@@ -146,8 +149,8 @@ export default function DiscoveryPage() {
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
-        toast.error('API do YouTube não configurada', {
-          description: 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.',
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDesc', 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.'),
           duration: 6000
         });
       } else {
@@ -190,8 +193,8 @@ export default function DiscoveryPage() {
       } else if (errorMessage.includes('Faça login')) {
         toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
       } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
-        toast.error('API do YouTube não configurada', {
-          description: 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.',
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDescAdd', 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.'),
           duration: 6000
         });
       } else {

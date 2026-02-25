@@ -247,7 +247,7 @@ export function AdminScrapersPage() {
                 ) : inCooldown ? (
                   <>Aguarde {cooldownSecondsLeft}s</>
                 ) : s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running') ? (
-                  <>Em execução…</>
+                  <>{t('adminExt.running', 'Em execução…')}</>
                 ) : (
                   <>
                     <Play className="mr-2 size-4" />
@@ -267,13 +267,13 @@ export function AdminScrapersPage() {
 
       {lastResult && (
         <div className="rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm">
-          <p className="font-medium text-foreground">Última execução (agora)</p>
+          <p className="font-medium text-foreground">{t('adminExt.lastRunNow', 'Última execução (agora)')}</p>
           <p className="mt-1 text-muted-foreground">
             <strong>{lastResult.name}</strong>: status <strong>{lastResult.status}</strong>, {lastResult.items} itens. {lastResult.message}
           </p>
           {lastResult.status === 'success' && lastResult.items === 0 && (
             <p className="mt-2 text-xs text-muted-foreground">
-              O scraper <em>youtube_trending_scraper</em> está em modo stub (retorna 0 itens). Quando a coleta real for implementada, os itens aparecerão aqui.
+              {t('adminExt.stubMessage', 'O scraper youtube_trending_scraper está em modo stub (retorna 0 itens). Quando a coleta real for implementada, os itens aparecerão aqui.')}
             </p>
           )}
           {lastResult.status === 'already_running' && (
@@ -287,7 +287,7 @@ export function AdminScrapersPage() {
       {selectedScraper && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Últimas execuções – {selectedScraper}</CardTitle>
+            <CardTitle className="text-base">{t('adminExt.lastRuns', 'Últimas execuções –')} {selectedScraper}</CardTitle>
             <CardDescription>
               Clique em um card acima para trocar o scraper. Logs em tempo real no servidor:{' '}
               <code className="rounded bg-muted px-1 py-0.5 text-xs">docker compose logs -f worker_daily_scheduler</code>

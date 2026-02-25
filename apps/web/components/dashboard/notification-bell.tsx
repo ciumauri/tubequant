@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Bell, Check, Trash2, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n/translate';
 import { useNotifications, type Notification } from './notification-context';
 
 export function NotificationBell() {
@@ -51,7 +52,7 @@ export function NotificationBell() {
           <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-border bg-surface shadow-lg">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <h3 className="font-semibold text-foreground">Notificações</h3>
+              <h3 className="font-semibold text-foreground">{t('common.notificationsTitle', 'Notificações')}</h3>
               <div className="flex gap-1">
                 {unreadCount > 0 && (
                   <button

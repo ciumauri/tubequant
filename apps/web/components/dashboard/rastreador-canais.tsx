@@ -205,7 +205,7 @@ export function RastreadorCanais() {
 
   return (
     <div data-slot="rastreador-canais-page" className="flex flex-col gap-6">
-      {/* Modal Adicionar Canal */}
+      {/* Modal {t('rastreadorExt.addChannel', 'Adicionar Canal')} */}
       <Dialog
         open={modalOpen}
         onOpenChange={setModalOpen}
@@ -297,7 +297,7 @@ export function RastreadorCanais() {
             <ArrowUpRight className="size-5 text-info" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">VPH Médio Geral</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.avgVphGeneral', 'VPH Médio Geral')}</p>
             <p className="text-2xl font-bold text-foreground">
               {loading ? '—' : avgBaseline > 0 ? Math.round(avgBaseline).toLocaleString('pt-BR') : '—'}
             </p>
@@ -350,7 +350,7 @@ export function RastreadorCanais() {
           className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="size-4" />
-          Adicionar Canal
+          {t('rastreadorExt.addChannel', 'Adicionar Canal')}
         </button>
       </div>
 
@@ -525,8 +525,8 @@ export function RastreadorCanais() {
             <Users className="size-8 text-foreground-subtle" />
             <p className="text-sm text-foreground-subtle">
               {channels.length === 0
-                ? 'Nenhum canal rastreado. Adicione um canal para começar.'
-                : 'Nenhum canal encontrado na busca.'}
+                ? t('rastreadorExt.noChannelsTracked', 'Nenhum canal rastreado. Adicione um canal para começar.')
+                : t('rastreadorExt.noChannelsSearch', 'Nenhum canal encontrado na busca.')}
             </p>
             {channels.length === 0 && (
               <button
@@ -535,7 +535,7 @@ export function RastreadorCanais() {
                 className="mt-2 flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
               >
                 <Plus className="size-4" />
-                Adicionar Canal
+                {t('rastreadorExt.addChannel', 'Adicionar Canal')}
               </button>
             )}
           </div>

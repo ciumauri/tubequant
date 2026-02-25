@@ -389,17 +389,17 @@ export function ChannelStatsPage() {
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-foreground-subtle">Visualizações Totais</span>
+                <span className="text-foreground-subtle">{t('channelStats.totalViews', 'Visualizações Totais')}</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.view_count)}</span>
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-foreground-subtle">Média de Visualizações</span>
+                <span className="text-foreground-subtle">{t('channelStats.avgViews', 'Média de Visualizações')}</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.avg_views_baseline)}</span>
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-foreground-subtle">Data de Criação</span>
+                <span className="text-foreground-subtle">{t('channelStats.creationDate', 'Data de Criação')}</span>
                 <span className="font-semibold text-foreground">
                   {channel.created_at ? new Date(channel.created_at).toLocaleDateString('pt-BR') : '—'}
                 </span>
@@ -425,7 +425,7 @@ export function ChannelStatsPage() {
               </div>
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
-                  <span className="text-foreground-subtle">Visualizações 7 dias</span>
+                  <span className="text-foreground-subtle">{t('channelStats.views7d', 'Visualizações 7 dias')}</span>
                   {getGrowthIcon(channel.views_gained_7d ?? null)}
                 </div>
                 <span className="font-semibold text-foreground">
@@ -440,11 +440,11 @@ export function ChannelStatsPage() {
                 return (
                   <>
                     <div className="flex justify-between items-center">
-                      <span className="text-foreground-subtle">Inscritos ~30 dias (histórico)</span>
+                      <span className="text-foreground-subtle">{t('channelStats.subs30d', 'Inscritos ~30 dias (histórico)')}</span>
                       <span className="font-semibold text-foreground">{formatNumber(subs30)}</span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-foreground-subtle">Visualizações ~30 dias (histórico)</span>
+                      <span className="text-foreground-subtle">{t('channelStats.views30d', 'Visualizações ~30 dias (histórico)')}</span>
                       <span className="font-semibold text-foreground">{formatNumber(views30)}</span>
                     </div>
                   </>
@@ -490,7 +490,7 @@ export function ChannelStatsPage() {
 
                 <div>
                   <div className="mb-2 flex justify-between">
-                    <span className="text-foreground-subtle">Consistência</span>
+                    <span className="text-foreground-subtle">{t('channelStats.consistency', 'Consistência')}</span>
                     <span className="font-medium">{grade.factors.consistency.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 bg-border rounded-full overflow-hidden">
@@ -525,7 +525,7 @@ export function ChannelStatsPage() {
 
       {activeTab === 'growth' && (
         <div className="space-y-6">
-          <h3 className="text-lg font-semibold text-foreground">Histórico de Crescimento</h3>
+          <h3 className="text-lg font-semibold text-foreground">{t('channelStats.growthHistory', 'Histórico de Crescimento')}</h3>
           <p className="text-sm text-foreground-subtle">
             Dados dos últimos 30 dias (snapshots diários). Inscritos e visualizações ao longo do tempo.
           </p>
@@ -547,8 +547,8 @@ export function ChannelStatsPage() {
                     <tr>
                       <th className="px-4 py-3 text-left font-medium text-foreground-subtle">Data</th>
                       <th className="px-4 py-3 text-right font-medium text-foreground-subtle">Inscritos</th>
-                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">Visualizações</th>
-                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">Vídeos</th>
+                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">{t('channelStats.views', 'Visualizações')}</th>
+                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">{t('channelStats.videos', 'Vídeos')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -730,7 +730,7 @@ export function ChannelStatsPage() {
           )}
           {compareResult && (
             <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
-              <h4 className="font-medium text-foreground mb-2">Resultado da comparação</h4>
+              <h4 className="font-medium text-foreground mb-2">{t('channelStats.comparisonResult', 'Resultado da comparação')}</h4>
               <ul className="text-sm space-y-1">
                 <li>
                   <span className="text-foreground-subtle">Mais inscritos:</span>{' '}
@@ -741,7 +741,7 @@ export function ChannelStatsPage() {
                   </span>
                 </li>
                 <li>
-                  <span className="text-foreground-subtle">Mais visualizações:</span>{' '}
+                  <span className="text-foreground-subtle">{t('channelStats.moreViews', 'Mais visualizações:')}</span>{' '}
                   <span className="font-medium text-foreground">
                     {compareResult.comparison.winner_views === channelId
                       ? compareResult.channel1.title

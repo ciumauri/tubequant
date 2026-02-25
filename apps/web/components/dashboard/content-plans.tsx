@@ -302,7 +302,7 @@ export function ContentPlans() {
               setDeleting(true)
               try {
                 await deleteContentPlan(selectedPlan.id)
-                toast.success('Plano excluído.')
+                toast.success(t('contentPlansExt.planDeleted', 'Plano excluído.'))
                 setDeleteDialogOpen(false)
                 setSelectedPlan(null)
                 await loadPlans()
@@ -338,24 +338,24 @@ export function ContentPlans() {
         >
           <div className="flex items-center gap-2">
             <Zap className="size-5 text-brand" />
-            <h3 className="font-semibold text-foreground">Novo plano rápido</h3>
+            <h3 className="font-semibold text-foreground">{t('contentPlansExt.newPlanQuick', 'Novo plano rápido')}</h3>
           </div>
           <p className="mt-1 text-sm text-foreground-subtle">
             Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (10 dias de conteúdo com 3 vídeos por dia — título e roteiro).
           </p>
           <div className="mt-4 space-y-6">
             <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Duração do plano</p>
-              <p className="text-sm text-foreground-subtle">21 dias (padrão do Starter)</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.planDuration', 'Duração do plano')}</p>
+              <p className="text-sm text-foreground-subtle">{t('contentPlansExt.planDurationDefault', '21 dias (padrão do Starter)')}</p>
             </div>
             <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Qual tipo de conteúdo?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.whatContentType', 'Qual tipo de conteúdo?')}</p>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { value: 'shorts' as const, label: 'Shorts (mais fácil)' },
-                  { value: 'long' as const, label: 'Vídeos longos' },
-                  { value: 'mixed' as const, label: 'Shorts + Longos' },
-                ].map(({ value, label }) => (
+                  { value: 'shorts' as const, labelKey: 'contentPlansExt.shortsEasier' },
+                  { value: 'long' as const, labelKey: 'contentPlansExt.longVideos' },
+                  { value: 'mixed' as const, labelKey: 'contentPlansExt.mixedShortsLong' },
+                ].map(({ value, labelKey }) => (
                   <Button
                     key={value}
                     type="button"
@@ -363,13 +363,13 @@ export function ContentPlans() {
                     size="sm"
                     onClick={() => setQuickFormat(value)}
                   >
-                    {label}
+                    {t(labelKey, value === 'shorts' ? 'Shorts (mais fácil)' : value === 'long' ? 'Vídeos longos' : 'Shorts + Longos')}
                   </Button>
                 ))}
               </div>
             </div>
             <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Quanto tempo você tem por dia?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.howMuchTimePerDay', 'Quanto tempo você tem por dia?')}</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: '15min' as const, label: '15 min' },
@@ -392,10 +392,10 @@ export function ContentPlans() {
               <p className="mb-2 text-sm font-medium text-foreground">Modo do plano</p>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { value: 'safe' as const, label: 'Seguro (mais fácil)' },
-                  { value: 'viral' as const, label: 'Viral (crescer rápido)' },
-                  { value: 'authority' as const, label: 'Autoridade (sólido)' },
-                ].map(({ value, label }) => (
+                  { value: 'safe' as const, labelKey: 'contentPlansExt.safeEasier' },
+                  { value: 'viral' as const, labelKey: 'contentPlansExt.viral' },
+                  { value: 'authority' as const, labelKey: 'contentPlansExt.authority' },
+                ].map(({ value, labelKey }) => (
                   <Button
                     key={value}
                     type="button"
@@ -403,7 +403,7 @@ export function ContentPlans() {
                     size="sm"
                     onClick={() => setQuickMode(value)}
                   >
-                    {label}
+                    {t(labelKey, value === 'safe' ? 'Seguro (mais fácil)' : value === 'viral' ? 'Viral (crescer rápido)' : 'Autoridade (sólido)')}
                   </Button>
                 ))}
               </div>
@@ -438,7 +438,7 @@ export function ContentPlans() {
             <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary-glow text-brand">
               <FileText className="size-6" />
             </div>
-            <h3 className="mt-4 font-semibold text-foreground">Você ainda não escolheu seu nicho</h3>
+            <h3 className="mt-4 font-semibold text-foreground">{t('contentPlansExt.noNicheChosen', 'Você ainda não escolheu seu nicho')}</h3>
             <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
               Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (10 dias com 3 vídeos por dia — título + roteiro) direto nesta página.
             </p>
@@ -474,7 +474,7 @@ export function ContentPlans() {
                     </div>
                   </div>
                   <div className="mt-4 flex items-center justify-between text-sm">
-                    <span className="text-foreground-subtle">Duração</span>
+                    <span className="text-foreground-subtle">{t('contentPlansExt.duration', 'Duração')}</span>
                     <span className="font-medium text-foreground">{plan.period_days} dias</span>
                   </div>
                   <div className="mt-4 grid grid-cols-2 gap-3">
@@ -535,7 +535,7 @@ export function ContentPlans() {
                     variant="outline"
                     size="sm"
                     disabled={deleting}
-                    title="Excluir plano"
+                    title={t('contentPlansExt.deletePlanShort', 'Excluir plano')}
                     onClick={(e) => {
                       e.preventDefault()
                       e.stopPropagation()
@@ -595,7 +595,7 @@ export function ContentPlans() {
                               className="gap-1.5"
                               onClick={() => {
                                 void navigator.clipboard.writeText(titleToShow!)
-                                toast.success('Título copiado.')
+                                toast.success(t('contentPlansExt.titleCopied', 'Título copiado.'))
                               }}
                             >
                               <Copy className="h-3.5 w-3.5" />
@@ -641,9 +641,9 @@ export function ContentPlans() {
                               try {
                                 const res = await generateDayVariation(selectedPlan.id, currentDayNumber)
                                 setVariationResult(res)
-                                toast.success('Nova versão gerada. Copie o que preferir.')
+                                toast.success(t('contentPlansExt.variationGenerated', 'Nova versão gerada. Copie o que preferir.'))
                               } catch {
-                                toast.error('Falha ao gerar variação.')
+                                toast.error(t('contentPlansExt.variationFail', 'Falha ao gerar variação.'))
                               } finally {
                                 setVariationLoading(false)
                               }
@@ -682,10 +682,10 @@ export function ContentPlans() {
                       {totalDays > 0 && (
                         <p className="text-xs text-foreground-subtle">
                           {dayPercentage >= 100
-                            ? 'Parabéns! Você completou este ciclo.'
+                            ? t('contentPlansExt.congratsCycle', 'Parabéns! Você completou este ciclo.')
                             : dayPercentage >= 50
                               ? 'Falta pouco para entrar no ritmo do algoritmo.'
-                              : 'Conclua os passos na ordem para desbloquear o próximo.'}
+                              : t('contentPlansExt.completeStepsOrder', 'Conclua os passos na ordem para desbloquear o próximo.')}
                         </p>
                       )}
                     </div>
@@ -801,7 +801,7 @@ export function ContentPlans() {
                                       )}
                                       {dayInfo.title && (
                                         <div>
-                                          <p className="text-xs font-medium text-muted-foreground">Título</p>
+                                          <p className="text-xs font-medium text-muted-foreground">{t('contentPlansExt.title', 'Título')}</p>
                                           <p className="text-sm">{dayInfo.title}</p>
                                         </div>
                                       )}
@@ -839,8 +839,8 @@ export function ContentPlans() {
                                       )}
                                       {(dayInfo.duration || dayInfo.publishing_time) && (
                                         <div className="flex gap-4 text-xs text-muted-foreground">
-                                          {dayInfo.duration && <span>Duração: {dayInfo.duration}</span>}
-                                          {dayInfo.publishing_time && <span>Horário: {dayInfo.publishing_time}</span>}
+                                          {dayInfo.duration && <span>{t('contentPlansExt.durationLabel', 'Duração:')} {dayInfo.duration}</span>}
+                                          {dayInfo.publishing_time && <span>{t('contentPlansExt.timeLabel', 'Horário:')} {dayInfo.publishing_time}</span>}
                                         </div>
                                       )}
                                       {dayInfo.thumbnail_prompt && (
@@ -851,10 +851,10 @@ export function ContentPlans() {
                                       )}
                                       {dayInfo.retention_tips && dayInfo.retention_tips.length > 0 && (
                                         <div>
-                                          <p className="text-xs font-medium text-muted-foreground">Dicas de retenção</p>
+                                          <p className="text-xs font-medium text-muted-foreground">{t('contentPlansExt.retentionTips', 'Dicas de retenção')}</p>
                                           <ul className="list-disc list-inside text-sm">
-                                            {dayInfo.retention_tips.map((t, i) => (
-                                              <li key={i}>{t}</li>
+                                            {dayInfo.retention_tips.map((tip, i) => (
+                                              <li key={i}>{tip}</li>
                                             ))}
                                           </ul>
                                         </div>

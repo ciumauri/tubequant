@@ -229,14 +229,14 @@ export function ChannelDiscovery() {
       if (errorMessage.includes('não encontrado')) {
         toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
       } else if (errorMessage.includes('Faça login')) {
-        toast.error('Você precisa estar logado para analisar canais. Faça login e tente novamente.');
+        toast.error(t('pages.channelDiscovery.needLoginAnalyze', 'Você precisa estar logado para analisar canais. Faça login e tente novamente.'));
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else if (errorMessage.includes('conecte sua conta Google')) {
-        toast.info('Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.');
+        toast.info(t('pages.channelDiscovery.connectGoogle', 'Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.'));
       } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
-        toast.error('API do YouTube não configurada', {
-          description: 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.',
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDesc', 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.'),
           duration: 6000
         });
       } else {
@@ -264,7 +264,7 @@ export function ChannelDiscovery() {
       // Mostrar mensagem de sucesso mais amigável
       const categoryMsg = autoCategory ? ` (nicho: ${autoCategory})` : '';
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!${categoryMsg}`, {
-        description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais',
+        description: t('pages.channelDiscovery.nowYouCanMetrics', 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais'),
         duration: 4000
       });
     } catch (error) {
@@ -276,16 +276,16 @@ export function ChannelDiscovery() {
         // Já está rastreado, atualizar o estado
         addTrackedChannel(channel.channel_id);
         toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
-          description: 'Você pode: Ver as métricas atualizadas em "Rastreador de Canais" • Analisar o desempenho clicando em "Analisar Canal"',
+          description: t('pages.channelDiscovery.youCanMetricsUpdated', 'Você pode: Ver as métricas atualizadas em "Rastreador de Canais" • Analisar o desempenho clicando em "Analisar Canal"'),
           duration: 4000
         });
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else if (errorMessage.includes('Faça login')) {
-        toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
+        toast.error(t('pages.channelDiscovery.needLoginAdd', 'Você precisa estar logado para adicionar canais. Faça login e tente novamente.'));
       } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
-        toast.error('API do YouTube não configurada', {
-          description: 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.',
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDescAdd', 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.'),
           duration: 6000
         });
       } else {
@@ -489,7 +489,7 @@ export function ChannelDiscovery() {
                       <div className="flex items-center gap-2">
                         <Eye className="h-4 w-4 text-foreground-subtle" />
                         <div>
-                          <div className="text-xs text-foreground-subtle">Views/vídeo</div>
+                          <div className="text-xs text-foreground-subtle">{t('pages.channelDiscovery.viewsPerVideo', 'Views/vídeo')}</div>
                           <div className="text-sm font-medium text-foreground">
                             {formatNumber(channel.avg_views_per_video)}
                           </div>
@@ -498,7 +498,7 @@ export function ChannelDiscovery() {
                       <div className="flex items-center gap-2">
                         <BarChart3 className="h-4 w-4 text-foreground-subtle" />
                         <div>
-                          <div className="text-xs text-foreground-subtle">Vídeos</div>
+                          <div className="text-xs text-foreground-subtle">{t('pages.channelDiscovery.videosLabel', 'Vídeos')}</div>
                           <div className="text-sm font-medium text-foreground">
                             {channel.video_count}
                           </div>
@@ -516,7 +516,7 @@ export function ChannelDiscovery() {
                       <div className="flex items-center gap-2">
                         <Globe className="h-4 w-4 text-foreground-subtle" />
                         <div>
-                          <div className="text-xs text-foreground-subtle">País</div>
+                          <div className="text-xs text-foreground-subtle">{t('pages.channelDiscovery.countryLabel', 'País')}</div>
                           <div className="text-sm font-medium text-foreground">
                             {channel.country}
                           </div>
