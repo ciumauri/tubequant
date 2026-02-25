@@ -3,12 +3,14 @@
 import { useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { GripVertical, Database, Globe, Play } from 'lucide-react'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import { type DataSourceConfig, type DataSourceKey } from './types'
 
 interface PriorityItem {
   key: DataSourceKey
-  label: string
-  subtitle: string
+  labelKey: string
+  subtitleKey: string
   icon: React.ComponentType<{ className?: string }>
   badgeClass: string
 }
@@ -16,22 +18,22 @@ interface PriorityItem {
 const SOURCE_INFO: Record<DataSourceKey, PriorityItem> = {
   youtube_api: {
     key: 'youtube_api',
-    label: 'YouTube Data API',
-    subtitle: 'Fonte primária',
+    labelKey: 'hybridData.sourceYouTubeApi',
+    subtitleKey: 'hybridData.primarySource',
     icon: Globe,
     badgeClass: 'bg-brand text-white'
   },
   ytdlp: {
     key: 'ytdlp',
-    label: 'yt-dlp',
-    subtitle: 'Scraping de metadados',
+    labelKey: 'hybridData.sourceYtdlp',
+    subtitleKey: 'hybridData.metadataScraping',
     icon: Database,
     badgeClass: 'bg-secondary text-white'
   },
   playwright: {
     key: 'playwright',
-    label: 'Playwright',
-    subtitle: 'Automação de browser',
+    labelKey: 'hybridData.sourcePlaywright',
+    subtitleKey: 'hybridData.browserAutomation',
     icon: Play,
     badgeClass: 'bg-accent text-white'
   }
@@ -43,6 +45,7 @@ interface PriorityListProps {
 }
 
 export function PriorityList({ config, onConfigChange }: PriorityListProps) {
+  useLocale()
   // Ordenar fontes por prioridade
   const sortedSources = Object.entries(config)
     .filter(([key]) => key in SOURCE_INFO)
@@ -119,7 +122,7 @@ export function PriorityList({ config, onConfigChange }: PriorityListProps) {
     <Card className="border-border" data-slot="hybrid-data-priority-list">
       <CardHeader>
         <CardTitle className="text-sm font-medium text-foreground">
-          Ordem de Prioridade das Fontes
+          {t('hybridData.priorityTitle', 'Ordem de Prioridade das Fontes')}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -160,19 +163,18 @@ export function PriorityList({ config, onConfigChange }: PriorityListProps) {
                   </span>
                   
                   <Icon className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">{source.label}</span>
+                  <span className="font-medium">{t(source.labelKey, source.key === 'youtube_api' ? 'YouTube Data API' : source.key === 'ytdlp' ? 'yt-dlp' : 'Playwright')}</span>
                 </div>
                 
                 <span className="text-sm text-muted-foreground">
-                  {source.subtitle}
+                  {t(source.subtitleKey, '')}
                 </span>
               </div>
             )
           })}
         </div>
         <p className="mt-4 text-sm text-muted-foreground">
-          O sistema tentará as fontes em ordem de prioridade. Se uma fonte
-          falhar, automaticamente tentará a próxima. Arraste para reordenar.
+          {t('hybridData.priorityHint', 'O sistema tentará as fontes em ordem de prioridade. Se uma fonte falhar, automaticamente tentará a próxima. Arraste para reordenar.')}
         </p>
       </CardContent>
     </Card>

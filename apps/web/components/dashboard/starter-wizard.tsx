@@ -331,7 +331,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="language">Idioma principal</Label>
+                <Label htmlFor="language">{t('starterExt.primaryLanguage', 'Idioma principal')}</Label>
                 <Select value={language || undefined} onValueChange={(v) => setLanguage(v ?? '')}>
                   <SelectTrigger id="language">
                     <SelectValue placeholder={t('starterWizard.languagePlaceholder', 'Selecione o idioma')} />

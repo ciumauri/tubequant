@@ -1,6 +1,8 @@
 'use client'
 
 import { Info } from 'lucide-react'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import type { CPMBenchmark } from './types'
 import { getConfidenceColor, getConfidenceText } from './types'
 import { EARNINGS_COUNTRIES } from './types'
@@ -27,6 +29,7 @@ export function EarningsEstimatorBenchmarks({
   benchmarks,
   countryCode,
 }: EarningsEstimatorBenchmarksProps) {
+  useLocale()
   if (benchmarks.length === 0) return null
 
   const countryName = EARNINGS_COUNTRIES.find((c) => c.code === countryCode)?.name ?? countryCode
@@ -62,7 +65,7 @@ export function EarningsEstimatorBenchmarks({
               <div className="grid min-w-0 flex-1 grid-cols-3 gap-x-4 gap-y-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:gap-x-6 sm:gap-y-0">
                 <div className="flex flex-col gap-0.5 text-left sm:text-center">
                   <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:text-xs sm:normal-case sm:tracking-normal">
-                    Mínimo
+                    {t('pages.earnings.min', 'Mínimo')}
                   </div>
                   <div className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                     ${benchmark.cpm_min.toFixed(2)}
@@ -70,7 +73,7 @@ export function EarningsEstimatorBenchmarks({
                 </div>
                 <div className="flex flex-col gap-0.5 text-left sm:text-center">
                   <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:text-xs sm:normal-case sm:tracking-normal">
-                    Médio
+                    {t('pages.earnings.avg', 'Médio')}
                   </div>
                   <div className="font-semibold tabular-nums text-brand">
                     ${benchmark.cpm_avg.toFixed(2)}
@@ -78,7 +81,7 @@ export function EarningsEstimatorBenchmarks({
                 </div>
                 <div className="flex flex-col gap-0.5 text-left sm:text-center">
                   <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:text-xs sm:normal-case sm:tracking-normal">
-                    Máximo
+                    {t('pages.earnings.max', 'Máximo')}
                   </div>
                   <div className="font-semibold tabular-nums text-blue-600 dark:text-blue-400">
                     ${benchmark.cpm_max.toFixed(2)}

@@ -266,7 +266,7 @@ export function TitleGenerator({ configs, niche, subniche, initialResult, onTitl
             </Select>
           </div>
           <div>
-            <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
+            <Label htmlFor="llm-config" className="text-xs font-medium">{t('llmGen.llmProviderLabel', 'Provedor LLM')}</Label>
             <Select value={selectedConfig} onValueChange={setSelectedConfig}>
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder={t('llmGen.select', 'Selecione')} />

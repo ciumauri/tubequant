@@ -325,7 +325,7 @@ export function RastreadorCanais() {
             <Star className="size-5 text-success" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Em Crescimento</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.inGrowth', 'Em Crescimento')}</p>
             <p className="text-xl font-bold text-foreground">
               {loading ? '—' : channelsGrowing}
             </p>

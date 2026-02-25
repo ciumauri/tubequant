@@ -32,7 +32,7 @@ interface ChannelResult {
 interface NicheCategory {
   id: string;
   name: string;
-  description: string;
+  descriptionKey: string;
 }
 
 export function ChannelDiscovery() {
@@ -78,14 +78,14 @@ export function ChannelDiscovery() {
   }, [minSubscribers, maxSubscribers, clearCache]);
 
   const niches: NicheCategory[] = [
-    { id: '20', name: 'Gaming', description: 'Jogos e e-sports' },
-    { id: '10', name: 'Música', description: 'Músicas e covers' },
-    { id: '22', name: 'Blogs', description: 'Vlogs e vida cotidiana' },
-    { id: '23', name: 'Comédia', description: 'Humor e entretenimento' },
-    { id: '26', name: 'Como Fazer', description: 'Tutoriais e DIY' },
-    { id: '27', name: 'Educação', description: 'Cursos e aprendizado' },
-    { id: '28', name: 'Tecnologia', description: 'Tech e reviews' },
-    { id: '17', name: 'Esportes', description: 'Esportes e fitness' },
+    { id: '20', name: 'Gaming', descriptionKey: 'pages.channelDiscovery.nicheDesc20' },
+    { id: '10', name: 'Música', descriptionKey: 'pages.channelDiscovery.nicheDesc10' },
+    { id: '22', name: 'Blogs', descriptionKey: 'pages.channelDiscovery.nicheDesc22' },
+    { id: '23', name: 'Comédia', descriptionKey: 'pages.channelDiscovery.nicheDesc23' },
+    { id: '26', name: 'Como Fazer', descriptionKey: 'pages.channelDiscovery.nicheDesc26' },
+    { id: '27', name: 'Educação', descriptionKey: 'pages.channelDiscovery.nicheDesc27' },
+    { id: '28', name: 'Tecnologia', descriptionKey: 'pages.channelDiscovery.nicheDesc28' },
+    { id: '17', name: 'Esportes', descriptionKey: 'pages.channelDiscovery.nicheDesc17' },
   ];
 
   const handleSearch = async () => {
@@ -369,7 +369,7 @@ export function ChannelDiscovery() {
           {activeTab === 'search' && (
             <div className="md:col-span-2">
               <label className="mb-2 block text-sm font-medium text-foreground">
-                Palavra-chave
+                {t('pages.channelDiscovery.keywordLabel', 'Palavra-chave')}
               </label>
               <div className="flex gap-2">
                 <Input
@@ -387,7 +387,7 @@ export function ChannelDiscovery() {
 
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground">
-              Mínimo de Inscritos
+              {t('pages.channelDiscovery.minSubscribersLabel', 'Mínimo de Inscritos')}
             </label>
             <Input
               type="number"
@@ -399,7 +399,7 @@ export function ChannelDiscovery() {
 
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground">
-              Máximo de Inscritos
+              {t('pages.channelDiscovery.maxSubscribersLabel', 'Máximo de Inscritos')}
             </label>
             <Input
               type="number"
@@ -422,7 +422,7 @@ export function ChannelDiscovery() {
               className="rounded-xl border border-border bg-surface-raised p-5 text-left transition-all duration-300 hover:shadow-lg hover:border-brand/20"
             >
               <h3 className="font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
-              <p className="text-sm text-foreground-subtle">{niche.description}</p>
+              <p className="text-sm text-foreground-subtle">{t(niche.descriptionKey, '')}</p>
             </button>
           ))}
         </div>
@@ -433,16 +433,16 @@ export function ChannelDiscovery() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-foreground">
-              {state.results.length} canais encontrados
+              {t('pages.channelDiscovery.channelsFound', '{{count}} canais encontrados').replace('{{count}}', String(state.results.length))}
             </h2>
             {state.usingCache && (
               <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
                 <div className="h-2 w-2 bg-green-600 rounded-full"></div>
-                Resultados em cache
+                {t('pages.channelDiscovery.resultsCached', 'Resultados em cache')}
               </div>
             )}
             <div className="text-sm text-foreground-subtle">
-              Ordenado por relevância
+              {t('pages.channelDiscovery.sortedByRelevance', 'Ordenado por relevância')}
             </div>
           </div>
 

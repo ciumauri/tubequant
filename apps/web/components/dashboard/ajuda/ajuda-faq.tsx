@@ -2,8 +2,19 @@
 
 import { Badge } from '@/components/ui/badge'
 import { HelpCircle, ChevronRight } from 'lucide-react'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import { categories } from './data'
 import type { FAQItem } from './data'
+
+const CATEGORY_KEYS: Record<string, string> = {
+  todos: 'ajuda.catAll',
+  básico: 'ajuda.catBasic',
+  conceitos: 'ajuda.catConcepts',
+  uso: 'ajuda.catHowTo',
+  features: 'ajuda.catFeatures',
+  estratégias: 'ajuda.catStrategies',
+}
 
 interface AjudaFAQProps {
   filteredFAQ: FAQItem[]
@@ -16,11 +27,12 @@ export function AjudaFAQ({
   expandedFAQ,
   setExpandedFAQ,
 }: AjudaFAQProps) {
+  useLocale()
   return (
     <div data-slot="ajuda-faq">
       <h2 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
         <HelpCircle className="size-5 text-brand" />
-        Perguntas Frequentes
+        {t('ajuda.faqTitle', 'Perguntas Frequentes')}
       </h2>
       <div className="space-y-4">
         {filteredFAQ.map((item, index) => (
@@ -40,7 +52,7 @@ export function AjudaFAQ({
                   }`}
                 />
                 <h3 className="font-semibold text-foreground">
-                  {item.question}
+                  {t(item.questionKey, '')}
                 </h3>
               </div>
               <Badge
@@ -48,12 +60,12 @@ export function AjudaFAQ({
                   categories.find((c) => c.id === item.category)?.color
                 }
               >
-                {categories.find((c) => c.id === item.category)?.label}
+                {t(CATEGORY_KEYS[item.category] ?? 'ajuda.catAll', '')}
               </Badge>
             </button>
             {expandedFAQ === index && (
               <div className="mt-4 pl-8 leading-relaxed text-foreground-subtle">
-                {item.answer}
+                {t(item.answerKey, '')}
               </div>
             )}
           </div>

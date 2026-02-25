@@ -261,12 +261,12 @@ export default function DiscoveryPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-900">
-                {results.length} canais encontrados
+                {t('pages.channelDiscovery.channelsFound', '{{count}} canais encontrados').replace('{{count}}', String(results.length))}
               </h2>
               {usingCache && (
                 <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
                   <div className="h-2 w-2 bg-green-600 rounded-full"></div>
-                  Resultados em cache
+                  {t('pages.channelDiscovery.resultsCached', 'Resultados em cache')}
                 </div>
               )}
             </div>

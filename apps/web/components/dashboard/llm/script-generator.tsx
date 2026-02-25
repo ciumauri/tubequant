@@ -261,16 +261,16 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
                 <SelectValue placeholder={t('llmGen.style', 'Estilo')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="educational">Educacional</SelectItem>
-                <SelectItem value="entertainment">Entretenimento</SelectItem>
-                <SelectItem value="tutorial">Tutorial</SelectItem>
-                <SelectItem value="review">Review</SelectItem>
-                <SelectItem value="vlog">Vlog</SelectItem>
+                <SelectItem value="educational">{t('llmGen.styleEducational', 'Educacional')}</SelectItem>
+                <SelectItem value="entertainment">{t('llmGen.styleEntertainment', 'Entretenimento')}</SelectItem>
+                <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
+                <SelectItem value="vlog">{t('llmGen.styleVlog', 'Vlog')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
+            <Label htmlFor="llm-config" className="text-xs font-medium">{t('llmGen.llmProviderLabel', 'Provedor LLM')}</Label>
             <Select value={selectedConfig} onValueChange={setSelectedConfig}>
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder={t('llmGen.select', 'Selecione')} />

@@ -374,7 +374,7 @@ export function LLMConfigs() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">Provedor</label>
+                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
                 <select
                   id="provider"
                   value={newConfig.provider}
@@ -391,7 +391,7 @@ export function LLMConfigs() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">Modelo</label>
+                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.modelLabel', 'Modelo')}</label>
                 <select
                   id="model"
                   value={newConfig.model}
@@ -410,7 +410,7 @@ export function LLMConfigs() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="api_key" className="text-xs font-medium text-foreground-subtle">Chave API</Label>
+              <Label htmlFor="api_key" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</Label>
               <div className="relative">
                 <Input
                   id="api_key"
@@ -437,7 +437,7 @@ export function LLMConfigs() {
                   <span className="font-medium text-foreground">{t('llmGen.maxTokensLabel', 'Máx. tokens:')}</span> {selectedProvider.max_tokens.toLocaleString('pt-BR')}
                 </div>
                 <div className="text-sm text-foreground-subtle">
-                  <span className="font-medium text-foreground">Streaming:</span>{' '}
+                  <span className="font-medium text-foreground">{t('llmGen.streaming', 'Streaming:')}</span>{' '}
                   <span className={selectedProvider.supports_streaming ? 'text-green-600' : 'text-destructive'}>
                     {selectedProvider.supports_streaming ? t('llmGen.yes', 'Sim') : t('llmGen.no', 'Não')}
                   </span>
@@ -468,7 +468,7 @@ export function LLMConfigs() {
                 ) : (
                   <TestTube className="mr-2 h-4 w-4" />
                 )}
-                Testar conexão
+                {t('pages.llm.testConnectionButton', 'Testar conexão')}
               </Button>
               <Button variant="ghost" onClick={() => setShowAddForm(false)}>
                 {t('common.cancel', 'Cancelar')}
@@ -484,7 +484,7 @@ export function LLMConfigs() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">Provedor</label>
+                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
                 <select
                   id="edit-provider"
                   value={editConfig.provider}
@@ -501,7 +501,7 @@ export function LLMConfigs() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">Modelo</label>
+                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.modelLabel', 'Modelo')}</label>
                 <select
                   id="edit-model"
                   value={editConfig.model}
@@ -520,7 +520,7 @@ export function LLMConfigs() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">Chave API</label>
+              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</label>
               <div className="relative">
                 <input
                   id="edit-api-key"
@@ -602,9 +602,9 @@ export function LLMConfigs() {
                           <span className="font-medium text-foreground">{config.display_name}</span>
                         </div>
                         <p className="mt-0.5 text-xs text-foreground-subtle">
-                          Modelo: {config.model}
+                          {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
                           {config.last_used_at &&
-                            ` • Último uso: ${new Date(config.last_used_at).toLocaleDateString('pt-BR')}`}
+                            ` • ${t('llmGen.lastUsed', 'Último uso')}: ${new Date(config.last_used_at).toLocaleDateString()}`}
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -645,12 +645,12 @@ export function LLMConfigs() {
                       <Badge variant="secondary">{config.provider}</Badge>
                       {config.last_used_at && (
                         <Badge variant="outline" className="text-foreground-subtle">
-                          Ativo
+                          {t('llmGen.activeBadge', 'Ativo')}
                         </Badge>
                       )}
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs font-medium text-foreground-subtle">Chave API</Label>
+                      <Label className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</Label>
                       <div className="relative">
                         <Input
                           type={visibleKeys[config.id] ? 'text' : 'password'}

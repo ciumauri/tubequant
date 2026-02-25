@@ -254,7 +254,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-4">
               <div className="col-span-1">
-                <Label htmlFor="llm-config">Provedor LLM</Label>
+                <Label htmlFor="llm-config">{t('llmGen.llmProviderLabel', 'Provedor LLM')}</Label>
                 <Select value={selectedConfig} onValueChange={setSelectedConfig}>
                   <SelectTrigger>
                     <SelectValue placeholder={t('llmGen.selectProvider', 'Selecione um provedor')} />
@@ -353,11 +353,11 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                       <SelectValue placeholder={t('llmGen.selectStyle', 'Selecione o estilo')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="educational">Educacional</SelectItem>
-                      <SelectItem value="entertainment">Entretenimento</SelectItem>
-                      <SelectItem value="tutorial">Tutorial</SelectItem>
-                      <SelectItem value="review">Review</SelectItem>
-                      <SelectItem value="vlog">Vlog</SelectItem>
+                      <SelectItem value="educational">{t('llmGen.styleEducational', 'Educacional')}</SelectItem>
+                      <SelectItem value="entertainment">{t('llmGen.styleEntertainment', 'Entretenimento')}</SelectItem>
+                      <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                      <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
+                      <SelectItem value="vlog">{t('llmGen.styleVlog', 'Vlog')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -367,7 +367,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Gerando...
+                    {t('llmGen.generating', 'Gerando...')}
                   </>
                 ) : (
                   <>
@@ -440,7 +440,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Gerando...
+                    {t('llmGen.generating', 'Gerando...')}
                   </>
                 ) : (
                   <>
@@ -513,13 +513,13 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                       <SelectItem value="video">{t('llmGen.videoOption', 'Vídeo')}</SelectItem>
                       <SelectItem value="series">{t('llmGen.seriesOption', 'Série')}</SelectItem>
                       <SelectItem value="shorts">Shorts</SelectItem>
-                      <SelectItem value="tutorial">Tutorial</SelectItem>
-                      <SelectItem value="review">Review</SelectItem>
+                      <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                      <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 <div>
-                  <Label htmlFor="idea-count">Quantidade</Label>
+                  <Label htmlFor="idea-count">{t('llmGen.ideasCountLabel', 'Quantidade')}</Label>
                   <Input
                     id="idea-count"
                     type="number"
@@ -534,12 +534,12 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Gerando...
+                    {t('llmGen.generating', 'Gerando...')}
                   </>
                 ) : (
                   <>
                     <Lightbulb className="mr-2 h-4 w-4" />
-                    Gerar Ideias
+                    {t('llmGen.generateIdeas', 'Gerar Ideias')}
                   </>
                 )}
               </Button>

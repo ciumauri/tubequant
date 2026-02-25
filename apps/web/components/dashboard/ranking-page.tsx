@@ -101,7 +101,7 @@ export function RankingPage() {
       setTotal(response.total)
       setHasMore(response.has_more ?? filteredChannels.length >= 50)
     } catch (error) {
-      toast.error('Erro ao carregar ranking', { description: (error as Error).message })
+      toast.error(t('pages.ranking.loadError', 'Erro ao carregar ranking'), { description: (error as Error).message })
     } finally {
       setLoading(false)
     }
@@ -153,10 +153,10 @@ export function RankingPage() {
           }}
         >
           <TrendingUp className="size-4 mr-1" />
-          Crescimento
+          {t('pages.ranking.growth', 'Crescimento')}
         </Button>
 
-        <span className="text-sm text-foreground-subtle mx-1">Ordem:</span>
+        <span className="text-sm text-foreground-subtle mx-1">{t('pages.ranking.orderLabel', 'Ordem:')}</span>
         <Button
           variant={order === 'desc' ? 'default' : 'outline'}
           size="sm"
@@ -165,7 +165,7 @@ export function RankingPage() {
             fetchRanking(true, { order: 'desc' })
           }}
         >
-          Decrescente
+          {t('pages.ranking.orderDesc', 'Decrescente')}
         </Button>
         <Button
           variant={order === 'asc' ? 'default' : 'outline'}
@@ -175,7 +175,7 @@ export function RankingPage() {
             fetchRanking(true, { order: 'asc' })
           }}
         >
-          Crescente
+          {t('pages.ranking.orderAsc', 'Crescente')}
         </Button>
 
         <button
@@ -196,14 +196,14 @@ export function RankingPage() {
           size="sm"
           onClick={() => setGrowthFilter(prev => prev === 'growing' ? 'all' : 'growing')}
         >
-          Crescentes (7d)
+          {t('pages.ranking.growing7d', 'Crescentes (7d)')}
         </Button>
         <Button
           variant={growthFilter === 'declining' ? 'default' : 'outline'}
           size="sm"
           onClick={() => setGrowthFilter(prev => prev === 'declining' ? 'all' : 'declining')}
         >
-          Decrescentes (7d)
+          {t('pages.ranking.declining7d', 'Decrescentes (7d)')}
         </Button>
       </div>
 
@@ -318,12 +318,12 @@ export function RankingPage() {
             <thead className="bg-surface border-b border-border">
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">#</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Canal</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.channelCol', 'Canal')}</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.nicheLabel', 'Nicho')}</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Inscritos</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.subscribersCol', 'Inscritos')}</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.viewsCol', 'Visualizações')}</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nota</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Crescimento 30d</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.gradeCol', 'Nota')}</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.growth30d', 'Crescimento 30d')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -358,7 +358,7 @@ export function RankingPage() {
                           {channel.title}
                         </div>
                         <div className="text-xs text-foreground-subtle">
-                          {channel.video_count} vídeos
+                          {channel.video_count} {t('pages.ranking.videosWord', 'vídeos')}
                         </div>
                       </div>
                     </div>

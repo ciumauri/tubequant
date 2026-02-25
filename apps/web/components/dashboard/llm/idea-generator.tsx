@@ -247,8 +247,8 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
                 <SelectItem value="video">{t('llmGen.videoOption', 'Vídeo')}</SelectItem>
                 <SelectItem value="series">{t('llmGen.seriesOption', 'Série')}</SelectItem>
                 <SelectItem value="shorts">Shorts</SelectItem>
-                <SelectItem value="tutorial">Tutorial</SelectItem>
-                <SelectItem value="review">Review</SelectItem>
+                <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -283,7 +283,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
             </Select>
           </div>
           <div>
-            <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
+            <Label htmlFor="llm-config" className="text-xs font-medium">{t('llmGen.llmProviderLabel', 'Provedor LLM')}</Label>
             <Select value={selectedConfig} onValueChange={setSelectedConfig}>
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder={t('llmGen.select', 'Selecione')} />

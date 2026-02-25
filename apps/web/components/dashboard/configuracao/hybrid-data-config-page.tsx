@@ -129,7 +129,9 @@ export function HybridDataConfigPage() {
       if (result.status === 'success') {
         toast.success(t('hybridData.testSuccess', '{{source}} testado com sucesso!').replace('{{source}}', source))
       } else {
-        toast.error(`Falha no teste de ${source}: ${result.message}`)
+        toast.error(t('hybridData.testFail', 'Falha no teste de {{source}}: {{message}}')
+          .replace('{{source}}', source === 'youtube_api' ? t('hybridData.sourceYouTubeApi', 'YouTube Data API') : source === 'ytdlp' ? t('hybridData.sourceYtdlp', 'yt-dlp') : t('hybridData.sourcePlaywright', 'Playwright'))
+          .replace('{{message}}', result.message))
       }
     } catch (error) {
       console.error('Error testing source:', error)
@@ -190,7 +192,7 @@ export function HybridDataConfigPage() {
           <div>
             <h3 className="text-sm font-semibold text-foreground">{t('hybridData.configTitle', 'Configuração de Dados Híbridos')}</h3>
             <p className="mt-0.5 text-xs text-foreground-subtle">
-              Defina as fontes de dados (API do YouTube, yt-dlp, Playwright) e a ordem de prioridade para metadados.
+              {t('hybridData.configDesc', 'Defina as fontes de dados (API do YouTube, yt-dlp, Playwright) e a ordem de prioridade para metadados.')}
             </p>
           </div>
           <Button
@@ -202,7 +204,7 @@ export function HybridDataConfigPage() {
             {saving ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Salvando…
+                {t('hybridData.saving', 'Salvando…')}
               </>
             ) : (
               <>
@@ -215,7 +217,7 @@ export function HybridDataConfigPage() {
 
         <div className="grid min-w-0 gap-6 pt-2 lg:grid-cols-2">
         <SourceCard
-          title="YouTube Data API"
+          title={t('hybridData.sourceYouTubeApi', 'YouTube Data API')}
           icon={<Globe className="size-4 text-foreground" />}
           enabled={config.youtube_api.enabled}
           onEnabledChange={(enabled) =>
@@ -228,7 +230,7 @@ export function HybridDataConfigPage() {
           data-slot="hybrid-source-youtube"
         >
           <div className="space-y-2">
-            <Label htmlFor="api-key">Chave da API</Label>
+            <Label htmlFor="api-key">{t('hybridData.apiKeyLabel', 'Chave da API')}</Label>
             <div className="relative">
               <input
                 id="api-key"
@@ -255,14 +257,13 @@ export function HybridDataConfigPage() {
               </button>
             </div>
             <div className="text-sm text-muted-foreground">
-              Limite de cota: {config.youtube_api.quota_limit ?? 10000}{' '}
-              unidades/dia
+              {t('hybridData.quotaLimit', 'Limite de cota: {{limit}} unidades/dia').replace('{{limit}}', String(config.youtube_api.quota_limit ?? 10000))}
             </div>
           </div>
         </SourceCard>
 
         <SourceCard
-          title="yt-dlp"
+          title={t('hybridData.sourceYtdlp', 'yt-dlp')}
           icon={<Database className="size-4 text-foreground" />}
           enabled={config.ytdlp.enabled}
           onEnabledChange={(enabled) =>
@@ -276,7 +277,7 @@ export function HybridDataConfigPage() {
         >
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="ytdlp-proxy">Usar Proxy</Label>
+              <Label htmlFor="ytdlp-proxy">{t('hybridData.useProxy', 'Usar Proxy')}</Label>
               <Switch
                 id="ytdlp-proxy"
                 checked={config.ytdlp.use_proxy}
@@ -286,14 +287,13 @@ export function HybridDataConfigPage() {
               />
             </div>
             <div className="text-sm text-muted-foreground">
-              yt-dlp permite extrair metadados completos quando a API do
-              YouTube não é suficiente.
+              {t('hybridData.ytdlpDesc', 'yt-dlp permite extrair metadados completos quando a API do YouTube não é suficiente.')}
             </div>
           </div>
         </SourceCard>
 
         <SourceCard
-          title="Playwright"
+          title={t('hybridData.sourcePlaywright', 'Playwright')}
           icon={<Globe className="size-4 text-foreground" />}
           enabled={config.playwright.enabled}
           onEnabledChange={(enabled) =>
@@ -307,7 +307,7 @@ export function HybridDataConfigPage() {
         >
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="playwright-proxy">Usar Proxy</Label>
+              <Label htmlFor="playwright-proxy">{t('hybridData.useProxy', 'Usar Proxy')}</Label>
               <Switch
                 id="playwright-proxy"
                 checked={config.playwright.use_proxy}
@@ -317,8 +317,7 @@ export function HybridDataConfigPage() {
               />
             </div>
             <div className="text-sm text-muted-foreground">
-              Playwright permite acessar páginas de trending e rankings
-              globais.
+              {t('hybridData.playwrightDesc', 'Playwright permite acessar páginas de trending e rankings globais.')}
             </div>
           </div>
         </SourceCard>

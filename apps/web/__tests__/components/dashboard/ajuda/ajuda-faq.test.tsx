@@ -18,8 +18,8 @@ describe('AjudaFAQ', () => {
     render(
       <AjudaFAQ filteredFAQ={twoItems} expandedFAQ={null} setExpandedFAQ={jest.fn()} />
     )
-    expect(screen.getByText(twoItems[0].question)).toBeInTheDocument()
-    expect(screen.getByText(twoItems[1].question)).toBeInTheDocument()
+    expect(screen.getByText(/O que é o TubeQuant\?|What is TubeQuant\?/)).toBeInTheDocument()
+    expect(screen.getByText(/Como encontro o ID|How do I find/)).toBeInTheDocument()
   })
 
   it('calls setExpandedFAQ when question is clicked', () => {
@@ -27,7 +27,7 @@ describe('AjudaFAQ', () => {
     render(
       <AjudaFAQ filteredFAQ={twoItems} expandedFAQ={null} setExpandedFAQ={setExpandedFAQ} />
     )
-    fireEvent.click(screen.getByText(twoItems[0].question))
+    fireEvent.click(screen.getByText(/O que é o TubeQuant\?|What is TubeQuant\?/))
     expect(setExpandedFAQ).toHaveBeenCalledWith(0)
   })
 
@@ -35,7 +35,7 @@ describe('AjudaFAQ', () => {
     render(
       <AjudaFAQ filteredFAQ={twoItems} expandedFAQ={0} setExpandedFAQ={jest.fn()} />
     )
-    expect(screen.getByText(twoItems[0].answer)).toBeInTheDocument()
+    expect(screen.getByText(/ferramenta profissional|professional tool/)).toBeInTheDocument()
   })
 
   it('has data-slot ajuda-faq', () => {
