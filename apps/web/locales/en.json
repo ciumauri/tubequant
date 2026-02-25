@@ -289,6 +289,7 @@
       "addSuccessShort": "You can now: View metrics on the \"Channel Tracker\" page • Analyze detailed performance",
       "addSuccessWithNiche": "Niche detected automatically: {{category}}. You can now: View metrics on the \"Channel Tracker\" page • Analyze detailed performance",
       "alreadyTracked": "You can analyze performance by clicking \"Analyze Channel\"",
+      "channelAlreadyTracked": "Channel \"{{title}}\" is already being tracked!",
       "quotaWarningShort": "YouTube API daily limit reached. Try again tomorrow."
     },
     "llm": {

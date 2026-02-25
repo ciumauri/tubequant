@@ -295,7 +295,7 @@ export default function MyLaunchPage() {
     try {
       await generatePlanDayIdeas(data.content_plan_id, dayNumber)
       await refreshPlanDays()
-      toast.success('Ideias geradas!', { description: 'Agora você pode gerar os roteiros do dia.' })
+      toast.success(t('dashboard.myLaunch.ideasGenerated', 'Ideias geradas!'), { description: t('dashboard.myLaunch.ideasGeneratedDesc', 'Agora você pode gerar os roteiros do dia.') })
     } catch (e) {
       toast.error(t('myLaunchExt.generateIdeasError', 'Erro ao gerar ideias'), { description: e instanceof Error ? e.message : undefined })
     } finally {

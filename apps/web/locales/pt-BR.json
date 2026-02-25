@@ -284,6 +284,7 @@
       "addSuccessShort": "Agora você pode: Ver as métricas na página \"Rastreador de Canais\" • Analisar o desempenho detalhado",
       "addSuccessWithNiche": "Nicho detectado automaticamente: {{category}}. Agora você pode: Ver as métricas na página \"Rastreador de Canais\" • Analisar o desempenho detalhado",
       "alreadyTracked": "Você pode analisar o desempenho clicando em \"Analisar Canal\"",
+      "channelAlreadyTracked": "Canal \"{{title}}\" já está sendo rastreado!",
       "quotaWarningShort": "Limite diário da API do YouTube atingido. Tente novamente amanhã."
     },
     "llm": {

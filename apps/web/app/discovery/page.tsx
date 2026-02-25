@@ -184,7 +184,7 @@ export default function DiscoveryPage() {
 
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         addTrackedChannel(channel.channel_id);
-        toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
+        toast.info(t('pages.channelDiscovery.channelAlreadyTracked', 'Canal "{{title}}" já está sendo rastreado!').replace('{{title}}', channel.title), {
           description: t('pages.channelDiscovery.alreadyTracked', 'Você pode analisar o desempenho clicando em "Analisar Canal"'),
           duration: 4000
         });
