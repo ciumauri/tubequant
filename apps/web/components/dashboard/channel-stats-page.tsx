@@ -350,7 +350,7 @@ export function ChannelStatsPage() {
 
       {/* Abas */}
       <div className="min-w-0 border-b border-border">
-        <nav className="flex gap-4 overflow-x-auto py-1 sm:gap-6" aria-label="Abas do canal">
+        <nav className="flex gap-4 overflow-x-auto py-1 sm:gap-6" aria-label={t('channelStats.tabAria', 'Abas do canal')}>
           {[
             { id: 'overview', label: t('channelStats.overview', 'Visão Geral'), icon: BarChart3 },
             { id: 'growth', label: 'Crescimento', icon: TrendingUp },

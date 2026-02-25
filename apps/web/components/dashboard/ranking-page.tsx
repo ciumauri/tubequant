@@ -249,7 +249,7 @@ export function RankingPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Máx. Inscritos</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.maxSubsLabel', 'Máx. Inscritos')}</label>
               <Input
                 type="number"
                 placeholder={t('rankingExt.maxSubsPlaceholder', 'Ex: 1000000')}

@@ -424,7 +424,7 @@ export function LLMConfigs() {
                   type="button"
                   onClick={() => setShowApiKey(!showApiKey)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={showApiKey ? 'Ocultar chave' : 'Mostrar chave'}
+                  aria-label={showApiKey ? t('llmGen.hideKey', 'Ocultar chave') : t('llmGen.showKey', 'Mostrar chave')}
                 >
                   {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -534,7 +534,7 @@ export function LLMConfigs() {
                   type="button"
                   onClick={() => setShowEditApiKey(!showEditApiKey)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={showEditApiKey ? 'Ocultar chave' : 'Mostrar chave'}
+                  aria-label={showEditApiKey ? t('llmGen.hideKey', 'Ocultar chave') : t('llmGen.showKey', 'Mostrar chave')}
                 >
                   {showEditApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -565,7 +565,7 @@ export function LLMConfigs() {
 
       {!showEditForm && (
         <SettingsSection
-          title="Provedores LLM"
+          title={t('llmGen.providersLLM', 'Provedores LLM')}
           description={t('pages.llm.providersDesc', 'Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações.')}
         >
           <div className="flex flex-col gap-4">
@@ -667,7 +667,7 @@ export function LLMConfigs() {
                             if (!visibleKeys[config.id] && !apiKeys[config.id]) fetchApiKey(config.id)
                           }}
                           className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                          title="Mostrar/ocultar chave"
+                          title={t('llmGen.toggleKey', 'Mostrar/ocultar chave')}
                         >
                           {visibleKeys[config.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>

@@ -480,7 +480,7 @@ export function RastreadorCanais() {
                           onClick={() => handleRefresh(channel.id)}
                           disabled={refreshingId === channel.id}
                           className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                          aria-label="Atualizar dados do canal"
+                          aria-label={t('rastreadorExt.updateChannelData', 'Atualizar dados do canal')}
                           title={t('pages.rastreador.updateMetaTitle', 'Atualizar título, thumbnail e inscritos')}
                         >
                           {refreshingId === channel.id ? (
@@ -494,7 +494,7 @@ export function RastreadorCanais() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label={`Abrir canal no YouTube`}
+                          aria-label={t('rastreadorExt.openOnYouTube', 'Abrir canal no YouTube')}
                         >
                           <ExternalLink className="size-4" />
                         </a>

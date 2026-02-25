@@ -234,7 +234,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">{t('settings.notifOutlierDesc', 'Receba emails quando novos outliers forem detectados')}</p>
               </div>
             </div>
-            <ToggleSwitch enabled={settings.emailOutliers} onToggle={() => persist({ emailOutliers: !settings.emailOutliers })} label="Alertas de outliers por email" />
+            <ToggleSwitch enabled={settings.emailOutliers} onToggle={() => persist({ emailOutliers: !settings.emailOutliers })} label={t('settings.outlierAlertsLabel', 'Alertas de outliers por email')} />
           </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -269,7 +269,7 @@ function NotificacoesTab() {
                 <p className="text-xs text-foreground-subtle">{t('settings.pushChannelDesc', 'Quando um canal rastreado publicar novo vídeo')}</p>
               </div>
             </div>
-            <ToggleSwitch enabled={settings.pushChannelAlert} onToggle={() => persist({ pushChannelAlert: !settings.pushChannelAlert })} label="Push de alerta de canal" />
+            <ToggleSwitch enabled={settings.pushChannelAlert} onToggle={() => persist({ pushChannelAlert: !settings.pushChannelAlert })} label={t('settings.pushChannelLabel', 'Push de alerta de canal')} />
           </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">

@@ -13,7 +13,11 @@
     "logout": "Log out",
     "sidebarExpand": "Expand menu",
     "sidebarCollapse": "Collapse menu",
-    "notificationsTitle": "Notifications"
+    "notificationsTitle": "Notifications",
+    "unreadNotifications": "{{count}} unread notifications",
+    "markAllRead": "Mark all as read",
+    "clearAll": "Clear all",
+    "markAsRead": "Mark as read"
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -133,6 +137,8 @@
     "weeklyReportLabel": "Weekly report by email",
     "pushNicheLabel": "Niche update push",
     "pushOutlierLabel": "New outlier push",
+    "outlierAlertsLabel": "Outlier alerts by email",
+    "pushChannelLabel": "Channel alert push",
     "settingsSaved": "Settings saved.",
     "passwordChangeError": "Could not change password.",
     "savingPassword": "Saving…",
@@ -276,7 +282,14 @@
       "needLoginAnalyze": "You need to be logged in to analyze channels. Log in and try again.",
       "needLoginAdd": "You need to be logged in to add channels. Log in and try again.",
       "connectGoogle": "Connect your Google account to see detailed analytics. Go to Settings > Connect Google account.",
-      "apiNotConfigured": "YouTube API not configured"
+      "apiNotConfigured": "YouTube API not configured",
+      "channelNotFound": "Channel \"{{title}}\" not found. Try adding the channel to tracking first.",
+      "analyzeFailed": "Could not analyze channel \"{{title}}\". Check your connection and try again.",
+      "addFailed": "Could not add channel \"{{title}}\". Check your connection and try again.",
+      "addSuccessShort": "You can now: View metrics on the \"Channel Tracker\" page • Analyze detailed performance",
+      "addSuccessWithNiche": "Niche detected automatically: {{category}}. You can now: View metrics on the \"Channel Tracker\" page • Analyze detailed performance",
+      "alreadyTracked": "You can analyze performance by clicking \"Analyze Channel\"",
+      "quotaWarningShort": "YouTube API daily limit reached. Try again tomorrow."
     },
     "llm": {
       "noConfigTitle": "No LLM configuration",
@@ -544,7 +557,8 @@
     "selectChannelToCompare": "Select a channel you track to compare metrics and grade side by side (source: backend).",
     "loadChannelsError": "Error loading channels",
     "loadChannelError": "Error loading channel data",
-    "compareError": "Error comparing"
+    "compareError": "Error comparing",
+    "tabAria": "Channel tabs"
   },
   "hybridData": {
     "configTitle": "Hybrid Data Configuration",
@@ -624,7 +638,11 @@
     "deleteConfigConfirm": "Are you sure you want to delete this configuration?",
     "apiKeyPlaceholder": "Your API key",
     "apiKeyNewPlaceholder": "New API key (leave blank to keep)",
-    "freeBadge": " (free)"
+    "freeBadge": " (free)",
+    "providersLLM": "LLM Providers",
+    "hideKey": "Hide key",
+    "showKey": "Show key",
+    "toggleKey": "Show/hide key"
   },
   "contentPlansExt": {
     "newPlanQuick": "Quick new plan",
@@ -669,7 +687,11 @@
     "loadProgressError": "Error loading progress",
     "progressUpdated": "Progress updated",
     "updateProgressError": "Error updating progress",
-    "generatePlanError": "Error generating plan"
+    "generatePlanError": "Error generating plan",
+    "progressUpdatedToast": "Progress updated",
+    "stepMarkedAs": "Step \"{{step}}\" marked as {{status}}.",
+    "tryAgainLater": "Try again later.",
+    "completePreviousFirst": "Complete the previous step first"
   },
   "adminExt": {
     "user": "User",
@@ -725,6 +747,22 @@
     "referenceChannels": "Reference channels in this niche",
     "referenceChannelsDesc": "Check out channels already in this area for inspiration.",
     "recommendedFormats": "Recommended Video Formats",
+    "basedOnFilters": "Based on your filters:",
+    "goalTimeLocation": "goal, time and location",
+    "chooseNiche": "Choose a Niche",
+    "scoreLabel": "Score:",
+    "growthLabel": "Growth:",
+    "nichesAvailable": "{{count}} niches available (with score and RPM from database)",
+    "loadingNiches": "Loading niches...",
+    "formatTutorial": "Quick Tutorial",
+    "formatTutorialDesc": "5–10 min, straight to the point",
+    "formatAnalysis": "Analysis / Review",
+    "formatAnalysisDesc": "10–15 min, detailed content",
+    "formatList": "List or Top 5",
+    "formatListDesc": "Format that performs well on YouTube",
+    "recommendedFormat": "Recommended format",
+    "marketRef": "(market reference)",
+    "channelLabel": "Channel {{n}}",
     "countryBR": "Brazil",
     "countryUS": "United States",
     "countryPT": "Portugal",
@@ -745,7 +783,9 @@
     "noChannelsTracked": "No channels tracked. Add a channel to get started.",
     "noChannelsSearch": "No channels found in search.",
     "addChannel": "Add Channel",
-    "avgVphGeneral": "Overall Avg VPH"
+    "avgVphGeneral": "Overall Avg VPH",
+    "updateChannelData": "Update channel data",
+    "openOnYouTube": "Open channel on YouTube"
   },
   "rankingExt": {
     "minSubsPlaceholder": "E.g. 10000",
@@ -762,6 +802,11 @@
   },
   "myLaunchExt": {
     "loadRoadmapError": "Error loading roadmap",
+    "roadmapLoadFailed": "Could not load roadmap.",
+    "referenceChannels": "Reference channels",
+    "chooseNicheStarter": "Choose my niche in Starter AI",
+    "alreadyKnowNiche": "I already know my niche, continue",
+    "rpmChannelsHint": "To see RPM and reference channels for your niche, choose one in Starter AI. You can also continue without a niche and come back later.",
     "generatePlanError": "Error generating plan",
     "generateIdeasError": "Error generating ideas",
     "generateScriptsError": "Error generating scripts",

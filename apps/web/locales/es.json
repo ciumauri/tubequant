@@ -13,7 +13,11 @@
     "logout": "Cerrar sesión",
     "sidebarExpand": "Expandir menú",
     "sidebarCollapse": "Contraer menú",
-    "notificationsTitle": "Notificaciones"
+    "notificationsTitle": "Notificaciones",
+    "unreadNotifications": "{{count}} notificaciones no leídas",
+    "markAllRead": "Marcar todas como leídas",
+    "clearAll": "Limpiar todas",
+    "markAsRead": "Marcar como leída"
   },
   "auth": {
     "loginTitle": "Iniciar sesión",
@@ -133,6 +137,8 @@
     "weeklyReportLabel": "Informe semanal por email",
     "pushNicheLabel": "Push de actualización de nicho",
     "pushOutlierLabel": "Push de nuevo outlier",
+    "outlierAlertsLabel": "Alertas de outliers por email",
+    "pushChannelLabel": "Push de alerta de canal",
     "settingsSaved": "Configuración guardada.",
     "passwordChangeError": "No se pudo cambiar la contraseña.",
     "savingPassword": "Guardando…",
@@ -276,7 +282,14 @@
       "needLoginAnalyze": "Debes iniciar sesión para analizar canales. Inicia sesión e inténtalo de nuevo.",
       "needLoginAdd": "Debes iniciar sesión para añadir canales. Inicia sesión e inténtalo de nuevo.",
       "connectGoogle": "Conecta tu cuenta de Google para ver analytics detallados. Ve a Configuración > Conectar cuenta Google.",
-      "apiNotConfigured": "API de YouTube no configurada"
+      "apiNotConfigured": "API de YouTube no configurada",
+      "channelNotFound": "Canal \"{{title}}\" no encontrado. Intenta añadir el canal al rastreo primero.",
+      "analyzeFailed": "No se pudo analizar el canal \"{{title}}\". Verifica tu conexión e inténtalo de nuevo.",
+      "addFailed": "No se pudo añadir el canal \"{{title}}\". Verifica tu conexión e inténtalo de nuevo.",
+      "addSuccessShort": "Ahora puedes: Ver métricas en la página \"Rastreador de Canales\" • Analizar el rendimiento detallado",
+      "addSuccessWithNiche": "Nicho detectado automáticamente: {{category}}. Ahora puedes: Ver métricas en la página \"Rastreador de Canales\" • Analizar el rendimiento detallado",
+      "alreadyTracked": "Puedes analizar el rendimiento haciendo clic en \"Analizar Canal\"",
+      "quotaWarningShort": "Límite diario de la API de YouTube alcanzado. Intenta mañana."
     },
     "llm": {
       "noConfigTitle": "Sin configuración LLM",
@@ -544,7 +557,8 @@
     "selectChannelToCompare": "Selecciona un canal que rastreas para comparar métricas y nota (fuente: backend).",
     "loadChannelsError": "Error al cargar canales",
     "loadChannelError": "Error al cargar datos del canal",
-    "compareError": "Error al comparar"
+    "compareError": "Error al comparar",
+    "tabAria": "Pestañas del canal"
   },
   "hybridData": {
     "configTitle": "Configuración de Datos Híbridos",
@@ -624,7 +638,11 @@
     "deleteConfigConfirm": "¿Seguro que quieres eliminar esta configuración?",
     "apiKeyPlaceholder": "Tu clave API",
     "apiKeyNewPlaceholder": "Nueva clave API (dejar en blanco para mantener)",
-    "freeBadge": " (gratis)"
+    "freeBadge": " (gratis)",
+    "providersLLM": "Proveedores LLM",
+    "hideKey": "Ocultar clave",
+    "showKey": "Mostrar clave",
+    "toggleKey": "Mostrar/ocultar clave"
   },
   "contentPlansExt": {
     "newPlanQuick": "Nuevo plan rápido",
@@ -669,7 +687,11 @@
     "loadProgressError": "Error al cargar progreso",
     "progressUpdated": "Progreso actualizado",
     "updateProgressError": "Error al actualizar progreso",
-    "generatePlanError": "Error al generar plan"
+    "generatePlanError": "Error al generar plan",
+    "progressUpdatedToast": "Progreso actualizado",
+    "stepMarkedAs": "Paso \"{{step}}\" marcado como {{status}}.",
+    "tryAgainLater": "Intenta de nuevo más tarde.",
+    "completePreviousFirst": "Completa el paso anterior primero"
   },
   "adminExt": {
     "user": "Usuario",
@@ -725,6 +747,22 @@
     "referenceChannels": "Canales de referencia en este nicho",
     "referenceChannelsDesc": "Revisa canales que ya actúan en esta área para inspiración.",
     "recommendedFormats": "Formatos de Vídeo Recomendados",
+    "basedOnFilters": "Según tus filtros:",
+    "goalTimeLocation": "objetivo, tiempo y ubicación",
+    "chooseNiche": "Elige un Nicho",
+    "scoreLabel": "Puntuación:",
+    "growthLabel": "Crecimiento:",
+    "nichesAvailable": "{{count}} nichos disponibles (con puntuación y RPM del banco)",
+    "loadingNiches": "Cargando nichos...",
+    "formatTutorial": "Tutorial Rápido",
+    "formatTutorialDesc": "5–10 min, directo al grano",
+    "formatAnalysis": "Análisis / Review",
+    "formatAnalysisDesc": "10–15 min, contenido detallado",
+    "formatList": "Lista o Top 5",
+    "formatListDesc": "Formato que rinde bien en YouTube",
+    "recommendedFormat": "Formato recomendado",
+    "marketRef": "(referencia del mercado)",
+    "channelLabel": "Canal {{n}}",
     "countryBR": "Brasil",
     "countryUS": "Estados Unidos",
     "countryPT": "Portugal",
@@ -745,7 +783,9 @@
     "noChannelsTracked": "Ningún canal rastreado. Añade un canal para empezar.",
     "noChannelsSearch": "Ningún canal encontrado en la búsqueda.",
     "addChannel": "Añadir Canal",
-    "avgVphGeneral": "VPH Medio General"
+    "avgVphGeneral": "VPH Medio General",
+    "updateChannelData": "Actualizar datos del canal",
+    "openOnYouTube": "Abrir canal en YouTube"
   },
   "rankingExt": {
     "minSubsPlaceholder": "Ej: 10000",
@@ -762,6 +802,11 @@
   },
   "myLaunchExt": {
     "loadRoadmapError": "Error al cargar roadmap",
+    "roadmapLoadFailed": "No se pudo cargar el roadmap.",
+    "referenceChannels": "Canales de referencia",
+    "chooseNicheStarter": "Elegir mi nicho en Starter AI",
+    "alreadyKnowNiche": "Ya sé mi nicho, continuar",
+    "rpmChannelsHint": "Para ver RPM y canales de referencia de tu nicho, elige uno en Starter AI. También puedes continuar sin nicho y volver después.",
     "generatePlanError": "Error al generar plan",
     "generateIdeasError": "Error al generar ideas",
     "generateScriptsError": "Error al generar guiones",

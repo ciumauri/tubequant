@@ -377,19 +377,19 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 <div className="rounded-lg border border-border bg-surface-raised p-6">
                   <h3 className="font-semibold text-lg mb-2">
                     {nichesToShow.length > 0
-                      ? `${nichesToShow.length} nichos disponíveis (com score e RPM do banco)`
-                      : 'Carregando nichos...'}
+                      ? t('starterExt.nichesAvailable', '{{count}} nichos disponíveis (com score e RPM do banco)').replace('{{count}}', String(nichesToShow.length))
+                      : t('starterExt.loadingNiches', 'Carregando nichos...')}
                   </h3>
                   <p className="text-muted-foreground text-sm">
-                    Baseado nos seus filtros: {Object.values(recommendations.filters_applied || {}).filter(Boolean).join(', ') || 'objetivo, tempo e localização'}
+                    {t('starterExt.basedOnFilters', 'Baseado nos seus filtros:')} {Object.values(recommendations.filters_applied || {}).filter(Boolean).join(', ') || t('starterExt.goalTimeLocation', 'objetivo, tempo e localização')}
                   </p>
                 </div>
 
                 <div className="grid gap-4">
-                  <h4 className="font-medium">Escolha um Nicho</h4>
+                  <h4 className="font-medium">{t('starterExt.chooseNiche', 'Escolha um Nicho')}</h4>
                   {nichesToShow.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      Nenhum nicho com score no momento. Confira os filtros ou tente novamente.
+                      {t('starterExt.noNicheWithScore', 'Nenhum nicho com score no momento. Confira os filtros ou tente novamente.')}
                     </p>
                   ) : (
                     nichesToShow.map((niche) => (
@@ -412,16 +412,16 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                             <h5 className="font-medium">{translateNicheName(niche.name)}</h5>
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               {niche.score != null && (
-                                <Badge variant="secondary">Score: {niche.score.toFixed(1)}</Badge>
+                                <Badge variant="secondary">{t('starterExt.scoreLabel', 'Score:')} {niche.score.toFixed(1)}</Badge>
                               )}
                               {niche.growth_score != null && (
-                                <Badge variant="outline">Crescimento: {niche.growth_score.toFixed(1)}</Badge>
+                                <Badge variant="outline">{t('starterExt.growthLabel', 'Crescimento:')} {niche.growth_score.toFixed(1)}</Badge>
                               )}
                               {niche.competition_score != null && (
-                                <Badge variant="outline">Competição: {niche.competition_score.toFixed(1)}</Badge>
+                                <Badge variant="outline">{t('starterExt.competitionLabel', 'Competição:')} {niche.competition_score.toFixed(1)}</Badge>
                               )}
                               {niche.monetization_score != null && (
-                                <Badge variant="outline">Monetização: {niche.monetization_score.toFixed(1)}</Badge>
+                                <Badge variant="outline">{t('starterExt.monetizationLabel', 'Monetização:')} {niche.monetization_score.toFixed(1)}</Badge>
                               )}
                             </div>
                           </div>
@@ -453,11 +453,11 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   type="search"
-                  placeholder="Buscar subnicho..."
+                  placeholder={t('starterExt.searchSubniche', 'Buscar subnicho...')}
                   value={subnicheSearch}
                   onChange={(e) => setSubnicheSearch(e.target.value)}
                   className="pl-9"
-                  aria-label="Buscar subnicho"
+                  aria-label={t('starterExt.searchSubnicheAria', 'Buscar subnicho')}
                 />
               </div>
             )}
@@ -503,9 +503,9 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
 
       case 6:
         const defaultFormats = [
-          { title: 'Tutorial Rápido', desc: '5–10 min, direto ao ponto', icon: '⚡' },
-          { title: 'Análise / Review', desc: '10–15 min, conteúdo detalhado', icon: '📚' },
-          { title: 'Lista ou Top 5', desc: 'Formato que performa bem no YouTube', icon: '🎯' },
+          { titleKey: 'starterExt.formatTutorial', descKey: 'starterExt.formatTutorialDesc', icon: '⚡' },
+          { titleKey: 'starterExt.formatAnalysis', descKey: 'starterExt.formatAnalysisDesc', icon: '📚' },
+          { titleKey: 'starterExt.formatList', descKey: 'starterExt.formatListDesc', icon: '🎯' },
         ]
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
@@ -515,7 +515,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                   <div>
                     <h4 className="font-medium text-foreground">{f.name}</h4>
                     <p className="text-sm text-foreground-subtle">
-                      {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : 'Formato recomendado'}
+                      {f.recommended_duration_seconds ? `${Math.round(f.recommended_duration_seconds / 60)} min` : t('starterExt.recommendedFormat', 'Formato recomendado')}
                     </p>
                   </div>
                 </div>
@@ -526,8 +526,8 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                 <div className="flex items-start gap-3">
                   <div className="text-2xl">{format.icon}</div>
                   <div>
-                    <h4 className="font-medium text-foreground">{format.title}</h4>
-                    <p className="text-sm text-foreground-subtle">{format.desc}</p>
+                    <h4 className="font-medium text-foreground">{t(format.titleKey, '')}</h4>
+                    <p className="text-sm text-foreground-subtle">{t(format.descKey, '')}</p>
                   </div>
                 </div>
               </div>
@@ -535,25 +535,25 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         return (
           <div className="space-y-6">
             <p className="text-sm text-foreground-subtle">
-              Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 21 dias (10 dias com 3 vídeos por dia) será gerado e você será levado ao <strong className="text-foreground">Meu Lançamento</strong>.
+              {t('starterExt.nicheChosenMessage', 'Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 21 dias (10 dias com 3 vídeos por dia) será gerado e você será levado ao Meu Lançamento.')}
             </p>
             {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0 || rpmBenchmark != null) && (
               <div className="rounded-xl border border-border bg-surface-raised p-4">
                 {rpmBenchmark != null && rpmBenchmark > 0 && (
                   <div className="text-sm text-foreground-subtle mb-2">
-                    <span className="font-medium text-foreground">RPM típico neste nicho:</span>{' '}
+                    <span className="font-medium text-foreground">{t('starterExt.typicalRpm', 'RPM típico neste nicho:')}</span>{' '}
                     <Badge variant="secondary">${rpmBenchmark.toFixed(2)} / 1k views</Badge>
-                    <span className="text-foreground-subtle ml-1">(referência do mercado)</span>
+                    <span className="text-foreground-subtle ml-1">{t('starterExt.marketRef', '(referência do mercado)')}</span>
                   </div>
                 )}
                 {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0) && (
                 <>
-                <h3 className="font-medium text-foreground mb-2">Canais de referência neste nicho</h3>
-                <p className="text-sm text-foreground-subtle mb-2">Confira canais que já atuam nessa área para inspiração.</p>
+                <h3 className="font-medium text-foreground mb-2">{t('starterExt.referenceChannels', 'Canais de referência neste nicho')}</h3>
+                <p className="text-sm text-foreground-subtle mb-2">{t('starterExt.referenceChannelsDesc', 'Confira canais que já atuam nessa área para inspiração.')}</p>
                 <ul className="flex flex-wrap gap-2">
                   {(exampleChannelsWithName.length > 0 ? exampleChannelsWithName : exampleChannels.map((url) => ({ url, name: undefined }))).map((item: { url: string; name?: string }, i) => {
                     const url = item.url
-                    const name = item.name || `Canal ${i + 1}`
+                    const name = item.name || t('starterExt.channelLabel', 'Canal {{n}}').replace('{{n}}', String(i + 1))
                     return (
                       <li key={i}>
                         <a
@@ -574,7 +574,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               </div>
             )}
 
-            <h3 className="font-medium">Formatos de Vídeo Recomendados</h3>
+            <h3 className="font-medium">{t('starterExt.recommendedFormats', 'Formatos de Vídeo Recomendados')}</h3>
             <div className="grid gap-4">{formatList}</div>
           </div>
         )

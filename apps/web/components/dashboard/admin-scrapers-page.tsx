@@ -86,8 +86,8 @@ export function AdminScrapersPage() {
         return prev
       })
     } catch (e) {
-      toast.error('Erro ao carregar status', {
-        description: e instanceof Error ? e.message : 'Verifique se você é admin.',
+      toast.error(t('adminExt.loadStatusError', 'Erro ao carregar status'), {
+        description: e instanceof Error ? e.message : t('adminExt.checkAdmin', 'Verifique se você é admin.'),
       })
     } finally {
       setLoading(false)
@@ -134,12 +134,12 @@ export function AdminScrapersPage() {
         name,
         status: result.status,
         items: result.items_collected,
-        message: result.message || (result.executed ? 'Execução concluída.' : ''),
+        message: result.message || (result.executed ? t('adminExt.executionDone', 'Execução concluída.') : ''),
       })
       if (result.executed) {
         if (result.status === 'success') setCooldownUntil(Date.now() + 4000)
         toast.success('Scraper executado', {
-          description: `Status: ${result.status}. Itens coletados: ${result.items_collected}. ${result.status === 'success' && result.items_collected === 0 ? '(Scraper em modo stub — implementação real ainda não coleta dados.)' : ''}`,
+          description: `Status: ${result.status}. Itens coletados: ${result.items_collected}. ${result.status === 'success' && result.items_collected === 0 ? t('adminExt.stubMessage', 'O scraper está em modo stub.') : ''}`,
         })
       } else {
         toast.info(result.status, { description: result.message })
@@ -147,7 +147,7 @@ export function AdminScrapersPage() {
       loadStatus()
       if (selectedScraper === name) getScraperRuns(name).then(setRuns)
     } catch (e) {
-      toast.error('Erro ao executar', { description: e instanceof Error ? e.message : 'Tente novamente' })
+      toast.error(t('adminExt.executeError', 'Erro ao executar'), { description: e instanceof Error ? e.message : t('adminExt.tryAgain', 'Tente novamente') })
     } finally {
       LOG('handleRunNow finally', { keepDisabled })
       if (!keepDisabled) {
@@ -235,7 +235,7 @@ export function AdminScrapersPage() {
                   inCooldown 
                     ? `Aguarde ${cooldownSecondsLeft}s`
                     : s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running')
-                      ? 'Scraper em execução — aguarde terminar'
+                      ? t('adminExt.scraperRunning', 'Scraper em execução — aguarde terminar')
                       : undefined
                 }
               >

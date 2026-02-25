@@ -195,12 +195,12 @@ export function ContentPlans() {
       const response = await updateContentPlanProgress(selectedPlan.id, { step, status: newStatus })
       setCompletionPercentage(response.completion_rate)
       setProgress(prev => prev.map(p => p.step === step ? { ...p, status: newStatus } : p))
-      toast.success('Progresso atualizado', {
-        description: `Passo "${stepLabel(step)}" marcado como ${newStatus === 'completed' ? 'concluído' : newStatus}.`,
+      toast.success(t('contentPlansExt.progressUpdatedToast', 'Progresso atualizado'), {
+        description: t('contentPlansExt.stepMarked', 'Passo "{{step}}" marcado como {{status}}.').replace('{{step}}', stepLabel(step)).replace('{{status}}', newStatus === 'completed' ? t('contentPlansExt.completed', 'concluído') : newStatus),
       })
     } catch (error) {
-      toast.error('Erro ao atualizar progresso', {
-        description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+      toast.error(t('contentPlansExt.updateProgressError', 'Erro ao atualizar progresso'), {
+        description: error instanceof Error ? error.message : t('contentPlansExt.tryAgainLater', 'Tente novamente mais tarde.'),
       })
     }
   }
@@ -274,7 +274,7 @@ export function ContentPlans() {
       <Dialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
-        title="Excluir Plano"
+        title={t('contentPlansExt.deletePlan', 'Excluir Plano')}
         description="Tem certeza que deseja excluir este plano?"
         preventCloseOnLoading={true}
         loading={deleting}
@@ -764,7 +764,7 @@ export function ContentPlans() {
                                     canToggle && handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')
                                   }}
                                   className="h-8 w-8 p-0 shrink-0"
-                                  title={!canToggle ? 'Conclua o passo anterior primeiro' : undefined}
+                                  title={!canToggle ? t('contentPlansExt.completePreviousFirst', 'Conclua o passo anterior primeiro') : undefined}
                                 >
                                   {isCompleted ? (
                                     <CheckCircle2 className="h-4 w-4 text-green-600" />

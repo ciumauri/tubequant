@@ -903,13 +903,13 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                   <>
                                     {nicheIntelligence.rpm_benchmark != null && nicheIntelligence.rpm_benchmark > 0 && (
                                       <div className="text-foreground-subtle">
-                                        <span className="font-medium text-foreground">RPM típico neste nicho:</span>{' '}
+                                        <span className="font-medium text-foreground">{t('starterExt.typicalRpm', 'RPM típico neste nicho:')}</span>{' '}
                                         <Badge variant="secondary">${nicheIntelligence.rpm_benchmark.toFixed(2)} / 1k views</Badge>
                                       </div>
                                     )}
                                     {nicheIntelligence.example_channels.length > 0 && (
                                       <>
-                                        <p className="font-medium text-foreground">Canais de referência</p>
+                                        <p className="font-medium text-foreground">{t('myLaunchExt.referenceChannels', 'Canais de referência')}</p>
                                         <ul className="flex flex-wrap gap-2">
                                           {nicheIntelligence.example_channels.slice(0, 5).map((c, i) => (
                                             <li key={i}>
@@ -920,7 +920,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                 className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-xs text-foreground hover:bg-accent"
                                               >
                                                 <ExternalLink className="size-3" />
-                                                {typeof c === 'object' && c.name ? c.name : `Canal ${i + 1}`}
+                                                {typeof c === 'object' && c.name ? c.name : t('starterExt.channelLabel', 'Canal {{n}}').replace('{{n}}', String(i + 1))}
                                               </a>
                                             </li>
                                           ))}
@@ -931,12 +931,12 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 ) : (
                                   <>
                                     <p className="text-foreground-subtle">
-                                      Para ver RPM e canais de referência do seu nicho, escolha um no Starter AI. Você também pode continuar sem nicho e voltar depois.
+                                      {t('myLaunchExt.rpmChannelsHint', 'Para ver RPM e canais de referência do seu nicho, escolha um no Starter AI. Você também pode continuar sem nicho e voltar depois.')}
                                     </p>
                                     <div className="flex flex-wrap gap-2">
                                       <Link href="/dashboard/starter-wizard">
                                         <Button type="button" size="sm">
-                                          Escolher meu nicho no Starter AI
+                                          {t('myLaunchExt.chooseNicheStarter', 'Escolher meu nicho no Starter AI')}
                                         </Button>
                                       </Link>
                                       <Button
@@ -949,7 +949,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         {updating === task.task_id ? (
                                           <Loader2 className="size-4 animate-spin mr-1" />
                                         ) : null}
-                                        Já sei meu nicho, continuar
+                                        {t('myLaunchExt.alreadyKnowNiche', 'Já sei meu nicho, continuar')}
                                       </Button>
                                     </div>
                                   </>
@@ -1006,7 +1006,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
             ))}
           </div>
         ) : (
-          <p className="text-foreground-subtle">Não foi possível carregar o roadmap.</p>
+          <p className="text-foreground-subtle">{t('myLaunchExt.roadmapLoadFailed', 'Não foi possível carregar o roadmap.')}</p>
         )}
       </div>
     </DashboardShell>
