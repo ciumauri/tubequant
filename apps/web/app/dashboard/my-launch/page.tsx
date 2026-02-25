@@ -59,6 +59,53 @@ function sanitizeDisplayText(text: string | undefined): string {
     .trim()
 }
 
+const PHASE_TITLE_KEYS: Record<string, string> = {
+  choose_niche: 'dashboard.myLaunch.phaseChooseNiche',
+  channel_setup: 'dashboard.myLaunch.phaseChannelSetup',
+  generating_videos: 'dashboard.myLaunch.phaseGeneratingVideos',
+  upload_videos: 'dashboard.myLaunch.phaseUploadVideos',
+}
+
+function getTaskTitleKey(task: { task_id: string; day_number?: number; action_type?: string }): string {
+  if (task.action_type === 'video_execution' && task.day_number != null) {
+    return 'dashboard.myLaunch.taskVideoGenTitle'
+  }
+  const keyMap: Record<string, string> = {
+    day_1_niche: 'dashboard.myLaunch.taskDay1NicheTitle',
+    day_2_niche: 'dashboard.myLaunch.taskDay2NicheTitle',
+    day_3_channel_name: 'dashboard.myLaunch.taskDay3ChannelNameTitle',
+    day_4_make_channel: 'dashboard.myLaunch.taskDay4MakeChannelTitle',
+    day_5_art_logo: 'dashboard.myLaunch.taskDay5ArtLogoTitle',
+    day_6_optimize: 'dashboard.myLaunch.taskDay6OptimizeTitle',
+    day_7_keywords: 'dashboard.myLaunch.taskDay7KeywordsTitle',
+    day_8_review: 'dashboard.myLaunch.taskDay8ReviewTitle',
+    day_19_upload_private: 'dashboard.myLaunch.taskDay19UploadTitle',
+    day_20_optimize_videos: 'dashboard.myLaunch.taskDay20OptimizeTitle',
+    day_21_schedule: 'dashboard.myLaunch.taskDay21ScheduleTitle',
+  }
+  return keyMap[task.task_id] ?? ''
+}
+
+function getTaskDescKey(task: { task_id: string; day_number?: number; action_type?: string }): string {
+  if (task.action_type === 'video_execution' && task.day_number != null) {
+    return 'dashboard.myLaunch.taskVideoGenDesc'
+  }
+  const keyMap: Record<string, string> = {
+    day_1_niche: 'dashboard.myLaunch.taskDay1NicheDesc',
+    day_2_niche: 'dashboard.myLaunch.taskDay2NicheDesc',
+    day_3_channel_name: 'dashboard.myLaunch.taskDay3ChannelNameDesc',
+    day_4_make_channel: 'dashboard.myLaunch.taskDay4MakeChannelDesc',
+    day_5_art_logo: 'dashboard.myLaunch.taskDay5ArtLogoDesc',
+    day_6_optimize: 'dashboard.myLaunch.taskDay6OptimizeDesc',
+    day_7_keywords: 'dashboard.myLaunch.taskDay7KeywordsDesc',
+    day_8_review: 'dashboard.myLaunch.taskDay8ReviewDesc',
+    day_19_upload_private: 'dashboard.myLaunch.taskDay19UploadDesc',
+    day_20_optimize_videos: 'dashboard.myLaunch.taskDay20OptimizeDesc',
+    day_21_schedule: 'dashboard.myLaunch.taskDay21ScheduleDesc',
+  }
+  return keyMap[task.task_id] ?? ''
+}
+
 export default function MyLaunchPage() {
   const { user, isLoading } = useAuth()
   useLocale() // subscreve ao locale para re-render ao trocar idioma
@@ -323,7 +370,7 @@ export default function MyLaunchPage() {
     try {
       await updatePlanDay(data.content_plan_id, dayNumber, { ideas: [], videos: [] })
       await refreshPlanDays()
-      toast.success('Dia limpo.', { description: 'Ideias e roteiros foram removidos. Gere novas ideias quando quiser.' })
+      toast.success(t('dashboard.myLaunch.dayCleared', 'Dia limpo.'), { description: t('dashboard.myLaunch.dayClearedDesc', 'Ideias e roteiros foram removidos. Gere novas ideias quando quiser.') })
     } catch (e) {
       toast.error(t('myLaunchExt.resetDayError', 'Erro ao resetar dia'), { description: e instanceof Error ? e.message : undefined })
     } finally {
@@ -354,7 +401,7 @@ export default function MyLaunchPage() {
           </p>
           {data?.can_generate_content_plan && (
             <Badge className="mt-2 bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
-              Plano de conteúdo desbloqueado
+              {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
             </Badge>
           )}
         </div>
@@ -372,7 +419,7 @@ export default function MyLaunchPage() {
                 className="rounded-xl border border-border bg-surface-raised overflow-hidden"
               >
                 <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface">
-                  <h2 className="text-lg font-semibold text-foreground">{phase.title}</h2>
+                  <h2 className="text-lg font-semibold text-foreground">{t(PHASE_TITLE_KEYS[phase.phase_id] ?? '', phase.title)}</h2>
                   <span className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}</span>
                 </div>
                 <div className="divide-y divide-border">
@@ -561,7 +608,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
-                                {task.title}
+                                {task.action_type === 'video_execution' && task.day_number != null
+                                  ? t(getTaskTitleKey(task), task.title).replace('{{day}}', String(task.day_number - 8))
+                                  : t(getTaskTitleKey(task), task.title)}
                               </p>
                               {isVideoExecution && !isCompleted && !canCompleteVideoDay && !isLocked && (
                                 <span className="text-xs text-muted-foreground shrink-0">{t('dashboard.myLaunch.generateIdeasToAdvance', 'Gere ideias e roteiros para avançar')}</span>
@@ -588,7 +637,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                             {!isLocked && (!isCompleted || expandedTasks.has(task.task_id)) && (
                             <>
                             {task.description && !isVideoExecution && (
-                              <p className="mt-0.5 text-sm text-foreground-subtle">{task.description}</p>
+                              <p className="mt-0.5 text-sm text-foreground-subtle">{t(getTaskDescKey(task), task.description)}</p>
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
                               <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
@@ -688,23 +737,23 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
                                 <div className="flex items-center gap-2 text-brand">
                                   <Video className="size-4 shrink-0" />
-                                  <span className="text-sm font-medium">Dia {task.day_number - 8} de 10 · 3 vídeos</span>
+                                  <span className="text-sm font-medium">{t('dashboard.myLaunch.dayXOf10', 'Dia {{day}} de 10 · 3 vídeos').replace('{{day}}', String(task.day_number - 8))}</span>
                                 </div>
                                 {/* Sempre abas (Ideias + 3 vídeos). Ignora título/hook/script legado para não mostrar dados mocados. */}
                                 <>
                                     <Tabs defaultValue="ideias" className="w-full">
                                       <TabsList className="grid w-full grid-cols-4">
-                                        <TabsTrigger value="ideias" className="text-xs sm:text-sm">Ideias</TabsTrigger>
-                                        <TabsTrigger value="video-1">1º vídeo</TabsTrigger>
-                                        <TabsTrigger value="video-2">2º vídeo</TabsTrigger>
-                                        <TabsTrigger value="video-3">3º vídeo</TabsTrigger>
+                                        <TabsTrigger value="ideias" className="text-xs sm:text-sm">{t('dashboard.myLaunch.ideas', 'Ideias')}</TabsTrigger>
+                                        <TabsTrigger value="video-1">{t('dashboard.myLaunch.video1', '1º vídeo')}</TabsTrigger>
+                                        <TabsTrigger value="video-2">{t('dashboard.myLaunch.video2', '2º vídeo')}</TabsTrigger>
+                                        <TabsTrigger value="video-3">{t('dashboard.myLaunch.video3', '3º vídeo')}</TabsTrigger>
                                       </TabsList>
                                       <TabsContent value="ideias" className="space-y-3 mt-3">
                                         {planDay.ideas && planDay.ideas.length > 0 ? (
                                           <>
                                             {planDay.ideas.map((idea, idx) => (
                                               <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
-                                                <p className="font-medium text-foreground">{sanitizeDisplayText(idea.title) || `Ideia ${idx + 1}`}</p>
+                                                <p className="font-medium text-foreground">{sanitizeDisplayText(idea.title) || t('dashboard.myLaunch.ideaN', 'Ideia {{n}}').replace('{{n}}', String(idx + 1))}</p>
                                                 {idea.description && <p className="mt-1 text-sm text-foreground-subtle whitespace-pre-wrap">{sanitizeDisplayText(idea.description)}</p>}
                                               </div>
                                             ))}
@@ -715,9 +764,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                 disabled={generatingScriptsDay !== null}
                                               >
                                                 {generatingScriptsDay === task.day_number ? (
-                                                  <><Loader2 className="size-4 animate-spin mr-1" />Gerando roteiros…</>
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingScripts', 'Gerando roteiros…')}</>
                                                 ) : (
-                                                  'Gerar roteiros'
+                                                  t('dashboard.myLaunch.generateScripts', 'Gerar roteiros')
                                                 )}
                                               </Button>
                                             )}
@@ -730,9 +779,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                 className="ml-2"
                                               >
                                                 {resettingDay === task.day_number ? (
-                                                  <><Loader2 className="size-4 animate-spin mr-1" />Limpando…</>
+                                                  <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.clearingDay', 'Limpando…')}</>
                                                 ) : (
-                                                  'Resetar dia'
+                                                  t('dashboard.myLaunch.resetDay', 'Resetar dia')
                                                 )}
                                               </Button>
                                             )}
@@ -860,22 +909,22 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                       ))}
                                     </div>
                                     {trackedChannels.length > 10 && (
-                                      <p className="text-xs text-foreground-subtle">+ {trackedChannels.length - 10} mais</p>
+                                      <p className="text-xs text-foreground-subtle">{t('dashboard.myLaunch.moreChannels', '+ {{count}} mais').replace('{{count}}', String(trackedChannels.length - 10))}</p>
                                     )}
                                     <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
                                       <Button type="button" size="sm" variant="outline">
-                                        {task.action_label ?? 'Ir para Descoberta'}
+                                        {task.action_label ?? t('dashboard.myLaunch.goToDiscovery', 'Ir para Descoberta')}
                                       </Button>
                                     </Link>
                                   </>
                                 ) : (
                                   <>
                                     <p className="text-foreground-subtle">
-                                      Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá criar seu plano e gerar ideias por dia.
+                                      {t('dashboard.myLaunch.noChannelsInTracker', 'Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais do seu nicho; depois você poderá criar seu plano e gerar ideias por dia.')}
                                     </p>
                                     <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
                                       <Button type="button" size="sm">
-                                        Ir para Descoberta de Canais
+                                        {t('dashboard.myLaunch.goToChannelDiscovery', 'Ir para Descoberta de Canais')}
                                       </Button>
                                     </Link>
                                   </>
@@ -887,14 +936,14 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 {(nicheStatus?.selected_niche || nicheStatus?.selected_subniche) && (
                                   <div className="flex flex-wrap items-center gap-2">
                                     <p className="text-foreground">
-                                      <span className="font-medium">Seu nicho:</span>{' '}
+                                      <span className="font-medium">{t('dashboard.myLaunch.yourNiche', 'Seu nicho:')}</span>{' '}
                                       {nicheStatus.selected_subniche
                                         ? `${translateNicheName(nicheStatus.selected_niche ?? '')} → ${translateNicheName(nicheStatus.selected_subniche)}`
                                         : translateNicheName(nicheStatus.selected_niche ?? '')}
                                     </p>
                                     <Link href="/dashboard/starter-wizard">
                                       <Button type="button" variant="outline" size="sm">
-                                        Alterar nicho
+                                        {t('dashboard.myLaunch.changeNiche', 'Alterar nicho')}
                                       </Button>
                                     </Link>
                                   </div>
