@@ -1,7 +1,7 @@
 """Repositório de vínculos usuário-canal."""
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.channel import Channel, UserChannel
@@ -35,14 +35,25 @@ class UserChannelRepository:
         )
         return self.db.scalar(stmt)
 
-    def list_channels_by_user_id(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
-        """Lista (Channel, category) dos canais que o usuário rastreia."""
+    def count_by_user_id(self, user_id: UUID) -> int:
+        """Conta canais que o usuário rastreia."""
+        stmt = select(func.count()).select_from(UserChannel).where(UserChannel.user_id == user_id)
+        return self.db.scalar(stmt) or 0
+
+    def list_channels_by_user_id(
+        self, user_id: UUID, limit: int | None = None, offset: int = 0
+    ) -> list[tuple[Channel, str | None]]:
+        """Lista (Channel, category) dos canais que o usuário rastreia, com paginação opcional."""
         stmt = (
             select(Channel, UserChannel.category)
             .join(UserChannel, UserChannel.channel_id == Channel.id)
             .where(UserChannel.user_id == user_id)
             .order_by(Channel.last_updated.desc().nullslast())
         )
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         rows = self.db.execute(stmt).all()
         return [(r[0], r[1]) for r in rows]
 

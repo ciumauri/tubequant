@@ -1,3 +1,4 @@
+from typing import Optional
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -28,16 +29,23 @@ class ChannelService:
             video_count=video_count,
         )
 
-    def add_channel(self, user_id: UUID, data: ChannelCreate) -> tuple[Channel, str | None]:
+    def add_channel(
+        self, user_id: UUID, data: ChannelCreate, youtube_api_key: Optional[str] = None
+    ) -> tuple[Channel, str | None]:
         channel_id = data.channel_id.strip()
         if not is_channel_id(channel_id):
-            channel_id = resolve_handle_to_channel_id(channel_id)
+            channel_id = resolve_handle_to_channel_id(channel_id, api_key=youtube_api_key)
         if self.uc_repo.exists(user_id, channel_id):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Você já está rastreando este canal",
             )
-        details = self.cache_service.get_or_fetch_channel_data(channel_id)
+        details = self.cache_service.get_or_fetch_channel_data(channel_id, api_key=youtube_api_key)
+        if not details or not details.get("title"):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Não foi possível obter os dados do canal (nome, thumbnail). Verifique a API do YouTube e tente novamente.",
+            )
         category = (data.category.strip() or None) if data.category else None
         channel = self.repo.get_or_create(
             channel_id,
@@ -54,8 +62,13 @@ class ChannelService:
         self._save_snapshot(channel_id, vc, sc, details.get("video_count"))
         return channel, category
 
-    def list_my_channels(self, user_id: UUID) -> list[tuple[Channel, str | None]]:
-        return self.repo.list_by_user_id(user_id)
+    def list_my_channels(
+        self, user_id: UUID, limit: int | None = None, offset: int = 0
+    ) -> tuple[list[tuple[Channel, str | None]], int]:
+        """Lista canais do usuário com paginação opcional. Retorna (items, total)."""
+        total = self.repo.count_by_user_id(user_id)
+        items = self.repo.list_by_user_id(user_id, limit=limit, offset=offset)
+        return items, total
 
     def get_channel(self, channel_id: str, user_id: UUID) -> Channel | None:
         if not self.uc_repo.exists(user_id, channel_id):
@@ -78,12 +91,14 @@ class ChannelService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
         self.uc_repo.remove(user_id, channel_id)
 
-    def refresh_channel_metadata(self, channel_id: str, user_id: UUID) -> tuple[Channel, str | None]:
+    def refresh_channel_metadata(
+        self, channel_id: str, user_id: UUID, youtube_api_key: Optional[str] = None
+    ) -> tuple[Channel, str | None]:
         """Atualiza título, thumbnail, custom_url e sub_count a partir da YouTube API e salva snapshot."""
         channel = self.get_channel(channel_id, user_id)
         if not channel:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Canal não encontrado")
-        details = self.cache_service.get_or_fetch_channel_data(channel_id)
+        details = self.cache_service.get_or_fetch_channel_data(channel_id, api_key=youtube_api_key)
         channel = self.repo.get_or_create(
             channel_id,
             title=details.get("title"),
@@ -150,9 +165,9 @@ class ChannelService:
 
     def get_growth_rankings(self, user_id: UUID, limit: int = 10) -> list[dict]:
         """Retorna rankings de canais com maior crescimento (views e subs em 7d)."""
-        channels = self.list_by_user_id(user_id)
+        channels, _ = self.list_my_channels(user_id)
         rankings = []
-        
+
         for channel, category in channels:
             growth = self.get_growth_7d(channel.id)
             if growth:

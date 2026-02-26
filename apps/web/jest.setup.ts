@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom';
 
+// Force pt-BR locale for consistent test assertions
+import { setLocale } from '@/lib/i18n/translate';
+setLocale('pt-BR');
+
 // Mock global fetch
 global.fetch = jest.fn();
 

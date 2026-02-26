@@ -187,9 +187,9 @@ describe('starter API', () => {
 
   describe('generateContentPlan', () => {
     it('returns plan on success', async () => {
-      const payload = { plan: { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 7, plan_json: '{}', created_at: '' }, estimated_videos: 7, difficulty_level: 'easy', success_probability: 0.8 }
+      const payload = { plan: { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 21, plan_json: '{}', created_at: '' }, estimated_videos: 21, difficulty_level: 'easy', success_probability: 0.8 }
       ;(global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(payload) })
-      const result = await generateContentPlan({ niche_id: 'Tech', period_days: 7 })
+      const result = await generateContentPlan({ niche_id: 'Tech', period_days: 21 })
       expect(result).toEqual(payload)
       expect(fetch).toHaveBeenCalledWith(
         `${BASE}/api/starter/content-plan`,
@@ -256,7 +256,7 @@ describe('starter API', () => {
 
   describe('getContentPlanById', () => {
     it('returns plan on success', async () => {
-      const payload = { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 7, plan_json: '{}', created_at: '' }
+      const payload = { id: 'p1', user_id: 'u1', niche_id: 1, period_days: 21, plan_json: '{}', created_at: '' }
       ;(global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(payload) })
       const result = await getContentPlanById('p1')
       expect(result).toEqual(payload)

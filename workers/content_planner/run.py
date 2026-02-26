@@ -6,6 +6,8 @@ Executa sob demanda ou 1x/dia para otimizar planos existentes.
 Uso (na raiz do repositório):
   PYTHONPATH=apps/api python workers/content_planner/run.py
 Requer DATABASE_URL no ambiente (ou .env).
+
+Idempotência: lock de arquivo evita execuções concorrentes (CONTENT_PLANNER_LOCK_PATH opcional).
 """
 import os
 import sys
@@ -13,27 +15,38 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any
 
-# Permite importar app quando rodando da raiz do repo
+# Permite importar app e workers quando rodando da raiz do repo
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _API_PATH = os.path.join(_REPO_ROOT, "apps", "api")
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 if _API_PATH not in sys.path:
     sys.path.insert(0, _API_PATH)
 
+from workers.worker_utils import run_lock, log_structured as _log_structured
+
 from app.core.database import SessionLocal
-from app.repositories.niche_repository import (
+from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository,
     NicheScoreRepository, SubnicheScoreRepository,
-    VideoFormatRepository, ContentPlanRepository
+    VideoFormatRepository, ContentPlanRepository,
+    UserRepository,
 )
-from app.repositories.user_repository import UserRepository
 from app.services.starter_service import StarterService
 
-# Configuração de logging
+# Configuração de logging (logs estruturados: worker=content_planner key=value)
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+WORKER_NAME = "content_planner"
+LOCK_PATH = os.environ.get("CONTENT_PLANNER_LOCK_PATH", "/tmp/tubequant_content_planner.lock")
+
+
+def log_structured(level: str, event: str, **kwargs: Any) -> None:
+    _log_structured(WORKER_NAME, level, event, **kwargs)
 
 
 class ContentPlannerWorker:
@@ -68,8 +81,8 @@ class ContentPlannerWorker:
                         recent_plans.append(plan)
                     all_plans.append(plan)
             
-            logger.info(f"Found {len(recent_plans)} recent plans to optimize")
-            
+            log_structured("info", "plans_found", recent_plans=len(recent_plans), all_plans=len(all_plans))
+
             optimized_count = 0
             for plan in recent_plans:
                 try:
@@ -101,17 +114,16 @@ class ContentPlannerWorker:
                             self.content_plan_repo.update(plan)
                             optimized_count += 1
                             
-                            logger.info(f"Optimized plan {plan.id} for user {plan.user_id}")
-                
+                            logger.debug("worker=%s plan_id=%s user_id=%s", WORKER_NAME, plan.id, plan.user_id)
                 except Exception as e:
-                    logger.error(f"Error optimizing plan {plan.id}: {e}")
+                    log_structured("error", "plan_optimize_failed", plan_id=str(plan.id), error=str(e))
                     continue
-            
-            logger.info(f"Optimized {optimized_count} content plans")
+
+            log_structured("info", "optimize_done", optimized_count=optimized_count)
             return optimized_count
             
         except Exception as e:
-            logger.error(f"Error in optimize_existing_plans: {e}")
+            log_structured("error", "optimize_failed", error=str(e))
             return 0
 
     def _should_optimize_plan(self, old_data: Dict, niche_score, subniche_score) -> bool:
@@ -169,7 +181,7 @@ class ContentPlannerWorker:
             return json.dumps(current_data, ensure_ascii=False)
             
         except Exception as e:
-            logger.error(f"Error generating optimized plan: {e}")
+            log_structured("error", "generate_optimized_plan_failed", plan_id=str(plan.id), error=str(e))
             return plan.plan_json  # Retorna original em caso de erro
 
     def generate_suggestions_for_inactive_users(self):
@@ -179,17 +191,12 @@ class ContentPlannerWorker:
             inactive_threshold = datetime.now(timezone.utc) - timedelta(days=30)
             
             # Esta lógica precisaria ser implementada baseada nos usuários existentes
-            # Por enquanto, apenas log
-            logger.info("Checking for inactive users without recent plans...")
-            
-            # Simulação - em produção buscaria usuários reais
             suggestions_generated = 0
-            
-            logger.info(f"Generated {suggestions_generated} suggestions for inactive users")
+            log_structured("info", "suggestions_done", suggestions_generated=suggestions_generated)
             return suggestions_generated
             
         except Exception as e:
-            logger.error(f"Error generating suggestions: {e}")
+            log_structured("error", "suggestions_failed", error=str(e))
             return 0
 
     def analyze_plan_performance(self):
@@ -202,90 +209,78 @@ class ContentPlannerWorker:
             total_plans = len(all_plans)
             completed_plans = 0  # Precisaria de lógica de completion
             
+            completion_rate = (completed_plans / total_plans) * 100 if total_plans > 0 else 0
             if total_plans > 0:
-                completion_rate = (completed_plans / total_plans) * 100
-                logger.info(f"Plan Performance Analysis:")
-                logger.info(f"- Total plans: {total_plans}")
-                logger.info(f"- Completed plans: {completed_plans}")
-                logger.info(f"- Completion rate: {completion_rate:.1f}%")
-            
+                log_structured(
+                    "info", "performance_analysis",
+                    total_plans=total_plans,
+                    completed_plans=completed_plans,
+                    completion_rate=round(completion_rate, 1),
+                )
             return {
-                'total_plans': total_plans,
-                'completed_plans': completed_plans,
-                'completion_rate': completion_rate if total_plans > 0 else 0
+                "total_plans": total_plans,
+                "completed_plans": completed_plans,
+                "completion_rate": completion_rate,
             }
-            
         except Exception as e:
-            logger.error(f"Error analyzing plan performance: {e}")
+            log_structured("error", "analyze_performance_failed", error=str(e))
             return {}
 
-    def run(self, optimize_existing: bool = True, generate_suggestions: bool = True):
-        """Executa o processo completo do content planner."""
-        logger.info("Starting content planner worker...")
+    def run(self, optimize_existing: bool = True, generate_suggestions: bool = True) -> Dict[str, Any]:
+        """Executa o processo completo do content planner (com logs estruturados)."""
         start_time = datetime.now(timezone.utc)
-        
+        log_structured("info", "start", optimize_existing=optimize_existing, generate_suggestions=generate_suggestions)
+
         try:
-            results = {}
-            
-            # Otimizar planos existentes
+            results: Dict[str, Any] = {}
+
             if optimize_existing:
-                logger.info("Optimizing existing content plans...")
                 optimized_count = self.optimize_existing_plans()
-                results['optimized_plans'] = optimized_count
-            
-            # Gerar sugestões para usuários inativos
+                results["optimized_plans"] = optimized_count
+
             if generate_suggestions:
-                logger.info("Generating suggestions for inactive users...")
                 suggestions_count = self.generate_suggestions_for_inactive_users()
-                results['suggestions_generated'] = suggestions_count
-            
-            # Analisar performance dos planos
-            logger.info("Analyzing plan performance...")
+                results["suggestions_generated"] = suggestions_count
+
             performance = self.analyze_plan_performance()
-            results['performance_analysis'] = performance
-            
-            duration = (datetime.now(timezone.utc) - start_time).total_seconds()
-            
-            logger.info(f"Content planner worker completed successfully!")
-            for key, value in results.items():
-                logger.info(f"- {key}: {value}")
-            logger.info(f"- Duration: {duration:.2f} seconds")
-            
+            results["performance_analysis"] = performance
+
+            duration_sec = round((datetime.now(timezone.utc) - start_time).total_seconds(), 2)
+            log_structured(
+                "info", "complete",
+                optimized_plans=results.get("optimized_plans"),
+                suggestions_generated=results.get("suggestions_generated"),
+                duration_sec=duration_sec,
+            )
             return results
-            
         except Exception as e:
-            logger.error(f"Error in content planner worker: {e}")
+            duration_sec = round((datetime.now(timezone.utc) - start_time).total_seconds(), 2)
+            log_structured("error", "failed", error=str(e), duration_sec=duration_sec)
             raise
 
 
-def main():
-    """Função principal do worker."""
+def main() -> None:
+    """Função principal do worker (com lock para evitar execuções duplicadas)."""
     import argparse
-    
-    parser = argparse.ArgumentParser(description='Content Planner Worker')
-    parser.add_argument('--optimize-only', action='store_true', 
-                       help='Only optimize existing plans')
-    parser.add_argument('--suggest-only', action='store_true', 
-                       help='Only generate suggestions for inactive users')
-    parser.add_argument('--analyze-only', action='store_true', 
-                       help='Only analyze plan performance')
-    
+
+    parser = argparse.ArgumentParser(description="Content Planner Worker")
+    parser.add_argument("--optimize-only", action="store_true", help="Only optimize existing plans")
+    parser.add_argument("--suggest-only", action="store_true", help="Only generate suggestions for inactive users")
+    parser.add_argument("--analyze-only", action="store_true", help="Only analyze plan performance")
     args = parser.parse_args()
-    
-    db = SessionLocal()
-    try:
-        worker = ContentPlannerWorker(db)
-        
-        # Determinar o que executar baseado nos argumentos
-        optimize_existing = not args.suggest_only and not args.analyze_only
-        generate_suggestions = not args.optimize_only and not args.analyze_only
-        
-        worker.run(
-            optimize_existing=optimize_existing,
-            generate_suggestions=generate_suggestions
-        )
-    finally:
-        db.close()
+
+    with run_lock(LOCK_PATH) as acquired:
+        if not acquired:
+            log_structured("warning", "skip", reason="another_instance_running")
+            return
+        db = SessionLocal()
+        try:
+            worker = ContentPlannerWorker(db)
+            optimize_existing = not args.suggest_only and not args.analyze_only
+            generate_suggestions = not args.optimize_only and not args.analyze_only
+            worker.run(optimize_existing=optimize_existing, generate_suggestions=generate_suggestions)
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":

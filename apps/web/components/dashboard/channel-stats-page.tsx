@@ -22,6 +22,8 @@ import { getChannelGrade, getSimilarChannels, compareChannels, type ChannelGrade
 import { listChannels, getChannelGrowthHistory, type Channel, type GrowthHistoryEntry } from '@/lib/api/channels'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 type CompareResult = Awaited<ReturnType<typeof compareChannels>>
 
@@ -38,6 +40,7 @@ interface ChannelStats extends Channel {
 }
 
 export function ChannelStatsPage() {
+  useLocale()
   const params = useParams()
   const router = useRouter()
   const channelIdFromRoute = params.id as string | undefined
@@ -71,7 +74,7 @@ export function ChannelStatsPage() {
         setChannelList(list)
         if (list.length === 1 && !selectedChannelId) setSelectedChannelId(list[0].id)
       } catch (e) {
-        toast.error('Erro ao carregar canais', { description: (e as Error).message })
+        toast.error(t('channelStats.loadChannelsError', 'Erro ao carregar canais'), { description: (e as Error).message })
       } finally {
         setLoadingList(false)
       }
@@ -99,7 +102,7 @@ export function ChannelStatsPage() {
         const channelData = channels.find(ch => ch.id === channelId)
 
         if (!channelData) {
-          toast.error('Canal não encontrado')
+          toast.error(t('channelStats.channelNotFound', 'Canal não encontrado'))
           if (channelIdFromRoute) router.push('/dashboard/rastreador-canais')
           return
         }
@@ -144,7 +147,7 @@ export function ChannelStatsPage() {
           setSimilarChannels([])
         }
       } catch (error) {
-        toast.error('Erro ao carregar dados do canal', { description: (error as Error).message })
+        toast.error(t('channelStats.loadChannelError', 'Erro ao carregar dados do canal'), { description: (error as Error).message })
       } finally {
         setLoading(false)
       }
@@ -217,8 +220,8 @@ export function ChannelStatsPage() {
     }
     if (channelList.length === 0) {
       return (
-        <div className="rounded-lg border border-border bg-surface p-8 text-center">
-          <h2 className="text-lg font-semibold text-foreground">Estatísticas do Canal</h2>
+        <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
+          <h2 className="text-lg font-semibold text-foreground">{t('channelStats.channelStatsTitle', 'Estatísticas do Canal')}</h2>
           <p className="mt-2 text-foreground-subtle">
             Você ainda não tem canais rastreados. Adicione canais no Rastreador de Canais para ver estatísticas.
           </p>
@@ -235,21 +238,23 @@ export function ChannelStatsPage() {
     if (!channelId && channelList.length > 0) {
       return (
         <div className="space-y-6">
-          <h1 className="text-xl font-semibold text-foreground">Estatísticas do Canal</h1>
-          <p className="text-foreground-subtle">Escolha um canal para ver métricas, nota e canais similares.</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {channelList.map((ch) => (
               <button
                 key={ch.id}
                 type="button"
                 onClick={() => setSelectedChannelId(ch.id)}
-                className="flex items-center gap-3 rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:bg-accent/50"
+                className="flex items-center gap-3 rounded-xl border border-border bg-surface-raised p-4 text-left transition-all duration-300 hover:shadow-md hover:border-brand/20"
               >
-                <img
-                  src={ch.thumbnail_url || ''}
-                  alt={ch.title || ''}
-                  className="size-12 rounded-full object-cover"
-                />
+                {ch.thumbnail_url ? (
+                  <img
+                    src={ch.thumbnail_url}
+                    alt={ch.title || ''}
+                    className="size-12 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="size-12 shrink-0 rounded-full bg-muted" aria-hidden />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="font-medium text-foreground truncate">{ch.title}</div>
                   <div className="text-sm text-foreground-subtle">
@@ -266,30 +271,38 @@ export function ChannelStatsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center">
+      <div
+        className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16"
+        data-slot="channel-stats-loading"
+      >
         <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        <p className="mt-3 text-sm text-foreground-subtle">{t('channelStats.loadingChannel', 'Carregando canal...')}</p>
       </div>
     )
   }
 
   if (!channel) {
     return (
-      <div className="text-center py-8">
-        <p className="text-foreground-subtle">Canal não encontrado</p>
+      <div className="rounded-xl border border-border bg-surface-raised py-12 text-center">
+        <p className="text-foreground-subtle">{t('channelStats.channelNotFound', 'Canal não encontrado')}</p>
       </div>
     )
   }
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div data-slot="channel-stats-page" className="flex min-w-0 flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
-          <img
-            src={channel.thumbnail_url || ''}
-            alt={channel.title || ''}
-            className="size-14 shrink-0 rounded-full object-cover sm:size-20"
-          />
+          {channel.thumbnail_url ? (
+            <img
+              src={channel.thumbnail_url}
+              alt={channel.title || ''}
+              className="size-14 shrink-0 rounded-full object-cover sm:size-20"
+            />
+          ) : (
+            <div className="size-14 shrink-0 rounded-full bg-muted sm:size-20" aria-hidden />
+          )}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">{channel.title}</h1>
             <p className="text-foreground-subtle mt-1">{channel.custom_url || channel.id}</p>
@@ -337,9 +350,9 @@ export function ChannelStatsPage() {
 
       {/* Abas */}
       <div className="min-w-0 border-b border-border">
-        <nav className="flex gap-4 overflow-x-auto py-1 sm:gap-6" aria-label="Abas do canal">
+        <nav className="flex gap-4 overflow-x-auto py-1 sm:gap-6" aria-label={t('channelStats.tabAria', 'Abas do canal')}>
           {[
-            { id: 'overview', label: 'Visão Geral', icon: BarChart3 },
+            { id: 'overview', label: t('channelStats.overview', 'Visão Geral'), icon: BarChart3 },
             { id: 'growth', label: 'Crescimento', icon: TrendingUp },
             { id: 'similar', label: 'Canais Similares', icon: Users },
             { id: 'compare', label: 'Comparar', icon: Target },
@@ -363,8 +376,11 @@ export function ChannelStatsPage() {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Métricas Principais */}
-          <div className="rounded-lg border border-border bg-surface p-6">
-            <h3 className="text-lg font-semibold text-foreground mb-4">Métricas Principais</h3>
+          <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20">
+            <h3 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
+              <BarChart3 className="size-5 text-brand" />
+              Métricas Principais
+            </h3>
 
             <div className="space-y-4">
               <div className="flex justify-between items-center">
@@ -373,17 +389,17 @@ export function ChannelStatsPage() {
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-foreground-subtle">Visualizações Totais</span>
+                <span className="text-foreground-subtle">{t('channelStats.totalViews', 'Visualizações Totais')}</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.view_count)}</span>
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-foreground-subtle">Média de Visualizações</span>
+                <span className="text-foreground-subtle">{t('channelStats.avgViews', 'Média de Visualizações')}</span>
                 <span className="font-semibold text-foreground">{formatNumber(channel.avg_views_baseline)}</span>
               </div>
 
               <div className="flex justify-between items-center">
-                <span className="text-foreground-subtle">Data de Criação</span>
+                <span className="text-foreground-subtle">{t('channelStats.creationDate', 'Data de Criação')}</span>
                 <span className="font-semibold text-foreground">
                   {channel.created_at ? new Date(channel.created_at).toLocaleDateString('pt-BR') : '—'}
                 </span>
@@ -392,8 +408,11 @@ export function ChannelStatsPage() {
           </div>
 
           {/* Crescimento Recente (dados do back: 7d; 30d do histórico se houver) */}
-          <div className="rounded-lg border border-border bg-surface p-6">
-            <h3 className="text-lg font-semibold text-foreground mb-4">Crescimento Recente</h3>
+          <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20">
+            <h3 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
+              <TrendingUp className="size-5 text-brand" />
+              Crescimento Recente
+            </h3>
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
@@ -406,7 +425,7 @@ export function ChannelStatsPage() {
               </div>
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
-                  <span className="text-foreground-subtle">Visualizações 7 dias</span>
+                  <span className="text-foreground-subtle">{t('channelStats.views7d', 'Visualizações 7 dias')}</span>
                   {getGrowthIcon(channel.views_gained_7d ?? null)}
                 </div>
                 <span className="font-semibold text-foreground">
@@ -421,11 +440,11 @@ export function ChannelStatsPage() {
                 return (
                   <>
                     <div className="flex justify-between items-center">
-                      <span className="text-foreground-subtle">Inscritos ~30 dias (histórico)</span>
+                      <span className="text-foreground-subtle">{t('channelStats.subs30d', 'Inscritos ~30 dias (histórico)')}</span>
                       <span className="font-semibold text-foreground">{formatNumber(subs30)}</span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-foreground-subtle">Visualizações ~30 dias (histórico)</span>
+                      <span className="text-foreground-subtle">{t('channelStats.views30d', 'Visualizações ~30 dias (histórico)')}</span>
                       <span className="font-semibold text-foreground">{formatNumber(views30)}</span>
                     </div>
                   </>
@@ -436,8 +455,11 @@ export function ChannelStatsPage() {
 
           {/* Grade Detalhada */}
           {grade && (
-            <div className="rounded-lg border border-border bg-surface p-6 lg:col-span-2">
-              <h3 className="text-lg font-semibold text-foreground mb-4">Análise de Desempenho</h3>
+            <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20 lg:col-span-2">
+              <h3 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
+                <Star className="size-5 text-brand" />
+                Análise de Desempenho
+              </h3>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
@@ -468,7 +490,7 @@ export function ChannelStatsPage() {
 
                 <div>
                   <div className="mb-2 flex justify-between">
-                    <span className="text-foreground-subtle">Consistência</span>
+                    <span className="text-foreground-subtle">{t('channelStats.consistency', 'Consistência')}</span>
                     <span className="font-medium">{grade.factors.consistency.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 bg-border rounded-full overflow-hidden">
@@ -503,7 +525,7 @@ export function ChannelStatsPage() {
 
       {activeTab === 'growth' && (
         <div className="space-y-6">
-          <h3 className="text-lg font-semibold text-foreground">Histórico de Crescimento</h3>
+          <h3 className="text-lg font-semibold text-foreground">{t('channelStats.growthHistory', 'Histórico de Crescimento')}</h3>
           <p className="text-sm text-foreground-subtle">
             Dados dos últimos 30 dias (snapshots diários). Inscritos e visualizações ao longo do tempo.
           </p>
@@ -512,21 +534,21 @@ export function ChannelStatsPage() {
               <div className="size-6 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             </div>
           ) : growthHistory.length === 0 ? (
-            <div className="rounded-lg border border-border bg-surface p-8 text-center">
+            <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
               <p className="text-foreground-subtle">
                 Ainda não há histórico de crescimento. Atualize o canal no Rastreador para gerar snapshots.
               </p>
             </div>
           ) : (
-            <div className="rounded-lg border border-border bg-surface overflow-hidden">
+            <div className="rounded-xl border border-border bg-surface-raised overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-surface border-b border-border">
                     <tr>
                       <th className="px-4 py-3 text-left font-medium text-foreground-subtle">Data</th>
                       <th className="px-4 py-3 text-right font-medium text-foreground-subtle">Inscritos</th>
-                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">Visualizações</th>
-                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">Vídeos</th>
+                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">{t('channelStats.views', 'Visualizações')}</th>
+                      <th className="px-4 py-3 text-right font-medium text-foreground-subtle">{t('channelStats.videos', 'Vídeos')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -608,13 +630,17 @@ export function ChannelStatsPage() {
           {similarChannels.length > 0 ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {similarChannels.map(similar => (
-                <div key={similar.id} className="rounded-lg border border-border bg-surface p-4">
+                <div key={similar.id} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={similar.thumbnail_url || ''}
-                      alt={similar.title || ''}
-                      className="size-12 rounded-full object-cover"
-                    />
+                    {similar.thumbnail_url ? (
+                      <img
+                        src={similar.thumbnail_url}
+                        alt={similar.title || ''}
+                        className="size-12 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="size-12 shrink-0 rounded-full bg-muted" aria-hidden />
+                    )}
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-foreground truncate">{similar.title}</h4>
                       <p className="text-sm text-foreground-subtle">
@@ -631,8 +657,8 @@ export function ChannelStatsPage() {
               ))}
             </div>
           ) : !similarError ? (
-            <div className="text-center py-8 rounded-lg border border-border bg-surface">
-              <p className="text-foreground-subtle">Nenhum canal similar encontrado (mesmo nicho no rastreador).</p>
+            <div className="rounded-xl border border-border bg-surface-raised py-8 text-center">
+              <p className="text-foreground-subtle">{t('channelStats.noSimilarChannel', 'Nenhum canal similar encontrado (mesmo nicho no rastreador).')}</p>
             </div>
           ) : null}
         </div>
@@ -653,7 +679,7 @@ export function ChannelStatsPage() {
                   setCompareChannelId(e.target.value || null)
                   setCompareResult(null)
                 }}
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 <option value="">— Escolher —</option>
                 {channelList.filter((ch) => ch.id !== channelId).map((ch) => (
@@ -673,7 +699,7 @@ export function ChannelStatsPage() {
                   const result = await compareChannels(channelId, compareChannelId)
                   setCompareResult(result)
                 } catch (e) {
-                  toast.error('Erro ao comparar', { description: (e as Error).message })
+                  toast.error(t('channelStats.compareError', 'Erro ao comparar'), { description: (e as Error).message })
                 } finally {
                   setLoadingCompare(false)
                 }
@@ -684,7 +710,7 @@ export function ChannelStatsPage() {
           </div>
           {compareResult && (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <div className="rounded-lg border border-border bg-surface p-6">
+              <div className="rounded-xl border border-border bg-surface-raised p-6 transition-all duration-300 hover:shadow-md hover:border-brand/20">
                 <h4 className="font-semibold text-foreground mb-3">{compareResult.channel1.title}</h4>
                 <div className="space-y-2 text-sm">
                   <p><span className="text-foreground-subtle">Inscritos:</span> {formatNumber(compareResult.channel1.sub_count)}</p>
@@ -692,7 +718,7 @@ export function ChannelStatsPage() {
                   <p><span className="text-foreground-subtle">Nota:</span> <span className={getGradeColor(compareResult.channel1.grade)}>{compareResult.channel1.grade}</span></p>
                 </div>
               </div>
-              <div className="rounded-lg border border-border bg-surface p-6">
+              <div className="rounded-xl border border-border bg-surface-raised p-6 transition-all duration-300 hover:shadow-md hover:border-brand/20">
                 <h4 className="font-semibold text-foreground mb-3">{compareResult.channel2.title}</h4>
                 <div className="space-y-2 text-sm">
                   <p><span className="text-foreground-subtle">Inscritos:</span> {formatNumber(compareResult.channel2.sub_count)}</p>
@@ -703,8 +729,8 @@ export function ChannelStatsPage() {
             </div>
           )}
           {compareResult && (
-            <div className="rounded-lg border border-border bg-surface p-4">
-              <h4 className="font-medium text-foreground mb-2">Resultado da comparação</h4>
+            <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
+              <h4 className="font-medium text-foreground mb-2">{t('channelStats.comparisonResult', 'Resultado da comparação')}</h4>
               <ul className="text-sm space-y-1">
                 <li>
                   <span className="text-foreground-subtle">Mais inscritos:</span>{' '}
@@ -715,7 +741,7 @@ export function ChannelStatsPage() {
                   </span>
                 </li>
                 <li>
-                  <span className="text-foreground-subtle">Mais visualizações:</span>{' '}
+                  <span className="text-foreground-subtle">{t('channelStats.moreViews', 'Mais visualizações:')}</span>{' '}
                   <span className="font-medium text-foreground">
                     {compareResult.comparison.winner_views === channelId
                       ? compareResult.channel1.title

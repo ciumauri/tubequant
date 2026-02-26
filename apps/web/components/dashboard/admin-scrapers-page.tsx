@@ -13,6 +13,8 @@ import {
   type ScraperStatusItem,
   type ScraperRunItem,
 } from '@/lib/api/admin-scrapers'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const LOG = (msg: string, data?: unknown) => {
   console.log('[AdminScrapers]', msg, data !== undefined ? data : '')
@@ -29,6 +31,7 @@ function formatDate(s: string | null): string {
 }
 
 export function AdminScrapersPage() {
+  useLocale()
   const [statusList, setStatusList] = useState<ScraperStatusItem[]>([])
   const [runs, setRuns] = useState<ScraperRunItem[]>([])
   const [selectedScraper, setSelectedScraper] = useState<string | null>(null)
@@ -83,8 +86,8 @@ export function AdminScrapersPage() {
         return prev
       })
     } catch (e) {
-      toast.error('Erro ao carregar status', {
-        description: e instanceof Error ? e.message : 'Verifique se você é admin.',
+      toast.error(t('adminExt.loadStatusError', 'Erro ao carregar status'), {
+        description: e instanceof Error ? e.message : t('adminExt.checkAdmin', 'Verifique se você é admin.'),
       })
     } finally {
       setLoading(false)
@@ -131,12 +134,12 @@ export function AdminScrapersPage() {
         name,
         status: result.status,
         items: result.items_collected,
-        message: result.message || (result.executed ? 'Execução concluída.' : ''),
+        message: result.message || (result.executed ? t('adminExt.executionDone', 'Execução concluída.') : ''),
       })
       if (result.executed) {
         if (result.status === 'success') setCooldownUntil(Date.now() + 4000)
-        toast.success('Scraper executado', {
-          description: `Status: ${result.status}. Itens coletados: ${result.items_collected}. ${result.status === 'success' && result.items_collected === 0 ? '(Scraper em modo stub — implementação real ainda não coleta dados.)' : ''}`,
+        toast.success(t('adminExt.scraperExecuted', 'Scraper executado'), {
+          description: t('adminExt.scraperExecutedDesc', 'Status: {{status}}. Itens coletados: {{items}}.').replace('{{status}}', result.status).replace('{{items}}', String(result.items_collected)) + (result.status === 'success' && result.items_collected === 0 ? ' ' + t('adminExt.stubMessage', 'O scraper está em modo stub.') : ''),
         })
       } else {
         toast.info(result.status, { description: result.message })
@@ -144,7 +147,7 @@ export function AdminScrapersPage() {
       loadStatus()
       if (selectedScraper === name) getScraperRuns(name).then(setRuns)
     } catch (e) {
-      toast.error('Erro ao executar', { description: e instanceof Error ? e.message : 'Tente novamente' })
+      toast.error(t('adminExt.executeError', 'Erro ao executar'), { description: e instanceof Error ? e.message : t('adminExt.tryAgain', 'Tente novamente') })
     } finally {
       LOG('handleRunNow finally', { keepDisabled })
       if (!keepDisabled) {
@@ -161,18 +164,17 @@ export function AdminScrapersPage() {
     return (
       <div className="flex items-center justify-center gap-2 py-12">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
-        <span className="text-muted-foreground">Carregando...</span>
+        <span className="text-muted-foreground">{t('admin.loading', 'Carregando...')}</span>
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold md:text-xl">Admin – Scrapers</h1>
+      <div className="flex items-center justify-end">
         <Button variant="outline" size="sm" onClick={loadStatus}>
           <RefreshCw className="mr-2 size-4" />
-          Atualizar
+          {t('adminExt.refresh', 'Atualizar')}
         </Button>
       </div>
 
@@ -209,14 +211,14 @@ export function AdminScrapersPage() {
                   {s.is_running && (
                     <Badge variant="outline" className="border-amber-500 text-amber-600 dark:text-amber-400">
                       <Loader2 className="mr-1 size-3 animate-spin" />
-                      Em execução
+                      {t('adminExt.runningBadge', 'Em execução')}
                     </Badge>
                   )}
-                  <Badge variant={s.enabled ? 'default' : 'secondary'}>{s.enabled ? 'Ativo' : 'Desativado'}</Badge>
+                  <Badge variant={s.enabled ? 'default' : 'secondary'}>{s.enabled ? t('adminExt.active', 'Ativo') : t('adminExt.disabled', 'Desativado')}</Badge>
                 </div>
               </div>
               <CardDescription>
-                Intervalo: {s.interval_days} dia(s) · Última execução: {formatDate(s.last_run_at)}
+                {t('adminExt.intervalLastRun', 'Intervalo: {{days}} dia(s) · Última execução: {{date}}').replace('{{days}}', String(s.interval_days)).replace('{{date}}', formatDate(s.last_run_at))}
               </CardDescription>
             </CardHeader>
             <CardContent className="mt-auto pt-2" onClick={(e) => e.stopPropagation()}>
@@ -231,25 +233,25 @@ export function AdminScrapersPage() {
                 disabled={disabled}
                 title={
                   inCooldown 
-                    ? `Aguarde ${cooldownSecondsLeft}s`
+                    ? t('adminExt.waitSeconds', 'Aguarde {{seconds}}s').replace('{{seconds}}', String(cooldownSecondsLeft))
                     : s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running')
-                      ? 'Scraper em execução — aguarde terminar'
+                      ? t('adminExt.scraperRunning', 'Scraper em execução — aguarde terminar')
                       : undefined
                 }
               >
                 {running === s.name ? (
                   <>
                     <Loader2 className="mr-2 size-4 animate-spin" />
-                    Executando…
+                    {t('adminExt.executing', 'Executando…')}
                   </>
                 ) : inCooldown ? (
-                  <>Aguarde {cooldownSecondsLeft}s</>
+                  <>{t('adminExt.waitSeconds', 'Aguarde {{seconds}}s').replace('{{seconds}}', String(cooldownSecondsLeft))}</>
                 ) : s.is_running || (lastResult?.name === s.name && lastResult?.status === 'already_running') ? (
-                  <>Em execução…</>
+                  <>{t('adminExt.running', 'Em execução…')}</>
                 ) : (
                   <>
                     <Play className="mr-2 size-4" />
-                    Executar agora
+                    {t('adminExt.runNow', 'Executar agora')}
                   </>
                 )}
               </Button>
@@ -260,23 +262,23 @@ export function AdminScrapersPage() {
       </div>
 
       {statusList.length === 0 && (
-        <p className="text-sm text-muted-foreground">Nenhum scraper configurado ou sem permissão de admin.</p>
+        <p className="text-sm text-muted-foreground">{t('admin.noScrapers', 'Nenhum scraper configurado ou sem permissão de admin.')}</p>
       )}
 
       {lastResult && (
         <div className="rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm">
-          <p className="font-medium text-foreground">Última execução (agora)</p>
+          <p className="font-medium text-foreground">{t('adminExt.lastRunNow', 'Última execução (agora)')}</p>
           <p className="mt-1 text-muted-foreground">
-            <strong>{lastResult.name}</strong>: status <strong>{lastResult.status}</strong>, {lastResult.items} itens. {lastResult.message}
+            <strong>{lastResult.name}</strong>: status <strong>{lastResult.status === 'success' ? t('adminExt.statusSuccess', 'sucesso') : lastResult.status === 'failed' ? t('adminExt.statusFailed', 'falha') : lastResult.status === 'skipped' ? t('adminExt.statusSkipped', 'ignorado') : lastResult.status}</strong>, {t('adminExt.itemsCount', '{{count}} itens').replace('{{count}}', String(lastResult.items))}. {lastResult.message}
           </p>
           {lastResult.status === 'success' && lastResult.items === 0 && (
             <p className="mt-2 text-xs text-muted-foreground">
-              O scraper <em>youtube_trending_scraper</em> está em modo stub (retorna 0 itens). Quando a coleta real for implementada, os itens aparecerão aqui.
+              {t('adminExt.stubMessage', 'O scraper youtube_trending_scraper está em modo stub (retorna 0 itens). Quando a coleta real for implementada, os itens aparecerão aqui.')}
             </p>
           )}
           {lastResult.status === 'already_running' && (
             <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-              O lock está em uso (outra execução em andamento ou lock não liberado). Espere alguns segundos e clique em &quot;Executar agora&quot; de novo. Se persistir, o lock expira em até 1 hora.
+              {t('adminExt.lockInUseMessage', 'O lock está em uso (outra execução em andamento ou lock não liberado). Espere alguns segundos e clique em "Executar agora" de novo. Se persistir, o lock expira em até 1 hora.')}
             </p>
           )}
         </div>
@@ -285,9 +287,9 @@ export function AdminScrapersPage() {
       {selectedScraper && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Últimas execuções – {selectedScraper}</CardTitle>
+            <CardTitle className="text-base">{t('adminExt.lastRuns', 'Últimas execuções –')} {selectedScraper}</CardTitle>
             <CardDescription>
-              Clique em um card acima para trocar o scraper. Logs em tempo real no servidor:{' '}
+              {t('adminExt.clickCardToSwitch', 'Clique em um card acima para trocar o scraper. Logs em tempo real no servidor:')}{' '}
               <code className="rounded bg-muted px-1 py-0.5 text-xs">docker compose logs -f worker_daily_scheduler</code>
             </CardDescription>
           </CardHeader>
@@ -302,19 +304,19 @@ export function AdminScrapersPage() {
                     {r.status === 'success' && <CheckCircle2 className="size-4 text-green-600" />}
                     {r.status === 'failed' && <XCircle className="size-4 text-destructive" />}
                     {r.status === 'running' && <Loader2 className="size-4 animate-spin text-amber-600" />}
-                    <Badge variant="outline">{r.status}</Badge>
+                    <Badge variant="outline">{r.status === 'success' ? t('adminExt.statusSuccess', 'sucesso') : r.status === 'failed' ? t('adminExt.statusFailed', 'falha') : r.status === 'skipped' ? t('adminExt.statusSkipped', 'ignorado') : r.status === 'running' ? t('adminExt.statusRunning', 'em execução') : r.status}</Badge>
                     <span className="text-muted-foreground">{formatDate(r.started_at)}</span>
                     {r.duration_sec != null && r.status !== 'running' && (
                       <span className="text-xs text-muted-foreground">({r.duration_sec}s)</span>
                     )}
                   </div>
-                  <span>{r.items_collected} itens</span>
+                  <span>{t('adminExt.itemsCount', '{{count}} itens').replace('{{count}}', String(r.items_collected))}</span>
                   {r.error_message && (
                     <span className="w-full truncate text-xs text-destructive">{r.error_message}</span>
                   )}
                 </div>
               ))}
-              {runs.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma execução recente.</p>}
+              {runs.length === 0 && <p className="text-sm text-muted-foreground">{t('admin.noRuns', 'Nenhuma execução recente.')}</p>}
             </div>
           </CardContent>
         </Card>

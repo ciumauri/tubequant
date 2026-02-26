@@ -10,6 +10,9 @@ import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { toast } from '@/lib/utils/toast';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
+import { translateNicheName } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
+import { t } from '@/lib/i18n/translate';
 
 interface ChannelResult {
   channel_id: string;
@@ -29,10 +32,11 @@ interface ChannelResult {
 interface NicheCategory {
   id: string;
   name: string;
-  description: string;
+  descriptionKey: string;
 }
 
 export function ChannelDiscovery() {
+  useLocale();
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState('');
@@ -74,14 +78,14 @@ export function ChannelDiscovery() {
   }, [minSubscribers, maxSubscribers, clearCache]);
 
   const niches: NicheCategory[] = [
-    { id: '20', name: 'Gaming', description: 'Jogos e e-sports' },
-    { id: '10', name: 'Música', description: 'Músicas e covers' },
-    { id: '22', name: 'Blogs', description: 'Vlogs e vida cotidiana' },
-    { id: '23', name: 'Comédia', description: 'Humor e entretenimento' },
-    { id: '26', name: 'Como Fazer', description: 'Tutoriais e DIY' },
-    { id: '27', name: 'Educação', description: 'Cursos e aprendizado' },
-    { id: '28', name: 'Tecnologia', description: 'Tech e reviews' },
-    { id: '17', name: 'Esportes', description: 'Esportes e fitness' },
+    { id: '20', name: 'Gaming', descriptionKey: 'pages.channelDiscovery.nicheDesc20' },
+    { id: '10', name: 'Música', descriptionKey: 'pages.channelDiscovery.nicheDesc10' },
+    { id: '22', name: 'Blogs', descriptionKey: 'pages.channelDiscovery.nicheDesc22' },
+    { id: '23', name: 'Comédia', descriptionKey: 'pages.channelDiscovery.nicheDesc23' },
+    { id: '26', name: 'Como Fazer', descriptionKey: 'pages.channelDiscovery.nicheDesc26' },
+    { id: '27', name: 'Educação', descriptionKey: 'pages.channelDiscovery.nicheDesc27' },
+    { id: '28', name: 'Tecnologia', descriptionKey: 'pages.channelDiscovery.nicheDesc28' },
+    { id: '17', name: 'Esportes', descriptionKey: 'pages.channelDiscovery.nicheDesc17' },
   ];
 
   const handleSearch = async () => {
@@ -113,7 +117,7 @@ export function ChannelDiscovery() {
 
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
-        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+        setError(t('pages.channelDiscovery.youtubeQuotaError', 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.'));
       } else {
         setResults(data);
         // Salvar no cache
@@ -150,7 +154,7 @@ export function ChannelDiscovery() {
 
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
-        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+        setError(t('pages.channelDiscovery.youtubeQuotaError', 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.'));
       } else {
         setResults(data);
         // Salvar no cache
@@ -225,11 +229,16 @@ export function ChannelDiscovery() {
       if (errorMessage.includes('não encontrado')) {
         toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
       } else if (errorMessage.includes('Faça login')) {
-        toast.error('Você precisa estar logado para analisar canais. Faça login e tente novamente.');
+        toast.error(t('pages.channelDiscovery.needLoginAnalyze', 'Você precisa estar logado para analisar canais. Faça login e tente novamente.'));
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
       } else if (errorMessage.includes('conecte sua conta Google')) {
-        toast.info('Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.');
+        toast.info(t('pages.channelDiscovery.connectGoogle', 'Conecte sua conta Google para ver analytics detalhados. Vá em Configurações > Conectar conta Google.'));
+      } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDesc', 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.'),
+          duration: 6000
+        });
       } else {
         toast.error(`Não foi possível analisar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
@@ -255,7 +264,7 @@ export function ChannelDiscovery() {
       // Mostrar mensagem de sucesso mais amigável
       const categoryMsg = autoCategory ? ` (nicho: ${autoCategory})` : '';
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!${categoryMsg}`, {
-        description: 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais',
+        description: t('pages.channelDiscovery.nowYouCanMetrics', 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado • Comparar com outros canais'),
         duration: 4000
       });
     } catch (error) {
@@ -267,13 +276,18 @@ export function ChannelDiscovery() {
         // Já está rastreado, atualizar o estado
         addTrackedChannel(channel.channel_id);
         toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
-          description: 'Você pode: Ver as métricas atualizadas em "Rastreador de Canais" • Analisar o desempenho clicando em "Analisar Canal"',
+          description: t('pages.channelDiscovery.youCanMetricsUpdated', 'Você pode: Ver as métricas atualizadas em "Rastreador de Canais" • Analisar o desempenho clicando em "Analisar Canal"'),
           duration: 4000
         });
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
         toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
       } else if (errorMessage.includes('Faça login')) {
-        toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
+        toast.error(t('pages.channelDiscovery.needLoginAdd', 'Você precisa estar logado para adicionar canais. Faça login e tente novamente.'));
+      } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDescAdd', 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.'),
+          duration: 6000
+        });
       } else {
         toast.error(`Não foi possível adicionar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
       }
@@ -283,14 +297,7 @@ export function ChannelDiscovery() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Descoberta de Canais</h1>
-        <p className="text-foreground-subtle">
-          Encontre canais performáticos globais e analise nichos promissores
-        </p>
-      </div>
-
+    <div data-slot="channel-discovery" className="flex min-w-0 flex-col gap-6">
       {/* Tabs */}
       <div className="flex gap-2 border-b border-border">
         <button
@@ -303,7 +310,7 @@ export function ChannelDiscovery() {
           )}
         >
           <Search className="mr-2 inline h-4 w-4" />
-          Buscar Canais
+          {t('pages.channelDiscovery.searchChannels', 'Buscar canais')}
         </button>
         <button
           onClick={() => setActiveTab('trending')}
@@ -315,7 +322,7 @@ export function ChannelDiscovery() {
           )}
         >
           <TrendingUp className="mr-2 inline h-4 w-4" />
-          Em Alta
+          {t('pages.channelDiscovery.trending', 'Em Alta')}
         </button>
         <button
           onClick={() => setActiveTab('niches')}
@@ -327,7 +334,7 @@ export function ChannelDiscovery() {
           )}
         >
           <Globe className="mr-2 inline h-4 w-4" />
-          Nichos
+          {t('pages.channelDiscovery.nichesTab', 'Nichos')}
         </button>
       </div>
 
@@ -341,7 +348,7 @@ export function ChannelDiscovery() {
               </svg>
             </div>
             <div className="flex-1">
-              <h3 className="text-sm font-medium text-red-800">Erro na busca</h3>
+              <h3 className="text-sm font-medium text-red-800">{t('pages.channelDiscovery.searchError', 'Erro na busca')}</h3>
               <p className="mt-1 text-sm text-red-700">{state.error}</p>
             </div>
             <button
@@ -357,16 +364,16 @@ export function ChannelDiscovery() {
       )}
 
       {/* Filters */}
-      <div className="rounded-xl border border-border bg-surface p-6">
+      <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:border-brand/20">
         <div className="grid gap-4 md:grid-cols-4">
           {activeTab === 'search' && (
             <div className="md:col-span-2">
               <label className="mb-2 block text-sm font-medium text-foreground">
-                Palavra-chave
+                {t('pages.channelDiscovery.keywordLabel', 'Palavra-chave')}
               </label>
               <div className="flex gap-2">
                 <Input
-                  placeholder="Ex: tecnologia, gaming, culinária..."
+                  placeholder={t('pages.channelDiscovery.keywordPlaceholder', 'Ex: tecnologia, gaming, culinária...')}
                   value={state.searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="flex-1"
@@ -380,25 +387,25 @@ export function ChannelDiscovery() {
 
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground">
-              Mínimo de Inscritos
+              {t('pages.channelDiscovery.minSubscribersLabel', 'Mínimo de Inscritos')}
             </label>
             <Input
               type="number"
               value={minSubscribers}
               onChange={(e) => setMinSubscribers(Number(e.target.value))}
-              placeholder="10.000"
+              placeholder={t('channelDiscoveryExt.minSubsPlaceholder', '10.000')}
             />
           </div>
 
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground">
-              Máximo de Inscritos
+              {t('pages.channelDiscovery.maxSubscribersLabel', 'Máximo de Inscritos')}
             </label>
             <Input
               type="number"
               value={maxSubscribers}
               onChange={(e) => setMaxSubscribers(e.target.value)}
-              placeholder="Opcional"
+              placeholder={t('channelDiscoveryExt.optionalPlaceholder', 'Opcional')}
             />
           </div>
         </div>
@@ -410,11 +417,12 @@ export function ChannelDiscovery() {
           {niches.map((niche) => (
             <button
               key={niche.id}
+              type="button"
               onClick={() => handleGetRecommendations(niche.name)}
-              className="rounded-lg border border-border bg-surface p-4 text-left transition-all hover:border-brand hover:bg-accent"
+              className="rounded-xl border border-border bg-surface-raised p-5 text-left transition-all duration-300 hover:shadow-lg hover:border-brand/20"
             >
-              <h3 className="font-semibold text-foreground">{niche.name}</h3>
-              <p className="text-sm text-foreground-subtle">{niche.description}</p>
+              <h3 className="font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
+              <p className="text-sm text-foreground-subtle">{t(niche.descriptionKey, '')}</p>
             </button>
           ))}
         </div>
@@ -425,16 +433,16 @@ export function ChannelDiscovery() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-foreground">
-              {state.results.length} canais encontrados
+              {t('pages.channelDiscovery.channelsFound', '{{count}} canais encontrados').replace('{{count}}', String(state.results.length))}
             </h2>
             {state.usingCache && (
               <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
                 <div className="h-2 w-2 bg-green-600 rounded-full"></div>
-                Resultados em cache
+                {t('pages.channelDiscovery.resultsCached', 'Resultados em cache')}
               </div>
             )}
             <div className="text-sm text-foreground-subtle">
-              Ordenado por relevância
+              {t('pages.channelDiscovery.sortedByRelevance', 'Ordenado por relevância')}
             </div>
           </div>
 
@@ -442,7 +450,7 @@ export function ChannelDiscovery() {
             {state.results.map((channel: ChannelResult) => (
               <div
                 key={channel.channel_id}
-                className="rounded-xl border border-border bg-surface p-6 transition-all hover:border-brand hover:shadow-lg"
+                className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
               >
                 <div className="flex gap-4">
                   <img
@@ -481,7 +489,7 @@ export function ChannelDiscovery() {
                       <div className="flex items-center gap-2">
                         <Eye className="h-4 w-4 text-foreground-subtle" />
                         <div>
-                          <div className="text-xs text-foreground-subtle">Views/vídeo</div>
+                          <div className="text-xs text-foreground-subtle">{t('pages.channelDiscovery.viewsPerVideo', 'Views/vídeo')}</div>
                           <div className="text-sm font-medium text-foreground">
                             {formatNumber(channel.avg_views_per_video)}
                           </div>
@@ -490,7 +498,7 @@ export function ChannelDiscovery() {
                       <div className="flex items-center gap-2">
                         <BarChart3 className="h-4 w-4 text-foreground-subtle" />
                         <div>
-                          <div className="text-xs text-foreground-subtle">Vídeos</div>
+                          <div className="text-xs text-foreground-subtle">{t('pages.channelDiscovery.videosLabel', 'Vídeos')}</div>
                           <div className="text-sm font-medium text-foreground">
                             {channel.video_count}
                           </div>
@@ -508,7 +516,7 @@ export function ChannelDiscovery() {
                       <div className="flex items-center gap-2">
                         <Globe className="h-4 w-4 text-foreground-subtle" />
                         <div>
-                          <div className="text-xs text-foreground-subtle">País</div>
+                          <div className="text-xs text-foreground-subtle">{t('pages.channelDiscovery.countryLabel', 'País')}</div>
                           <div className="text-sm font-medium text-foreground">
                             {channel.country}
                           </div>
@@ -552,7 +560,7 @@ export function ChannelDiscovery() {
                             Já Rastreado
                           </>
                         ) : (
-                          'Adicionar ao Rastreamento'
+                          t('pages.channelDiscovery.addToTracker', 'Adicionar ao rastreador')
                         )}
                       </Button>
                     </div>

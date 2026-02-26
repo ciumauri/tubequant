@@ -137,12 +137,14 @@ def get_channel_details(channel_id: str, api_key: Optional[str] = None) -> dict:
         try:
             cached = client.get(f"{CACHE_KEY_PREFIX}{channel_id}")
             if cached:
-                return json.loads(cached)
+                data = json.loads(cached)
+                data.setdefault("topic_ids", [])
+                return data
         except Exception as e:
             logger.debug("Cache Redis get falhou: %s", e)
     
     params = {
-        "part": "snippet,statistics",
+        "part": "snippet,statistics,topicDetails",
         "id": channel_id,
         "key": api_key,
     }
@@ -193,6 +195,10 @@ def get_channel_details(channel_id: str, api_key: Optional[str] = None) -> dict:
         video_count = int(video_count_str)
     except (TypeError, ValueError):
         video_count = 0
+    topic_ids = (item.get("topicDetails") or {}).get("topicIds") or []
+    if not isinstance(topic_ids, list):
+        topic_ids = []
+
     result = {
         "title": (snippet.get("title") or "").strip() or None,
         "thumbnail_url": (thumb_default.get("url") or "").strip() or None,
@@ -200,6 +206,7 @@ def get_channel_details(channel_id: str, api_key: Optional[str] = None) -> dict:
         "sub_count": sub_count,
         "view_count": view_count,
         "video_count": video_count,
+        "topic_ids": topic_ids,
     }
     if client:
         try:

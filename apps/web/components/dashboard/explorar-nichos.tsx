@@ -20,6 +20,9 @@ import { Dialog, DialogHeader, DialogContent } from '@/components/ui/dialog'
 import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
+import { translateNicheName } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',
@@ -28,13 +31,14 @@ const TREND_COLOR_MAP: Record<string, string> = {
   info: 'var(--info)',
 }
 
-const saturationLabels: Record<string, { label: string; className: string }> = {
-  low: { label: 'Baixa', className: 'text-success bg-success/10' },
-  medium: { label: 'Média', className: 'text-warning bg-warning/10' },
-  high: { label: 'Alta', className: 'text-destructive bg-destructive/10' },
+const saturationLabels: Record<string, { labelKey: 'saturationLow' | 'saturationMedium' | 'saturationHigh'; className: string }> = {
+  low: { labelKey: 'saturationLow', className: 'text-success bg-success/10' },
+  medium: { labelKey: 'saturationMedium', className: 'text-warning bg-warning/10' },
+  high: { labelKey: 'saturationHigh', className: 'text-destructive bg-destructive/10' },
 }
 
 export function ExplorarNichos() {
+  useLocale()
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<'growth' | 'vph' | 'saturation'>('growth')
   const [data, setData] = useState<{ niches: NicheItem[]; total_hot: number; total_monitored: number; max_growth: number } | null>(null)
@@ -50,9 +54,9 @@ export function ExplorarNichos() {
       const res = await getNichesExplore()
       setData(res)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar nichos'
+      const msg = e instanceof Error ? e.message : t('pages.explorarNichos.loadError', 'Erro ao carregar nichos')
       setError(msg)
-      toast.error('Erro ao carregar nichos', { description: msg })
+      toast.error(t('pages.explorarNichos.loadError', 'Erro ao carregar nichos'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -97,7 +101,7 @@ export function ExplorarNichos() {
       <Dialog
         open={!!detailNiche}
         onOpenChange={(open) => !open && setDetailNiche(null)}
-        title={detailNiche?.name || ''}
+        title={detailNiche ? translateNicheName(detailNiche.name) : ''}
         description={detailNiche ? `${detailNiche.total_channels} canal(is) · VPH médio ${detailNiche.avg_vph.toLocaleString('pt-BR')}` : ''}
         className="max-w-lg"
       >
@@ -106,13 +110,13 @@ export function ExplorarNichos() {
             {detailChannels === null ? (
               <div className="flex items-center justify-center gap-2 py-8">
                 <Loader2 className="size-5 animate-spin text-brand" />
-                <span className="text-sm text-foreground-subtle">Carregando canais...</span>
+                <span className="text-sm text-foreground-subtle">{t('pages.explorarNichos.loadingChannels', 'Carregando canais...')}</span>
               </div>
             ) : detailChannels.length === 0 ? (
               <div className="py-8 text-center text-sm text-foreground-subtle">
                 {detailNiche?.total_channels === 0
-                  ? 'Adicione canais com este nicho no Rastreador para vê-los aqui.'
-                  : 'Nenhum canal encontrado.'}
+                  ? t('pages.explorarNichos.addChannelsHint', 'Adicione canais com este nicho no Rastreador para vê-los aqui.')
+                  : t('pages.explorarNichos.noChannelFound', 'Nenhum canal encontrado.')}
               </div>
             ) : (
               <ul className="divide-y divide-border">
@@ -147,7 +151,7 @@ export function ExplorarNichos() {
             <Flame className="size-5 text-success" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Nichos em Alta</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.trendingNiches', 'Nichos em Alta')}</p>
             <p className="text-2xl font-bold text-foreground">{loading ? '—' : (data?.total_hot ?? 0)}</p>
           </div>
         </div>
@@ -159,7 +163,7 @@ export function ExplorarNichos() {
             <BarChart3 className="size-5 text-info" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Nichos Monitorados</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.monitoredNiches', 'Nichos Monitorados')}</p>
             <p className="text-2xl font-bold text-foreground">{loading ? '—' : (data?.total_monitored ?? 0)}</p>
           </div>
         </div>
@@ -171,7 +175,7 @@ export function ExplorarNichos() {
             <ArrowUpRight className="size-5 text-warning" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Maior Crescimento</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.highestGrowth', 'Maior Crescimento')}</p>
             <p className="text-2xl font-bold text-foreground">
               {loading ? '—' : data?.max_growth != null ? `${data.max_growth >= 0 ? '+' : ''}${data.max_growth.toFixed(1)}%` : '—'}
             </p>
@@ -184,14 +188,14 @@ export function ExplorarNichos() {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
           <input
             type="text"
-            placeholder="Buscar nichos..."
+            placeholder={t('pages.explorarNichos.searchPlaceholder', 'Buscar nichos...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full rounded-lg border border-border bg-surface-raised py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-foreground-subtle">Ordenar:</span>
+          <span className="text-xs text-foreground-subtle">{t('pages.explorarNichos.sortLabel', 'Ordenar:')}</span>
           {(['growth', 'vph', 'saturation'] as const).map((option) => (
             <button
               key={option}
@@ -204,7 +208,7 @@ export function ExplorarNichos() {
                   : 'bg-surface-raised text-foreground-subtle hover:text-foreground'
               )}
             >
-              {option === 'growth' ? 'Crescimento' : option === 'vph' ? 'VPH' : 'Saturação'}
+              {option === 'growth' ? t('pages.explorarNichos.growth', 'Crescimento') : option === 'vph' ? t('pages.explorarNichos.vph', 'VPH') : t('pages.explorarNichos.saturation', 'Saturação')}
             </button>
           ))}
         </div>
@@ -219,7 +223,7 @@ export function ExplorarNichos() {
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-3 py-16">
           <Loader2 className="size-8 animate-spin text-brand" />
-          <p className="text-sm text-foreground-subtle">Carregando nichos...</p>
+          <p className="text-sm text-foreground-subtle">{t('pages.explorarNichos.loadingNiches', 'Carregando nichos...')}</p>
         </div>
       ) : (
       <div data-slot="niche-grid" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -240,14 +244,14 @@ export function ExplorarNichos() {
 
             <div className="flex items-start gap-3">
               <div className="flex flex-col gap-1">
-                <h3 className="text-sm font-semibold text-foreground">{niche.name}</h3>
-                <span className="text-[11px] text-foreground-subtle">{niche.category}</span>
+                <h3 className="text-sm font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
+                <span className="text-[11px] text-foreground-subtle">{translateNicheName(niche.category ?? '')}</span>
               </div>
             </div>
 
             <div className="mt-4 flex items-end justify-between">
               <div className="flex flex-col gap-0.5">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">VPH Médio</span>
+                <span className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.avgVphLabel', 'VPH Médio')}</span>
                 <span className="text-xl font-bold tabular-nums text-foreground">
                   {niche.avg_vph.toLocaleString('pt-BR')}
                 </span>
@@ -269,21 +273,21 @@ export function ExplorarNichos() {
                 </span>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">Vídeos</span>
+                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.videosLabel', 'Vídeos')}</span>
                 <span className="flex items-center gap-1 text-xs font-semibold text-foreground">
                   <Video className="size-3 text-foreground-subtle" />
                   {niche.total_videos}
                 </span>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">Saturação</span>
+                <span className="text-[10px] uppercase tracking-wider text-foreground-subtle">{t('pages.explorarNichos.saturationLabel', 'Saturação')}</span>
                 <span
                   className={cn(
                     'inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold',
                     saturationLabels[niche.saturation].className
                   )}
                 >
-                  {saturationLabels[niche.saturation].label}
+                  {t(`pages.explorarNichos.${saturationLabels[niche.saturation].labelKey}`, saturationLabels[niche.saturation].labelKey === 'saturationLow' ? 'Baixa' : saturationLabels[niche.saturation].labelKey === 'saturationMedium' ? 'Média' : 'Alta')}
                 </span>
               </div>
             </div>
@@ -308,12 +312,12 @@ export function ExplorarNichos() {
               </div>
               <button
                 type="button"
-                aria-label={`Ver detalhes de ${niche.name}`}
+                aria-label={`Ver detalhes de ${translateNicheName(niche.name)}`}
                 onClick={() => openDetail(niche)}
                 className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Eye className="size-3.5" />
-                Detalhes
+                {t('pages.explorarNichos.details', 'Detalhes')}
               </button>
             </div>
           </div>
@@ -325,7 +329,7 @@ export function ExplorarNichos() {
         <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface-raised py-12">
           <Search className="size-8 text-foreground-subtle" />
           <p className="text-sm text-foreground-subtle text-center">
-            Nenhum nicho encontrado com essa busca.
+            {t('pages.explorarNichos.noNicheForSearch', 'Nenhum nicho encontrado com essa busca.')}
           </p>
         </div>
       )}

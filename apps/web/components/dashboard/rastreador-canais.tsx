@@ -30,6 +30,8 @@ import { useAuth } from '@/lib/contexts/auth-context'
 import { useRouter } from 'next/navigation'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -48,6 +50,7 @@ function formatViewCount(n: number | null): string {
 }
 
 export function RastreadorCanais() {
+  useLocale()
   const { user, isLoading } = useAuth()
   const router = useRouter()
   const [channels, setChannels] = useState<Channel[]>([])
@@ -73,9 +76,9 @@ export function RastreadorCanais() {
       const data = await listChannels()
       setChannels(data)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar canais'
+      const msg = e instanceof Error ? e.message : t('pages.rastreador.loadError', 'Erro ao carregar canais')
       setError(msg)
-      toast.error('Erro ao carregar canais', { description: msg })
+      toast.error(t('pages.rastreador.loadError', 'Erro ao carregar canais'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -112,7 +115,7 @@ export function RastreadorCanais() {
     e.preventDefault()
     const channelId = parseChannelId(addInput)
     if (!channelId) {
-      setAddError('Informe o ID do canal (ex: UC...) ou a URL do canal no YouTube.')
+      setAddError(t('rastreadorExt.channelIdRequired', 'Informe o ID do canal (ex: UC...) ou a URL do canal no YouTube.'))
       return
     }
     setAddError(null)
@@ -132,8 +135,8 @@ export function RastreadorCanais() {
       
       await addChannel(channelId, finalCategory)
       const categoryMsg = finalCategory && !category ? ` (nicho: ${finalCategory})` : '';
-      toast.success(`Canal adicionado${categoryMsg}`, { 
-        description: `O canal foi adicionado ao rastreamento.${categoryMsg ? ' Nicho detectado automaticamente.' : ''}` 
+      toast.success(t('rastreadorExt.addSuccess', 'Canal adicionado') + categoryMsg, { 
+        description: t('rastreadorExt.addSuccessDesc', 'O canal foi adicionado ao rastreamento.') + (categoryMsg ? ' ' + t('rastreadorExt.nicheAutoDetected', 'Nicho detectado automaticamente.') : '')
       });
       setModalOpen(false)
       setAddInput('')
@@ -141,7 +144,7 @@ export function RastreadorCanais() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao adicionar canal'
       setAddError(msg)
-      toast.error('Erro ao adicionar canal', { description: msg })
+      toast.error(t('rastreadorExt.addError', 'Erro ao adicionar canal'), { description: msg })
     } finally {
       setAddLoading(false)
     }
@@ -151,11 +154,11 @@ export function RastreadorCanais() {
     setRefreshingId(channelId)
     try {
       await refreshChannel(channelId)
-      toast.success('Dados atualizados', { description: 'Título, thumbnail e inscritos foram atualizados.' })
+      toast.success(t('pages.rastreador.dataUpdated', 'Dados atualizados'), { description: t('pages.rastreador.dataUpdatedDesc', 'Título, thumbnail e inscritos foram atualizados.') })
       fetchChannels()
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao atualizar'
-      toast.error('Erro ao atualizar canal', { description: msg })
+      const msg = e instanceof Error ? e.message : t('pages.rastreador.updateError', 'Erro ao atualizar')
+      toast.error(t('pages.rastreador.updateChannelError', 'Erro ao atualizar canal'), { description: msg })
     } finally {
       setRefreshingId(null)
     }
@@ -165,11 +168,11 @@ export function RastreadorCanais() {
     setUpdatingCategoryId(channelId)
     try {
       await updateChannel(channelId, { category: category || null })
-      toast.success('Nicho atualizado')
+      toast.success(t('pages.rastreador.nicheUpdated', 'Nicho atualizado'))
       fetchChannels()
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao atualizar nicho'
-      toast.error('Erro ao atualizar nicho', { description: msg })
+      const msg = e instanceof Error ? e.message : t('pages.rastreador.nicheUpdateError', 'Erro ao atualizar nicho')
+      toast.error(t('pages.rastreador.nicheUpdateError', 'Erro ao atualizar nicho'), { description: msg })
     } finally {
       setUpdatingCategoryId(null)
     }
@@ -187,13 +190,13 @@ export function RastreadorCanais() {
     setRemovingId(channelToDelete)
     try {
       await removeChannel(channelToDelete)
-      toast.success('Canal removido')
+      toast.success(t('rastreadorExt.channelRemoved', 'Canal removido'))
       fetchChannels()
       setDeleteModalOpen(false)
       setChannelToDelete(null)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erro ao remover'
-      toast.error('Erro ao remover canal', { description: msg })
+      toast.error(t('rastreadorExt.removeError', 'Erro ao remover canal'), { description: msg })
     } finally {
       setRemovingId(null)
       setDeleteLoading(false)
@@ -202,12 +205,12 @@ export function RastreadorCanais() {
 
   return (
     <div data-slot="rastreador-canais-page" className="flex flex-col gap-6">
-      {/* Modal Adicionar Canal */}
+      {/* Modal {t('rastreadorExt.addChannel', 'Adicionar Canal')} */}
       <Dialog
         open={modalOpen}
         onOpenChange={setModalOpen}
-        title="Adicionar canal"
-        description="Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube."
+        title={t('pages.rastreador.addChannel', 'Adicionar canal')}
+        description={t('rastreadorExt.addModalDesc', 'Cole o ID do canal (ex: UC...) ou a URL do canal no YouTube.')}
         preventCloseOnLoading={true}
         loading={addLoading}
       >
@@ -215,7 +218,7 @@ export function RastreadorCanais() {
           <form onSubmit={handleAddChannel} className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="add-category" className="text-xs font-medium text-foreground-subtle">
-                Nicho do canal (opcional)
+                {t('pages.rastreador.nicheOptional', 'Nicho do canal (opcional)')}
               </label>
               <select
                 id="add-category"
@@ -224,7 +227,7 @@ export function RastreadorCanais() {
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 disabled={addLoading}
               >
-                <option value="">Nenhuma</option>
+                <option value="">{t('pages.rastreador.noneOption', 'Nenhuma')}</option>
                 {allCategories.map((cat) => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}
@@ -232,7 +235,7 @@ export function RastreadorCanais() {
             </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="add-input" className="text-xs font-medium text-foreground-subtle">
-                  ID ou URL do canal
+                  {t('rastreadorExt.channelIdLabel', 'ID ou URL do canal')}
                 </label>
               <input
                 type="text"
@@ -241,7 +244,7 @@ export function RastreadorCanais() {
                   setAddInput(e.target.value)
                   setAddError(null)
                 }}
-                placeholder="UC... ou https://www.youtube.com/channel/UC..."
+                placeholder={t('rastreadorExt.addChannelPlaceholder', 'UC... ou https://www.youtube.com/channel/UC...')}
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 disabled={addLoading}
                 autoFocus
@@ -258,7 +261,7 @@ export function RastreadorCanais() {
                   onClick={() => !addLoading && setModalOpen(false)}
                   className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
                 >
-                  Cancelar
+                  {t('common.cancel', 'Cancelar')}
                 </button>
                 <button
                   type="submit"
@@ -266,7 +269,7 @@ export function RastreadorCanais() {
                   className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {addLoading ? <Loader2 className="size-4 animate-spin" /> : null}
-                  Adicionar
+                  {t('rastreadorExt.addButton', 'Adicionar')}
                 </button>
               </div>
             </form>
@@ -282,7 +285,7 @@ export function RastreadorCanais() {
             <Users className="size-5 text-success" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Canais Rastreados</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.channelsTracked', 'Canais Rastreados')}</p>
             <p className="text-xl font-bold text-foreground">{loading ? '—' : channels.length}</p>
           </div>
         </div>
@@ -294,7 +297,7 @@ export function RastreadorCanais() {
             <ArrowUpRight className="size-5 text-info" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">VPH Médio Geral</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.avgVphGeneral', 'VPH Médio Geral')}</p>
             <p className="text-2xl font-bold text-foreground">
               {loading ? '—' : avgBaseline > 0 ? Math.round(avgBaseline).toLocaleString('pt-BR') : '—'}
             </p>
@@ -308,7 +311,7 @@ export function RastreadorCanais() {
             <Eye className="size-5 text-warning" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Views Semanais</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.viewsWeekly', 'Views Semanais')}</p>
             <p className="text-xl font-bold text-foreground">
               {loading ? '—' : formatViewCount(totalViews7d)}
             </p>
@@ -322,7 +325,7 @@ export function RastreadorCanais() {
             <Star className="size-5 text-success" />
           </div>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">Em Crescimento</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.inGrowth', 'Em Crescimento')}</p>
             <p className="text-xl font-bold text-foreground">
               {loading ? '—' : channelsGrowing}
             </p>
@@ -335,7 +338,7 @@ export function RastreadorCanais() {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
           <input
             type="text"
-            placeholder="Buscar canais..."
+            placeholder={t('rastreadorExt.searchChannelsPlaceholder', 'Buscar canais...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full rounded-lg border border-border bg-surface-raised py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -347,7 +350,7 @@ export function RastreadorCanais() {
           className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="size-4" />
-          Adicionar Canal
+          {t('rastreadorExt.addChannel', 'Adicionar Canal')}
         </button>
       </div>
 
@@ -360,22 +363,22 @@ export function RastreadorCanais() {
         {loading ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16" role="status">
             <Loader2 className="size-8 animate-spin text-brand" />
-            <p className="text-sm text-foreground-subtle">Carregando canais...</p>
+            <p className="text-sm text-foreground-subtle">{t('pages.rastreador.loadingChannels', 'Carregando canais...')}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px]">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Canal</th>
-                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Nicho</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Inscritos</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Views</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Vídeos</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Cresc. 7d</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ganhos est.</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">VPH base</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">Ações</th>
+                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.channelCol', 'Canal')}</th>
+                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('pages.rastreador.nicheCol', 'Nicho')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.subscribersCol', 'Inscritos')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.viewsCol', 'Views')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.videosCol', 'Vídeos')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.growth7d', 'Cresc. 7d')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.estimatedEarnings', 'Ganhos est.')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.vphBase', 'VPH base')}</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">{t('rastreadorExt.actionsCol', 'Ações')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -412,7 +415,7 @@ export function RastreadorCanais() {
                             onClick={() => router.push(`/dashboard/channel/${channel.id}`)}
                             className="mt-1 text-xs text-brand hover:underline"
                           >
-                            Ver estatísticas →
+                            {t('rastreadorExt.viewStats', 'Ver estatísticas →')}
                           </button>
                         </div>
                       </div>
@@ -423,7 +426,7 @@ export function RastreadorCanais() {
                         onChange={(e) => handleCategoryChange(channel.id, e.target.value)}
                         disabled={updatingCategoryId === channel.id}
                         className="min-w-[120px] rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-                        title="Nicho do canal (usado para CPM e análises)"
+                        title={t('pages.rastreador.nicheTooltip', 'Nicho do canal (usado para CPM e análises)')}
                       >
                         <option value="">—</option>
                         {allCategories.map((cat) => (
@@ -452,7 +455,7 @@ export function RastreadorCanais() {
                     <td className="px-5 py-4 text-right">
                       <span className="text-xs text-foreground-subtle">
                         {channel.views_gained_7d != null && channel.subscribers_gained_7d != null
-                          ? `+${formatViewCount(channel.views_gained_7d)} views / ${channel.subscribers_gained_7d >= 0 ? '+' : ''}${channel.subscribers_gained_7d} insc.`
+                          ? t('rastreadorExt.growthCellFormat', '+{{views}} views / {{subs}} insc.').replace('{{views}}', formatViewCount(channel.views_gained_7d)).replace('{{subs}}', `${channel.subscribers_gained_7d >= 0 ? '+' : ''}${channel.subscribers_gained_7d}`)
                           : '—'}
                       </span>
                     </td>
@@ -477,8 +480,8 @@ export function RastreadorCanais() {
                           onClick={() => handleRefresh(channel.id)}
                           disabled={refreshingId === channel.id}
                           className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                          aria-label="Atualizar dados do canal"
-                          title="Atualizar título, thumbnail e inscritos"
+                          aria-label={t('rastreadorExt.updateChannelData', 'Atualizar dados do canal')}
+                          title={t('pages.rastreador.updateMetaTitle', 'Atualizar título, thumbnail e inscritos')}
                         >
                           {refreshingId === channel.id ? (
                             <Loader2 className="size-4 animate-spin" />
@@ -491,7 +494,7 @@ export function RastreadorCanais() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label={`Abrir canal no YouTube`}
+                          aria-label={t('rastreadorExt.openOnYouTube', 'Abrir canal no YouTube')}
                         >
                           <ExternalLink className="size-4" />
                         </a>
@@ -500,7 +503,7 @@ export function RastreadorCanais() {
                           onClick={() => handleRemove(channel.id)}
                           disabled={removingId === channel.id}
                           className="rounded-lg p-2 text-foreground-subtle transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                          aria-label="Remover canal"
+                          aria-label={t('pages.rastreador.remove', 'Remover')}
                         >
                           {removingId === channel.id ? (
                             <Loader2 className="size-4 animate-spin" />
@@ -522,8 +525,8 @@ export function RastreadorCanais() {
             <Users className="size-8 text-foreground-subtle" />
             <p className="text-sm text-foreground-subtle">
               {channels.length === 0
-                ? 'Nenhum canal rastreado. Adicione um canal para começar.'
-                : 'Nenhum canal encontrado na busca.'}
+                ? t('rastreadorExt.noChannelsTracked', 'Nenhum canal rastreado. Adicione um canal para começar.')
+                : t('rastreadorExt.noChannelsSearch', 'Nenhum canal encontrado na busca.')}
             </p>
             {channels.length === 0 && (
               <button
@@ -532,7 +535,7 @@ export function RastreadorCanais() {
                 className="mt-2 flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
               >
                 <Plus className="size-4" />
-                Adicionar Canal
+                {t('rastreadorExt.addChannel', 'Adicionar Canal')}
               </button>
             )}
           </div>
@@ -543,14 +546,14 @@ export function RastreadorCanais() {
       <Dialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title="Remover Canal"
-        description="Tem certeza que deseja remover este canal?"
+        title={t('pages.rastreador.removeChannelTitle', 'Remover Canal')}
+        description={t('rastreadorExt.removeConfirm', 'Tem certeza que deseja remover este canal?')}
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >
         <DialogContent>
           <p className="text-sm text-foreground-subtle">
-            Esta ação não pode ser desfeita.
+            {t('rastreadorExt.actionIrreversible', 'Esta ação não pode ser desfeita.')}
           </p>
         </DialogContent>
         
@@ -561,7 +564,7 @@ export function RastreadorCanais() {
             onClick={() => setDeleteModalOpen(false)}
             disabled={deleteLoading}
           >
-            Cancelar
+            {t('common.cancel', 'Cancelar')}
           </Button>
           <Button
             type="button"
@@ -572,10 +575,10 @@ export function RastreadorCanais() {
             {deleteLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Removendo...
+                {t('rastreadorExt.removing', 'Removendo...')}
               </>
             ) : (
-              'Remover'
+              t('pages.rastreador.remove', 'Remover')
             )}
           </Button>
         </DialogFooter>

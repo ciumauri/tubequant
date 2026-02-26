@@ -1,6 +1,8 @@
 """
 Script para popular dados iniciais de CPM por nicho e país.
 Executar: PYTHONPATH=apps/api python apps/api/app/scripts/seed_cpm_data.py
+
+Fonte de referência (2025): https://www.lenostube.com/en/youtube-cpm-rpm-rates/
 """
 import sys
 import os
@@ -11,77 +13,111 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 from app.core.database import SessionLocal
 from app.repositories.cpm_repository import CPMRepository
 
+# Nichos alinhados ao YOUTUBE_TOPIC_TO_NICHE do AdvancedEarningsEstimator
+# (financas, tecnologia, esportes, jogos, entretenimento, educação, saúde, etc.)
+SOURCE = "lenostube_2025"
+
 
 def seed_cpm_data():
-    """Popula banco com dados de CPM realistas."""
+    """Popula banco com dados de CPM. Referência: LenosTube YouTube CPM & RPM Rates 2025."""
     db = SessionLocal()
     try:
         repo = CPMRepository(db)
-        
-        # Dados de CPM por nicho e país (valores em USD por 1000 views)
-        # Baseados em research de mercado 2024
+
+        # CPM por nicho e país (USD por 1000 views). Ranges por nicho do artigo;
+        # ajuste por país baseado em CPM por país (AU ~36, US ~33, BR ~1.14, IN ~0.83).
+        # https://www.lenostube.com/en/youtube-cpm-rpm-rates/
         cpm_data = [
-            # Finanças (high CPM)
-            {"niche": "finanças", "country_code": "US", "cpm_min": 15.0, "cpm_max": 35.0, "source": "market_research"},
-            {"niche": "finanças", "country_code": "BR", "cpm_min": 3.0, "cpm_max": 8.0, "source": "market_research"},
-            {"niche": "finanças", "country_code": "UK", "cpm_min": 12.0, "cpm_max": 28.0, "source": "market_research"},
-            {"niche": "finanças", "country_code": "CA", "cpm_min": 10.0, "cpm_max": 25.0, "source": "market_research"},
-            {"niche": "finanças", "country_code": "AU", "cpm_min": 8.0, "cpm_max": 20.0, "source": "market_research"},
-            
-            # Tecnologia (good CPM)
-            {"niche": "tecnologia", "country_code": "US", "cpm_min": 8.0, "cpm_max": 20.0, "source": "market_research"},
-            {"niche": "tecnologia", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 6.0, "source": "market_research"},
-            {"niche": "tecnologia", "country_code": "UK", "cpm_min": 6.0, "cpm_max": 16.0, "source": "market_research"},
-            {"niche": "tecnologia", "country_code": "DE", "cpm_min": 7.0, "cpm_max": 18.0, "source": "market_research"},
-            {"niche": "tecnologia", "country_code": "JP", "cpm_min": 5.0, "cpm_max": 15.0, "source": "market_research"},
-            
-            # Educação (medium CPM)
-            {"niche": "educação", "country_code": "US", "cpm_min": 5.0, "cpm_max": 12.0, "source": "market_research"},
-            {"niche": "educação", "country_code": "BR", "cpm_min": 1.5, "cpm_max": 4.0, "source": "market_research"},
-            {"niche": "educação", "country_code": "UK", "cpm_min": 4.0, "cpm_max": 10.0, "source": "market_research"},
-            {"niche": "educação", "country_code": "IN", "cpm_min": 0.8, "cpm_max": 2.5, "source": "market_research"},
-            
-            # Gaming (variable CPM)
-            {"niche": "gaming", "country_code": "US", "cpm_min": 3.0, "cpm_max": 8.0, "source": "market_research"},
-            {"niche": "gaming", "country_code": "BR", "cpm_min": 1.0, "cpm_max": 3.0, "source": "market_research"},
-            {"niche": "gaming", "country_code": "KR", "cpm_min": 2.5, "cpm_max": 6.0, "source": "market_research"},
-            {"niche": "gaming", "country_code": "JP", "cpm_min": 2.0, "cpm_max": 5.0, "source": "market_research"},
-            
-            # Entretenimento (low CPM)
-            {"niche": "entretenimento", "country_code": "US", "cpm_min": 2.0, "cpm_max": 5.0, "source": "market_research"},
-            {"niche": "entretenimento", "country_code": "BR", "cpm_min": 0.8, "cpm_max": 3.0, "source": "market_research"},
-            {"niche": "entretenimento", "country_code": "MX", "cpm_min": 1.0, "cpm_max": 3.5, "source": "market_research"},
-            {"niche": "entretenimento", "country_code": "IN", "cpm_min": 0.5, "cpm_max": 2.0, "source": "market_research"},
-            
-            # Lifestyle (medium-low CPM)
-            {"niche": "lifestyle", "country_code": "US", "cpm_min": 3.0, "cpm_max": 7.0, "source": "market_research"},
-            {"niche": "lifestyle", "country_code": "BR", "cpm_min": 1.0, "cpm_max": 4.0, "source": "market_research"},
-            {"niche": "lifestyle", "country_code": "UK", "cpm_min": 2.5, "cpm_max": 6.0, "source": "market_research"},
-            
-            # Saúde (good CPM)
-            {"niche": "saúde", "country_code": "US", "cpm_min": 6.0, "cpm_max": 15.0, "source": "market_research"},
-            {"niche": "saúde", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 6.0, "source": "market_research"},
-            {"niche": "saúde", "country_code": "UK", "cpm_min": 5.0, "cpm_max": 12.0, "source": "market_research"},
-            
-            # Notícias (medium CPM)
-            {"niche": "notícias", "country_code": "US", "cpm_min": 4.0, "cpm_max": 10.0, "source": "market_research"},
-            {"niche": "notícias", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 5.0, "source": "market_research"},
-            {"niche": "notícias", "country_code": "UK", "cpm_min": 3.5, "cpm_max": 8.0, "source": "market_research"},
-            
-            # HowTo/DIY (medium CPM)
-            {"niche": "howto", "country_code": "US", "cpm_min": 3.0, "cpm_max": 8.0, "source": "market_research"},
-            {"niche": "howto", "country_code": "BR", "cpm_min": 1.5, "cpm_max": 4.0, "source": "market_research"},
-            {"niche": "howto", "country_code": "UK", "cpm_min": 2.5, "cpm_max": 6.0, "source": "market_research"},
-            
-            # Música (very low CPM)
-            {"niche": "música", "country_code": "US", "cpm_min": 1.0, "cpm_max": 3.0, "source": "market_research"},
-            {"niche": "música", "country_code": "BR", "cpm_min": 0.5, "cpm_max": 2.0, "source": "market_research"},
-            {"niche": "música", "country_code": "UK", "cpm_min": 0.8, "cpm_max": 2.5, "source": "market_research"},
-            
-            # Default (fallback values)
-            {"niche": "default", "country_code": "US", "cpm_min": 2.0, "cpm_max": 5.0, "source": "fallback"},
+            # Finanças (Finance): $15–$50 avg (highest-paid niche 2025)
+            {"niche": "financas", "country_code": "US", "cpm_min": 15.0, "cpm_max": 50.0, "source": SOURCE},
+            {"niche": "financas", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 8.0, "source": SOURCE},
+            {"niche": "financas", "country_code": "UK", "cpm_min": 12.0, "cpm_max": 40.0, "source": SOURCE},
+            {"niche": "financas", "country_code": "CA", "cpm_min": 14.0, "cpm_max": 45.0, "source": SOURCE},
+            {"niche": "financas", "country_code": "AU", "cpm_min": 16.0, "cpm_max": 52.0, "source": SOURCE},
+            {"niche": "financas", "country_code": "DE", "cpm_min": 10.0, "cpm_max": 35.0, "source": SOURCE},
+            {"niche": "financas", "country_code": "IN", "cpm_min": 1.0, "cpm_max": 4.0, "source": SOURCE},
+            # Tecnologia (Technology): $5–$30
+            {"niche": "tecnologia", "country_code": "US", "cpm_min": 5.0, "cpm_max": 30.0, "source": SOURCE},
+            {"niche": "tecnologia", "country_code": "BR", "cpm_min": 1.5, "cpm_max": 8.0, "source": SOURCE},
+            {"niche": "tecnologia", "country_code": "UK", "cpm_min": 4.0, "cpm_max": 22.0, "source": SOURCE},
+            {"niche": "tecnologia", "country_code": "DE", "cpm_min": 5.0, "cpm_max": 22.0, "source": SOURCE},
+            {"niche": "tecnologia", "country_code": "JP", "cpm_min": 4.0, "cpm_max": 18.0, "source": SOURCE},
+            {"niche": "tecnologia", "country_code": "AU", "cpm_min": 6.0, "cpm_max": 28.0, "source": SOURCE},
+            {"niche": "tecnologia", "country_code": "IN", "cpm_min": 0.8, "cpm_max": 4.0, "source": SOURCE},
+            # Esportes (Sports): premium CPM, marcas fortes
+            {"niche": "esportes", "country_code": "US", "cpm_min": 8.0, "cpm_max": 35.0, "source": SOURCE},
+            {"niche": "esportes", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 10.0, "source": SOURCE},
+            {"niche": "esportes", "country_code": "UK", "cpm_min": 7.0, "cpm_max": 28.0, "source": SOURCE},
+            {"niche": "esportes", "country_code": "AU", "cpm_min": 9.0, "cpm_max": 38.0, "source": SOURCE},
+            {"niche": "esportes", "country_code": "DE", "cpm_min": 6.0, "cpm_max": 25.0, "source": SOURCE},
+            {"niche": "esportes", "country_code": "ES", "cpm_min": 5.0, "cpm_max": 20.0, "source": SOURCE},
+            # Jogos (Gaming): $4–$15
+            {"niche": "jogos", "country_code": "US", "cpm_min": 4.0, "cpm_max": 15.0, "source": SOURCE},
+            {"niche": "jogos", "country_code": "BR", "cpm_min": 1.2, "cpm_max": 5.0, "source": SOURCE},
+            {"niche": "jogos", "country_code": "UK", "cpm_min": 3.5, "cpm_max": 12.0, "source": SOURCE},
+            {"niche": "jogos", "country_code": "KR", "cpm_min": 3.0, "cpm_max": 11.0, "source": SOURCE},
+            {"niche": "jogos", "country_code": "JP", "cpm_min": 3.0, "cpm_max": 10.0, "source": SOURCE},
+            {"niche": "jogos", "country_code": "DE", "cpm_min": 4.0, "cpm_max": 14.0, "source": SOURCE},
+            # Educação (Education): $10–$25
+            {"niche": "educação", "country_code": "US", "cpm_min": 10.0, "cpm_max": 25.0, "source": SOURCE},
+            {"niche": "educação", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 6.0, "source": SOURCE},
+            {"niche": "educação", "country_code": "UK", "cpm_min": 8.0, "cpm_max": 20.0, "source": SOURCE},
+            {"niche": "educação", "country_code": "IN", "cpm_min": 1.0, "cpm_max": 4.0, "source": SOURCE},
+            {"niche": "educação", "country_code": "DE", "cpm_min": 7.0, "cpm_max": 18.0, "source": SOURCE},
+            # Saúde (Health & Fitness): $7–$20
+            {"niche": "saúde", "country_code": "US", "cpm_min": 7.0, "cpm_max": 20.0, "source": SOURCE},
+            {"niche": "saúde", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 6.0, "source": SOURCE},
+            {"niche": "saúde", "country_code": "UK", "cpm_min": 6.0, "cpm_max": 16.0, "source": SOURCE},
+            {"niche": "saúde", "country_code": "AU", "cpm_min": 8.0, "cpm_max": 22.0, "source": SOURCE},
+            {"niche": "saúde", "country_code": "DE", "cpm_min": 6.0, "cpm_max": 17.0, "source": SOURCE},
+            # Beleza/Moda (Beauty and Fashion): $5–$18
+            {"niche": "beleza", "country_code": "US", "cpm_min": 5.0, "cpm_max": 18.0, "source": SOURCE},
+            {"niche": "beleza", "country_code": "BR", "cpm_min": 1.5, "cpm_max": 6.0, "source": SOURCE},
+            {"niche": "beleza", "country_code": "UK", "cpm_min": 4.0, "cpm_max": 14.0, "source": SOURCE},
+            {"niche": "moda", "country_code": "US", "cpm_min": 5.0, "cpm_max": 18.0, "source": SOURCE},
+            {"niche": "moda", "country_code": "BR", "cpm_min": 1.5, "cpm_max": 6.0, "source": SOURCE},
+            # Viagem (Travel): $6–$20
+            {"niche": "viagem", "country_code": "US", "cpm_min": 6.0, "cpm_max": 20.0, "source": SOURCE},
+            {"niche": "viagem", "country_code": "BR", "cpm_min": 1.8, "cpm_max": 7.0, "source": SOURCE},
+            {"niche": "viagem", "country_code": "UK", "cpm_min": 5.0, "cpm_max": 16.0, "source": SOURCE},
+            {"niche": "viagem", "country_code": "AU", "cpm_min": 7.0, "cpm_max": 22.0, "source": SOURCE},
+            # DIY/HowTo: $5–$12
+            {"niche": "howto", "country_code": "US", "cpm_min": 5.0, "cpm_max": 12.0, "source": SOURCE},
+            {"niche": "howto", "country_code": "BR", "cpm_min": 1.5, "cpm_max": 5.0, "source": SOURCE},
+            {"niche": "howto", "country_code": "UK", "cpm_min": 4.0, "cpm_max": 10.0, "source": SOURCE},
+            # Entretenimento (Entertainment): $2–$8
+            {"niche": "entretenimento", "country_code": "US", "cpm_min": 2.0, "cpm_max": 8.0, "source": SOURCE},
+            {"niche": "entretenimento", "country_code": "BR", "cpm_min": 0.8, "cpm_max": 3.5, "source": SOURCE},
+            {"niche": "entretenimento", "country_code": "UK", "cpm_min": 2.0, "cpm_max": 7.0, "source": SOURCE},
+            {"niche": "entretenimento", "country_code": "MX", "cpm_min": 1.0, "cpm_max": 4.0, "source": SOURCE},
+            {"niche": "entretenimento", "country_code": "IN", "cpm_min": 0.5, "cpm_max": 2.5, "source": SOURCE},
+            # Música (Music): ~$1.36 avg, low CPM
+            {"niche": "música", "country_code": "US", "cpm_min": 1.0, "cpm_max": 3.5, "source": SOURCE},
+            {"niche": "música", "country_code": "BR", "cpm_min": 0.5, "cpm_max": 2.0, "source": SOURCE},
+            {"niche": "música", "country_code": "UK", "cpm_min": 0.9, "cpm_max": 3.0, "source": SOURCE},
+            {"niche": "música", "country_code": "IN", "cpm_min": 0.3, "cpm_max": 1.2, "source": SOURCE},
+            # Lifestyle / negócios (compatibilidade com seeds antigos)
+            {"niche": "lifestyle", "country_code": "US", "cpm_min": 3.0, "cpm_max": 8.0, "source": SOURCE},
+            {"niche": "lifestyle", "country_code": "BR", "cpm_min": 1.0, "cpm_max": 4.0, "source": SOURCE},
+            {"niche": "lifestyle", "country_code": "UK", "cpm_min": 2.5, "cpm_max": 6.5, "source": SOURCE},
+            {"niche": "negócios", "country_code": "US", "cpm_min": 10.0, "cpm_max": 40.0, "source": SOURCE},
+            {"niche": "negócios", "country_code": "BR", "cpm_min": 2.0, "cpm_max": 9.0, "source": SOURCE},
+            {"niche": "negócios", "country_code": "UK", "cpm_min": 8.0, "cpm_max": 32.0, "source": SOURCE},
+            # Comédia
+            {"niche": "comédia", "country_code": "US", "cpm_min": 2.0, "cpm_max": 7.0, "source": SOURCE},
+            {"niche": "comédia", "country_code": "BR", "cpm_min": 0.8, "cpm_max": 3.5, "source": SOURCE},
+            {"niche": "comédia", "country_code": "UK", "cpm_min": 1.8, "cpm_max": 6.0, "source": SOURCE},
+            # Culinária (Food)
+            {"niche": "culinária", "country_code": "US", "cpm_min": 3.0, "cpm_max": 10.0, "source": SOURCE},
+            {"niche": "culinária", "country_code": "BR", "cpm_min": 1.0, "cpm_max": 4.0, "source": SOURCE},
+            {"niche": "culinária", "country_code": "UK", "cpm_min": 2.5, "cpm_max": 8.0, "source": SOURCE},
+            # Default (fallback; baseado em média global ~$3.50)
+            {"niche": "default", "country_code": "US", "cpm_min": 2.5, "cpm_max": 6.0, "source": "fallback"},
             {"niche": "default", "country_code": "BR", "cpm_min": 0.8, "cpm_max": 2.5, "source": "fallback"},
-            {"niche": "default", "country_code": "UK", "cpm_min": 1.5, "cpm_max": 4.0, "source": "fallback"},
+            {"niche": "default", "country_code": "UK", "cpm_min": 2.0, "cpm_max": 5.0, "source": "fallback"},
+            {"niche": "default", "country_code": "AU", "cpm_min": 3.0, "cpm_max": 7.0, "source": "fallback"},
+            {"niche": "default", "country_code": "DE", "cpm_min": 2.0, "cpm_max": 5.5, "source": "fallback"},
+            {"niche": "default", "country_code": "IN", "cpm_min": 0.5, "cpm_max": 1.5, "source": "fallback"},
         ]
         
         # Inserir dados de CPM

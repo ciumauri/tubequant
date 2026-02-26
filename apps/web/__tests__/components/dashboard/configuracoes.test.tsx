@@ -153,7 +153,7 @@ describe('Configuracoes', () => {
     fireEvent.click(checkbox)
 
     // Confirm deletion - be more specific to get the button in the modal
-    const confirmButton = screen.getByRole('button', { name: 'Excluir conta' })
+    const confirmButton = screen.getByRole('button', { name: /Excluir [Cc]onta/ })
     fireEvent.click(confirmButton)
 
     await waitFor(() => {

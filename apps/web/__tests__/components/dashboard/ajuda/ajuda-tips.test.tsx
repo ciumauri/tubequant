@@ -50,7 +50,7 @@ describe('AjudaTips', () => {
 
     const descriptions = screen.getAllByText(/Outliers aparecem|Procure similaridades|Veja a evolução|Use aprendizados/)
     descriptions.forEach(description => {
-      expect(description).toHaveClass('text-sm', 'text-muted-foreground')
+      expect(description).toHaveClass('text-sm', 'text-foreground-subtle')
     })
   })
 

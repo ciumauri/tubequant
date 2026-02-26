@@ -6,8 +6,11 @@ import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels'
 import { useDiscovery } from '@/contexts/DiscoveryContext'
 import { toast } from '@/lib/utils/toast'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
+import { t } from '@/lib/i18n/translate'
+import { useLocale } from '@/lib/contexts/locale-context'
 
 export default function DiscoveryPage() {
+  useLocale()
   const [minSubscribers, setMinSubscribers] = useState(10000)
 
   const {
@@ -75,7 +78,7 @@ export default function DiscoveryPage() {
 
       // Se retornou array vazio, provavelmente é erro de quota
       if (data.length === 0) {
-        setError('Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.');
+        setError(t('pages.channelDiscovery.youtubeQuotaError', 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.'));
       } else {
         setResults(data);
         // Salvar no cache
@@ -140,13 +143,18 @@ export default function DiscoveryPage() {
       const errorMessage = (error as Error).message;
 
       if (errorMessage.includes('não encontrado')) {
-        toast.error(`Canal "${channel.title}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.`);
+        toast.error(t('pages.channelDiscovery.channelNotFound', 'Canal "{{title}}" não encontrado. Tente adicionar o canal ao rastreamento primeiro.').replace('{{title}}', channel.title));
       } else if (errorMessage.includes('Faça login')) {
-        toast.error('Você precisa estar logado para analisar canais. Faça login e tente novamente.');
+        toast.error(t('pages.channelDiscovery.needLoginAnalyze', 'Você precisa estar logado para analisar canais. Faça login e tente novamente.'));
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
-        toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
+        toast.warning(t('pages.channelDiscovery.quotaWarningShort', 'Limite diário da API do YouTube atingido. Tente novamente amanhã.'));
+      } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDesc', 'Configure a API key em Configurações > Configuração de Dados Híbridos para analisar canais.'),
+          duration: 6000
+        });
       } else {
-        toast.error(`Não foi possível analisar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
+        toast.error(t('pages.channelDiscovery.analyzeFailed', 'Não foi possível analisar o canal "{{title}}". Verifique sua conexão e tente novamente.').replace('{{title}}', channel.title));
       }
     } finally {
       setAnalysisLoading(null);
@@ -166,8 +174,8 @@ export default function DiscoveryPage() {
 
       toast.success(`Canal "${channel.title}" adicionado ao rastreamento!`, {
         description: autoCategory
-          ? `Nicho detectado automaticamente: ${autoCategory}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado`
-          : 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado',
+          ? t('pages.channelDiscovery.addSuccessWithNiche', 'Nicho detectado automaticamente: {{category}}. Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado').replace('{{category}}', autoCategory)
+          : t('pages.channelDiscovery.addSuccessShort', 'Agora você pode: Ver as métricas na página "Rastreador de Canais" • Analisar o desempenho detalhado'),
         duration: 4000
       });
     } catch (error) {
@@ -176,16 +184,21 @@ export default function DiscoveryPage() {
 
       if (errorMessage.includes('already exists') || errorMessage.includes('já existe')) {
         addTrackedChannel(channel.channel_id);
-        toast.info(`Canal "${channel.title}" já está sendo rastreado!`, {
-          description: 'Você pode analisar o desempenho clicando em "Analisar Canal"',
+        toast.info(t('pages.channelDiscovery.channelAlreadyTracked', 'Canal "{{title}}" já está sendo rastreado!').replace('{{title}}', channel.title), {
+          description: t('pages.channelDiscovery.alreadyTracked', 'Você pode analisar o desempenho clicando em "Analisar Canal"'),
           duration: 4000
         });
       } else if (errorMessage.includes('quota') || errorMessage.includes('exceeded')) {
-        toast.warning('Limite diário da API do YouTube atingido. Tente novamente amanhã.');
+        toast.warning(t('pages.channelDiscovery.quotaWarningShort', 'Limite diário da API do YouTube atingido. Tente novamente amanhã.'));
       } else if (errorMessage.includes('Faça login')) {
-        toast.error('Você precisa estar logado para adicionar canais. Faça login e tente novamente.');
+        toast.error(t('pages.channelDiscovery.needLoginAdd', 'Você precisa estar logado para adicionar canais. Faça login e tente novamente.'));
+      } else if (errorMessage.includes('API key') || errorMessage.includes('não configurada') || errorMessage.includes('Configuração de Dados Híbridos')) {
+        toast.error(t('pages.channelDiscovery.apiNotConfigured', 'API do YouTube não configurada'), {
+          description: t('pages.channelDiscovery.apiNotConfiguredDescAdd', 'Configure a API key em Configurações > Configuração de Dados Híbridos para adicionar canais.'),
+          duration: 6000
+        });
       } else {
-        toast.error(`Não foi possível adicionar o canal "${channel.title}". Verifique sua conexão e tente novamente.`);
+        toast.error(t('pages.channelDiscovery.addFailed', 'Não foi possível adicionar o canal "{{title}}". Verifique sua conexão e tente novamente.').replace('{{title}}', channel.title));
       }
     } finally {
       setTrackingLoading(null);
@@ -248,12 +261,12 @@ export default function DiscoveryPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-900">
-                {results.length} canais encontrados
+                {t('pages.channelDiscovery.channelsFound', '{{count}} canais encontrados').replace('{{count}}', String(results.length))}
               </h2>
               {usingCache && (
                 <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 px-3 py-1 rounded-full">
                   <div className="h-2 w-2 bg-green-600 rounded-full"></div>
-                  Resultados em cache
+                  {t('pages.channelDiscovery.resultsCached', 'Resultados em cache')}
                 </div>
               )}
             </div>

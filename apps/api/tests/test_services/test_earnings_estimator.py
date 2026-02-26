@@ -1,4 +1,6 @@
 """Testes do EarningsEstimator: estimativa de ganhos por views."""
+from unittest.mock import patch
+
 from app.services.earnings_estimator import estimate_earnings, normalize_category
 
 
@@ -40,8 +42,10 @@ def test_estimate_earnings_none():
     assert estimate_earnings(-100) is None
 
 
-def test_estimate_earnings_default_category():
+@patch('app.services.earnings_estimator.settings')
+def test_estimate_earnings_default_category(mock_settings):
     """Testa estimativa com categoria padrão; CPM em BRL, convertido para USD (÷5)."""
+    mock_settings.usd_brl_exchange_rate = 5.0
     result = estimate_earnings(120000)  # 120k/60 = 2k views/mês, CPM 1-4 BRL → (2, 8) BRL → (0.4, 1.6) USD
     assert result is not None
     min_usd, max_usd = result
@@ -49,8 +53,10 @@ def test_estimate_earnings_default_category():
     assert max_usd == 1.6
 
 
-def test_estimate_earnings_with_monthly_views():
+@patch('app.services.earnings_estimator.settings')
+def test_estimate_earnings_with_monthly_views(mock_settings):
     """Testa estimativa usando monthly_views; CPM em BRL, convertido para USD (÷5)."""
+    mock_settings.usd_brl_exchange_rate = 5.0
     result = estimate_earnings(120000, monthly_views=20000)  # (20, 80) BRL → (4, 16) USD
     assert result is not None
     min_usd, max_usd = result
@@ -58,8 +64,10 @@ def test_estimate_earnings_with_monthly_views():
     assert max_usd == 16.0
 
 
-def test_estimate_earnings_financas_category():
+@patch('app.services.earnings_estimator.settings')
+def test_estimate_earnings_financas_category(mock_settings):
     """Testa estimativa com categoria finanças; CPM em BRL, convertido para USD (÷5)."""
+    mock_settings.usd_brl_exchange_rate = 5.0
     result = estimate_earnings(120000, category="finanças")  # (6, 16) BRL → (1.2, 3.2) USD
     assert result is not None
     min_usd, max_usd = result
@@ -67,8 +75,10 @@ def test_estimate_earnings_financas_category():
     assert max_usd == 3.2
 
 
-def test_estimate_earnings_gaming_category():
+@patch('app.services.earnings_estimator.settings')
+def test_estimate_earnings_gaming_category(mock_settings):
     """Testa estimativa com categoria gaming; CPM em BRL, convertido para USD (÷5)."""
+    mock_settings.usd_brl_exchange_rate = 5.0
     result = estimate_earnings(120000, category="gaming")  # (2, 6) BRL → (0.4, 1.2) USD
     assert result is not None
     min_usd, max_usd = result

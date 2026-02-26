@@ -80,16 +80,18 @@ class TestChannelService:
         mock_channel2 = Mock(spec=Channel)
         mock_channel2.id = "UC2"
         
-        # O método list_my_channels usa self.repo.list_by_user_id
+        # list_my_channels usa repo.list_by_user_id e repo.count_by_user_id
         with patch.object(channel_service, 'repo') as mock_repo:
             mock_repo.list_by_user_id.return_value = [
                 (mock_channel1, "Tech"),
                 (mock_channel2, "Gaming")
             ]
-            
-            channels = channel_service.list_my_channels(user.id)
-            
+            mock_repo.count_by_user_id.return_value = 2
+
+            channels, total = channel_service.list_my_channels(user.id)
+
             assert len(channels) == 2
+            assert total == 2
     
     def test_update_channel_success(self, channel_service, db_session, mock_channel):
         """Testa atualização de canal."""
@@ -298,18 +300,13 @@ class TestChannelService:
         mock_channel.view_count = 100000
         mock_channel.sub_count = 10000
         
-        # O método get_growth_rankings chama self.list_by_user_id que não existe
-        # Parece ser um erro no código, mas vamos mockar list_my_channels que é o método correto
-        # Ou mockar diretamente list_by_user_id como atributo
+        # get_growth_rankings chama list_my_channels, que retorna (items, total)
         with patch.object(channel_service, 'list_my_channels') as mock_list:
-            mock_list.return_value = [(mock_channel, "Tech")]
+            mock_list.return_value = ([(mock_channel, "Tech")], 1)
             
             with patch.object(channel_service, 'get_growth_7d') as mock_growth:
                 mock_growth.return_value = (1000, 50)
-                
-                # Mock list_by_user_id como método do objeto
-                channel_service.list_by_user_id = lambda uid: [(mock_channel, "Tech")]
-                
+
                 rankings = channel_service.get_growth_rankings(user.id, limit=10)
                 
                 assert len(rankings) == 1

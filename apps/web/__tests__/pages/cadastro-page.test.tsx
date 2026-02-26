@@ -299,9 +299,9 @@ describe('CadastroPage', () => {
     fireEvent.click(submitButton);
     
     await waitFor(() => {
-      expect(screen.getByText('Erro ao cadastrar.')).toBeInTheDocument();
-      expect(toast.error).toHaveBeenCalledWith('Erro ao cadastrar', {
-        description: 'Erro ao cadastrar.',
+      expect(screen.getByText(/Erro ao cadastrar/)).toBeInTheDocument();
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Erro ao cadastrar/), {
+        description: expect.stringMatching(/Erro ao cadastrar/),
       });
     });
   });

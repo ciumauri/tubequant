@@ -80,7 +80,7 @@ def save_config(
 ):
     """Salva configuração de dados híbridos."""
     try:
-        config_dict = config.dict()
+        config_dict = config.model_dump()
         logger.info(f"Configuração recebida para salvar: {config_dict}")
         logger.info(f"API key do YouTube: {repr(config.youtube_api.api_key)}")
         logger.info(f"Prioridades: YouTube={config.youtube_api.priority}, yt-dlp={config.ytdlp.priority}, Playwright={config.playwright.priority}")
@@ -101,7 +101,7 @@ def save_config(
             )
         
         service = get_hybrid_service(db, current_user)
-        result = service.save_config(config.dict())
+        result = service.save_config(config.model_dump())
         logger.info(f"Resultado do salvamento: {result}")
         return {"success": True, "message": "Configuração salva com sucesso"}
     except HTTPException:

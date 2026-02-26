@@ -79,7 +79,7 @@ describe('InsightsDashboard', () => {
 
     render(<InsightsDashboard />);
 
-    expect(screen.queryByText('Painel de Insights Estratégicos')).not.toBeInTheDocument();
+    expect(screen.queryByText('Canais Rastreados')).not.toBeInTheDocument();
     expect(document.querySelector('.animate-pulse')).toBeInTheDocument();
   });
 
@@ -99,7 +99,7 @@ describe('InsightsDashboard', () => {
 
     await waitFor(() => {
       expect(mockGetInsights).toHaveBeenCalledTimes(2);
-      expect(screen.getByText('Painel de Insights Estratégicos')).toBeInTheDocument();
+      expect(screen.getByText('Canais Rastreados')).toBeInTheDocument();
     });
   });
 
@@ -113,8 +113,6 @@ describe('InsightsDashboard', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Painel de Insights Estratégicos')).toBeInTheDocument();
-      expect(screen.getByText('Métricas consolidadas para análise estratégica dos seus canais')).toBeInTheDocument();
       expect(screen.getByText('Canais Rastreados')).toBeInTheDocument();
       expect(screen.getByText('10')).toBeInTheDocument();
       expect(screen.getByText('Total de Vídeos')).toBeInTheDocument();

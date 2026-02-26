@@ -8,17 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db
 from app.models.user import User
-from app.utils.youtube_api import validate_user_youtube_api_key
-from app.services.channel_discovery import (
-    search_channels_by_keyword,
-    get_trending_channels,
-    analyze_channel_performance,
+from app.shared.exceptions import DomainException
+from app.pro.application.use_cases import (
+    SearchChannelsUseCase,
+    GetTrendingChannelsUseCase,
+    AnalyzeChannelUseCase,
+    GetChannelRecommendationsUseCase,
 )
 
 router = APIRouter(prefix="/api/discovery")
 
 
-@router.get("/discovery/search", response_model=List[dict])
+@router.get("/search", response_model=List[dict])
 async def search_channels(
     q: str = Query(..., description="Palavra-chave para busca"),
     min_subscribers: int = Query(10000, description="Mínimo de inscritos"),
@@ -33,23 +34,22 @@ async def search_channels(
     Ajuda a descobrir canais performáticos em nichos específicos.
     """
     try:
-        api_key = validate_user_youtube_api_key(db, current_user)
-        results = await search_channels_by_keyword(
-            keyword=q,
+        use_case = SearchChannelsUseCase(db)
+        return await use_case.execute(
+            user=current_user,
+            q=q,
             max_results=max_results,
             min_subscribers=min_subscribers,
             max_subscribers=max_subscribers,
             country=country,
-            api_key=api_key
         )
-        return results
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/discovery/trending", response_model=List[dict])
+@router.get("/trending", response_model=List[dict])
 async def get_trending(
     category_id: Optional[str] = Query(None, description="ID da categoria (opcional)"),
     country: str = Query("BR", description="Código do país"),
@@ -62,21 +62,20 @@ async def get_trending(
     Útil para descobrir tendências e canais crescendo rapidamente.
     """
     try:
-        api_key = validate_user_youtube_api_key(db, current_user)
-        results = await get_trending_channels(
+        use_case = GetTrendingChannelsUseCase(db)
+        return await use_case.execute(
+            user=current_user,
             category_id=category_id,
             country=country,
             max_results=max_results,
-            api_key=api_key
         )
-        return results
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/discovery/analyze/{channel_id}", response_model=dict)
+@router.get("/analyze/{channel_id}", response_model=dict)
 async def analyze_channel(
     channel_id: str,
     current_user: User = Depends(get_current_user),
@@ -87,18 +86,17 @@ async def analyze_channel(
     Fornece métricas avançadas para decisão de rastreamento.
     """
     try:
-        api_key = validate_user_youtube_api_key(db, current_user)
-        analysis = await analyze_channel_performance(channel_id, api_key)
-        if not analysis:
-            raise HTTPException(status_code=404, detail="Canal não encontrado ou sem vídeos")
-        return analysis
+        use_case = AnalyzeChannelUseCase(db)
+        return await use_case.execute(user=current_user, channel_id=channel_id)
+    except DomainException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/discovery/niches", response_model=List[dict])
+@router.get("/niches", response_model=List[dict])
 async def get_popular_niches(
     country: str = Query("BR", description="Código do país"),
     current_user: User = Depends(get_current_user),
@@ -129,7 +127,7 @@ async def get_popular_niches(
     return popular_categories
 
 
-@router.get("/discovery/recommendations", response_model=List[dict])
+@router.get("/recommendations", response_model=List[dict])
 async def get_channel_recommendations(
     niche: str = Query(..., description="Nicho de interesse"),
     min_subscribers: int = Query(10000, description="Mínimo de inscritos"),
@@ -143,35 +141,14 @@ async def get_channel_recommendations(
     Combina busca por palavra-chave com filtros avançados.
     """
     try:
-        api_key = validate_user_youtube_api_key(db, current_user)
-        # Busca canais no nicho especificado
-        results = await search_channels_by_keyword(
-            keyword=niche,
-            max_results=20,
+        use_case = GetChannelRecommendationsUseCase(db)
+        return await use_case.execute(
+            user=current_user,
+            niche=niche,
             min_subscribers=min_subscribers,
             max_subscribers=max_subscribers,
             country=country,
-            api_key=api_key
+            top_n=10,
         )
-        
-        # Adiciona score de recomendação baseado em métricas
-        for channel in results:
-            # Score baseado em views por inscritos e taxa de engajamento
-            views_per_subscriber = channel["total_views"] / channel["subscriber_count"]
-            recommendation_score = min(100, (views_per_subscriber * 10))
-            
-            # Bônus para canais com mais vídeos (consistência)
-            if channel["video_count"] > 100:
-                recommendation_score += 10
-            elif channel["video_count"] > 50:
-                recommendation_score += 5
-                
-            channel["recommendation_score"] = round(recommendation_score, 2)
-        
-        # Ordena por score de recomendação
-        results.sort(key=lambda x: x["recommendation_score"], reverse=True)
-        
-        return results[:10]  # Top 10 recomendações
-        
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

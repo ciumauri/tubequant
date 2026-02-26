@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Bell, Check, Trash2, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n/translate';
 import { useNotifications, type Notification } from './notification-context';
 
 export function NotificationBell() {
@@ -31,7 +32,7 @@ export function NotificationBell() {
           'relative flex h-9 w-9 items-center justify-center rounded-lg bg-surface-overlay text-foreground-subtle transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           unreadCount > 0 && 'text-brand'
         )}
-        aria-label={`${unreadCount} notificações não lidas`}
+        aria-label={t('common.unreadNotifications', '{{count}} notificações não lidas').replace('{{count}}', String(unreadCount))}
       >
         <Bell className="size-5" />
         {unreadCount > 0 && (
@@ -51,13 +52,13 @@ export function NotificationBell() {
           <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-border bg-surface shadow-lg">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <h3 className="font-semibold text-foreground">Notificações</h3>
+              <h3 className="font-semibold text-foreground">{t('common.notificationsTitle', 'Notificações')}</h3>
               <div className="flex gap-1">
                 {unreadCount > 0 && (
                   <button
                     onClick={markAllAsRead}
                     className="rounded p-1.5 text-foreground-subtle hover:bg-accent hover:text-foreground"
-                    title="Marcar todas como lidas"
+                    title={t('common.markAllRead', 'Marcar todas como lidas')}
                   >
                     <Check className="size-4" />
                   </button>
@@ -66,7 +67,7 @@ export function NotificationBell() {
                   <button
                     onClick={clearNotifications}
                     className="rounded p-1.5 text-foreground-subtle hover:bg-accent hover:text-foreground"
-                    title="Limpar todas"
+                    title={t('common.clearAll', 'Limpar todas')}
                   >
                     <Trash2 className="size-4" />
                   </button>
@@ -116,7 +117,7 @@ export function NotificationBell() {
                             handleMarkAsRead(notification.id);
                           }}
                           className="rounded p-1 text-foreground-subtle hover:bg-accent hover:text-foreground"
-                          title="Marcar como lida"
+                          title={t('common.markAsRead', 'Marcar como lida')}
                         >
                           <Check className="size-3" />
                         </button>

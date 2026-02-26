@@ -1,17 +1,114 @@
 """
 API endpoints para estimativa avançada de ganhos.
 """
-from fastapi import APIRouter, Depends, HTTPException, Query
+import re
 from typing import List, Optional
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
-from app.services.advanced_earnings_estimator import AdvancedEarningsEstimator
+from app.pro.application.use_cases import (
+    EstimateChannelEarningsUseCase,
+    GetCpmBenchmarksUseCase,
+    GetTopEarningChannelsUseCase,
+    BulkEstimateChannelsUseCase,
+    CompareChannelEarningsUseCase,
+)
 from app.core.database import get_db
+from app.repositories.channel_repository import ChannelRepository
+from app.services.youtube_resolve import (
+    get_channel_details,
+    is_channel_id,
+    resolve_handle_to_channel_id,
+)
+from app.utils.youtube_api import get_user_youtube_api_key
 
 router = APIRouter(prefix="/api/earnings", tags=["earnings"])
+
+# ID do YouTube: UC + 22 caracteres
+_CHANNEL_ID_PATTERN = re.compile(r"UC[\w-]{22}")
+# URL com handle: youtube.com/@NomeDoCanal
+_HANDLE_URL_PATTERN = re.compile(r"youtube\.com/@([\w.-]+)", re.IGNORECASE)
+
+
+def _normalize_channel_id(value: str) -> str:
+    """Extrai o ID do canal (UC...) de uma URL channel/UC... ou retorna o valor."""
+    if not value or not value.strip():
+        return value
+    s = value.strip()
+    if _CHANNEL_ID_PATTERN.fullmatch(s):
+        return s
+    match = re.search(r"youtube\.com/channel/(UC[\w-]{22})", s, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return s
+
+
+def _extract_handle(value: str) -> Optional[str]:
+    """Extrai o handle (@nome) de uma URL youtube.com/@nome ou de texto @nome."""
+    if not value or not value.strip():
+        return None
+    s = value.strip()
+    url_match = _HANDLE_URL_PATTERN.search(s)
+    if url_match:
+        return url_match.group(1)
+    if s.startswith("@"):
+        handle = s[1:].strip()
+        if handle and re.match(r"^[\w.-]+$", handle):
+            return handle
+    return None
+
+
+def _resolve_and_ensure_channel(
+    channel_id: str, db: Session, youtube_api_key: Optional[str] = None
+) -> tuple[str, Optional[list]]:
+    """
+    Normaliza channel_id, resolve handle se necessário, garante canal no DB.
+    Retorna (resolved_id, topic_ids ou None). topic_ids vem de get_channel_details quando
+    criamos o canal, para o estimador usar no CPM sem nova chamada à API.
+    """
+    channel_id = _normalize_channel_id(channel_id)
+    if not is_channel_id(channel_id):
+        handle = _extract_handle(channel_id)
+        if handle:
+            channel_id = resolve_handle_to_channel_id(handle, api_key=youtube_api_key)
+    channel_repo = ChannelRepository(db)
+    topic_ids = None
+    if channel_repo.get_by_id(channel_id) is None:
+        details = get_channel_details(channel_id, api_key=youtube_api_key)
+        topic_ids = details.get("topic_ids") or None
+        channel_repo.get_or_create(
+            channel_id,
+            title=details.get("title"),
+            thumbnail_url=details.get("thumbnail_url"),
+            custom_url=details.get("custom_url"),
+            sub_count=details.get("sub_count"),
+            view_count=details.get("view_count"),
+            video_count=details.get("video_count"),
+        )
+    return channel_id, topic_ids
+
+
+@router.get("/estimate")
+def estimate_channel_earnings_by_query(
+    channel_id: str = Query(..., description="ID (UC...), URL ou handle (@CazeTV)"),
+    period_days: int = Query(30, ge=7, le=365, description="Período em dias"),
+    country_code: Optional[str] = Query(None, description="Código do país (ISO 2)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Estima ganhos de um canal. Use este endpoint com URL ou @handle (channel_id na query).
+    """
+    youtube_api_key = get_user_youtube_api_key(db, current_user)
+    resolved_id, topic_ids = _resolve_and_ensure_channel(channel_id, db, youtube_api_key)
+    use_case = EstimateChannelEarningsUseCase(db)
+    return use_case.execute(
+        current_user.id, resolved_id, period_days, country_code,
+        youtube_api_key=youtube_api_key, topic_ids=topic_ids,
+    )
 
 
 @router.get("/{channel_id}/estimate")
@@ -23,31 +120,15 @@ def estimate_channel_earnings(
     db: Session = Depends(get_db),
 ):
     """
-    Estima ganhos de um canal com CPM granular por nicho/país.
-    
-    - **channel_id**: ID do canal do YouTube
-    - **period_days**: Período para estimativa (default: 30 dias)
-    - **country_code**: Código ISO 2 do país (ex: US, BR, UK)
+    Estima ganhos de um canal (channel_id no path; use /estimate?channel_id=... para URL ou @handle).
     """
-    estimator = AdvancedEarningsEstimator(db)
-    
-    # Verificar se usuário rastreia este canal
-    from app.services.channel_service import ChannelService
-    channel_service = ChannelService(db)
-    user_channels = channel_service.list_by_user_id(current_user.id)
-    
-    if not any(ch.id == channel_id for ch, _ in user_channels):
-        raise HTTPException(
-            status_code=404, 
-            detail="Canal não encontrado ou não rastreado"
-        )
-    
-    result = estimator.estimate_channel_earnings(channel_id, period_days, country_code)
-    
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    
-    return result
+    youtube_api_key = get_user_youtube_api_key(db, current_user)
+    resolved_id, topic_ids = _resolve_and_ensure_channel(channel_id, db, youtube_api_key)
+    use_case = EstimateChannelEarningsUseCase(db)
+    return use_case.execute(
+        current_user.id, resolved_id, period_days, country_code,
+        youtube_api_key=youtube_api_key, topic_ids=topic_ids,
+    )
 
 
 @router.get("/benchmarks")
@@ -59,13 +140,8 @@ def get_cpm_benchmarks(
     Retorna benchmarks de CPM por nicho e país.
     Útil para entender os valores de referência usados nas estimativas.
     """
-    estimator = AdvancedEarningsEstimator(db)
-    benchmarks = estimator.get_cpm_benchmarks()
-    
-    return {
-        "benchmarks": benchmarks,
-        "generated_at": db.execute(text("SELECT datetime('now')")).scalar()
-    }
+    use_case = GetCpmBenchmarksUseCase(db)
+    return use_case.execute()
 
 
 @router.get("/top-channels")
@@ -81,51 +157,8 @@ def get_top_earning_channels(
     - **limit**: Quantidade de canais retornados
     - **country_code**: Filtrar por país específico
     """
-    estimator = AdvancedEarningsEstimator(db)
-    
-    # Apenas canais do usuário
-    from app.services.channel_service import ChannelService
-    channel_service = ChannelService(db)
-    user_channels = channel_service.list_by_user_id(current_user.id)
-    user_channel_ids = [ch.id for ch, _ in user_channels]
-    
-    if not user_channel_ids:
-        return {"channels": [], "message": "Nenhum canal rastreado"}
-    
-    # Estimar para os canais do usuário
-    results = estimator.bulk_estimate_channels(user_channel_ids, country_code)
-    
-    # Converter para lista e ordenar
-    channel_earnings = []
-    for channel_id, earnings in results.items():
-        if "error" not in earnings:
-            # Buscar informações do canal
-            channel = next((ch for ch, _ in user_channels if ch.id == channel_id), None)
-            if channel:
-                channel_earnings.append({
-                    "channel_id": channel_id,
-                    "title": channel.title,
-                    "thumbnail_url": channel.thumbnail_url,
-                    "subscribers": channel.sub_count,
-                    "estimated_monthly_earnings_avg": earnings["earnings_monthly"]["avg_usd"],
-                    "estimated_monthly_earnings_min": earnings["earnings_monthly"]["min_usd"],
-                    "estimated_monthly_earnings_max": earnings["earnings_monthly"]["max_usd"],
-                    "confidence": earnings["confidence"],
-                    "cpm_avg": earnings["cpm"]["avg"],
-                    "cpm_range": f"${earnings['cpm']['min']}-${earnings['cpm']['max']}"
-                })
-    
-    # Ordenar por ganhos estimados
-    channel_earnings.sort(key=lambda x: x["estimated_monthly_earnings_avg"], reverse=True)
-    
-    return {
-        "channels": channel_earnings[:limit],
-        "total_channels": len(channel_earnings),
-        "filters": {
-            "country_code": country_code,
-            "limit": limit
-        }
-    }
+    use_case = GetTopEarningChannelsUseCase(db)
+    return use_case.execute(current_user.id, limit=limit, country_code=country_code)
 
 
 @router.post("/bulk-estimate")
@@ -141,30 +174,8 @@ def bulk_estimate_channels(
     - **channel_ids**: Lista de IDs de canais
     - **country_code**: Código ISO 2 do país (opcional)
     """
-    # Verificar se todos os canais são rastreados pelo usuário
-    from app.services.channel_service import ChannelService
-    channel_service = ChannelService(db)
-    user_channels = channel_service.list_by_user_id(current_user.id)
-    user_channel_ids = {ch.id for ch, _ in user_channels}
-    
-    # Validar canais
-    invalid_channels = [cid for cid in channel_ids if cid not in user_channel_ids]
-    if invalid_channels:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Canais não encontrados ou não rastreados: {invalid_channels}"
-        )
-    
-    estimator = AdvancedEarningsEstimator(db)
-    results = estimator.bulk_estimate_channels(channel_ids, country_code)
-    
-    return {
-        "results": results,
-        "processed_channels": len(channel_ids),
-        "filters": {
-            "country_code": country_code
-        }
-    }
+    use_case = BulkEstimateChannelsUseCase(db)
+    return use_case.execute(current_user.id, channel_ids, country_code)
 
 
 @router.get("/comparison/{channel1_id}/{channel2_id}")
@@ -178,72 +189,5 @@ def compare_channel_earnings(
     """
     Compara estimativas de ganhos entre dois canais.
     """
-    # Verificar se ambos os canais são rastreados
-    from app.services.channel_service import ChannelService
-    channel_service = ChannelService(db)
-    user_channels = channel_service.list_by_user_id(current_user.id)
-    user_channel_ids = {ch.id for ch, _ in user_channels}
-    
-    if channel1_id not in user_channel_ids:
-        raise HTTPException(status_code=404, detail=f"Canal {channel1_id} não encontrado")
-    if channel2_id not in user_channel_ids:
-        raise HTTPException(status_code=404, detail=f"Canal {channel2_id} não encontrado")
-    
-    estimator = AdvancedEarningsEstimator(db)
-    
-    # Estimar para ambos
-    earnings1 = estimator.estimate_channel_earnings(channel1_id, 30, country_code)
-    earnings2 = estimator.estimate_channel_earnings(channel2_id, 30, country_code)
-    
-    if "error" in earnings1:
-        raise HTTPException(status_code=404, detail=f"Erro no canal {channel1_id}: {earnings1['error']}")
-    if "error" in earnings2:
-        raise HTTPException(status_code=404, detail=f"Erro no canal {channel2_id}: {earnings2['error']}")
-    
-    # Buscar informações dos canais
-    ch1 = next((ch for ch, _ in user_channels if ch.id == channel1_id), None)
-    ch2 = next((ch for ch, _ in user_channels if ch.id == channel2_id), None)
-    
-    def _extract_earnings_data(earnings):
-        """Extrai dados de earnings de forma segura para evitar recursão."""
-        return {
-            "earnings_monthly": {
-                "min_usd": float(earnings["earnings_monthly"]["min_usd"]),
-                "max_usd": float(earnings["earnings_monthly"]["max_usd"]),
-                "avg_usd": float(earnings["earnings_monthly"]["avg_usd"])
-            },
-            "earnings_annual": {
-                "avg_usd": float(earnings["earnings_annual"]["avg_usd"])
-            },
-            "cpm": {
-                "min": float(earnings["cpm"]["min"]),
-                "max": float(earnings["cpm"]["max"]),
-                "avg": float(earnings["cpm"]["avg"])
-            },
-            "confidence": str(earnings["confidence"])
-        }
-
-    comparison = {
-        "channel1": {
-            "channel_id": channel1_id,
-            "title": ch1.title if ch1 else "Unknown",
-            "earnings": _extract_earnings_data(earnings1)
-        },
-        "channel2": {
-            "channel_id": channel2_id,
-            "title": ch2.title if ch2 else "Unknown",
-            "earnings": _extract_earnings_data(earnings2)
-        },
-        "winner": {
-            "monthly_earnings": channel1_id if earnings1["earnings_monthly"]["avg_usd"] > earnings2["earnings_monthly"]["avg_usd"] else channel2_id,
-            "cpm": channel1_id if earnings1["cpm"]["avg"] > earnings2["cpm"]["avg"] else channel2_id,
-            "confidence": channel1_id if earnings1["confidence"] == "alta" and earnings2["confidence"] != "alta" else channel2_id
-        },
-        "difference": {
-            "monthly_earnings_usd": abs(earnings1["earnings_monthly"]["avg_usd"] - earnings2["earnings_monthly"]["avg_usd"]),
-            "cpm_usd": abs(earnings1["cpm"]["avg"] - earnings2["cpm"]["avg"]),
-            "annual_earnings_usd": abs(earnings1["earnings_annual"]["avg_usd"] - earnings2["earnings_annual"]["avg_usd"])
-        }
-    }
-    
-    return comparison
+    use_case = CompareChannelEarningsUseCase(db)
+    return use_case.execute(current_user.id, channel1_id, channel2_id, country_code)

@@ -1,7 +1,7 @@
 'use client'
 
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
-import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator-page'
+import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator'
 
 export default function EarningsEstimator() {
   return (

@@ -39,9 +39,9 @@ export const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemP
   ({ className, value, checked, ...props }, ref) => {
     const context = React.useContext(RadioGroupContext)
     const isChecked = checked !== undefined ? checked : context.value === value
-    
+
     return (
-      <>
+      <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
         <input
           ref={ref}
           type="radio"
@@ -53,17 +53,17 @@ export const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemP
             }
           }}
           className={cn(
-            "aspect-square h-4 w-4 rounded-full border border-primary text-primary ring-offset-background focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+            "h-4 w-4 shrink-0 rounded-full border border-primary text-primary ring-offset-background focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
             className
           )}
           {...props}
         />
         {isChecked && (
-          <div className="flex items-center justify-center pointer-events-none">
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <Circle className="h-2.5 w-2.5 fill-current text-current" />
-          </div>
+          </span>
         )}
-      </>
+      </span>
     )
   }
 )

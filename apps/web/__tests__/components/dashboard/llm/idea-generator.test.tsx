@@ -6,6 +6,8 @@ import * as starterApi from '@/lib/api/starter'
 
 jest.mock('@/lib/api/starter')
 const mockGenerateVideoIdeas = starterApi.generateVideoIdeas as jest.MockedFunction<typeof starterApi.generateVideoIdeas>
+const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>
+const mockGetSubnichesByNicheId = starterApi.getSubnichesByNicheId as jest.MockedFunction<typeof starterApi.getSubnichesByNicheId>
 
 const mockConfigs = [
   {
@@ -20,6 +22,8 @@ const mockConfigs = [
 describe('IdeaGenerator', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockGetNiches.mockResolvedValue({ niches: [{ id: 1, name: 'Tech', score: 100 }], total: 1 })
+    mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [{ id: 1, name: 'Dev', niche_id: 1, score: 50 }], total: 1 })
   })
 
   it('renders empty state when no configs', () => {
@@ -28,18 +32,23 @@ describe('IdeaGenerator', () => {
     expect(screen.getByText(/Configure um provedor LLM para gerar ideias/)).toBeInTheDocument()
   })
 
-  it('renders form when configs provided', () => {
+  it('renders form when configs provided', async () => {
     render(<IdeaGenerator configs={mockConfigs} />)
-    expect(screen.getByText('Gerar Ideias Virais')).toBeInTheDocument()
-    expect(screen.getByText(/Descubra ideias de conteúdo com potencial viral/)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Ex: Tecnologia')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Ex: Programação')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Gerar Ideias/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('Gerar Ideias Virais')).toBeInTheDocument()
+    })
+    expect(screen.getByText(/Escolha o nicho e o subnicho/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
   })
 
   it('shows validation error when generating without niche and subniche', async () => {
+    mockGetNiches.mockResolvedValue({ niches: [], total: 0 })
+    mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 })
     render(<IdeaGenerator configs={mockConfigs} />)
-    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
     await waitFor(() => {
       expect(screen.getByText(/Preencha niche, subniche e tipo de conteúdo/)).toBeInTheDocument()
     })
@@ -61,9 +70,13 @@ describe('IdeaGenerator', () => {
     } as any)
 
     render(<IdeaGenerator configs={mockConfigs} />)
-    fireEvent.change(screen.getByPlaceholderText('Ex: Tecnologia'), { target: { value: 'Tech' } })
-    fireEvent.change(screen.getByPlaceholderText('Ex: Programação'), { target: { value: 'Dev' } })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
 
     await waitFor(() => {
       expect(mockGenerateVideoIdeas).toHaveBeenCalled()
@@ -84,9 +97,13 @@ describe('IdeaGenerator', () => {
     const onIdeasGenerated = jest.fn()
 
     render(<IdeaGenerator configs={mockConfigs} onIdeasGenerated={onIdeasGenerated} />)
-    fireEvent.change(screen.getByPlaceholderText('Ex: Tecnologia'), { target: { value: 'N' } })
-    fireEvent.change(screen.getByPlaceholderText('Ex: Programação'), { target: { value: 'S' } })
-    fireEvent.click(screen.getByRole('button', { name: /Gerar Ideias/i }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
 
     await waitFor(() => {
       expect(onIdeasGenerated).toHaveBeenCalledWith(payload)

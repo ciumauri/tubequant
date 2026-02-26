@@ -8,8 +8,11 @@ import { listChannels, type Channel } from '@/lib/api/channels'
 import { toast } from '@/lib/utils/toast'
 import { OutlierFiltersPanel } from './outlier-filters'
 import { CardSkeleton } from './skeletons'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 export function BancoTitulos() {
+  useLocale()
   const [titles, setTitles] = useState<OutlierTitleItem[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
   const [loading, setLoading] = useState(true)
@@ -29,9 +32,9 @@ export function BancoTitulos() {
       const res = await getOutlierTitles(filters)
       setTitles(res)
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao carregar títulos'
+      const msg = e instanceof Error ? e.message : t('pages.bancoTitulos.loadError', 'Erro ao carregar títulos')
       setError(msg)
-      toast.error('Erro ao carregar títulos', { description: msg })
+      toast.error(t('pages.bancoTitulos.loadError', 'Erro ao carregar títulos'), { description: msg })
     } finally {
       setLoading(false)
     }
@@ -70,10 +73,10 @@ export function BancoTitulos() {
     setExporting(true)
     try {
       await exportOutlierTitlesToCSV(filters)
-      toast.success('CSV exportado com sucesso!')
+      toast.success(t('pages.bancoTitulos.exportSuccess', 'CSV exportado com sucesso!'))
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Erro ao exportar CSV'
-      toast.error('Erro ao exportar CSV', { description: msg })
+      const msg = e instanceof Error ? e.message : t('pages.bancoTitulos.exportError', 'Erro ao exportar CSV')
+      toast.error(t('pages.bancoTitulos.exportError', 'Erro ao exportar CSV'), { description: msg })
     } finally {
       setExporting(false)
     }
@@ -86,7 +89,7 @@ export function BancoTitulos() {
       toast.success('Título copiado!')
       setTimeout(() => setCopiedId(null), 2000)
     } catch {
-      toast.error('Erro ao copiar')
+      toast.error(t('pages.bancoTitulos.copyError', 'Erro ao copiar'))
     }
   }
 
@@ -110,27 +113,15 @@ export function BancoTitulos() {
 
   return (
     <div data-slot="banco-titulos-page" className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-lg font-semibold text-foreground md:text-xl flex items-center gap-2">
-            <BookOpen className="size-5 text-brand" />
-            Banco de Títulos Outliers
-          </h1>
-          <p className="mt-1 text-sm text-foreground-subtle">
-            Inspire-se com títulos de vídeos que viralizaram
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-foreground-subtle bg-surface-raised px-2 py-1 rounded">
-            {titles.length} títulos
-          </span>
-        </div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-end">
+        <span className="text-xs text-foreground-subtle bg-surface-raised px-2 py-1 rounded">
+          {titles.length} títulos
+        </span>
       </div>
 
       {/* Filtros Avançados */}
       <OutlierFiltersPanel
-        channels={channels.map(c => ({ id: c.id, title: c.title || 'Canal sem título' }))}
+        channels={(Array.isArray(channels) ? channels : []).map(c => ({ id: c.id, title: c.title || 'Canal sem título' }))}
         filters={filters}
         onFiltersChange={setFilters}
         onApplyFilters={handleApplyFilters}
@@ -164,10 +155,10 @@ export function BancoTitulos() {
       {!loading && !error && filteredTitles.length === 0 && (
         <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
           <Sparkles className="mx-auto size-8 text-foreground-subtle" />
-          <h3 className="mt-4 text-sm font-medium text-foreground">Nenhum título encontrado</h3>
+          <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.bancoTitulos.noTitlesFound', 'Nenhum título encontrado')}</h3>
           <p className="mt-1 text-xs text-foreground-subtle">
             {titles.length === 0 && !loading
-              ? 'Nenhum título encontrado com os filtros atuais'
+              ? t('pages.bancoTitulos.noTitlesWithFilters', 'Nenhum título encontrado com os Filtros atuais')
               : 'Aguarde o próximo processamento de outliers para ver títulos aqui'}
           </p>
         </div>
@@ -208,7 +199,7 @@ export function BancoTitulos() {
                     ? 'bg-success/10 text-success scale-110'
                     : 'text-foreground-subtle hover:text-foreground hover:bg-accent'
                 )}
-                title="Copiar título"
+                title={t('pages.bancoTitulos.copyTitle', 'Copiar título')}
               >
                 {copiedId === title.id ? (
                   <Check className="size-4" />

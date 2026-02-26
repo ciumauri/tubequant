@@ -103,16 +103,16 @@ class TestYouTubeCacheService:
         """Testa busca de dados da API quando não estão no cache."""
         with patch.object(cache_service, 'get_cached_channel_data') as mock_get:
             with patch.object(cache_service, 'cache_channel_data') as mock_cache:
-                # Patch no módulo onde é usado, não onde é importado
                 with patch('app.services.youtube_cache_service.get_channel_details') as mock_fetch:
                     mock_get.return_value = None
                     mock_fetch.return_value = sample_channel_data
-                    
+
                     result = cache_service.get_or_fetch_channel_data("UCtest123456789")
-                    
+
                     assert result == sample_channel_data
                     mock_get.assert_called_once_with("UCtest123456789")
-                    mock_fetch.assert_called_once_with("UCtest123456789")
+                    # get_channel_details(channel_id, api_key=...) — api_key opcional
+                    mock_fetch.assert_called_once_with("UCtest123456789", api_key=None)
                     mock_cache.assert_called_once_with("UCtest123456789", sample_channel_data)
 
     def test_cleanup_old_cache(self, cache_service, mock_db):

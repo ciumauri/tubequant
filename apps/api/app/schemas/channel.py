@@ -44,3 +44,12 @@ class ChannelResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class ChannelsListResponse(BaseModel):
+    """Resposta paginada da listagem de canais do usuário."""
+
+    items: list[ChannelResponse]
+    total: int
+    limit: int
+    offset: int

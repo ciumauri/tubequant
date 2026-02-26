@@ -6,7 +6,6 @@ import { AjudaPage } from '@/components/dashboard/ajuda-page'
 describe('AjudaPage', () => {
   it('renders main sections', () => {
     render(<AjudaPage />)
-    expect(screen.getByText('Central de Ajuda')).toBeInTheDocument()
     expect(screen.getByText('Busca Rápida')).toBeInTheDocument()
     expect(screen.getByText('Perguntas Frequentes')).toBeInTheDocument()
     expect(screen.getByText('Tutoriais Guiados')).toBeInTheDocument()

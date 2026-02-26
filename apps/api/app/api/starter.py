@@ -1,4 +1,5 @@
-"""API endpoints para Starter AI - recomendações e planos de conteúdo."""
+"""API endpoints para Starter AI - recomendações e planos de conteúdo. Dados só do banco."""
+import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from typing import List, Optional
@@ -15,11 +16,53 @@ from app.schemas.starter import (
     ContentPlanStatusResponse,
     ProgressUpdateRequest, ProgressUpdateResponse,
     NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
+    NicheExampleChannelsResponse,
+    NicheIntelligenceResponse,
+    NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
+    LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
+    ChannelConfigChecklistResponse,
+    VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
+    PlanDayUpdateRequest,
 )
-from app.services.starter_service import StarterService
+from app.starter.application.use_cases import (
+    GetNicheRankingUseCase,
+    GetRecommendationsUseCase,
+    GenerateContentPlanUseCase,
+    GetSubnicheFormatsUseCase,
+    UpdateUserProgressUseCase,
+    GetNicheByIdUseCase,
+    GetNicheIntelligenceUseCase,
+    GetSubnicheIntelligenceUseCase,
+    GetNicheSubnichesUseCase,
+    GetNicheScoreUseCase,
+    GetSubnicheTopOutliersUseCase,
+    GetContentPlanStatusUseCase,
+    GetUserContentPlansUseCase,
+    GetContentPlanByIdUseCase,
+    DeleteContentPlanUseCase,
+    GenerateDayVariationUseCase,
+    UpdatePlanDayContentUseCase,
+    ClassifyVideoUseCase,
+    GetPlanProgressUseCase,
+    BatchClassifyVideosUseCase,
+    GetClassifierStatsUseCase,
+    GetCacheStatsUseCase,
+    ClearRecommendationCacheUseCase,
+    GenerateVideoScriptUseCase,
+    GenerateVideoTitlesUseCase,
+    GenerateContentIdeasUseCase,
+    GetUserLlmConfigsUseCase,
+    GetLlmUsageStatsUseCase,
+    GetLaunchRoadmapUseCase,
+    UpdateLaunchRoadmapTaskUseCase,
+    GetChannelConfigChecklistUseCase,
+    GenerateVideoIdeasUseCase,
+    ListVideoIdeasUseCase,
+    SetVideoIdeaSelectionUseCase,
+)
 from app.core.database import get_db
-from app.repositories.video_repository import VideoRepository
+from app.repositories.niche_repository import UserLaunchStateRepository
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
@@ -27,58 +70,228 @@ router = APIRouter(prefix="/api/starter", tags=["starter"])
 
 @router.get("/niches", response_model=NichesResponse)
 def get_niches(
-    limit: int = Query(20, ge=1, le=100),
-    sort_by: str = Query("score", regex="^(score|growth|monetization|competition)$"),
-    order: str = Query("desc", regex="^(asc|desc)$"),
+    limit: int = Query(20, ge=1, le=200),
+    sort_by: str = Query("score", pattern="^(score|growth|monetization|competition|name)$"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Lista nichos disponíveis com seus scores de oportunidade.
-    
+
     - **limit**: número máximo de nichos retornados
-    - **sort_by**: campo de ordenação (score, growth, monetization, competition)
+    - **sort_by**: campo de ordenação (score, growth, monetization, competition, name)
     - **order**: ordem (asc, desc)
     """
-    service = StarterService(db)
-    
-    # Obter nichos com scores
-    niche_scores = service.niche_score_repo.get_all_latest()
-    niches_with_score = []
-    
-    for score in niche_scores:
-        niche = service.niche_repo.get_by_id(score.niche_id)
-        if niche:
-            niche_with_score = NicheWithScore(
-                id=niche.id,
-                name=niche.name,
-                category=niche.category,
-                description=niche.description,
-                created_at=niche.created_at,
-                score=score.score,
-                competition_score=score.competition_score,
-                growth_score=score.growth_score,
-                monetization_score=score.monetization_score,
-                outlier_rate=score.outlier_rate,
-                avg_vph=score.avg_vph,
-                score_calculated_at=score.calculated_at
+    use_case = GetNicheRankingUseCase(db)
+    return use_case.execute(limit=limit, sort_by=sort_by, order=order)
+
+
+@router.get("/niches/example-channels", response_model=NicheExampleChannelsResponse)
+def get_niche_example_channels(
+    niche: str = Query(..., min_length=1, description="Niche or subniche name (English, from DB)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns example channels from DB (no JSON). Lookup by niche or subniche name."""
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+    name = (niche or "").strip()
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    channels: List[str] = []
+    # Try Niche first
+    n = niche_repo.get_by_name(name)
+    if n and n.example_channels:
+        try:
+            data = json.loads(n.example_channels)
+            if isinstance(data, list):
+                channels = [c.get("url") or c if isinstance(c, str) else str(c) for c in data]
+        except (TypeError, json.JSONDecodeError):
+            pass
+    if not channels:
+        sub = subniche_repo.get_by_name(name)
+        if sub and sub.example_channels:
+            try:
+                data = json.loads(sub.example_channels)
+                if isinstance(data, list):
+                    channels = [c.get("url") or c if isinstance(c, str) else str(c) for c in data]
+            except (TypeError, json.JSONDecodeError):
+                pass
+    return NicheExampleChannelsResponse(niche=name, example_channels=channels)
+
+
+@router.get("/niches/rpm-benchmark", response_model=NicheRpmBenchmarkResponse)
+def get_niche_rpm_benchmark(
+    niche: str = Query(..., min_length=1, description="Niche or subniche name (English, from DB)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns RPM from DB (no JSON). Lookup by niche or subniche name."""
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+    name = (niche or "").strip()
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    rpm_usd = 0.0
+    category = None
+    n = niche_repo.get_by_name(name)
+    if n and n.rpm_benchmark is not None:
+        rpm_usd = float(n.rpm_benchmark)
+        category = n.category
+    if rpm_usd == 0.0:
+        sub = subniche_repo.get_by_name(name)
+        if sub and sub.rpm_benchmark is not None:
+            rpm_usd = float(sub.rpm_benchmark)
+            if sub.niche_id:
+                parent = niche_repo.get_by_id(sub.niche_id)
+                if parent:
+                    category = parent.name
+    return NicheRpmBenchmarkResponse(niche=name, rpm_usd=rpm_usd, category=category)
+
+
+@router.get("/niche-intelligence/{niche_id}", response_model=NicheIntelligenceResponse)
+def get_niche_intelligence(
+    niche_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o pacote de inteligência do nicho para o Wizard: RPM, canais de exemplo e regras de otimização (do banco).
+    """
+    use_case = GetNicheIntelligenceUseCase(db)
+    return use_case.execute(niche_id)
+
+
+@router.get("/subniche-intelligence/{subniche_id}", response_model=NicheIntelligenceResponse)
+def get_subniche_intelligence(
+    subniche_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o pacote de inteligência do subnicho (RPM, canais de exemplo) para o Wizard.
+    Use quando o usuário escolheu um subnicho no passo 5.
+    """
+    use_case = GetSubnicheIntelligenceUseCase(db)
+    return use_case.execute(subniche_id)
+
+
+@router.get("/launch-roadmap", response_model=LaunchRoadmapResponse)
+def get_launch_roadmap(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o roadmap de 21 dias (Meu Lançamento) com o progresso persistido do usuário.
+    """
+    use_case = GetLaunchRoadmapUseCase(db)
+    return use_case.execute(current_user.id)
+
+
+@router.patch("/launch-roadmap")
+def update_launch_roadmap_task(
+    body: LaunchRoadmapUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Atualiza o status de uma tarefa do roadmap (pending | completed | skipped).
+    Aceita também task_id do checklist de configuração do canal (channel_config_*).
+    """
+    from app.shared.exceptions import ValidationError
+    try:
+        use_case = UpdateLaunchRoadmapTaskUseCase(db)
+        use_case.execute(current_user.id, body)
+        return {"ok": True}
+    except ValidationError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.message or str(e))
+    except Exception as e:
+        logger.exception("update_launch_roadmap_task failed: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e),
+        )
+
+
+@router.get("/channel-config-checklist", response_model=ChannelConfigChecklistResponse)
+def get_channel_config_checklist(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o checklist de configuração do canal com progresso do usuário.
+    Cada item pode ter subitens; marque via PATCH /launch-roadmap com task_id do item/subitem.
+    """
+    use_case = GetChannelConfigChecklistUseCase(db)
+    return use_case.execute(current_user.id)
+
+
+@router.patch("/launch-state")
+def update_launch_state_niche(
+    body: LaunchStateNicheRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Salva a escolha de nicho/subnicho do usuário (wizard). Não gera plano de conteúdo.
+    Se o usuário já tiver um plano vinculado, atualiza o nicho do plano também (refazer o start).
+    """
+    state_repo = UserLaunchStateRepository(db)
+    state = state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
+    if state and state.content_plan_id:
+        try:
+            use_case = UpdatePlanNicheUseCase(db)
+            use_case.execute(
+                plan_id=str(state.content_plan_id),
+                user_id=current_user.id,
+                niche_id=body.niche_id,
+                subniche_id=body.subniche_id,
             )
-            niches_with_score.append(niche_with_score)
-    
-    # Aplicar ordenação
-    if sort_by == "score":
-        niches_with_score.sort(key=lambda x: x.score or 0, reverse=(order == "desc"))
-    elif sort_by == "growth":
-        niches_with_score.sort(key=lambda x: x.growth_score or 0, reverse=(order == "desc"))
-    elif sort_by == "monetization":
-        niches_with_score.sort(key=lambda x: x.monetization_score or 0, reverse=(order == "desc"))
-    elif sort_by == "competition":
-        niches_with_score.sort(key=lambda x: x.competition_score or 100, reverse=(order != "desc"))
-    
-    return NichesResponse(
-        niches=niches_with_score[:limit],
-        total=len(niches_with_score)
-    )
+        except Exception:
+            pass
+    return {"ok": True}
+
+
+# --- Ideias de vídeo (geradas uma a uma por IA, como concorrente) ---
+@router.post("/video-ideas", response_model=VideoIdeaGenerateResponse)
+def generate_video_ideas(
+    body: VideoIdeaGenerateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 1, 2, 3... ideias de vídeo por IA e persiste no banco (uma a uma).
+    Depois o usuário seleciona as melhores para os 10 dias de geração de vídeos.
+    """
+    use_case = GenerateVideoIdeasUseCase(db)
+    return use_case.execute(body, current_user.id)
+
+
+@router.get("/video-ideas", response_model=List[VideoIdeaResponse])
+def list_video_ideas(
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    selected_only: bool = Query(False, description="Só ideias já atribuídas a um dia (9-18)"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista ideias de vídeo do usuário (mais recentes primeiro)."""
+    use_case = ListVideoIdeasUseCase(db)
+    return use_case.execute(current_user.id, limit=limit, offset=offset, selected_only=selected_only)
+
+
+@router.patch("/video-ideas/{idea_id}", response_model=VideoIdeaResponse)
+def set_video_idea_selection(
+    idea_id: str,
+    body: VideoIdeaSelectionUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Atribui a ideia a um dia do roadmap (9-18) ou remove (selected_for_day=null)."""
+    use_case = SetVideoIdeaSelectionUseCase(db)
+    idea = use_case.execute(current_user.id, idea_id, body.selected_for_day)
+    if not idea:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ideia não encontrada")
+    return idea
 
 
 @router.get("/niches/{niche_id}", response_model=NicheWithScore)
@@ -88,25 +301,8 @@ def get_niche_by_id(
     db: Session = Depends(get_db),
 ):
     """Retorna um nicho pelo ID com seu score mais recente."""
-    service = StarterService(db)
-    niche = service.niche_repo.get_by_id(niche_id)
-    if not niche:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found")
-    score = service.niche_score_repo.get_latest_by_niche_id(niche_id)
-    return NicheWithScore(
-        id=niche.id,
-        name=niche.name,
-        category=niche.category,
-        description=niche.description,
-        created_at=niche.created_at,
-        score=score.score if score else None,
-        competition_score=score.competition_score if score else None,
-        growth_score=score.growth_score if score else None,
-        monetization_score=score.monetization_score if score else None,
-        outlier_rate=score.outlier_rate if score else None,
-        avg_vph=score.avg_vph if score else None,
-        score_calculated_at=score.calculated_at if score else None,
-    )
+    use_case = GetNicheByIdUseCase(db)
+    return use_case.execute(niche_id)
 
 
 @router.get("/niches/{niche_id}/score", response_model=NicheScoreResponse)
@@ -116,47 +312,22 @@ def get_niche_score(
     db: Session = Depends(get_db),
 ):
     """Retorna o score de oportunidade mais recente de um nicho."""
-    service = StarterService(db)
-    niche = service.niche_repo.get_by_id(niche_id)
-    if not niche:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found")
-    score = service.niche_score_repo.get_latest_by_niche_id(niche_id)
-    if not score:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No score calculated for this niche yet")
-    return NicheScoreResponse(
-        niche_id=score.niche_id,
-        score=score.score,
-        competition_score=score.competition_score,
-        growth_score=score.growth_score,
-        monetization_score=score.monetization_score,
-        outlier_rate=score.outlier_rate,
-        avg_vph=score.avg_vph,
-        calculated_at=score.calculated_at,
-    )
+    use_case = GetNicheScoreUseCase(db)
+    return use_case.execute(niche_id)
 
 
 @router.get("/niches/{niche_id}/subniches", response_model=SubnichesResponse)
 def get_niche_subniches(
     niche_id: int,
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(200, ge=1, le=500),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Lista subnichos de um nicho específico com seus scores.
+    Lista subnichos de um nicho específico com seus scores (ordenados por nome).
     """
-    service = StarterService(db)
-    
-    # Verificar se o nicho existe
-    niche = service.niche_repo.get_by_id(niche_id)
-    if not niche:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Niche with id {niche_id} not found"
-        )
-    
-    subniches_with_score = service.get_niche_subniches(niche_id)
-    
+    use_case = GetNicheSubnichesUseCase(db)
+    subniches_with_score = use_case.execute(niche_id)
     return SubnichesResponse(
         subniches=subniches_with_score[:limit],
         total=len(subniches_with_score)
@@ -172,11 +343,8 @@ def get_subniche_formats(
     """
     Lista formatos de vídeo recomendados para um subnicho.
     """
-    service = StarterService(db)
-    subniche = service.subniche_repo.get_by_id(subniche_id)
-    if not subniche:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
-    formats = service.get_subniche_formats(subniche_id)
+    use_case = GetSubnicheFormatsUseCase(db)
+    formats = use_case.execute(subniche_id)
     return VideoFormatsResponse(formats=formats, total=len(formats))
 
 
@@ -192,30 +360,13 @@ def get_subniche_top_outliers(
     Retorna vídeos outlier recentes como exemplos de sucesso.
     (Por enquanto lista outliers globais; filtro por subnicho virá com classificação de vídeos.)
     """
-    service = StarterService(db)
-    subniche = service.subniche_repo.get_by_id(subniche_id)
-    if not subniche:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subniche not found")
-    video_repo = VideoRepository(db)
-    videos = video_repo.get_recent_outliers(limit=limit, days=days)
-    outliers = [
-        TopOutlierVideo(
-            id=v.id,
-            title=v.title,
-            channel_id=v.channel_id,
-            last_vph=v.last_vph,
-            total_views=v.total_views,
-            published_at=v.published_at,
-            thumbnail_url=v.thumbnail_url,
-        )
-        for v in videos
-    ]
-    return TopOutliersResponse(outliers=outliers, total=len(outliers))
+    use_case = GetSubnicheTopOutliersUseCase(db)
+    return use_case.execute(subniche_id, limit=limit, days=days)
 
 
 @router.get("/recommendations", response_model=RecommendationResponse)
 def get_recommendations(
-    goal: str = Query(..., regex="^(income|personal|business)$"),
+    goal: str = Query(..., pattern="^(income|personal|business)$"),
     country: Optional[str] = Query(None, min_length=2, max_length=2),
     time_available_hours: Optional[int] = Query(None, ge=1, le=168),
     limit: int = Query(10, ge=1, le=50),
@@ -230,14 +381,12 @@ def get_recommendations(
     - **time_available_hours**: horas disponíveis por semana
     - **limit**: número máximo de resultados
     """
-    service = StarterService(db)
-    
-    niches, subniches = service.get_recommendations(
+    use_case = GetRecommendationsUseCase(db)
+    niches, subniches = use_case.execute(
         goal=goal,
         country=country,
-        time_available_hours=time_available_hours
+        time_available_hours=time_available_hours,
     )
-    
     filters_applied = {
         "goal": goal,
         "country": country,
@@ -264,14 +413,13 @@ def generate_content_plan(
     
     - **niche_id**: ID do nicho escolhido
     - **subniche_id**: ID do subnicho (opcional)
-    - **period_days**: duração do plano (7-90 dias)
+    - **period_days**: duração do plano (sempre 21 dias)
     - **goal**: objetivo principal (opcional)
     - **time_available_hours**: tempo disponível (opcional)
     """
-    service = StarterService(db)
-    
+    use_case = GenerateContentPlanUseCase(db)
     try:
-        response = service.generate_content_plan(request, current_user.id)
+        response = use_case.execute(request, current_user.id)
         return response
     except ValueError as e:
         raise HTTPException(
@@ -290,30 +438,32 @@ def get_content_plan_status(
     Status para fluxo Caso A/B/C: usuário tem sessão (nicho)? tem plano?
     Frontend usa para decidir: mostrar "Ir para Starter AI" ou formulário Gerar ou plano ativo.
     """
-    service = StarterService(db)
-    status_data = service.get_content_plan_status(current_user.id)
+    use_case = GetContentPlanStatusUseCase(db)
+    status_data = use_case.execute(current_user.id)
     return ContentPlanStatusResponse(**status_data)
 
 
 @router.get("/content-plan", response_model=ContentPlansResponse)
 def get_user_content_plans(
     limit: int = Query(10, ge=1, le=50),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Lista todos os planos de conteúdo do usuário.
+    Lista os planos de conteúdo do usuário com paginação (limit/offset e total).
     """
     try:
-        service = StarterService(db)
-        plans = service.get_user_plans(current_user.id)
+        use_case = GetUserContentPlansUseCase(db)
+        data = use_case.execute(current_user.id, limit=limit, offset=offset)
         return ContentPlansResponse(
-            plans=plans[:limit],
-            total=len(plans)
+            plans=data["plans"],
+            total=data["total"],
+            limit=data["limit"],
+            offset=data["offset"],
         )
     except Exception as e:
-        import logging
-        logging.getLogger(__name__).exception("get_user_content_plans failed")
+        logger.exception("get_user_content_plans failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Erro ao listar planos: {str(e)}",
@@ -329,28 +479,11 @@ def get_content_plan(
     """
     Retorna detalhes de um plano de conteúdo específico.
     """
-    service = StarterService(db)
-    
-    # Verificar se o plano existe e pertence ao usuário
-    plan = service.content_plan_repo.get_by_id(plan_id)
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
-    
-    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
-    plan_user_id_str = str(plan.user_id) if plan.user_id else None
-    current_user_id_str = str(current_user.id) if current_user.id else None
-    if plan_user_id_str != current_user_id_str:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this content plan"
-        )
-    
-    # Obter progresso
-    progress_list, completion_rate = service.get_plan_progress(current_user.id, plan_id)
-    
+    plan_uc = GetContentPlanByIdUseCase(db)
+    plan = plan_uc.execute(plan_id, current_user.id)
+    progress_uc = GetPlanProgressUseCase(db)
+    progress_result = progress_uc.execute(current_user.id, plan_id)
+    progress_list, completion_rate = progress_result if progress_result else ([], 0.0)
     return {
         "plan": plan,
         "progress": progress_list,
@@ -371,32 +504,16 @@ def update_plan_progress(
     - **step**: identificador do passo/marco
     - **status**: novo status (pending, completed, skipped)
     """
-    service = StarterService(db)
-    
-    # Verificar se o plano existe e pertence ao usuário
-    plan = service.content_plan_repo.get_by_id(plan_id)
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
-    
-    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
-    plan_user_id_str = str(plan.user_id) if plan.user_id else None
-    current_user_id_str = str(current_user.id) if current_user.id else None
-    if plan_user_id_str != current_user_id_str:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this content plan"
-        )
-    
+    plan_uc = GetContentPlanByIdUseCase(db)
+    plan = plan_uc.execute(plan_id, current_user.id)
     try:
-        completion_rate = service.update_progress(
+        update_uc = UpdateUserProgressUseCase(db)
+        completion_rate = update_uc.execute(
             current_user.id, plan_id, request.step, request.status
         )
-        
-        # Obter próximo passo pendente
-        progress_list, _ = service.get_plan_progress(current_user.id, plan_id)
+        progress_uc = GetPlanProgressUseCase(db)
+        progress_result = progress_uc.execute(current_user.id, plan_id)
+        progress_list = progress_result[0] if progress_result else []
         next_step = None
         for progress in progress_list:
             if progress.status == "pending":
@@ -414,7 +531,6 @@ def update_plan_progress(
         if updated_progress is None:
             from app.models.niche import UserProgress
             import uuid
-            # Converter plan_id para UUID se necessário
             plan_id_uuid = uuid.UUID(plan_id) if isinstance(plan_id, str) else plan_id
             updated_progress = UserProgress(
                 user_id=current_user.id,
@@ -422,8 +538,8 @@ def update_plan_progress(
                 step=request.step,
                 status=request.status
             )
-            service.db.add(updated_progress)
-            service.db.commit()
+            db.add(updated_progress)
+            db.commit()
         
         return ProgressUpdateResponse(
             progress=updated_progress,
@@ -448,27 +564,8 @@ def get_plan_progress(
     """
     Retorna o progresso detalhado de um plano de conteúdo.
     """
-    service = StarterService(db)
-    
-    # Verificar se o plano existe e pertence ao usuário
-    plan = service.content_plan_repo.get_by_id(plan_id)
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
-    
-    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
-    plan_user_id_str = str(plan.user_id) if plan.user_id else None
-    current_user_id_str = str(current_user.id) if current_user.id else None
-    if plan_user_id_str != current_user_id_str:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this content plan"
-        )
-    
-    progress_list, completion_rate = service.get_plan_progress(current_user.id, plan_id)
-    
+    use_case = GetPlanProgressUseCase(db)
+    progress_list, completion_rate = use_case.execute(current_user.id, plan_id)
     return {
         "progress": progress_list,
         "completion_rate": completion_rate,
@@ -492,14 +589,136 @@ def generate_day_variation(
     """
     if day_number < 1 or day_number > 30:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 1-30")
-    service = StarterService(db)
-    result = service.generate_day_variation(current_user.id, plan_id, day_number)
-    if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan or day not found"
+    use_case = GenerateDayVariationUseCase(db)
+    return use_case.execute(current_user.id, plan_id, day_number)
+
+
+@router.patch("/content-plan/{plan_id}/days/{day_number}")
+def update_plan_day(
+    plan_id: str,
+    day_number: int,
+    body: PlanDayUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Atualiza ideias e/ou vídeos de um dia (9-18) do plano. Meu Lançamento: 3 ideias e 3 roteiros por dia.
+    """
+    if day_number < 9 or day_number > 18:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
+    use_case = UpdatePlanDayContentUseCase(db)
+    try:
+        day_entry = use_case.execute(
+            plan_id=plan_id,
+            user_id=current_user.id,
+            day_number=day_number,
+            ideas=body.ideas,
+            videos=body.videos,
         )
-    return result
+        return {"day": day_number, "ideas": day_entry.get("ideas", []), "videos": day_entry.get("videos", [])}
+    except Exception as e:
+        if "not found" in str(e).lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post("/content-plan/{plan_id}/days/{day_number}/generate-ideas")
+def generate_plan_day_ideas(
+    plan_id: str,
+    day_number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 3 ideias de vídeo para o dia (9-18) via IA e persiste no plano. Meu Lançamento.
+    """
+    if day_number < 9 or day_number > 18:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
+    plan_uc = GetContentPlanByIdUseCase(db)
+    plan = plan_uc.execute(plan_id, current_user.id)
+    plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
+    niche = plan_data.get("niche") or "Nicho"
+    subniche = plan_data.get("subniche") or niche
+    days = plan_data.get("days", [])
+    existing_titles = []
+    for i, d in enumerate(days):
+        if i != day_number - 9:
+            for idea in (d.get("ideas") or []):
+                t = (idea.get("title") or "").strip()
+                if t:
+                    existing_titles.append(t)
+    from app.api.llm import generate_video_ideas_impl
+    result = generate_video_ideas_impl(
+        db=db,
+        user_id=str(current_user.id),
+        niche=niche,
+        subniche=subniche,
+        count=3,
+        content_type="video",
+        language="pt-br",
+        day_number=day_number,
+        existing_titles=existing_titles if existing_titles else None,
+    )
+    ideas = result["ideas"]
+    update_uc = UpdatePlanDayContentUseCase(db)
+    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, ideas=ideas)
+    return {"ideas": ideas, "metadata": result.get("metadata", {})}
+
+
+@router.post("/content-plan/{plan_id}/days/{day_number}/generate-scripts")
+def generate_plan_day_scripts(
+    plan_id: str,
+    day_number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 3 roteiros (título, hook, script) para o dia (9-18) a partir das 3 ideias do dia via IA. Meu Lançamento.
+    """
+    if day_number < 9 or day_number > 18:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
+    plan_uc = GetContentPlanByIdUseCase(db)
+    plan = plan_uc.execute(plan_id, current_user.id)
+    plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
+    days = plan_data.get("days", [])
+    day_index = day_number - 9
+    if day_index >= len(days):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Day not found in plan")
+    day_entry = days[day_index]
+    ideas = day_entry.get("ideas") or []
+    if len(ideas) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gere as 3 ideias do dia antes de gerar os roteiros.",
+        )
+    niche = plan_data.get("niche") or "Nicho"
+    subniche = plan_data.get("subniche") or niche
+    from app.api.llm import generate_script_impl, _parse_hook_and_script
+    videos = []
+    for i, idea in enumerate(ideas[:3]):
+        idea_title = idea.get("title") or idea.get("title_idea") or f"Ideia {i + 1}"
+        idea_desc = idea.get("description") or ""
+        script_result = generate_script_impl(
+            db=db,
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            topic=idea_title,
+            idea_description=idea_desc,
+            duration_minutes=8,
+            style="educational",
+            language="pt-br",
+        )
+        raw = script_result.get("script") or ""
+        hook, script = _parse_hook_and_script(raw)
+        videos.append({
+            "title": idea_title,
+            "hook": hook,
+            "script": script,
+        })
+    update_uc = UpdatePlanDayContentUseCase(db)
+    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=videos)
+    return {"videos": videos}
 
 
 @router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -511,22 +730,8 @@ def delete_content_plan(
     """
     Exclui um plano de conteúdo. Só o dono pode excluir.
     """
-    service = StarterService(db)
-    plan = service.content_plan_repo.get_by_id(plan_id)
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Content plan not found"
-        )
-    # Comparar UUIDs corretamente - ambos devem ser UUID ou ambos strings
-    plan_user_id_str = str(plan.user_id) if plan.user_id else None
-    current_user_id_str = str(current_user.id) if current_user.id else None
-    if plan_user_id_str != current_user_id_str:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this content plan"
-        )
-    service.content_plan_repo.delete(plan)
+    use_case = DeleteContentPlanUseCase(db)
+    use_case.execute(plan_id, current_user.id)
     return None
 
 
@@ -546,10 +751,8 @@ def batch_classify_videos(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Maximum 100 videos per batch"
         )
-    
-    service = StarterService(db)
-    results = service.batch_classify_videos(video_ids)
-    
+    use_case = BatchClassifyVideosUseCase(db)
+    results = use_case.execute(video_ids)
     return {
         "results": results,
         "total_videos": len(video_ids),
@@ -570,9 +773,8 @@ def classify_video(
     Retorna os IDs do niche e subnicho classificados.
     """
     try:
-        service = StarterService(db)
-        niche_id, subniche_id = service.classify_video(video_id)
-        
+        use_case = ClassifyVideoUseCase(db)
+        niche_id, subniche_id = use_case.execute(video_id)
         return {
             "video_id": video_id,
             "niche_id": niche_id,
@@ -585,21 +787,6 @@ def classify_video(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Erro ao classificar vídeo: {str(e)}"
         )
-    if len(video_ids) > 100:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Maximum 100 videos per batch"
-        )
-    
-    service = StarterService(db)
-    results = service.batch_classify_videos(video_ids)
-    
-    return {
-        "results": results,
-        "total_videos": len(video_ids),
-        "classified_count": len([r for r in results.values() if r[0] is not None]),
-        "processed_at": datetime.utcnow().isoformat()
-    }
 
 
 @router.get("/classifier/stats")
@@ -610,9 +797,8 @@ def get_classifier_stats(
     """
     Retorna estatísticas do classificador de nichos.
     """
-    service = StarterService(db)
-    stats = service.get_classifier_stats()
-    
+    use_case = GetClassifierStatsUseCase(db)
+    stats = use_case.execute()
     return {
         "stats": stats,
         "retrieved_at": datetime.utcnow().isoformat()
@@ -627,9 +813,8 @@ def get_cache_stats(
     """
     Retorna estatísticas do cache de recomendações.
     """
-    service = StarterService(db)
-    stats = service.cache.get_cache_stats()
-    
+    use_case = GetCacheStatsUseCase(db)
+    stats = use_case.execute()
     return {
         "cache_stats": stats,
         "retrieved_at": datetime.utcnow().isoformat()
@@ -648,16 +833,8 @@ def clear_cache(
     Args:
         pattern: Padrão específico para limpar (opcional). Se None, limpa tudo.
     """
-    service = StarterService(db)
-    
-    if pattern:
-        cleared_count = service.cache.cache.clear_pattern(pattern)
-        message = f"Cache cleared for pattern: {pattern}"
-    else:
-        # Limpar todo cache de recomendações
-        cleared_count = service.cache.invalidate_recommendations_cache()
-        message = "All recommendation cache cleared"
-    
+    use_case = ClearRecommendationCacheUseCase(db)
+    cleared_count, message = use_case.execute(pattern)
     return {
         "message": message,
         "cleared_keys": cleared_count,
@@ -680,23 +857,21 @@ def generate_video_script(
     Gera script para vídeo usando LLM configurada do usuário.
     """
     try:
-        service = StarterService(db)
-        result = service.generate_video_script(
+        use_case = GenerateVideoScriptUseCase(db)
+        result = use_case.execute(
             user_id=str(current_user.id),
             niche=niche,
             subniche=subniche,
             duration_minutes=duration_minutes,
             style=style,
             provider=provider,
-            model=model
+            model=model,
         )
-        
         return {
             "success": True,
             "data": result,
             "generated_at": datetime.utcnow().isoformat()
         }
-        
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -718,22 +893,20 @@ def generate_video_titles(
     Gera títulos para vídeo usando LLM configurada do usuário.
     """
     try:
-        service = StarterService(db)
-        result = service.generate_video_titles(
+        use_case = GenerateVideoTitlesUseCase(db)
+        result = use_case.execute(
             user_id=str(current_user.id),
             topic=topic,
             niche=niche,
             count=count,
             provider=provider,
-            model=model
+            model=model,
         )
-        
         return {
             "success": True,
             "data": result,
             "generated_at": datetime.utcnow().isoformat()
         }
-        
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -755,22 +928,20 @@ def generate_content_ideas(
     Gera ideias de conteúdo usando LLM configurada do usuário.
     """
     try:
-        service = StarterService(db)
-        result = service.generate_content_ideas(
+        use_case = GenerateContentIdeasUseCase(db)
+        result = use_case.execute(
             user_id=str(current_user.id),
             niche=niche,
             subniche=subniche,
             count=count,
             provider=provider,
-            model=model
+            model=model,
         )
-        
         return {
             "success": True,
             "data": result,
             "generated_at": datetime.utcnow().isoformat()
         }
-        
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -787,15 +958,13 @@ def get_llm_configs(
     Retorna configurações LLM do usuário.
     """
     try:
-        service = StarterService(db)
-        configs = service.get_user_llm_configs(str(current_user.id))
-        
+        use_case = GetUserLlmConfigsUseCase(db)
+        configs = use_case.execute(str(current_user.id))
         return {
             "configs": configs,
             "total": len(configs),
             "retrieved_at": datetime.utcnow().isoformat()
         }
-        
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -813,14 +982,12 @@ def get_llm_usage_stats(
     Retorna estatísticas de uso das LLMs do usuário.
     """
     try:
-        service = StarterService(db)
-        stats = service.get_llm_usage_stats(str(current_user.id), days)
-        
+        use_case = GetLlmUsageStatsUseCase(db)
+        stats = use_case.execute(str(current_user.id), days)
         return {
             "stats": stats,
             "retrieved_at": datetime.utcnow().isoformat()
         }
-        
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

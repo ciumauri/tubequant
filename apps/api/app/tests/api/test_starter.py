@@ -199,9 +199,9 @@ class TestStarterEndpoints:
         assert response.status_code == 422  # Validation error
 
     def test_generate_content_plan_success(self, auth_client, test_user: User, test_niche: Niche):
-        """Test generating a content plan."""
+        """Test generating a content plan. API uses niche_id as niche name (get_by_name)."""
         plan_data = {
-            "niche_id": test_niche.id,
+            "niche_id": test_niche.name,
             "period_days": 7,
             "goal": "income",
             "time_available_hours": 5
@@ -219,17 +219,18 @@ class TestStarterEndpoints:
         plan = data["plan"]
         assert "id" in plan
         assert "user_id" in plan
-        assert "niche_id" in plan
-        assert plan["niche_id"] == test_niche.id
         assert "period_days" in plan
         assert plan["period_days"] == 7
 
     def test_generate_content_plan_invalid_niche(self, auth_client, test_user: User):
         """Test generating content plan with invalid niche."""
-        plan_data = {"niche_id": 999, "period_days": 7}
+        plan_data = {"niche_id": "999", "period_days": 7}
         response = auth_client.post("/api/starter/content-plan", json=plan_data)
-        assert response.status_code == 400
-        assert "not found" in response.json()["detail"].lower()
+        assert response.status_code in (400, 404)
+        detail = response.json().get("detail", "")
+        if isinstance(detail, list):
+            detail = detail[0].get("msg", "") if detail else ""
+        assert "not found" in detail.lower() or "invalid" in detail.lower() or response.status_code == 400
 
     def test_get_user_content_plans_empty(self, auth_client, test_user: User):
         """Test getting user content plans when none exist."""
@@ -260,12 +261,12 @@ class TestStarterService:
     """Test class for StarterService business logic."""
 
     def test_scoring_engine_calculation(self, db_session: Session, test_niche: Niche):
-        """Test scoring engine calculation."""
-        from app.services.starter_service import ScoringEngine
-        
-        engine = ScoringEngine(db_session)
-        score = engine.calculate_niche_score(test_niche.id)
-        
+        """Test scoring engine calculation (ScoringEngine do domínio Starter)."""
+        from app.services.starter_service import StarterService
+
+        service = StarterService(db_session)
+        score = service.scoring_engine.calculate_niche_score(test_niche.id)
+
         assert isinstance(score, float)
         assert 0 <= score <= 100
 

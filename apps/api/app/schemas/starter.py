@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # Niche and Subniche schemas
@@ -183,13 +183,19 @@ class ContentPlanStatusResponse(BaseModel):
     selected_niche: Optional[str] = None
     selected_subniche: Optional[str] = None
     last_plan_id: Optional[str] = None  # para redirect ou quick create
+    niche_id: Optional[int] = None  # ID do nicho (para Day 1 do Roadmap / intelligence)
+    subniche_id: Optional[int] = None  # ID do subnicho quando escolhido (RPM/canais vêm daqui)
+    can_generate_content_plan: bool = False  # true quando Fase 2 do Roadmap está completa
 
 
-# Content Plan generation
+# Plano de conteúdo é sempre 21 dias (roadmap Meu Lançamento)
+CONTENT_PLAN_PERIOD_DAYS = 21
+
+
 class ContentPlanGenerationRequest(BaseModel):
     niche_id: str  # Mudar para string para aceitar source
     subniche_id: Optional[int] = None
-    period_days: int = Field(7, ge=1, le=90)
+    period_days: int = Field(21, description="Duração do plano: sempre 21 dias")
     goal: Optional[str] = None
     time_available_hours: Optional[int] = None
     format: Optional[str] = Field(
@@ -199,6 +205,13 @@ class ContentPlanGenerationRequest(BaseModel):
     mode: Optional[str] = Field(
         "viral", pattern="^(safe|viral|authority)$"
     )  # Seguro | Viral | Autoridade
+
+    @field_validator("period_days")
+    @classmethod
+    def period_days_fixed(cls, v: int) -> int:
+        if v != CONTENT_PLAN_PERIOD_DAYS:
+            return CONTENT_PLAN_PERIOD_DAYS
+        return v
 
 
 class ContentPlanGenerationResponse(BaseModel):
@@ -236,9 +249,91 @@ class VideoFormatsResponse(BaseModel):
     total: int
 
 
+class NicheExampleChannelsResponse(BaseModel):
+    """Canais de exemplo por nicho (referência do curso)."""
+    niche: str
+    example_channels: List[str]
+
+
+class NicheIntelligenceResponse(BaseModel):
+    """Pacote de dados do nicho para o Wizard (RPM, canais, checklists). Vindo do banco."""
+    niche_id: int
+    name: str
+    rpm_benchmark: Optional[float] = None
+    example_channels: List[Dict[str, Any]] = Field(default_factory=list)  # [{"name": "...", "url": "..."}]
+    optimization_rules: Optional[Dict[str, Any]] = None  # checklists título, tags, descrição, endscreens
+
+
+class NicheRpmBenchmarkResponse(BaseModel):
+    """RPM de referência por nicho (dados do curso; uso em Pro/Descoberta)."""
+    niche: str
+    rpm_usd: float
+    category: Optional[str] = None
+
+
+# Launch roadmap (21 dias - Meu Lançamento, onboarding ativo)
+class LaunchRoadmapTask(BaseModel):
+    task_id: str
+    day_number: int = 0
+    title: str = ""
+    label: Optional[str] = None  # alias para title (compat)
+    description: Optional[str] = None
+    status: str = "pending"  # pending | completed | skipped
+    action_type: Optional[str] = None  # confirm | checklist | link | internal_link | api_check
+    action_label: Optional[str] = None
+    action_url: Optional[str] = None
+    action_route: Optional[str] = None
+    locked: bool = False  # true se tarefas anteriores não foram concluídas
+
+
+class LaunchRoadmapPhase(BaseModel):
+    phase_id: str
+    title: str
+    days_range: str  # ex: "1-7", "8-14", "15-21"
+    tasks: List[LaunchRoadmapTask]
+
+
+class LaunchRoadmapResponse(BaseModel):
+    phases: List[LaunchRoadmapPhase]
+    can_generate_content_plan: bool = False  # true quando Fase 2 (Estratégia) está completa
+    content_plan_id: Optional[str] = None  # plano vinculado ao roadmap (Fase 3 = Dias 12-21)
+
+
+class LaunchRoadmapUpdateRequest(BaseModel):
+    task_id: str = Field(..., min_length=1, max_length=64)
+    status: str = Field(..., pattern="^(pending|completed|skipped)$")
+
+
+class ChannelConfigChecklistSubItem(BaseModel):
+    id: str
+    title: str
+    task_id: str
+    status: str = "pending"
+
+
+class ChannelConfigChecklistItem(BaseModel):
+    item_id: str
+    title: str
+    task_id: Optional[str] = None
+    status: Optional[str] = None
+    sub_items: List["ChannelConfigChecklistSubItem"] = []
+
+
+class ChannelConfigChecklistResponse(BaseModel):
+    items: List[ChannelConfigChecklistItem]
+
+
+class LaunchStateNicheRequest(BaseModel):
+    """Salva apenas a escolha de nicho/subnicho no Meu Lançamento (sem gerar plano)."""
+    niche_id: int = Field(..., description="ID do nicho escolhido no wizard")
+    subniche_id: Optional[int] = Field(None, description="ID do subnicho (opcional)")
+
+
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
     total: int
+    limit: int
+    offset: int
 
 
 class NicheScoreResponse(BaseModel):
@@ -272,3 +367,42 @@ class TopOutlierVideo(BaseModel):
 class TopOutliersResponse(BaseModel):
     outliers: List[TopOutlierVideo]
     total: int
+
+
+# --- Ideias de vídeo (geradas uma a uma por IA) ---
+class VideoIdeaResponse(BaseModel):
+    id: str
+    title: str
+    description: Optional[str] = None
+    niche_id: Optional[int] = None
+    subniche_id: Optional[int] = None
+    selected_for_day: Optional[int] = None  # 9-18 se atribuído a um dia
+    created_at: Optional[str] = None
+
+
+class VideoIdeaGenerateRequest(BaseModel):
+    """Gera 1, 2, 3... ideias (uma a uma por IA)."""
+    niche: str = Field(..., min_length=1, description="Nome do nicho")
+    subniche: str = Field(..., min_length=1, description="Nome do subnicho")
+    niche_id: Optional[int] = None
+    subniche_id: Optional[int] = None
+    count: int = Field(1, ge=1, le=10, description="Quantas ideias gerar (1 a 10)")
+    language: str = Field("pt-br", description="Idioma do conteúdo")
+
+
+class VideoIdeaGenerateResponse(BaseModel):
+    """Resposta ao gerar ideias: lista das ideias salvas + metadata da última geração."""
+    ideas: List[VideoIdeaResponse]
+    metadata: Optional[Dict[str, Any]] = None
+
+
+class VideoIdeaSelectionUpdate(BaseModel):
+    """Atribui a ideia a um dia (9-18) ou remove (null)."""
+    selected_for_day: Optional[int] = Field(None, ge=9, le=18, description="Dia do roadmap (9-18) ou null para desatribuir")
+
+
+# Meu Lançamento: atualizar ideias/vídeos de um dia (9-18)
+class PlanDayUpdateRequest(BaseModel):
+    """Atualiza ideias e/ou vídeos de um dia do plano (3 ideias, 3 vídeos por dia)."""
+    ideas: Optional[List[Dict[str, Any]]] = None  # lista de {title, description, viral_potential, ...}
+    videos: Optional[List[Dict[str, Any]]] = None  # lista de {title, hook, script} (script pode ser string ou array)

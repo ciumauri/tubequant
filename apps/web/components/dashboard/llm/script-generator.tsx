@@ -16,10 +16,15 @@ import {
   Clock
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n/translate'
 import {
   generateVideoScript,
+  getNiches,
+  getSubnichesByNicheId,
   type ScriptGenerationRequest,
-  type ScriptGenerationResponse
+  type ScriptGenerationResponse,
+  type NicheWithScore,
+  type SubnicheWithScore
 } from '@/lib/api/starter'
 
 interface LLMConfig {
@@ -34,10 +39,12 @@ interface ScriptGeneratorProps {
   configs: LLMConfig[]
   niche?: string
   subniche?: string
+  /** Resultado da última geração (persistido ao trocar de aba). */
+  initialResult?: ScriptGenerationResponse | null
   onScriptGenerated?: (script: ScriptGenerationResponse) => void
 }
 
-export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }: ScriptGeneratorProps) {
+export function ScriptGenerator({ configs, niche, subniche, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -50,11 +57,69 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
   })
   const [scriptResult, setScriptResult] = useState<ScriptGenerationResponse | null>(null)
 
+  const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
+  const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
+  const [selectedNicheId, setSelectedNicheId] = useState<string>('')
+  const [selectedSubnicheId, setSelectedSubnicheId] = useState<string>('')
+  const [loadingNiches, setLoadingNiches] = useState(true)
+
+  const displayResult = scriptResult ?? initialResult ?? null
+
   useEffect(() => {
     if (configs.length > 0) {
       setSelectedConfig(configs[0].id)
     }
   }, [configs])
+
+  useEffect(() => {
+    getNiches({ limit: 100 })
+      .then((res) => {
+        setNichesList(res.niches)
+        if (res.niches.length > 0 && !selectedNicheId && niche) {
+          const match = res.niches.find((n) => n.name === niche)
+          if (match) setSelectedNicheId(String(match.id))
+        } else if (res.niches.length > 0 && !selectedNicheId) {
+          setSelectedNicheId(String(res.niches[0].id))
+          setScriptRequest((prev) => ({ ...prev, niche: res.niches[0].name }))
+        }
+      })
+      .catch(() => setNichesList([]))
+      .finally(() => setLoadingNiches(false))
+  }, [])
+
+  useEffect(() => {
+    if (!selectedNicheId) {
+      setSubnichesList([])
+      setSelectedSubnicheId('')
+      setScriptRequest((prev) => ({ ...prev, subniche: '' }))
+      return
+    }
+    getSubnichesByNicheId(Number(selectedNicheId), { limit: 100 })
+      .then((res) => {
+        setSubnichesList(res.subniches)
+        if (res.subniches.length > 0 && subniche) {
+          const match = res.subniches.find((s) => s.name === subniche)
+          if (match) {
+            setSelectedSubnicheId(String(match.id))
+            setScriptRequest((prev) => ({ ...prev, subniche: match.name }))
+          } else {
+            setSelectedSubnicheId(String(res.subniches[0].id))
+            setScriptRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+          }
+        } else if (res.subniches.length > 0) {
+          setSelectedSubnicheId(String(res.subniches[0].id))
+          setScriptRequest((prev) => ({ ...prev, subniche: res.subniches[0].name }))
+        } else {
+          setSelectedSubnicheId('')
+          setScriptRequest((prev) => ({ ...prev, subniche: '' }))
+        }
+      })
+      .catch(() => {
+        setSubnichesList([])
+        setSelectedSubnicheId('')
+        setScriptRequest((prev) => ({ ...prev, subniche: '' }))
+      })
+  }, [selectedNicheId])
 
   const getSelectedConfig = () => configs.find(c => c.id === selectedConfig)
 
@@ -80,7 +145,7 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
 
       const result = await generateVideoScript(request)
       setScriptResult(result)
-      setMessage({ type: 'success', text: 'Script gerado com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.scriptGeneratedSuccess', 'Script gerado com sucesso!') })
       onScriptGenerated?.(result)
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
@@ -94,7 +159,7 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-8">
           <FileText className="h-8 w-8 text-muted-foreground mb-3" />
-          <h3 className="text-sm font-medium mb-2">Nenhuma configuração LLM</h3>
+          <h3 className="text-sm font-medium mb-2">{t('pages.llm.noConfigTitle', 'Nenhuma configuração LLM')}</h3>
           <p className="text-xs text-muted-foreground text-center">
             Configure um provedor LLM para gerar scripts
           </p>
@@ -118,29 +183,51 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="script-niche" className="text-xs font-medium">Niche</Label>
-            <Input
-              id="script-niche"
-              value={scriptRequest.niche || ''}
-              onChange={(e) => setScriptRequest(prev => ({ ...prev, niche: e.target.value }))}
-              placeholder="Ex: Tecnologia"
-              className="h-8 text-xs"
-            />
+            <Select
+              value={selectedNicheId}
+              onValueChange={(id) => {
+                setSelectedNicheId(id)
+                const n = nichesList.find((x) => String(x.id) === id)
+                setScriptRequest((prev) => ({ ...prev, niche: n?.name ?? '' }))
+              }}
+              disabled={loadingNiches}
+            >
+              <SelectTrigger id="script-niche" className="h-8 text-xs">
+                <SelectValue placeholder={loadingNiches ? t('common.loading', 'Carregando...') : t('llmGen.selectNiche', 'Selecione o nicho')} />
+              </SelectTrigger>
+              <SelectContent>
+                {nichesList.map((n) => (
+                  <SelectItem key={n.id} value={String(n.id)} className="text-xs">{n.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <Label htmlFor="script-subniche" className="text-xs font-medium">Subniche</Label>
-            <Input
-              id="script-subniche"
-              value={scriptRequest.subniche || ''}
-              onChange={(e) => setScriptRequest(prev => ({ ...prev, subniche: e.target.value }))}
-              placeholder="Ex: Programação"
-              className="h-8 text-xs"
-            />
+            <Select
+              value={selectedSubnicheId}
+              onValueChange={(id) => {
+                setSelectedSubnicheId(id)
+                const s = subnichesList.find((x) => String(x.id) === id)
+                setScriptRequest((prev) => ({ ...prev, subniche: s?.name ?? '' }))
+              }}
+              disabled={!selectedNicheId || subnichesList.length === 0}
+            >
+              <SelectTrigger id="script-subniche" className="h-8 text-xs">
+                <SelectValue placeholder={!selectedNicheId ? t('llmGen.selectNicheFirst', 'Selecione o nicho antes') : t('llmGen.selectSubniche', 'Selecione o subnicho')} />
+              </SelectTrigger>
+              <SelectContent>
+                {subnichesList.map((s) => (
+                  <SelectItem key={s.id} value={String(s.id)} className="text-xs">{s.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
         
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label htmlFor="script-duration" className="text-xs font-medium">Duração (min)</Label>
+            <Label htmlFor="script-duration" className="text-xs font-medium">{t('llmGen.durationMin', 'Duração (min)')}</Label>
             <Input
               id="script-duration"
               type="number"
@@ -154,13 +241,13 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
             <Label htmlFor="script-language" className="text-xs font-medium">Idioma</Label>
             <Select value={scriptRequest.language || 'pt-br'} onValueChange={(value) => setScriptRequest(prev => ({ ...prev, language: value }))}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Idioma" />
+                <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="pt-br">Português (BR)</SelectItem>
-                <SelectItem value="pt-pt">Português (PT)</SelectItem>
+                <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
+                <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
                 <SelectItem value="en">English</SelectItem>
-                <SelectItem value="es">Español</SelectItem>
+                <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -171,22 +258,22 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
             <Label htmlFor="script-style" className="text-xs font-medium">Estilo</Label>
             <Select value={scriptRequest.style} onValueChange={(value) => setScriptRequest(prev => ({ ...prev, style: value }))}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Estilo" />
+                <SelectValue placeholder={t('llmGen.style', 'Estilo')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="educational">Educacional</SelectItem>
-                <SelectItem value="entertainment">Entretenimento</SelectItem>
-                <SelectItem value="tutorial">Tutorial</SelectItem>
-                <SelectItem value="review">Review</SelectItem>
-                <SelectItem value="vlog">Vlog</SelectItem>
+                <SelectItem value="educational">{t('llmGen.styleEducational', 'Educacional')}</SelectItem>
+                <SelectItem value="entertainment">{t('llmGen.styleEntertainment', 'Entretenimento')}</SelectItem>
+                <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
+                <SelectItem value="vlog">{t('llmGen.styleVlog', 'Vlog')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label htmlFor="llm-config" className="text-xs font-medium">Provedor LLM</Label>
+            <Label htmlFor="llm-config" className="text-xs font-medium">{t('llmGen.llmProviderLabel', 'Provedor LLM')}</Label>
             <Select value={selectedConfig} onValueChange={setSelectedConfig}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Selecione" />
+                <SelectValue placeholder={t('llmGen.select', 'Selecione')} />
               </SelectTrigger>
               <SelectContent>
                 {configs.map((config) => (
@@ -226,14 +313,19 @@ export function ScriptGenerator({ configs, niche, subniche, onScriptGenerated }:
           </Alert>
         )}
 
-        {scriptResult && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Clock className="h-3 w-3" />
-              Tokens: {scriptResult.metadata.tokens_used.toLocaleString()}
+        {displayResult && (
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">{t('llmGen.resultKeptHint', 'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.')}</span>
+              {displayResult.metadata?.tokens_used != null && (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" />
+                  {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                </span>
+              )}
             </div>
             <div className="bg-muted p-3 rounded-lg max-h-60 overflow-y-auto">
-              <pre className="whitespace-pre-wrap text-xs">{scriptResult.script}</pre>
+              <pre className="whitespace-pre-wrap text-xs">{displayResult.script}</pre>
             </div>
           </div>
         )}

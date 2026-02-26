@@ -7,6 +7,7 @@ from app.repositories.niche_repository import (
     VideoFormatRepository,
     ContentPlanRepository,
     UserProgressRepository,
+    UserLaunchProgressRepository,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "VideoFormatRepository",
     "ContentPlanRepository",
     "UserProgressRepository",
+    "UserLaunchProgressRepository",
 ]

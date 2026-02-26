@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from sqlalchemy import select, desc, and_
+from sqlalchemy import select, desc, and_, func
 from sqlalchemy.orm import Session
 
-from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress
+from app.models.niche import (
+    Niche, Subniche, NicheScore, SubnicheScore, VideoFormat, ContentPlan, UserProgress, UserLaunchProgress, UserLaunchState, UserVideoIdea,
+)
 from app.models.user import User
 
 
@@ -58,6 +60,11 @@ class SubnicheRepository:
         )
         return self.db.scalar(stmt)
 
+    def get_by_name(self, name: str) -> Subniche | None:
+        """First subniche with this name (any niche). For RPM/channels lookup by name."""
+        stmt = select(Subniche).where(Subniche.name == name).limit(1)
+        return self.db.scalar(stmt)
+
     def create(self, subniche: Subniche) -> Subniche:
         self.db.add(subniche)
         self.db.commit()
@@ -88,11 +95,15 @@ class NicheScoreRepository:
         return self.db.scalar(stmt)
 
     def get_all_latest(self) -> List[NicheScore]:
-        # Get latest score for each niche
+        # Get latest score for each niche (portable: subquery + join, no DISTINCT ON)
+        subq = (
+            select(NicheScore.niche_id, func.max(NicheScore.calculated_at).label("max_calc"))
+            .group_by(NicheScore.niche_id)
+            .subquery()
+        )
         stmt = (
             select(NicheScore)
-            .distinct(NicheScore.niche_id)
-            .order_by(NicheScore.niche_id, desc(NicheScore.calculated_at))
+            .join(subq, and_(NicheScore.niche_id == subq.c.niche_id, NicheScore.calculated_at == subq.c.max_calc))
         )
         return list(self.db.scalars(stmt).all())
 
@@ -103,22 +114,19 @@ class NicheScoreRepository:
         return score
 
     def get_top_niches(self, limit: int = 10) -> List[NicheScore]:
+        # Latest score per niche (portable), then sort by score and limit
+        subq = (
+            select(NicheScore.niche_id, func.max(NicheScore.calculated_at).label("max_calc"))
+            .group_by(NicheScore.niche_id)
+            .subquery()
+        )
         stmt = (
             select(NicheScore)
-            .distinct(NicheScore.niche_id)
-            .order_by(NicheScore.niche_id, desc(NicheScore.calculated_at))
-            .limit(limit * 2)  # Get more to filter latest per niche
+            .join(subq, and_(NicheScore.niche_id == subq.c.niche_id, NicheScore.calculated_at == subq.c.max_calc))
+            .order_by(desc(NicheScore.score))
+            .limit(limit)
         )
-        scores = list(self.db.scalars(stmt).all())
-        
-        # Group by niche and keep only latest
-        latest_scores = {}
-        for score in scores:
-            if score.niche_id not in latest_scores or score.calculated_at > latest_scores[score.niche_id].calculated_at:
-                latest_scores[score.niche_id] = score
-        
-        # Sort by score and return top N
-        return sorted(latest_scores.values(), key=lambda x: x.score, reverse=True)[:limit]
+        return list(self.db.scalars(stmt).all())
 
 
 class SubnicheScoreRepository:
@@ -135,22 +143,19 @@ class SubnicheScoreRepository:
         return self.db.scalar(stmt)
 
     def get_latest_by_niche_id(self, niche_id: int) -> List[SubnicheScore]:
-        stmt = (
-            select(SubnicheScore)
+        # Latest score per subniche (portable: subquery + join, no DISTINCT ON)
+        subq = (
+            select(SubnicheScore.subniche_id, func.max(SubnicheScore.calculated_at).label("max_calc"))
             .join(Subniche)
             .where(Subniche.niche_id == niche_id)
-            .distinct(SubnicheScore.subniche_id)
-            .order_by(SubnicheScore.subniche_id, desc(SubnicheScore.calculated_at))
+            .group_by(SubnicheScore.subniche_id)
+            .subquery()
         )
-        scores = list(self.db.scalars(stmt).all())
-        
-        # Group by subniche and keep only latest
-        latest_scores = {}
-        for score in scores:
-            if score.subniche_id not in latest_scores or score.calculated_at > latest_scores[score.subniche_id].calculated_at:
-                latest_scores[score.subniche_id] = score
-        
-        return list(latest_scores.values())
+        stmt = (
+            select(SubnicheScore)
+            .join(subq, and_(SubnicheScore.subniche_id == subq.c.subniche_id, SubnicheScore.calculated_at == subq.c.max_calc))
+        )
+        return list(self.db.scalars(stmt).all())
 
     def create(self, score: SubnicheScore) -> SubnicheScore:
         self.db.add(score)
@@ -159,30 +164,22 @@ class SubnicheScoreRepository:
         return score
 
     def get_top_subniches(self, limit: int = 10, niche_id: Optional[int] = None) -> List[SubnicheScore]:
+        # Latest score per subniche (portable: subquery + join)
+        subq = (
+            select(SubnicheScore.subniche_id, func.max(SubnicheScore.calculated_at).label("max_calc"))
+            .join(Subniche)
+            .group_by(SubnicheScore.subniche_id)
+        )
+        if niche_id:
+            subq = subq.where(Subniche.niche_id == niche_id)
+        subq = subq.subquery()
         stmt = (
             select(SubnicheScore)
-            .join(Subniche)
+            .join(subq, and_(SubnicheScore.subniche_id == subq.c.subniche_id, SubnicheScore.calculated_at == subq.c.max_calc))
+            .order_by(desc(SubnicheScore.score))
+            .limit(limit)
         )
-        
-        if niche_id:
-            stmt = stmt.where(Subniche.niche_id == niche_id)
-        
-        stmt = (
-            stmt.distinct(SubnicheScore.subniche_id)
-            .order_by(SubnicheScore.subniche_id, desc(SubnicheScore.calculated_at))
-            .limit(limit * 2)  # Get more to filter latest per subniche
-        )
-        
-        scores = list(self.db.scalars(stmt).all())
-        
-        # Group by subniche and keep only latest
-        latest_scores = {}
-        for score in scores:
-            if score.subniche_id not in latest_scores or score.calculated_at > latest_scores[score.subniche_id].calculated_at:
-                latest_scores[score.subniche_id] = score
-        
-        # Sort by score and return top N
-        return sorted(latest_scores.values(), key=lambda x: x.score, reverse=True)[:limit]
+        return list(self.db.scalars(stmt).all())
 
 
 class VideoFormatRepository:
@@ -225,12 +222,22 @@ class ContentPlanRepository:
         stmt = select(ContentPlan).where(ContentPlan.id == plan_id)
         return self.db.scalar(stmt)
 
-    def get_by_user_id(self, user_id: str) -> List[ContentPlan]:
+    def count_by_user_id(self, user_id: str) -> int:
+        stmt = select(func.count()).select_from(ContentPlan).where(ContentPlan.user_id == user_id)
+        return self.db.scalar(stmt) or 0
+
+    def get_by_user_id(
+        self, user_id: str, limit: Optional[int] = None, offset: int = 0
+    ) -> List[ContentPlan]:
         stmt = (
             select(ContentPlan)
             .where(ContentPlan.user_id == user_id)
             .order_by(desc(ContentPlan.created_at))
         )
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def create(self, content_plan: ContentPlan) -> ContentPlan:
@@ -302,3 +309,170 @@ class UserProgressRepository:
         
         completed = sum(1 for p in all_progress if p.status == "completed")
         return (completed / len(all_progress)) * 100
+
+
+class UserLaunchProgressRepository:
+    """Progresso do usuário no roadmap de 21 dias (Meu Lançamento)."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_user_id(self, user_id: str) -> List[UserLaunchProgress]:
+        stmt = (
+            select(UserLaunchProgress)
+            .where(UserLaunchProgress.user_id == user_id)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_status_map(self, user_id: str) -> dict[str, str]:
+        """Retorna um dict task_id -> status para o usuário."""
+        rows = self.get_by_user_id(user_id)
+        return {str(r.task_id): r.status for r in rows}
+
+    def upsert(self, user_id: str, task_id: str, status: str) -> UserLaunchProgress:
+        from uuid import UUID
+
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(UserLaunchProgress).where(
+            and_(UserLaunchProgress.user_id == uid, UserLaunchProgress.task_id == task_id)
+        )
+        row = self.db.scalar(stmt)
+        if row:
+            row.status = status
+            row.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(row)
+            return row
+        new_row = UserLaunchProgress(user_id=uid, task_id=task_id, status=status)
+        self.db.add(new_row)
+        self.db.commit()
+        self.db.refresh(new_row)
+        return new_row
+
+
+class UserLaunchStateRepository:
+    """Estado do lançamento: plano vinculado ao roadmap (Dias 12-21 = conteúdo do plano)."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_by_user_id(self, user_id: str) -> Optional[UserLaunchState]:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(UserLaunchState).where(UserLaunchState.user_id == uid)
+        return self.db.scalar(stmt)
+
+    def set_content_plan(self, user_id: str, content_plan_id: Optional[str]) -> UserLaunchState:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        plan_uuid = UUID(content_plan_id) if content_plan_id else None
+        row = self.get_by_user_id(user_id)
+        if row:
+            row.content_plan_id = plan_uuid
+            row.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(row)
+            return row
+        new_row = UserLaunchState(user_id=uid, content_plan_id=plan_uuid)
+        self.db.add(new_row)
+        self.db.commit()
+        self.db.refresh(new_row)
+        return new_row
+
+    def set_niche(self, user_id: str, niche_id: int, subniche_id: Optional[int] = None) -> UserLaunchState:
+        """Salva a escolha de nicho/subnicho do usuário (wizard). Não cria plano."""
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        row = self.get_by_user_id(user_id)
+        if row:
+            row.niche_id = niche_id
+            row.subniche_id = subniche_id
+            row.updated_at = datetime.now(timezone.utc)
+            self.db.commit()
+            self.db.refresh(row)
+            return row
+        new_row = UserLaunchState(user_id=uid, niche_id=niche_id, subniche_id=subniche_id)
+        self.db.add(new_row)
+        self.db.commit()
+        self.db.refresh(new_row)
+        return new_row
+
+
+class UserVideoIdeaRepository:
+    """Ideias de vídeo geradas uma a uma (IA). Usuário gera 1, 2, 3... e depois seleciona para os dias 9-18."""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create(self, idea: UserVideoIdea) -> UserVideoIdea:
+        self.db.add(idea)
+        self.db.commit()
+        self.db.refresh(idea)
+        return idea
+
+    def get_by_id(self, idea_id: str, user_id: str) -> Optional[UserVideoIdea]:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        iid = UUID(idea_id) if isinstance(idea_id, str) else idea_id
+        stmt = select(UserVideoIdea).where(
+            and_(UserVideoIdea.id == iid, UserVideoIdea.user_id == uid)
+        )
+        return self.db.scalar(stmt)
+
+    def list_by_user(
+        self,
+        user_id: str,
+        limit: int = 100,
+        offset: int = 0,
+        selected_only: bool = False,
+    ) -> List[UserVideoIdea]:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = (
+            select(UserVideoIdea)
+            .where(UserVideoIdea.user_id == uid)
+            .order_by(desc(UserVideoIdea.created_at))
+            .limit(limit)
+            .offset(offset)
+        )
+        if selected_only:
+            stmt = stmt.where(UserVideoIdea.selected_for_day.isnot(None))
+        return list(self.db.scalars(stmt).all())
+
+    def count_by_user(self, user_id: str) -> int:
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(func.count()).select_from(UserVideoIdea).where(UserVideoIdea.user_id == uid)
+        return self.db.scalar(stmt) or 0
+
+    def set_selected_for_day(self, idea_id: str, user_id: str, day: Optional[int]) -> Optional[UserVideoIdea]:
+        """Atribui a ideia a um dia (9-18) ou remove (day=None)."""
+        idea = self.get_by_id(idea_id, user_id)
+        if not idea:
+            return None
+        if day is not None and (day < 9 or day > 18):
+            return None
+        idea.selected_for_day = day
+        self.db.commit()
+        self.db.refresh(idea)
+        return idea
+
+    def clear_selection_for_day(self, user_id: str, day: int) -> None:
+        """Remove qualquer ideia atribuída a este dia (para reassign)."""
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = select(UserVideoIdea).where(
+            and_(UserVideoIdea.user_id == uid, UserVideoIdea.selected_for_day == day)
+        )
+        for row in self.db.scalars(stmt).all():
+            row.selected_for_day = None
+        self.db.commit()
+
+    def get_selection_map(self, user_id: str) -> dict[int, str]:
+        """Retorna dict day_number -> idea_id para os dias 9-18."""
+        ideas = self.list_by_user(user_id, limit=500)
+        return {
+            int(r.selected_for_day): str(r.id)
+            for r in ideas
+            if r.selected_for_day is not None
+        }

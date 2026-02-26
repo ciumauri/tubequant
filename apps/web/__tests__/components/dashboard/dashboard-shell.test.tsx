@@ -25,6 +25,10 @@ jest.mock('@/components/dashboard/dashboard-header', () => ({
   DashboardHeader: () => <div data-testid="dashboard-header">Header</div>,
 }));
 
+jest.mock('@/components/dashboard/dashboard-header-actions', () => ({
+  DashboardHeaderActions: () => <div data-testid="dashboard-header-actions">Header Actions</div>,
+}));
+
 jest.mock('@/components/dashboard/summary-cards', () => ({
   SummaryCards: ({ refreshTrigger }: { refreshTrigger: number }) => (
     <div data-testid="summary-cards" data-refresh-trigger={refreshTrigger}>
@@ -96,7 +100,7 @@ describe('DashboardShell', () => {
     expect(screen.getByTestId('dashboard-header')).toBeInTheDocument();
     expect(screen.getByTestId('summary-cards')).toBeInTheDocument();
     expect(screen.getByTestId('outlier-table')).toBeInTheDocument();
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    expect(screen.getByText('Atualizar dados')).toBeInTheDocument();
   });
 
   it('renders explorar nichos page', () => {

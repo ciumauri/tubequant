@@ -24,6 +24,7 @@ import {
   Target
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n/translate'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import {
@@ -147,7 +148,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
 
       const result = await generateVideoScript(request)
       setScriptResult(result)
-      setMessage({ type: 'success', text: 'Script gerado com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.scriptGeneratedSuccess', 'Script gerado com sucesso!') })
       onContentGenerated?.('script', result)
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
@@ -158,7 +159,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
 
   const handleGenerateTitles = async () => {
     if (!titleRequest.topic || !titleRequest.niche) {
-      setMessage({ type: 'error', text: 'Preencha tópico e niche' })
+      setMessage({ type: 'error', text: t('llmGen.fillTopicNiche', 'Preencha tópico e niche') })
       return
     }
 
@@ -179,7 +180,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
 
       const result = await generateVideoTitles(request)
       setTitlesResult(result)
-      setMessage({ type: 'success', text: 'Títulos gerados com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.titlesGeneratedSuccess', 'Títulos gerados com sucesso!') })
       onContentGenerated?.('titles', result)
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
@@ -190,7 +191,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
 
   const handleGenerateIdeas = async () => {
     if (!ideaRequest.niche || !ideaRequest.subniche || !ideaRequest.content_type) {
-      setMessage({ type: 'error', text: 'Preencha niche, subniche e tipo de conteúdo' })
+      setMessage({ type: 'error', text: t('llmGen.fillNicheSubnicheType', 'Preencha niche, subniche e tipo de conteúdo') })
       return
     }
 
@@ -211,7 +212,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
 
       const result = await generateVideoIdeas(request)
       setIdeasResult(result)
-      setMessage({ type: 'success', text: 'Ideias geradas com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.ideasGeneratedSuccess', 'Ideias geradas com sucesso!') })
       onContentGenerated?.('ideas', result)
     } catch (error: any) {
       setMessage({ type: 'error', text: error.message })
@@ -225,7 +226,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-12">
           <Settings className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-semibold mb-2">Nenhuma configuração LLM</h3>
+          <h3 className="text-lg font-semibold mb-2">{t('pages.llm.noConfigTitle', 'Nenhuma configuração LLM')}</h3>
           <p className="text-muted-foreground text-center mb-4">
             Configure um provedor LLM para começar a gerar conteúdo
           </p>
@@ -253,10 +254,10 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-4">
               <div className="col-span-1">
-                <Label htmlFor="llm-config">Provedor LLM</Label>
+                <Label htmlFor="llm-config">{t('llmGen.llmProviderLabel', 'Provedor LLM')}</Label>
                 <Select value={selectedConfig} onValueChange={setSelectedConfig}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Selecione um provedor" />
+                    <SelectValue placeholder={t('llmGen.selectProvider', 'Selecione um provedor')} />
                   </SelectTrigger>
                   <SelectContent>
                     {configs.map((config) => (
@@ -329,14 +330,14 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                     id="script-subniche"
                     value={scriptRequest.subniche || ''}
                     onChange={(e) => setScriptRequest(prev => ({ ...prev, subniche: e.target.value }))}
-                    placeholder="Ex: Programação"
+                    placeholder={t('llmGen.topicPlaceholder', 'Ex: Programação')}
                   />
                 </div>
               </div>
               
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="script-duration">Duração (minutos)</Label>
+                  <Label htmlFor="script-duration">{t('llmGen.durationMinutes', 'Duração (minutos)')}</Label>
                   <Input
                     id="script-duration"
                     type="number"
@@ -349,14 +350,14 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                   <Label htmlFor="script-style">Estilo</Label>
                   <Select value={scriptRequest.style} onValueChange={(value) => setScriptRequest(prev => ({ ...prev, style: value }))}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Selecione o estilo" />
+                      <SelectValue placeholder={t('llmGen.selectStyle', 'Selecione o estilo')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="educational">Educacional</SelectItem>
-                      <SelectItem value="entertainment">Entretenimento</SelectItem>
-                      <SelectItem value="tutorial">Tutorial</SelectItem>
-                      <SelectItem value="review">Review</SelectItem>
-                      <SelectItem value="vlog">Vlog</SelectItem>
+                      <SelectItem value="educational">{t('llmGen.styleEducational', 'Educacional')}</SelectItem>
+                      <SelectItem value="entertainment">{t('llmGen.styleEntertainment', 'Entretenimento')}</SelectItem>
+                      <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                      <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
+                      <SelectItem value="vlog">{t('llmGen.styleVlog', 'Vlog')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -366,7 +367,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Gerando...
+                    {t('llmGen.generating', 'Gerando...')}
                   </>
                 ) : (
                   <>
@@ -404,12 +405,12 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
-                <Label htmlFor="title-topic">Tópico</Label>
+                <Label htmlFor="title-topic">{t('llmGen.topicLabel', 'Tópico')}</Label>
                 <Input
                   id="title-topic"
                   value={titleRequest.topic || ''}
                   onChange={(e) => setTitleRequest(prev => ({ ...prev, topic: e.target.value }))}
-                  placeholder="Ex: Como aprender programação do zero"
+                  placeholder={t('llmGen.titleExamplePlaceholder', 'Ex: Como aprender programação do zero')}
                 />
               </div>
               
@@ -439,7 +440,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Gerando...
+                    {t('llmGen.generating', 'Gerando...')}
                   </>
                 ) : (
                   <>
@@ -496,29 +497,29 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                     id="idea-subniche"
                     value={ideaRequest.subniche || ''}
                     onChange={(e) => setIdeaRequest(prev => ({ ...prev, subniche: e.target.value }))}
-                    placeholder="Ex: Programação"
+                    placeholder={t('llmGen.topicPlaceholder', 'Ex: Programação')}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="idea-content-type">Tipo de Conteúdo</Label>
+                  <Label htmlFor="idea-content-type">{t('llmGen.contentTypeLabel', 'Tipo de Conteúdo')}</Label>
                   <Select value={ideaRequest.content_type} onValueChange={(value) => setIdeaRequest(prev => ({ ...prev, content_type: value }))}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Selecione o tipo" />
+                      <SelectValue placeholder={t('llmGen.selectType', 'Selecione o tipo')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="video">Vídeo</SelectItem>
-                      <SelectItem value="series">Série</SelectItem>
+                      <SelectItem value="video">{t('llmGen.videoOption', 'Vídeo')}</SelectItem>
+                      <SelectItem value="series">{t('llmGen.seriesOption', 'Série')}</SelectItem>
                       <SelectItem value="shorts">Shorts</SelectItem>
-                      <SelectItem value="tutorial">Tutorial</SelectItem>
-                      <SelectItem value="review">Review</SelectItem>
+                      <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                      <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 <div>
-                  <Label htmlFor="idea-count">Quantidade</Label>
+                  <Label htmlFor="idea-count">{t('llmGen.ideasCountLabel', 'Quantidade')}</Label>
                   <Input
                     id="idea-count"
                     type="number"
@@ -533,12 +534,12 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Gerando...
+                    {t('llmGen.generating', 'Gerando...')}
                   </>
                 ) : (
                   <>
                     <Lightbulb className="mr-2 h-4 w-4" />
-                    Gerar Ideias
+                    {t('llmGen.generateIdeas', 'Gerar Ideias')}
                   </>
                 )}
               </Button>

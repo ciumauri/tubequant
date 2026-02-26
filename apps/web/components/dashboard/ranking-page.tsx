@@ -7,13 +7,16 @@ import { getSuggestedCategories } from '@/lib/utils/category-auto'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
-const CATEGORIES = ['Todas', ...getSuggestedCategories()]
+const CATEGORIES_ALL = 'Todas'
+const CATEGORIES = [CATEGORIES_ALL, ...getSuggestedCategories()]
 const SORT_OPTIONS = [
-  { value: 'subscribers', label: 'Inscritos' },
-  { value: 'views', label: 'Visualizações' },
-  { value: 'growth', label: 'Crescimento' },
-  { value: 'grade', label: 'Nota' },
+  { value: 'subscribers' as const, labelKey: 'subscribers' },
+  { value: 'views' as const, labelKey: 'views' },
+  { value: 'growth' as const, labelKey: 'growth' },
+  { value: 'grade' as const, labelKey: 'grade' },
 ]
 
 const GRADE_COLORS: Record<string, string> = {
@@ -33,6 +36,7 @@ const GRADE_COLORS: Record<string, string> = {
 }
 
 export function RankingPage() {
+  useLocale()
   const [channels, setChannels] = useState<ChannelRanking[]>([])
   const [loading, setLoading] = useState(true)
   const [total, setTotal] = useState(0)
@@ -68,10 +72,10 @@ export function RankingPage() {
       const useGlobal = overrides?.globalActive ?? globalActive
       const useSortBy = overrides?.sortBy ?? sortBy
       const useOrder = overrides?.order ?? order
-      const effectiveCategory = useGlobal ? 'Todas' : category
+      const effectiveCategory = useGlobal ? CATEGORIES_ALL : category
       const offsetValue = overrides?.offset ?? (reset ? 0 : page * 50)
       const rankingFilters: RankingFilters = {
-        category: effectiveCategory === 'Todas' ? undefined : effectiveCategory,
+        category: effectiveCategory === CATEGORIES_ALL ? undefined : effectiveCategory,
         sort_by: useSortBy,
         order: useOrder,
         min_subscribers: minSubs ? parseInt(minSubs) : undefined,
@@ -97,7 +101,7 @@ export function RankingPage() {
       setTotal(response.total)
       setHasMore(response.has_more ?? filteredChannels.length >= 50)
     } catch (error) {
-      toast.error('Erro ao carregar ranking', { description: (error as Error).message })
+      toast.error(t('pages.ranking.loadError', 'Erro ao carregar ranking'), { description: (error as Error).message })
     } finally {
       setLoading(false)
     }
@@ -121,19 +125,7 @@ export function RankingPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Trophy className="size-6 shrink-0 text-brand" />
-          <h1 className="truncate text-lg font-semibold text-foreground sm:text-xl">Ranking de Canais</h1>
-        </div>
-
-        <p className="text-xs text-foreground-subtle sm:text-sm">
-          Explore os melhores canais do YouTube por nicho, crescimento e desempenho
-        </p>
-      </div>
-
+    <div data-slot="ranking-page" className="flex min-w-0 flex-col gap-6">
       {/* Filtros: Global, Crescimento, Ordem (refetch imediato com parâmetros corretos) */}
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Button
@@ -142,12 +134,12 @@ export function RankingPage() {
           onClick={() => {
             const next = !globalActive
             setGlobalActive(next)
-            if (next) setCategory('Todas')
+            if (next) setCategory(CATEGORIES_ALL)
             fetchRanking(true, { globalActive: next })
           }}
         >
           <Globe className="size-4 mr-1" />
-          Global
+          {t('pages.ranking.global', 'Global')}
         </Button>
 
         <Button
@@ -161,10 +153,10 @@ export function RankingPage() {
           }}
         >
           <TrendingUp className="size-4 mr-1" />
-          Crescimento
+          {t('pages.ranking.growth', 'Crescimento')}
         </Button>
 
-        <span className="text-sm text-foreground-subtle mx-1">Ordem:</span>
+        <span className="text-sm text-foreground-subtle mx-1">{t('pages.ranking.orderLabel', 'Ordem:')}</span>
         <Button
           variant={order === 'desc' ? 'default' : 'outline'}
           size="sm"
@@ -173,7 +165,7 @@ export function RankingPage() {
             fetchRanking(true, { order: 'desc' })
           }}
         >
-          Decrescente
+          {t('pages.ranking.orderDesc', 'Decrescente')}
         </Button>
         <Button
           variant={order === 'asc' ? 'default' : 'outline'}
@@ -183,7 +175,7 @@ export function RankingPage() {
             fetchRanking(true, { order: 'asc' })
           }}
         >
-          Crescente
+          {t('pages.ranking.orderAsc', 'Crescente')}
         </Button>
 
         <button
@@ -191,8 +183,8 @@ export function RankingPage() {
           className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-overlay sm:ml-2 sm:px-4 sm:text-sm"
         >
           <Filter className="size-4 shrink-0" />
-          <span className="hidden sm:inline">Filtros Avançados</span>
-          <span className="sm:hidden">Filtros</span>
+          <span className="hidden sm:inline">{t('pages.ranking.advancedFilters', 'Filtros Avançados')}</span>
+          <span className="sm:hidden">{t('pages.ranking.filtersShort', 'Filtros')}</span>
           <ChevronDown className={`size-4 shrink-0 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
         </button>
       </div>
@@ -204,52 +196,52 @@ export function RankingPage() {
           size="sm"
           onClick={() => setGrowthFilter(prev => prev === 'growing' ? 'all' : 'growing')}
         >
-          Crescentes (7d)
+          {t('pages.ranking.growing7d', 'Crescentes (7d)')}
         </Button>
         <Button
           variant={growthFilter === 'declining' ? 'default' : 'outline'}
           size="sm"
           onClick={() => setGrowthFilter(prev => prev === 'declining' ? 'all' : 'declining')}
         >
-          Decrescentes (7d)
+          {t('pages.ranking.declining7d', 'Decrescentes (7d)')}
         </Button>
       </div>
 
       {/* Painel de Filtros Expandido */}
       {showFilters && (
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Nicho</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.nicheLabel', 'Nicho')}</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {CATEGORIES.map(cat => (
-                  <option key={cat} value={cat}>{cat}</option>
+                  <option key={cat} value={cat}>{cat === CATEGORIES_ALL ? t('pages.ranking.all', 'Todas') : cat}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Ordenar por</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.sortBy', 'Ordenar por')}</label>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as RankingFilters['sort_by'])}
                 className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 {SORT_OPTIONS.map(option => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
+                  <option key={option.value} value={option.value}>{t(`pages.ranking.${option.labelKey}` as 'pages.ranking.subscribers', option.labelKey === 'subscribers' ? 'Inscritos' : option.labelKey === 'views' ? 'Visualizações' : option.labelKey === 'growth' ? 'Crescimento' : 'Nota')}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Mín. Inscritos</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.minSubsLabel', 'Mín. Inscritos')}</label>
               <Input
                 type="number"
-                placeholder="Ex: 10000"
+                placeholder={t('rankingExt.minSubsPlaceholder', 'Ex: 10000')}
                 value={minSubs}
                 onChange={(e) => setMinSubs(e.target.value)}
                 className="text-sm"
@@ -257,10 +249,10 @@ export function RankingPage() {
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">Máx. Inscritos</label>
+              <label className="mb-2 block text-sm font-medium text-foreground">{t('pages.ranking.maxSubsLabel', 'Máx. Inscritos')}</label>
               <Input
                 type="number"
-                placeholder="Ex: 1000000"
+                placeholder={t('rankingExt.maxSubsPlaceholder', 'Ex: 1000000')}
                 value={maxSubs}
                 onChange={(e) => setMaxSubs(e.target.value)}
                 className="text-sm"
@@ -272,7 +264,7 @@ export function RankingPage() {
 
       {/* Estatísticas */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Users className="size-4 text-brand" />
             <span className="text-sm text-foreground-subtle">Total</span>
@@ -282,7 +274,7 @@ export function RankingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Trophy className="size-4 text-yellow-500" />
             <span className="text-sm text-foreground-subtle">Top 100</span>
@@ -292,10 +284,10 @@ export function RankingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <Star className="size-4 text-green-500" />
-            <span className="text-sm text-foreground-subtle">Nota Média</span>
+            <span className="text-sm text-foreground-subtle">{t('pages.ranking.avgScore', 'Nota Média')}</span>
           </div>
           <div className="mt-1 text-lg font-semibold text-foreground">
             {channels.length > 0
@@ -305,10 +297,10 @@ export function RankingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
           <div className="flex items-center gap-2">
             <TrendingUp className="size-4 text-blue-500" />
-            <span className="text-sm text-foreground-subtle">Crescimento Médio</span>
+            <span className="text-sm text-foreground-subtle">{t('pages.ranking.avgGrowth', 'Crescimento Médio')}</span>
           </div>
           <div className="mt-1 text-lg font-semibold text-foreground">
             {channels.length > 0
@@ -320,18 +312,18 @@ export function RankingPage() {
       </div>
 
       {/* Tabela de Ranking */}
-      <div className="rounded-lg border border-border bg-surface overflow-hidden">
+      <div className="rounded-xl border border-border bg-surface-raised overflow-hidden transition-all duration-300">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-surface border-b border-border">
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">#</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Canal</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nicho</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Inscritos</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Visualizações</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Nota</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">Crescimento 30d</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.channelCol', 'Canal')}</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.nicheLabel', 'Nicho')}</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.subscribersCol', 'Inscritos')}</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.viewsCol', 'Visualizações')}</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.gradeCol', 'Nota')}</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-foreground-subtle uppercase tracking-wider">{t('pages.ranking.growth30d', 'Crescimento 30d')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -352,17 +344,21 @@ export function RankingPage() {
                   </td>
                   <td className="px-4 py-4">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={channel.thumbnail_url}
-                        alt={channel.title}
-                        className="size-10 rounded-full object-cover"
-                      />
+                      {channel.thumbnail_url ? (
+                        <img
+                          src={channel.thumbnail_url}
+                          alt={channel.title}
+                          className="size-10 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="size-10 shrink-0 rounded-full bg-muted" aria-hidden />
+                      )}
                       <div>
                         <div className="font-medium text-foreground line-clamp-1">
                           {channel.title}
                         </div>
                         <div className="text-xs text-foreground-subtle">
-                          {channel.video_count} vídeos
+                          {channel.video_count} {t('pages.ranking.videosWord', 'vídeos')}
                         </div>
                       </div>
                     </div>
@@ -404,7 +400,7 @@ export function RankingPage() {
 
         {!loading && channels.length === 0 && (
           <div className="text-center py-8">
-            <p className="text-foreground-subtle">Nenhum canal encontrado com os filtros selecionados</p>
+            <p className="text-foreground-subtle">{t('pages.ranking.noChannelsForFilters', 'Nenhum canal encontrado com os filtros selecionados')}</p>
           </div>
         )}
 

@@ -17,7 +17,7 @@ describe('NicheExplorer', () => {
 
   it('shows loading then title', async () => {
     render(<NicheExplorer />)
-    expect(screen.getByText('Explorador de Nichos')).toBeInTheDocument()
+    expect(screen.getByText('Filtros')).toBeInTheDocument()
     await waitFor(() => {
       expect(mockGetScrapedNiches).toHaveBeenCalled()
     })

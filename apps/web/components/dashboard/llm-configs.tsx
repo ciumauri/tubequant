@@ -24,6 +24,8 @@ import {
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 interface LLMProvider {
   name: string
@@ -74,6 +76,7 @@ function SettingsSection({ title, description, children }: { title: string; desc
 }
 
 export function LLMConfigs() {
+  useLocale()
   const [providers, setProviders] = useState<LLMProvider[]>([])
   const [configs, setConfigs] = useState<LLMConfig[]>([])
   const [usageStats, setUsageStats] = useState<UsageStats | null>(null)
@@ -146,7 +149,7 @@ export function LLMConfigs() {
       }
 
     } catch (error) {
-      setMessage({ type: 'error', text: 'Erro ao carregar configurações' })
+      setMessage({ type: 'error', text: t('llmGen.configLoadError', 'Erro ao carregar configurações') })
     } finally {
       setLoading(false)
     }
@@ -168,10 +171,10 @@ export function LLMConfigs() {
 
       if (!response.ok) {
         const errorData = await response.json()
-        throw new Error(errorData.detail || 'Falha ao salvar configuração')
+        throw new Error(errorData.detail || t('llmGen.configSaveFail', 'Falha ao salvar configuração'))
       }
 
-      setMessage({ type: 'success', text: 'Configuração salva com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.configSaveSuccess', 'Configuração salva com sucesso!') })
       setShowAddForm(false)
       setNewConfig({ provider: '', api_key: '', model: '' })
       fetchData()
@@ -199,13 +202,13 @@ export function LLMConfigs() {
       const result = await response.json()
 
       if (result.success) {
-        setMessage({ type: 'success', text: `Conexão OK! Tempo de resposta: ${result.response_time_ms}ms` })
+        setMessage({ type: 'success', text: t('llmGen.testConnectionOk', 'Conexão OK! Tempo de resposta: {{ms}}ms').replace('{{ms}}', String(result.response_time_ms)) })
       } else {
         setMessage({ type: 'error', text: `Falha no teste: ${result.error}` })
       }
 
     } catch (error: any) {
-      setMessage({ type: 'error', text: `Falha no teste de conexão: ${error.message}` })
+      setMessage({ type: 'error', text: t('llmGen.testConnectionFail', 'Falha no teste de conexão: {{message}}').replace('{{message}}', error.message) })
     } finally {
       setTesting(null)
     }
@@ -233,10 +236,10 @@ export function LLMConfigs() {
       })
 
       if (!response.ok) {
-        throw new Error('Falha ao excluir configuração')
+        throw new Error(t('llmGen.configDeleteFail', 'Falha ao excluir configuração'))
       }
 
-      setMessage({ type: 'success', text: 'Configuração excluída com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.configDeleteSuccess', 'Configuração excluída com sucesso!') })
       setDeleteModalOpen(false)
       setConfigToDelete(null)
       fetchData()
@@ -300,10 +303,10 @@ export function LLMConfigs() {
       })
 
       if (!response.ok) {
-        throw new Error('Falha ao atualizar configuração')
+        throw new Error(t('llmGen.configUpdateFail', 'Falha ao atualizar configuração'))
       }
 
-      setMessage({ type: 'success', text: 'Configuração atualizada com sucesso!' })
+      setMessage({ type: 'success', text: t('llmGen.configUpdateSuccess', 'Configuração atualizada com sucesso!') })
       setShowEditForm(false)
       setEditingConfig(null)
       fetchData()
@@ -333,7 +336,7 @@ export function LLMConfigs() {
       
     } catch (error) {
       console.error('Error fetching API key:', error)
-      setMessage({ type: 'error', text: 'Erro ao obter chave API' })
+      setMessage({ type: 'error', text: t('llmGen.apiKeyError', 'Erro ao obter chave API') })
     }
   }
 
@@ -345,7 +348,7 @@ export function LLMConfigs() {
       <div className="flex flex-col gap-6">
         <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16">
           <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-          <p className="mt-3 text-sm text-foreground-subtle">Carregando configurações...</p>
+          <p className="mt-3 text-sm text-foreground-subtle">{t('pages.llm.loadingConfig', 'Carregando configurações...')}</p>
         </div>
       </div>
     )
@@ -367,18 +370,18 @@ export function LLMConfigs() {
       )}
 
       {showAddForm && (
-        <SettingsSection title="Nova configuração LLM" description="Adicione um provedor de IA para geração de conteúdo">
+        <SettingsSection title={t('pages.llm.newConfigTitle', 'Nova configuração LLM')} description={t('pages.llm.newConfigDesc', 'Adicione um provedor de IA para geração de conteúdo')}>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">Provedor</label>
+                <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
                 <select
                   id="provider"
                   value={newConfig.provider}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um provedor</option>
+                  <option value="">{t('pages.llm.selectProvider', 'Selecione um provedor')}</option>
                   {providers.map((provider) => (
                     <option key={provider.name} value={provider.name}>
                       {provider.display_name}
@@ -388,7 +391,7 @@ export function LLMConfigs() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">Modelo</label>
+                <label htmlFor="model" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.modelLabel', 'Modelo')}</label>
                 <select
                   id="model"
                   value={newConfig.model}
@@ -396,10 +399,10 @@ export function LLMConfigs() {
                   disabled={!selectedProvider}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um modelo</option>
+                  <option value="">{t('pages.llm.selectModel', 'Selecione um modelo')}</option>
                   {selectedProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name}{model.free && ' (grátis)'}
+                      {model.name}{model.free && t('llmGen.freeBadge', ' (grátis)')}
                     </option>
                   ))}
                 </select>
@@ -407,12 +410,12 @@ export function LLMConfigs() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="api_key" className="text-xs font-medium text-foreground-subtle">Chave API</Label>
+              <Label htmlFor="api_key" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</Label>
               <div className="relative">
                 <Input
                   id="api_key"
                   type={showApiKey ? 'text' : 'password'}
-                  placeholder="Sua chave API"
+                  placeholder={t('llmGen.apiKeyPlaceholder', 'Sua chave API')}
                   value={newConfig.api_key}
                   onChange={(e) => setNewConfig(prev => ({ ...prev, api_key: e.target.value }))}
                   className="w-full pr-10"
@@ -421,7 +424,7 @@ export function LLMConfigs() {
                   type="button"
                   onClick={() => setShowApiKey(!showApiKey)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={showApiKey ? 'Ocultar chave' : 'Mostrar chave'}
+                  aria-label={showApiKey ? t('llmGen.hideKey', 'Ocultar chave') : t('llmGen.showKey', 'Mostrar chave')}
                 >
                   {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -431,18 +434,18 @@ export function LLMConfigs() {
             {selectedProvider && (
               <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-surface/50 p-4 sm:grid-cols-3">
                 <div className="text-sm text-foreground-subtle">
-                  <span className="font-medium text-foreground">Máx. tokens:</span> {selectedProvider.max_tokens.toLocaleString('pt-BR')}
+                  <span className="font-medium text-foreground">{t('llmGen.maxTokensLabel', 'Máx. tokens:')}</span> {selectedProvider.max_tokens.toLocaleString('pt-BR')}
                 </div>
                 <div className="text-sm text-foreground-subtle">
-                  <span className="font-medium text-foreground">Streaming:</span>{' '}
+                  <span className="font-medium text-foreground">{t('llmGen.streaming', 'Streaming:')}</span>{' '}
                   <span className={selectedProvider.supports_streaming ? 'text-green-600' : 'text-destructive'}>
-                    {selectedProvider.supports_streaming ? 'Sim' : 'Não'}
+                    {selectedProvider.supports_streaming ? t('llmGen.yes', 'Sim') : t('llmGen.no', 'Não')}
                   </span>
                 </div>
                 <div className="text-sm text-foreground-subtle">
-                  <span className="font-medium text-foreground">Funções:</span>{' '}
+                  <span className="font-medium text-foreground">{t('llmGen.functionsLabel', 'Funções:')}</span>{' '}
                   <span className={selectedProvider.supports_functions ? 'text-green-600' : 'text-destructive'}>
-                    {selectedProvider.supports_functions ? 'Sim' : 'Não'}
+                    {selectedProvider.supports_functions ? t('llmGen.yes', 'Sim') : t('llmGen.no', 'Não')}
                   </span>
                 </div>
               </div>
@@ -453,7 +456,7 @@ export function LLMConfigs() {
                 onClick={handleAddConfig}
                 disabled={!newConfig.provider || !newConfig.model || !newConfig.api_key}
               >
-                Salvar configuração
+                {t('llmGen.saveConfig', 'Salvar configuração')}
               </Button>
               <Button
                 variant="outline"
@@ -465,10 +468,10 @@ export function LLMConfigs() {
                 ) : (
                   <TestTube className="mr-2 h-4 w-4" />
                 )}
-                Testar conexão
+                {t('pages.llm.testConnectionButton', 'Testar conexão')}
               </Button>
               <Button variant="ghost" onClick={() => setShowAddForm(false)}>
-                Cancelar
+                {t('common.cancel', 'Cancelar')}
               </Button>
             </div>
           </div>
@@ -477,18 +480,18 @@ export function LLMConfigs() {
 
       {/* Edit Configuration Form */}
       {showEditForm && (
-        <SettingsSection title="Editar configuração" description="Atualize provedor, modelo e chave API">
+        <SettingsSection title={t('pages.llm.editConfigTitle', 'Editar configuração')} description={t('pages.llm.editConfigDesc', 'Atualize provedor, modelo e chave API')}>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">Provedor</label>
+                <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
                 <select
                   id="edit-provider"
                   value={editConfig.provider}
                   onChange={(e) => setEditConfig(prev => ({ ...prev, provider: e.target.value, model: '' }))}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um provedor</option>
+                  <option value="">{t('pages.llm.selectProvider', 'Selecione um provedor')}</option>
                   {providers.map((provider) => (
                     <option key={provider.name} value={provider.name}>
                       {provider.display_name}
@@ -498,7 +501,7 @@ export function LLMConfigs() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">Modelo</label>
+                <label htmlFor="edit-model" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.modelLabel', 'Modelo')}</label>
                 <select
                   id="edit-model"
                   value={editConfig.model}
@@ -506,10 +509,10 @@ export function LLMConfigs() {
                   disabled={!selectedEditProvider}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">Selecione um modelo</option>
+                  <option value="">{t('pages.llm.selectModel', 'Selecione um modelo')}</option>
                   {selectedEditProvider?.models.map((model) => (
                     <option key={model.name} value={model.name}>
-                      {model.name}{model.free && ' (grátis)'}
+                      {model.name}{model.free && t('llmGen.freeBadge', ' (grátis)')}
                     </option>
                   ))}
                 </select>
@@ -517,21 +520,21 @@ export function LLMConfigs() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">Chave API</label>
+              <label htmlFor="edit-api-key" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</label>
               <div className="relative">
                 <input
                   id="edit-api-key"
                   type={showEditApiKey ? 'text' : 'password'}
                   value={editConfig.api_key}
                   onChange={(e) => setEditConfig(prev => ({ ...prev, api_key: e.target.value }))}
-                  placeholder="Nova chave API (deixe em branco para manter)"
+                  placeholder={t('llmGen.apiKeyNewPlaceholder', 'Nova chave API (deixe em branco para manter)')}
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 />
                 <button
                   type="button"
                   onClick={() => setShowEditApiKey(!showEditApiKey)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={showEditApiKey ? 'Ocultar chave' : 'Mostrar chave'}
+                  aria-label={showEditApiKey ? t('llmGen.hideKey', 'Ocultar chave') : t('llmGen.showKey', 'Mostrar chave')}
                 >
                   {showEditApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -543,7 +546,7 @@ export function LLMConfigs() {
                 onClick={handleUpdateConfig}
                 disabled={!editConfig.provider || !editConfig.model || !editConfig.api_key}
               >
-                Atualizar configuração
+                {t('llmGen.updateConfig', 'Atualizar configuração')}
               </Button>
               <Button
                 variant="outline"
@@ -553,7 +556,7 @@ export function LLMConfigs() {
                   setEditConfig({ provider: '', api_key: '', model: '' })
                 }}
               >
-                Cancelar
+                {t('common.cancel', 'Cancelar')}
               </Button>
             </div>
           </div>
@@ -562,27 +565,27 @@ export function LLMConfigs() {
 
       {!showEditForm && (
         <SettingsSection
-          title="Provedores LLM"
-          description="Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações."
+          title={t('llmGen.providersLLM', 'Provedores LLM')}
+          description={t('pages.llm.providersDesc', 'Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações.')}
         >
           <div className="flex flex-col gap-4">
             <div className="flex justify-end">
               <Button onClick={() => setShowAddForm(true)} className="gap-2" size="sm">
                 <Plus className="h-4 w-4" />
-                Adicionar configuração
+                {t('llmGen.addConfig', 'Adicionar configuração')}
               </Button>
             </div>
 
             {configs.length === 0 && !showAddForm ? (
               <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface/30 py-12 text-center">
                 <Key className="mx-auto size-10 text-foreground-subtle" />
-                <h3 className="mt-4 text-sm font-medium text-foreground">Nenhuma configuração</h3>
+                <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.llm.noConfig', 'Nenhuma configuração')}</h3>
                 <p className="mt-1 max-w-sm text-xs text-foreground-subtle">
                   Adicione seu primeiro provedor de IA para usar o gerador de conteúdo.
                 </p>
                 <Button onClick={() => setShowAddForm(true)} className="mt-4 gap-2" size="sm">
                   <Plus className="h-4 w-4" />
-                  Adicionar configuração
+                  {t('llmGen.addConfig', 'Adicionar configuração')}
                 </Button>
               </div>
             ) : (
@@ -599,13 +602,13 @@ export function LLMConfigs() {
                           <span className="font-medium text-foreground">{config.display_name}</span>
                         </div>
                         <p className="mt-0.5 text-xs text-foreground-subtle">
-                          Modelo: {config.model}
+                          {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
                           {config.last_used_at &&
-                            ` • Último uso: ${new Date(config.last_used_at).toLocaleDateString('pt-BR')}`}
+                            ` • ${t('llmGen.lastUsed', 'Último uso')}: ${new Date(config.last_used_at).toLocaleDateString()}`}
                         </p>
                       </div>
                       <div className="flex gap-2">
-                        <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title="Editar">
+                        <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title={t('llmGen.edit', 'Editar')}>
                           <Edit className="h-4 w-4" />
                         </Button>
                         <Button
@@ -619,7 +622,7 @@ export function LLMConfigs() {
                             })
                           }
                           disabled={testing === config.provider}
-                          title="Testar conexão"
+                          title={t('llmGen.testConnection', 'Testar conexão')}
                         >
                           {testing === config.provider ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -632,7 +635,7 @@ export function LLMConfigs() {
                           size="sm"
                           onClick={() => handleDeleteConfig(config.id)}
                           data-testid="delete-config-btn"
-                          title="Excluir"
+                          title={t('llmGen.delete', 'Excluir')}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -642,12 +645,12 @@ export function LLMConfigs() {
                       <Badge variant="secondary">{config.provider}</Badge>
                       {config.last_used_at && (
                         <Badge variant="outline" className="text-foreground-subtle">
-                          Ativo
+                          {t('llmGen.activeBadge', 'Ativo')}
                         </Badge>
                       )}
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs font-medium text-foreground-subtle">Chave API</Label>
+                      <Label className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</Label>
                       <div className="relative">
                         <Input
                           type={visibleKeys[config.id] ? 'text' : 'password'}
@@ -664,7 +667,7 @@ export function LLMConfigs() {
                             if (!visibleKeys[config.id] && !apiKeys[config.id]) fetchApiKey(config.id)
                           }}
                           className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                          title="Mostrar/ocultar chave"
+                          title={t('llmGen.toggleKey', 'Mostrar/ocultar chave')}
                         >
                           {visibleKeys[config.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -680,13 +683,13 @@ export function LLMConfigs() {
 
       {usageStats && (
         <SettingsSection
-          title="Uso e estatísticas"
+          title={t('llmGen.usageAndStats', 'Uso e estatísticas')}
           description={`Últimos ${usageStats?.period_days ?? 30} dias — requisições, tokens e custo por provedor`}
         >
           <div className="flex flex-col gap-6">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="rounded-lg border border-border bg-surface/50 p-4">
-                <p className="text-xs font-medium text-foreground-subtle">Total de requisições</p>
+                <p className="text-xs font-medium text-foreground-subtle">{t('llmGen.totalRequests', 'Total de requisições')}</p>
                 <p className="mt-1 text-2xl font-bold text-foreground">
                   {usageStats?.total_requests?.toLocaleString('pt-BR') ?? '0'}
                 </p>
@@ -708,7 +711,7 @@ export function LLMConfigs() {
                 <p className="mt-1 text-2xl font-bold text-foreground">
                   {usageStats?.total_tokens?.toLocaleString('pt-BR') ?? '0'}
                 </p>
-                <p className="mt-0.5 text-xs text-foreground-subtle">Entrada + saída</p>
+                <p className="mt-0.5 text-xs text-foreground-subtle">{t('llmGen.inputOutput', 'Entrada + saída')}</p>
               </div>
               <div className="rounded-lg border border-border bg-surface/50 p-4">
                 <p className="flex items-center gap-1 text-xs font-medium text-foreground-subtle">
@@ -751,13 +754,13 @@ export function LLMConfigs() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-lg border border-border bg-surface/30 p-4">
-                <Label className="text-xs font-medium text-foreground-subtle">Tempo médio de resposta</Label>
+                <Label className="text-xs font-medium text-foreground-subtle">{t('llmGen.avgResponseTime', 'Tempo médio de resposta')}</Label>
                 <p className="mt-1 text-xl font-bold text-foreground">
                   {usageStats?.avg_response_time_ms ?? 0} ms
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-surface/30 p-4">
-                <Label className="text-xs font-medium text-foreground-subtle">Custo médio por requisição</Label>
+                <Label className="text-xs font-medium text-foreground-subtle">{t('llmGen.avgCostPerRequest', 'Custo médio por requisição')}</Label>
                 <p className="mt-1 text-xl font-bold text-foreground">
                   {usageStats?.total_requests && usageStats?.total_cost_usd
                     ? (parseFloat(usageStats.total_cost_usd) / usageStats.total_requests).toFixed(6)
@@ -773,8 +776,8 @@ export function LLMConfigs() {
       <Dialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
-        title="Excluir Configuração"
-        description="Tem certeza que deseja excluir esta configuração?"
+        title={t('llmGen.deleteConfigTitle', 'Excluir Configuração')}
+        description={t('llmGen.deleteConfigConfirm', 'Tem certeza que deseja excluir esta configuração?')}
         preventCloseOnLoading={true}
         loading={deleteLoading}
       >
@@ -791,7 +794,7 @@ export function LLMConfigs() {
             onClick={() => setDeleteModalOpen(false)}
             disabled={deleteLoading}
           >
-            Cancelar
+            {t('common.cancel', 'Cancelar')}
           </Button>
           <Button
             type="button"
@@ -805,7 +808,7 @@ export function LLMConfigs() {
                 Excluindo...
               </>
             ) : (
-              'Excluir'
+              t('llmGen.delete', 'Excluir')
             )}
           </Button>
         </DialogFooter>

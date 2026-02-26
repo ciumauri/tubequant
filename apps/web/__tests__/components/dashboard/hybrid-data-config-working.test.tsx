@@ -80,11 +80,11 @@ describe('HybridDataConfigPage', () => {
     render(<HybridDataConfigPage />)
 
     await waitFor(() => {
-      const saveButton = screen.getByRole('button', { name: 'Salvar Configuração' })
+      const saveButton = screen.getByRole('button', { name: /Salvar configuração/i })
       expect(saveButton).toBeInTheDocument()
     })
 
-    const saveButton = screen.getByRole('button', { name: 'Salvar Configuração' })
+    const saveButton = screen.getByRole('button', { name: /Salvar configuração/i })
     fireEvent.click(saveButton)
 
     await waitFor(() => {

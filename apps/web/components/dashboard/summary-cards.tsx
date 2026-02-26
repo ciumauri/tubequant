@@ -5,6 +5,8 @@ import type { ElementType } from 'react'
 import { Video, TrendingUp, Flame, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getDashboardSummary, type DashboardSummary as SummaryType } from '@/lib/api/dashboard'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 interface SummaryCardProps {
   title: string
@@ -52,6 +54,7 @@ interface SummaryCardsProps {
 }
 
 export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
+  useLocale()
   const [summary, setSummary] = useState<SummaryType | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -59,7 +62,7 @@ export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
   useEffect(() => {
     getDashboardSummary()
       .then(setSummary)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar'))
+      .catch((e) => setError(e instanceof Error ? e.message : t('dashboard.summaryLoadError', 'Erro ao carregar')))
       .finally(() => setLoading(false))
   }, [refreshTrigger])
 
@@ -73,7 +76,7 @@ export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
             className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
           >
             <Loader2 className="size-6 animate-spin text-foreground-subtle" />
-            <span className="text-sm text-foreground-subtle">Carregando...</span>
+            <span className="text-sm text-foreground-subtle">{t('dashboard.summaryLoading', 'Carregando...')}</span>
           </div>
         ))}
       </div>
@@ -91,21 +94,21 @@ export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
   const s = summary!
   const cards: SummaryCardProps[] = [
     {
-      title: 'Vídeos Monitorados',
+      title: t('dashboard.summaryVideosMonitored', 'Vídeos Monitorados'),
       value: formatNumber(s.total_videos),
       icon: Video,
       accentColor: 'text-info',
       accentBg: 'bg-info/10',
     },
     {
-      title: 'Média VPH da Rede',
+      title: t('dashboard.summaryAvgVph', 'Média VPH da Rede'),
       value: s.avg_vph != null ? formatNumber(Math.round(s.avg_vph)) : '—',
       icon: TrendingUp,
       accentColor: 'text-success',
       accentBg: 'bg-primary-glow',
     },
     {
-      title: 'Outliers Detectados',
+      title: t('dashboard.summaryOutliersDetected', 'Outliers Detectados'),
       value: formatNumber(s.total_outliers),
       icon: Flame,
       accentColor: 'text-warning',

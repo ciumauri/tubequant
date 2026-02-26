@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from datetime import datetime, timedelta
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 import json
 import logging
 
@@ -75,9 +75,12 @@ class YouTubeCacheService:
             logger.error(f"Erro ao salvar cache do canal {channel_id}: {e}")
             self.db.rollback()
 
-    def get_or_fetch_channel_data(self, channel_id: str, force_refresh: bool = False) -> Dict[str, Any]:
-        """Busca dados do canal, usando cache ou fazendo requisição ao YouTube."""
-        
+    def get_or_fetch_channel_data(
+        self, channel_id: str, force_refresh: bool = False, api_key: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Busca dados do canal, usando cache ou fazendo requisição ao YouTube.
+        api_key: opcional; quando passada (ex.: key do usuário em Configuração de Dados Híbridos), usa em vez da global.
+        """
         # Tentar buscar do cache primeiro (a menos que force_refresh=True)
         if not force_refresh:
             cached_data = self.get_cached_channel_data(channel_id)
@@ -88,7 +91,7 @@ class YouTubeCacheService:
         # Se não tem cache ou force_refresh, buscar do YouTube
         try:
             logger.info(f"Buscando dados do YouTube para canal {channel_id}")
-            youtube_data = get_channel_details(channel_id)
+            youtube_data = get_channel_details(channel_id, api_key=api_key)
             
             # Salvar no cache
             self.cache_channel_data(channel_id, youtube_data)
@@ -105,9 +108,8 @@ class YouTubeCacheService:
                     logger.warning(f"Usando cache antigo (7 dias) para canal {channel_id} devido a falha na API")
                     return old_cached_data
             
-            # Se não tiver nem cache antigo, retornar dicionário vazio
-            logger.error(f"Sem dados disponíveis para canal {channel_id}")
-            return {}
+            # Sem cache antigo: re-lançar para o chamador exibir o erro real (ex.: API key não configurada)
+            raise
 
     def update_channel_from_cache(self, channel_id: str) -> Optional[Channel]:
         """Atualiza canal no banco usando dados do cache."""

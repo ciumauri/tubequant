@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import { Header } from '@/components/header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +16,7 @@ import { getGoogleAuthorizationUrl } from '@/lib/api/auth'
 import { Loader2, Mail, Eye, EyeOff } from 'lucide-react'
 
 export default function LoginPage() {
+  useLocale()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -33,9 +36,9 @@ export default function LoginPage() {
     try {
       await login({ email, password })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao fazer login.'
+      const msg = err instanceof Error ? err.message : t('auth.loginError', 'Erro ao fazer login.')
       setError(msg)
-      toast.error('Erro ao fazer login', { description: msg })
+      toast.error(t('auth.loginError', 'Erro ao fazer login'), { description: msg })
     } finally {
       setIsLoading(false)
     }
@@ -48,9 +51,9 @@ export default function LoginPage() {
       const url = await getGoogleAuthorizationUrl()
       window.location.href = url
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao iniciar login com Google'
+      const msg = err instanceof Error ? err.message : t('auth.loginErrorGoogle', 'Erro ao iniciar login com Google')
       setError(msg)
-      toast.error('Erro ao fazer login com Google', { description: msg })
+      toast.error(t('auth.loginErrorGoogle', 'Erro ao fazer login com Google'), { description: msg })
       setIsLoading(false)
     }
   }
@@ -64,9 +67,9 @@ export default function LoginPage() {
           className="w-full max-w-md rounded-xl border border-border bg-surface-raised p-6 shadow-sm"
         >
           <CardHeader className="p-0">
-            <CardTitle className="text-foreground">Entrar</CardTitle>
+            <CardTitle className="text-foreground">{t('auth.loginTitle', 'Entrar')}</CardTitle>
             <CardDescription className="text-foreground-subtle">
-              Entre com sua conta para continuar
+              {t('auth.loginDescription', 'Entre com sua conta para continuar')}
             </CardDescription>
           </CardHeader>
           <div className="space-y-4">
@@ -84,14 +87,14 @@ export default function LoginPage() {
                 disabled={isLoading}
               >
                 <Mail className="mr-2 size-4" />
-                Entrar com Google
+                {t('auth.loginWithGoogle', 'Entrar com Google')}
               </Button>
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t border-border" />
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-surface-raised px-2 text-foreground-subtle">ou</span>
+                  <span className="bg-surface-raised px-2 text-foreground-subtle">{t('auth.or', 'ou')}</span>
                 </div>
               </div>
             </CardContent>
@@ -99,13 +102,13 @@ export default function LoginPage() {
             <CardContent className="space-y-4 pt-0">
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-foreground-subtle">
-                  Email
+                  {t('auth.email', 'Email')}
                 </Label>
                 <Input
                   id="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="seu@email.com"
+                  placeholder={t('auth.emailPlaceholder', 'seu@email.com')}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -113,7 +116,7 @@ export default function LoginPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password" className="text-foreground-subtle">
-                  Senha
+                  {t('auth.password', 'Senha')}
                 </Label>
                 <div className="relative">
                   <Input
@@ -142,15 +145,15 @@ export default function LoginPage() {
             </CardContent>
             <CardFooter className="flex flex-col gap-4 p-0 pt-6">
               <Button type="submit" className="w-full" disabled={isLoading} variant="primary">
-                {isLoading ? <Loader2 className="size-4 animate-spin" /> : 'Entrar'}
+                {isLoading ? <Loader2 className="size-4 animate-spin" /> : t('auth.loginSubmit', 'Entrar')}
               </Button>
               <p className="text-sm text-foreground-subtle">
-                Não tem uma conta?{' '}
+                {t('auth.noAccount', 'Não tem uma conta?')}{' '}
                 <Link
                   href="/cadastro"
                   className="font-medium text-brand underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface rounded"
                 >
-                  Cadastre-se
+                  {t('auth.signUp', 'Cadastre-se')}
                 </Link>
               </p>
             </CardFooter>

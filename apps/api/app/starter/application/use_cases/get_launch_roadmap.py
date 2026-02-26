@@ -1,0 +1,72 @@
+"""Retorna o roadmap de 21 dias com progresso do usuário, bloqueio e elegibilidade para plano."""
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.schemas.starter import LaunchRoadmapResponse, LaunchRoadmapPhase, LaunchRoadmapTask
+from app.starter.application.launch_roadmap_structure import (
+    ROADMAP_STRUCTURE,
+    ROADMAP_TASKS_FLAT,
+    PHASE_2_COMPLETE_TASK_IDS,
+)
+from app.starter.infrastructure.repositories import UserLaunchProgressRepository, UserLaunchStateRepository
+
+
+class GetLaunchRoadmapUseCase:
+    def __init__(self, db: Session):
+        self._repo = UserLaunchProgressRepository(db)
+        self._state_repo = UserLaunchStateRepository(db)
+
+    def execute(self, user_id: str | UUID) -> LaunchRoadmapResponse:
+        uid = str(user_id)
+        status_map = self._repo.get_status_map(uid)
+
+        # Ordem plana para calcular locked (desbloqueia ao completar a anterior)
+        completed_ids = {tid for tid, s in status_map.items() if s == "completed"}
+        task_id_to_locked: dict[str, bool] = {}
+        for i, t in enumerate(ROADMAP_TASKS_FLAT):
+            tid = t["task_id"]
+            prev_all_done = all(
+                ROADMAP_TASKS_FLAT[j]["task_id"] in completed_ids
+                for j in range(i)
+            )
+            task_id_to_locked[tid] = not prev_all_done
+
+        can_generate = all(
+            status_map.get(tid) == "completed" for tid in PHASE_2_COMPLETE_TASK_IDS
+        )
+
+        phases: list[LaunchRoadmapPhase] = []
+        for phase in ROADMAP_STRUCTURE:
+            tasks = []
+            for t in phase["tasks"]:
+                tid = t["task_id"]
+                status = status_map.get(tid, "pending")
+                tasks.append(LaunchRoadmapTask(
+                    task_id=tid,
+                    day_number=t["day_number"],
+                    title=t["title"],
+                    label=t["title"],
+                    description=t.get("description"),
+                    status=status,
+                    action_type=t.get("action_type"),
+                    action_label=t.get("action_label"),
+                    action_url=t.get("action_url"),
+                    action_route=t.get("action_route"),
+                    locked=task_id_to_locked.get(tid, True),
+                ))
+            phases.append(LaunchRoadmapPhase(
+                phase_id=phase["phase_id"],
+                title=phase["title"],
+                days_range=phase["days_range"],
+                tasks=tasks,
+            ))
+
+        state = self._state_repo.get_by_user_id(uid)
+        content_plan_id = str(state.content_plan_id) if state and state.content_plan_id else None
+
+        return LaunchRoadmapResponse(
+            phases=phases,
+            can_generate_content_plan=can_generate,
+            content_plan_id=content_plan_id,
+        )

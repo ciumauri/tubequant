@@ -10,6 +10,8 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
+import { useLocale } from '@/lib/contexts/locale-context';
+import { t } from '@/lib/i18n/translate';
 
 interface CategoryBreakdownChartProps {
   data: Array<{
@@ -28,14 +30,16 @@ const COLORS = [
 
 export function CategoryBreakdownChart({
   data,
-  title = 'Performance por Nicho',
+  title,
 }: CategoryBreakdownChartProps) {
+  useLocale();
+  const displayTitle = title ?? t('pages.insights.performanceByNiche', 'Performance por Nicho');
   // Ordena por VPH médio decrescente
   const sortedData = [...data].sort((a, b) => b.avg_vph - a.avg_vph).slice(0, 10);
 
   return (
     <div className="bg-surface border border-border rounded-xl p-4 shadow-sm transition-shadow duration-300 hover:shadow-md">
-      <h3 className="text-sm font-semibold text-foreground mb-4">{title}</h3>
+      <h3 className="text-sm font-semibold text-foreground mb-4">{displayTitle}</h3>
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
@@ -63,8 +67,11 @@ export function CategoryBreakdownChart({
               }}
               formatter={(value, name, props) => {
                 const item = props.payload;
+                const avgLabel = t('pages.insights.tooltipAvgVph', 'VPH Médio');
+                const channelsLabel = t('pages.insights.tooltipChannels', 'Canais');
+                const videosLabel = t('pages.insights.videosWord', 'vídeos');
                 return [
-                  `VPH Médio: ${Math.round(item.avg_vph).toLocaleString()}\nCanais: ${item.total_channels}\nVídeos: ${item.total_videos}`,
+                  `${avgLabel}: ${Math.round(item.avg_vph).toLocaleString()}\n${channelsLabel}: ${item.total_channels}\n${videosLabel}: ${item.total_videos}`,
                   item.category,
                 ];
               }}

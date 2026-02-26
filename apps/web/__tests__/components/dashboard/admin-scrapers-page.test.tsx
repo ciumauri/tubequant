@@ -37,15 +37,15 @@ describe('AdminScrapersPage', () => {
   it('renders title and scrapers after load', async () => {
     render(<AdminScrapersPage />)
     await waitFor(() => {
-      expect(screen.getByText('Admin – Scrapers')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Atualizar/i })).toBeInTheDocument()
     })
-    expect(screen.getByRole('button', { name: /Atualizar/i })).toBeInTheDocument()
+    expect(screen.getByText('youtube_trending')).toBeInTheDocument()
   })
 
   it('calls loadStatus when Atualizar is clicked', async () => {
     render(<AdminScrapersPage />)
     await waitFor(() => {
-      expect(screen.getByText('Admin – Scrapers')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Atualizar/i })).toBeInTheDocument()
     })
     fireEvent.click(screen.getByRole('button', { name: /Atualizar/i }))
     await waitFor(() => {
@@ -65,7 +65,7 @@ describe('AdminScrapersPage', () => {
     })
     render(<AdminScrapersPage />)
     await waitFor(() => {
-      expect(screen.getByText('Admin – Scrapers')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Atualizar/i })).toBeInTheDocument()
     })
     const runButton = screen.getByRole('button', { name: /Executar agora/i })
     fireEvent.click(runButton)

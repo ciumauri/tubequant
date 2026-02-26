@@ -5,6 +5,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Shield } from 'lucide-react'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 import { getStatusIcon } from './utils'
 
 export interface SourceCardProps {
@@ -32,6 +34,7 @@ export function SourceCard({
   children,
   'data-slot': dataSlot,
 }: SourceCardProps) {
+  useLocale()
   return (
     <div
       className="rounded-xl border border-border bg-surface/50 p-5"
@@ -44,7 +47,7 @@ export function SourceCard({
       <div className="mt-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label htmlFor={`enabled-${title.replace(/\s+/g, '-').toLowerCase()}`} className="min-w-0">
-            Habilitar {title}
+            {t('hybridData.enableSource', 'Habilitar {{source}}').replace('{{source}}', title)}
           </Label>
           <Switch
             id={`enabled-${title.replace(/\s+/g, '-').toLowerCase()}`}
@@ -64,12 +67,12 @@ export function SourceCard({
           {testing ? (
             <>
               <Loader2 className="mr-2 size-4 animate-spin" />
-              Testando...
+              {t('hybridData.testing', 'Testando…')}
             </>
           ) : (
             <>
               <Shield className="mr-2 size-4" />
-              Testar Conexão
+              {t('hybridData.testConnection', 'Testar Conexão')}
             </>
           )}
         </Button>
@@ -80,9 +83,9 @@ export function SourceCard({
               {getStatusIcon(status)}
               <span>
                 {status === 'success' || status === 'active'
-                  ? `${title} conectado com sucesso!`
+                  ? t('hybridData.connectedSuccess', '{{source}} conectado com sucesso!').replace('{{source}}', title)
                   : status === 'error'
-                  ? statusMessage || 'Erro na conexão'
+                  ? statusMessage || t('hybridData.connectionError', 'Erro na conexão')
                   : statusMessage || status}
               </span>
             </AlertDescription>

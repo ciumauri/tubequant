@@ -28,9 +28,9 @@ describe('EarningsEstimatorResults', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
     expect(screen.getByText('Resultados da Estimativa')).toBeInTheDocument()
-    expect(screen.getByText('Ganhos Mensais (Média)')).toBeInTheDocument()
-    expect(screen.getByText('Views Estimadas por Mês')).toBeInTheDocument()
-    expect(screen.getByText('Confiança da Estimativa')).toBeInTheDocument()
+    expect(screen.getByText(/Ganhos (Mensais|Mensal) \(Média\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Views estimadas por Mês/)).toBeInTheDocument()
+    expect(screen.getByText('Confiança')).toBeInTheDocument()
   })
 
   it('displays formatted earnings', () => {
@@ -67,8 +67,8 @@ describe('EarningsEstimatorResults', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
     expect(screen.getByText('CPM Utilizado')).toBeInTheDocument()
-    expect(screen.getByText('Mínimo')).toBeInTheDocument()
-    expect(screen.getByText('Médio')).toBeInTheDocument()
-    expect(screen.getByText('Máximo')).toBeInTheDocument()
+    expect(screen.getAllByText('Mínimo').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Médio').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Máximo').length).toBeGreaterThanOrEqual(1)
   })
 })

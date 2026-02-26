@@ -4,7 +4,19 @@ from unittest.mock import Mock, patch, MagicMock
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
-from app.services.starter_service import StarterService, ScoringEngine
+from app.services.starter_service import StarterService
+from app.starter.domain.services.scoring_service import ScoringEngine
+from app.starter.domain.services.planner_service import PlannerService
+from app.starter.domain.services.recommender_service import sort_recommendations_by_goal
+from app.starter.domain.opportunity_score import (
+    OpportunityScore,
+    OpportunityScoreCalculator,
+    default_calculator,
+    WEIGHT_GROWTH,
+    WEIGHT_OUTLIER,
+    WEIGHT_MONETIZATION,
+    WEIGHT_COMPETITION,
+)
 from app.services.niche_classifier import NicheClassifier
 from app.services.cache_service import CacheService, StarterCacheService
 from app.models.niche import Niche, Subniche, NicheScore, SubnicheScore
@@ -12,6 +24,29 @@ from app.models.video import Video
 from app.models.channel import Channel
 from app.models.user import User
 from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+
+
+def _make_mock_scoring_engine(
+    mock_uc_repo=None,
+    mock_video_repo=None,
+    mock_niche_repo=None,
+    mock_subniche_repo=None,
+    mock_channel_repo=None,
+    mock_cpm_repo=None,
+    mock_niche_score_repo=None,
+    mock_subniche_score_repo=None,
+):
+    """Cria ScoringEngine com mocks dos repositórios (domínio não usa Session)."""
+    return ScoringEngine(
+        channel_repo=mock_channel_repo or Mock(),
+        video_repo=mock_video_repo or Mock(),
+        niche_repo=mock_niche_repo or Mock(),
+        subniche_repo=mock_subniche_repo or Mock(),
+        niche_score_repo=mock_niche_score_repo or Mock(),
+        subniche_score_repo=mock_subniche_score_repo or Mock(),
+        user_channel_repo=mock_uc_repo or Mock(),
+        cpm_repo=mock_cpm_repo or Mock(),
+    )
 
 
 @pytest.fixture
@@ -74,96 +109,196 @@ def sample_channel():
     )
 
 
+class TestOpportunityScoreCalculator:
+    """Testes para value object e calculator centralizado de scoring."""
+
+    def test_compute_returns_opportunity_score(self):
+        score = default_calculator.compute(50, 50, 50, 50)
+        assert isinstance(score, OpportunityScore)
+        assert 0 <= score.total <= 100
+        assert score.growth == 50 and score.outlier == 50
+        assert score.monetization == 50 and score.competition == 50
+
+    def test_compute_formula_weights(self):
+        # growth=100, resto 0 -> total = 100 * 0.35 = 35; competition 100 -> low = 0 -> + 0*0.15
+        score = default_calculator.compute(100, 0, 0, 100)
+        expected = 100 * WEIGHT_GROWTH + 0 * WEIGHT_OUTLIER + 0 * WEIGHT_MONETIZATION + 0 * WEIGHT_COMPETITION
+        assert abs(score.total - expected) < 0.01
+        assert score.total == 35.0
+
+
+class TestPlannerService:
+    """Testes para PlannerService (domínio Starter)."""
+
+    def test_build_plan_days_returns_list(self):
+        days = PlannerService.build_plan_days("Tech", "Python", period_days=7)
+        assert len(days) == 7
+        assert all("day" in d and "topic" in d and "title" in d and "script" in d for d in days)
+        assert days[0]["day"] == 1
+        assert "Python" in days[0]["title"] or "Tech" in days[0]["title"]
+
+    def test_build_plan_days_respects_period_cap(self):
+        days = PlannerService.build_plan_days("Niche", None, period_days=90)
+        assert len(days) <= 31
+
+    def test_build_milestones_7_days(self):
+        ms = PlannerService.build_milestones(7)
+        assert len(ms) == 3
+        assert ms[0]["day"] == 1
+        assert ms[-1]["day"] == 7
+
+    def test_build_milestones_30_days(self):
+        ms = PlannerService.build_milestones(30)
+        assert any(m["day"] == 7 for m in ms)
+        assert any(m["day"] == 30 for m in ms)
+
+    def test_calculate_estimated_videos(self):
+        assert PlannerService.calculate_estimated_videos(7, None) >= 1
+        assert PlannerService.calculate_estimated_videos(7, 10) >= 1
+        assert PlannerService.calculate_estimated_videos(30, 20) >= 1
+
+    def test_calculate_difficulty_level(self):
+        assert PlannerService.calculate_difficulty_level(85, None) == "easy"
+        assert PlannerService.calculate_difficulty_level(70, None) == "medium"
+        assert PlannerService.calculate_difficulty_level(50, None) == "hard"
+        assert PlannerService.calculate_difficulty_level(30, None) == "expert"
+        assert PlannerService.calculate_difficulty_level(None, type("S", (), {"score": 65})()) == "medium"
+
+    def test_calculate_success_probability(self):
+        assert 0 <= PlannerService.calculate_success_probability(50, None, None) <= 95
+        assert PlannerService.calculate_success_probability(80, None, "income") <= 95
+        assert PlannerService.calculate_success_probability(80, None, "personal") <= 95
+        assert PlannerService.calculate_success_probability(80, None, "business") <= 95
+
+    def test_build_day_variation(self):
+        day_entry = {"topic": "Tópico X", "hook": "Hook"}
+        out = PlannerService.build_day_variation(day_entry, "Tech", "Python", 3)
+        assert out["dayNumber"] == 3
+        assert "newTitle" in out and "newHook" in out and "newScript" in out and "newCta" in out
+        assert "Tech" in out["newHook"] or "Python" in out["newScript"]
+
+
+class TestRecommenderService:
+    """Testes para sort_recommendations_by_goal (domínio Starter)."""
+
+    def test_sort_income_uses_monetization(self):
+        niches = [
+            type("N", (), {"monetization_score": 30})(),
+            type("N", (), {"monetization_score": 80})(),
+        ]
+        subniches = []
+        n, s = sort_recommendations_by_goal(niches, subniches, "income", niche_limit=10)
+        assert len(n) == 2
+        assert n[0].monetization_score == 80
+
+    def test_sort_personal_uses_competition_asc(self):
+        niches = [
+            type("N", (), {"competition_score": 80})(),
+            type("N", (), {"competition_score": 20})(),
+        ]
+        n, s = sort_recommendations_by_goal(niches, [], "personal", niche_limit=10)
+        assert n[0].competition_score == 20
+
+    def test_sort_business_uses_growth_and_monetization(self):
+        niches = [
+            type("N", (), {"growth_score": 40, "monetization_score": 40})(),
+            type("N", (), {"growth_score": 80, "monetization_score": 80})(),
+        ]
+        n, s = sort_recommendations_by_goal(niches, [], "business", niche_limit=10)
+        assert n[0].growth_score == 80
+
+    def test_limits_applied(self):
+        niches = [type("N", (), {"score": i})() for i in range(20)]
+        subniches = [type("S", (), {"score": i})() for i in range(20)]
+        n, s = sort_recommendations_by_goal(niches, subniches, "income", niche_limit=3, subniche_limit=5)
+        assert len(n) == 3
+        assert len(s) == 5
+
+    def test_dict_duck_typing(self):
+        niches = [{"monetization_score": 10}, {"monetization_score": 90}]
+        n, s = sort_recommendations_by_goal(niches, [], "income")
+        assert n[0]["monetization_score"] == 90
+
+
 class TestScoringEngine:
     """Testes para ScoringEngine."""
-    
+
     def test_calculate_niche_score_basic(self, mock_db, sample_niche):
         """Testa cálculo básico de score de niche."""
-        with patch('app.repositories.user_channel_repository.UserChannelRepository') as mock_uc_repo_cls:
-            with patch('app.repositories.video_repository.VideoRepository') as mock_video_repo_cls:
-                with patch('app.repositories.cpm_repository.CPMRepository') as mock_cpm_repo_cls:
-                    
-                    # Mock dos repositórios
-                    mock_uc_repo = Mock()
-                    mock_uc_repo.get_all_with_categories.return_value = []
-                    mock_uc_repo_cls.return_value = mock_uc_repo
-                    
-                    mock_video_repo = Mock()
-                    mock_video_repo.list_by_channel_ids.return_value = []
-                    mock_video_repo_cls.return_value = mock_video_repo
-                    
-                    mock_cpm_repo = Mock()
-                    mock_cpm_repo.get_by_country.return_value = Mock(cpm=2.0)
-                    mock_cpm_repo_cls.return_value = mock_cpm_repo
-                    
-                    engine = ScoringEngine(mock_db)
-                    score = engine.calculate_niche_score(sample_niche.id)
-                    
-                    # Score deve estar entre 0 e 100
-                    assert 0 <= score <= 100
-                    assert isinstance(score, float)
+        mock_uc_repo = Mock()
+        mock_uc_repo.get_all_with_categories.return_value = []
+        mock_video_repo = Mock()
+        mock_video_repo.list_by_channel_ids.return_value = []
+        mock_niche_repo = Mock()
+        mock_niche_repo.get_by_id.return_value = sample_niche
+        mock_subniche_repo = Mock()
+        mock_niche_score_repo = Mock()
+        mock_subniche_score_repo = Mock()
+        mock_channel_repo = Mock()
+        mock_cpm_repo = Mock()
+        mock_cpm_repo.list_cpm_configs.return_value = []
+        engine = ScoringEngine(
+            channel_repo=mock_channel_repo,
+            video_repo=mock_video_repo,
+            niche_repo=mock_niche_repo,
+            subniche_repo=mock_subniche_repo,
+            niche_score_repo=mock_niche_score_repo,
+            subniche_score_repo=mock_subniche_score_repo,
+            user_channel_repo=mock_uc_repo,
+            cpm_repo=mock_cpm_repo,
+        )
+        score = engine.calculate_niche_score(sample_niche.id)
+        assert 0 <= score <= 100
+        assert isinstance(score, float)
     
-    def test_calculate_growth_score_with_channels(self, mock_db):
+    def test_calculate_growth_score_with_channels(self, mock_db, sample_niche):
         """Testa cálculo de growth score com canais válidos."""
-        with patch('app.repositories.user_channel_repository.UserChannelRepository') as mock_uc_repo_cls:
-            # Mock de canais com boas métricas
-            mock_channel = Mock()
-            mock_channel.view_count = 1000000
-            mock_channel.sub_count = 50000
-            
-            mock_uc = Mock()
-            mock_uc.channel = mock_channel
-            mock_uc.category = "tecnologia"
-            
-            mock_uc_repo = Mock()
-            mock_uc_repo.get_all_with_categories.return_value = [mock_uc]
-            mock_uc_repo_cls.return_value = mock_uc_repo
-            
-            with patch.object(ScoringEngine, '_category_matches_niche', return_value=True):
-                engine = ScoringEngine(mock_db)
-                score = engine._calculate_growth_score(1)
-                
-                # Deve ter score decente com essas métricas
-                assert score >= 30
-                assert score <= 100
+        mock_channel = Mock()
+        mock_channel.view_count = 1000000
+        mock_channel.sub_count = 50000
+        mock_uc = Mock()
+        mock_uc.channel = mock_channel
+        mock_uc.category = "tecnologia"
+        mock_uc_repo = Mock()
+        mock_uc_repo.get_all_with_categories.return_value = [mock_uc]
+        mock_niche_repo = Mock()
+        mock_niche_repo.get_by_id.return_value = sample_niche
+        engine = _make_mock_scoring_engine(mock_uc_repo=mock_uc_repo, mock_niche_repo=mock_niche_repo)
+        with patch.object(ScoringEngine, '_category_matches_niche', return_value=True):
+            score = engine._calculate_growth_score(1)
+            assert score >= 30
+            assert score <= 100
     
-    def test_calculate_outlier_score_with_videos(self, mock_db):
+    def test_calculate_outlier_score_with_videos(self, sample_niche):
         """Testa cálculo de outlier score com vídeos."""
-        with patch('app.repositories.user_channel_repository.UserChannelRepository') as mock_uc_repo_cls:
-            with patch('app.repositories.video_repository.VideoRepository') as mock_video_repo_cls:
-                
-                # Mock de canal
-                mock_channel = Mock()
-                mock_channel.id = "channel123"
-                
-                mock_uc = Mock()
-                mock_uc.channel = mock_channel
-                mock_uc.category = "tecnologia"
-                
-                # Mock de vídeos com 20% de outliers
-                mock_videos = [
-                    Mock(is_outlier=True),
-                    Mock(is_outlier=False),
-                    Mock(is_outlier=True),
-                    Mock(is_outlier=False),
-                    Mock(is_outlier=False)
-                ]
-                
-                mock_uc_repo = Mock()
-                mock_uc_repo.get_all_with_categories.return_value = [mock_uc]
-                mock_uc_repo_cls.return_value = mock_uc_repo
-                
-                mock_video_repo = Mock()
-                mock_video_repo.list_by_channel_ids.return_value = mock_videos
-                mock_video_repo_cls.return_value = mock_video_repo
-                
-                with patch.object(ScoringEngine, '_category_matches_niche', return_value=True):
-                    engine = ScoringEngine(mock_db)
-                    score = engine._calculate_outlier_score(1)
-                    
-                    # 20% de outliers deve dar bom score
-                    assert score >= 40
-                    assert score <= 100
+        mock_channel = Mock()
+        mock_channel.id = "channel123"
+        mock_uc = Mock()
+        mock_uc.channel = mock_channel
+        mock_uc.category = "tecnologia"
+        mock_uc_repo = Mock()
+        mock_uc_repo.get_all_with_categories.return_value = [mock_uc]
+        # 10+ vídeos para que o score não retorne 25.0 (mínimo por poucos vídeos); 20% outliers
+        mock_videos = [
+            Mock(is_outlier=True),
+            Mock(is_outlier=False),
+            Mock(is_outlier=True),
+            Mock(is_outlier=False),
+            Mock(is_outlier=False),
+        ] * 2  # 10 vídeos, 2 outliers = 20%
+        mock_video_repo = Mock()
+        mock_video_repo.list_by_channel_ids.return_value = mock_videos
+        mock_niche_repo = Mock()
+        mock_niche_repo.get_by_id.return_value = sample_niche
+        engine = _make_mock_scoring_engine(
+            mock_uc_repo=mock_uc_repo,
+            mock_video_repo=mock_video_repo,
+            mock_niche_repo=mock_niche_repo,
+        )
+        with patch.object(ScoringEngine, '_category_matches_niche', return_value=True):
+            score = engine._calculate_outlier_score(1)
+            assert score >= 40
+            assert score <= 100
 
 
 class TestNicheClassifier:
@@ -216,19 +351,21 @@ class TestNicheClassifier:
             assert subniche_id is None
     
     def test_batch_classify_videos(self, mock_db):
-        """Testa classificação em lote de vídeos."""
+        """Testa classificação em lote de vídeos (wrapper delega ao domínio)."""
+        from app.starter.domain.services.classifier_service import NicheClassifier as DomainClassifier
+
         videos = [
             Video(id="v1", title="Python tutorial", channel_id="c1"),
             Video(id="v2", title="JavaScript guide", channel_id="c2"),
             Video(id="v3", title="Cooking recipe", channel_id="c3")
         ]
-        
-        with patch.object(NicheClassifier, 'classify_video') as mock_classify:
+
+        with patch.object(DomainClassifier, 'classify_video') as mock_classify:
             mock_classify.side_effect = [(1, 1), (1, 2), (2, 3)]
-            
+
             classifier = NicheClassifier(mock_db)
             results = classifier.batch_classify_videos(videos)
-            
+
             assert len(results) == 3
             assert results["v1"] == (1, 1)
             assert results["v2"] == (1, 2)

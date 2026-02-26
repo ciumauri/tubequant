@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useAuth } from "@/lib/contexts/auth-context";
 import { Button } from "@/components/ui/button";
 import { BarChart3, LogOut, LayoutDashboard } from "lucide-react";
+import { useLocale } from "@/lib/contexts/locale-context";
+import { t } from "@/lib/i18n/translate";
 
 export function Header() {
+  useLocale();
   const { user, logout, isLoading } = useAuth();
 
   return (
@@ -26,17 +29,17 @@ export function Header() {
               </Link>
               <Button variant="ghost" size="sm" onClick={logout}>
                 <LogOut className="h-4 w-4 mr-1" />
-                Sair
+                {t('common.logout', 'Sair')}
               </Button>
             </>
           )}
           {!isLoading && !user && (
             <>
               <Link href="/login">
-                <Button variant="ghost" size="sm">Entrar</Button>
+                <Button variant="ghost" size="sm">{t('auth.signIn', 'Entrar')}</Button>
               </Link>
               <Link href="/cadastro">
-                <Button size="sm">Cadastre-se</Button>
+                <Button size="sm">{t('auth.signUp', 'Cadastre-se')}</Button>
               </Link>
             </>
           )}

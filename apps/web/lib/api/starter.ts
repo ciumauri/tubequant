@@ -62,7 +62,7 @@ export interface ScrapedSubnicheItem {
 }
 
 export interface NicheWithScore {
-  id: string // Mudar para string para usar source como ID
+  id: string | number // API retorna number; compatível com string (source)
   name: string
   category?: string
   description?: string
@@ -137,9 +137,12 @@ export interface ContentPlanStatusResponse {
   has_session: boolean
   has_plan: boolean
   session_id?: string
-  selected_niche?: string // Mudar para string
-  selected_subniche?: string // Mudar para string
+  selected_niche?: string
+  selected_subniche?: string
   last_plan_id?: string
+  niche_id?: number
+  subniche_id?: number
+  can_generate_content_plan?: boolean
 }
 
 export interface ContentPlanGenerationRequest {
@@ -187,6 +190,10 @@ export async function getNiches(params?: {
   /** Filtrar por agrupamento do nicho (ex.: "Technology"). */
   category?: string
   min_score?: number
+  /** Ordenação: score, growth, monetization, competition, name */
+  sort_by?: string
+  /** asc | desc */
+  order?: string
 }): Promise<{ niches: NicheWithScore[]; total: number }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -197,6 +204,8 @@ export async function getNiches(params?: {
   if (params?.offset) searchParams.set('offset', params.offset.toString())
   if (params?.category) searchParams.set('category', params.category)
   if (params?.min_score) searchParams.set('min_score', params.min_score.toString())
+  if (params?.sort_by) searchParams.set('sort_by', params.sort_by)
+  if (params?.order) searchParams.set('order', params.order)
 
   const response = await fetch(`${API_BASE_URL}/api/starter/niches?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
@@ -252,6 +261,173 @@ export async function getVideoFormatsBySubnicheId(
   })
   if (!response.ok) throw new Error('Failed to fetch video formats')
   return response.json()
+}
+
+export type NicheExampleChannelsResponse = {
+  niche: string
+  example_channels: string[]
+}
+
+export async function getNicheExampleChannels(nicheName: string): Promise<NicheExampleChannelsResponse> {
+  const token = getStoredToken()
+  if (!token) return { niche: nicheName, example_channels: [] }
+  const searchParams = new URLSearchParams({ niche: nicheName })
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/niches/example-channels?${searchParams.toString()}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) return { niche: nicheName, example_channels: [] }
+  return response.json()
+}
+
+export type NicheRpmBenchmarkResponse = {
+  niche: string
+  rpm_usd: number
+  category?: string
+}
+
+export async function getNicheRpmBenchmark(nicheName: string): Promise<NicheRpmBenchmarkResponse | null> {
+  const token = getStoredToken()
+  if (!token) return null
+  const searchParams = new URLSearchParams({ niche: nicheName })
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/niches/rpm-benchmark?${searchParams.toString()}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) return null
+  const data = await response.json()
+  return data.rpm_usd > 0 ? data : null
+}
+
+/** Pacote de inteligência do nicho para o Wizard (RPM, canais, regras de otimização). Vindo do banco. */
+export interface NicheIntelligenceResponse {
+  niche_id: number
+  name: string
+  rpm_benchmark?: number | null
+  example_channels: Array<{ name?: string; url: string }>
+  optimization_rules?: Record<string, string[] | unknown> | null
+}
+
+export async function getNicheIntelligence(nicheId: number): Promise<NicheIntelligenceResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/niche-intelligence/${nicheId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch niche intelligence')
+  return response.json()
+}
+
+/** Inteligência do subnicho (RPM, canais) — use quando o usuário escolheu um subnicho no passo 5. */
+export async function getSubnicheIntelligence(subnicheId: number): Promise<NicheIntelligenceResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/subniche-intelligence/${subnicheId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch subniche intelligence')
+  return response.json()
+}
+
+/** Roadmap de 21 dias (Meu Lançamento - onboarding ativo) */
+export interface LaunchRoadmapTask {
+  task_id: string
+  day_number: number
+  title: string
+  label?: string
+  description?: string
+  status: string
+  action_type?: string
+  action_label?: string
+  action_url?: string
+  action_route?: string
+  locked: boolean
+}
+
+export interface LaunchRoadmapPhase {
+  phase_id: string
+  title: string
+  days_range: string
+  tasks: LaunchRoadmapTask[]
+}
+
+export interface LaunchRoadmapResponse {
+  phases: LaunchRoadmapPhase[]
+  can_generate_content_plan: boolean
+  /** Plano vinculado ao roadmap (Dias 9-18 exibem os vídeos deste plano) */
+  content_plan_id?: string | null
+}
+
+export interface LaunchRoadmapUpdateRequest {
+  task_id: string
+  status: 'pending' | 'completed' | 'skipped'
+}
+
+export async function getLaunchRoadmap(): Promise<LaunchRoadmapResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-roadmap`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch launch roadmap')
+  return response.json()
+}
+
+export async function updateLaunchRoadmapTask(body: LaunchRoadmapUpdateRequest): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-roadmap`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}))
+    const detail = typeof (errBody as { detail?: string }).detail === 'string' ? (errBody as { detail: string }).detail : undefined
+    throw new Error(detail || `Falha ao atualizar (${response.status})`)
+  }
+}
+
+/** Checklist de configuração do canal (cada item pode ter subitens). */
+export interface ChannelConfigChecklistSubItem {
+  id: string
+  title: string
+  task_id: string
+  status: string
+}
+
+export interface ChannelConfigChecklistItem {
+  item_id: string
+  title: string
+  task_id: string | null
+  status: string | null
+  sub_items: ChannelConfigChecklistSubItem[]
+}
+
+export interface ChannelConfigChecklistResponse {
+  items: ChannelConfigChecklistItem[]
+}
+
+export async function getChannelConfigChecklist(): Promise<ChannelConfigChecklistResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/channel-config-checklist`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Failed to fetch channel config checklist')
+  return response.json()
+}
+
+/** Salva apenas a escolha de nicho/subnicho (sem gerar plano). Usado ao ir para Meu Lançamento. */
+export async function saveLaunchStateNiche(nicheId: number, subnicheId?: number): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-state`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ niche_id: nicheId, subniche_id: subnicheId ?? null })
+  })
+  if (!response.ok) throw new Error('Falha ao salvar nicho')
 }
 
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
@@ -337,7 +513,7 @@ export async function generateContentPlan(
   const body: Record<string, unknown> = {
     niche_id: request.niche_id,
     subniche_id: request.subniche_id ?? undefined,
-    period_days: request.period_days ?? 7,
+    period_days: request.period_days ?? 21,
     goal: request.goal ?? undefined,
     time_available_hours: request.time_available_hours ?? undefined,
     format: request.format ?? 'shorts',
@@ -444,6 +620,59 @@ export async function generateDayVariation(
   return response.json()
 }
 
+/** Meu Lançamento: atualiza ideias e/ou vídeos de um dia (9-18). */
+export async function updatePlanDay(
+  planId: string,
+  dayNumber: number,
+  body: { ideas?: Array<Record<string, unknown>>; videos?: Array<Record<string, unknown>> }
+): Promise<{ day: number; ideas: unknown[]; videos: unknown[] }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }
+  )
+  if (!response.ok) throw new Error('Falha ao atualizar dia do plano')
+  return response.json()
+}
+
+/** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
+export async function generatePlanDayIdeas(
+  planId: string,
+  dayNumber: number
+): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) throw new Error('Falha ao gerar ideias do dia')
+  return response.json()
+}
+
+/** Meu Lançamento: gera 3 roteiros para o dia (9-18) a partir das 3 ideias via IA. */
+export async function generatePlanDayScripts(
+  planId: string,
+  dayNumber: number
+): Promise<{ videos: Array<{ title?: string; hook?: string; script?: string }> }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(
+    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
+    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) {
+    const msg = await response.json().catch(() => ({}))
+    throw new Error((msg as { detail?: string }).detail ?? 'Falha ao gerar roteiros do dia')
+  }
+  return response.json()
+}
+
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
   niche: string
@@ -474,6 +703,7 @@ export interface ScriptGenerationResponse {
 export interface TitleGenerationRequest {
   topic: string
   niche: string
+  subniche?: string
   target_audience?: string
   keywords?: string[]
   count?: number
@@ -489,6 +719,7 @@ export interface TitleGenerationResponse {
   metadata: {
     topic: string
     niche: string
+    subniche?: string
     count_requested: number
     provider: string
     model: string

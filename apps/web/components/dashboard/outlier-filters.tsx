@@ -5,6 +5,8 @@ import { tv } from 'tailwind-variants';
 import { twMerge } from 'tailwind-merge';
 import { Download } from 'lucide-react';
 import type { OutlierFilters } from '@/lib/api/dashboard';
+import { useLocale } from '@/lib/contexts/locale-context';
+import { t } from '@/lib/i18n/translate';
 
 const filterStyles = tv({
   base: 'space-y-4',
@@ -19,11 +21,11 @@ const labelStyles = tv({
 });
 
 const inputStyles = tv({
-  base: 'w-full px-3 py-2 bg-surface border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring',
+  base: 'w-full px-3 py-2.5 bg-surface border border-border rounded-lg text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring',
 });
 
 const selectStyles = tv({
-  base: 'w-full px-3 py-2 bg-surface border border-border rounded-md text-foreground focus:outline-none focus:ring-2 focus:ring-ring',
+  base: 'w-full px-3 py-2.5 bg-surface border border-border rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-ring',
 });
 
 const buttonStyles = tv({
@@ -61,6 +63,7 @@ export function OutlierFiltersPanel({
   isLoading = false,
   isExporting = false,
 }: OutlierFiltersProps) {
+  useLocale();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const handleChange = useCallback(
@@ -89,10 +92,10 @@ export function OutlierFiltersPanel({
           )}
         >
           <span className="mr-2">{isExpanded ? '▼' : '▶'}</span>
-          Filtros Avançados
+          {t('dashboard.outlierFilters.advancedFilters', 'Filtros Avançados')}
           {hasActiveFilters && (
             <span className="ml-2 px-2 py-0.5 bg-primary text-primary-foreground text-xs rounded-full">
-              Ativos
+              {t('dashboard.outlierFilters.active', 'Ativos')}
             </span>
           )}
         </button>
@@ -104,7 +107,7 @@ export function OutlierFiltersPanel({
             className={buttonStyles({ variant: 'ghost' })}
             disabled={isLoading}
           >
-            Limpar filtros
+            {t('dashboard.outlierFilters.clearFilters', 'Limpar filtros')}
           </button>
         )}
         
@@ -119,7 +122,7 @@ export function OutlierFiltersPanel({
             disabled={isLoading || isExporting}
           >
             <Download className="w-4 h-4" />
-            {isExporting ? 'Exportando...' : 'CSV'}
+            {isExporting ? t('dashboard.outlierFilters.exporting', 'Exportando...') : t('pages.bancoTitulos.exportCsv', 'Exportar CSV')}
           </button>
         )}
       </div>
@@ -130,7 +133,7 @@ export function OutlierFiltersPanel({
             {/* Canal */}
             <div>
               <label className={labelStyles()} htmlFor="channel-filter">
-                Canal
+                {t('dashboard.outlierFilters.channel', 'Canal')}
               </label>
               <select
                 id="channel-filter"
@@ -138,7 +141,7 @@ export function OutlierFiltersPanel({
                 onChange={(e) => handleChange('channel_id', e.target.value || undefined)}
                 className={selectStyles()}
               >
-                <option value="">Todos os canais</option>
+                <option value="">{t('dashboard.outlierFilters.allChannels', 'Todos os canais')}</option>
                 {channels.map((channel) => (
                   <option key={channel.id} value={channel.id}>
                     {channel.title}
@@ -150,7 +153,7 @@ export function OutlierFiltersPanel({
             {/* Tipo de vídeo */}
             <div>
               <label className={labelStyles()} htmlFor="type-filter">
-                Tipo de Vídeo
+                {t('dashboard.outlierFilters.videoType', 'Tipo de Vídeo')}
               </label>
               <select
                 id="type-filter"
@@ -170,16 +173,16 @@ export function OutlierFiltersPanel({
                 }}
                 className={selectStyles()}
               >
-                <option value="">Todos</option>
-                <option value="short">Shorts</option>
-                <option value="long">Vídeos Longos</option>
+                <option value="">{t('dashboard.outlierFilters.all', 'Todos')}</option>
+                <option value="short">{t('dashboard.outlierFilters.shorts', 'Shorts')}</option>
+                <option value="long">{t('dashboard.outlierFilters.longVideos', 'Vídeos Longos')}</option>
               </select>
             </div>
 
             {/* Ordenação */}
             <div>
               <label className={labelStyles()} htmlFor="sort-by">
-                Ordenar por
+                {t('dashboard.outlierFilters.sortBy', 'Ordenar por')}
               </label>
               <div className="flex gap-2">
                 <select
@@ -190,10 +193,10 @@ export function OutlierFiltersPanel({
                   }
                   className={twMerge(selectStyles(), 'flex-1')}
                 >
-                  <option value="last_vph">VPH</option>
-                  <option value="total_views">Views Total</option>
-                  <option value="published_at">Data Publicação</option>
-                  <option value="title">Título</option>
+                  <option value="last_vph">{t('dashboard.outlierFilters.vph', 'VPH')}</option>
+                  <option value="total_views">{t('dashboard.outlierFilters.totalViews', 'Views Total')}</option>
+                  <option value="published_at">{t('dashboard.outlierFilters.publishDate', 'Data Publicação')}</option>
+                  <option value="title">{t('dashboard.outlierFilters.title', 'Título')}</option>
                 </select>
                 <select
                   value={filters.sort_order || 'desc'}
@@ -211,12 +214,12 @@ export function OutlierFiltersPanel({
             {/* VPH Mínimo */}
             <div>
               <label className={labelStyles()} htmlFor="min-vph">
-                VPH Mínimo
+                {t('dashboard.outlierFilters.minVph', 'VPH Mínimo')}
               </label>
               <input
                 id="min-vph"
                 type="number"
-                placeholder="Ex: 1000"
+                placeholder={t('outlierFiltersExt.minVphPlaceholder', 'Ex: 1000')}
                 value={filters.min_vph || ''}
                 onChange={(e) =>
                   handleChange(
@@ -231,12 +234,12 @@ export function OutlierFiltersPanel({
             {/* VPH Máximo */}
             <div>
               <label className={labelStyles()} htmlFor="max-vph">
-                VPH Máximo
+                {t('dashboard.outlierFilters.maxVph', 'VPH Máximo')}
               </label>
               <input
                 id="max-vph"
                 type="number"
-                placeholder="Ex: 50000"
+                placeholder={t('outlierFiltersExt.maxVphPlaceholder', 'Ex: 50000')}
                 value={filters.max_vph || ''}
                 onChange={(e) =>
                   handleChange(
@@ -251,7 +254,7 @@ export function OutlierFiltersPanel({
             {/* Limite de resultados */}
             <div>
               <label className={labelStyles()} htmlFor="limit">
-                Limite de Resultados
+                {t('dashboard.outlierFilters.resultLimit', 'Limite de Resultados')}
               </label>
               <select
                 id="limit"
@@ -271,7 +274,7 @@ export function OutlierFiltersPanel({
             {/* Data Inicial */}
             <div>
               <label className={labelStyles()} htmlFor="date-from">
-                Data Inicial
+                {t('dashboard.outlierFilters.startDate', 'Data Inicial')}
               </label>
               <input
                 id="date-from"
@@ -285,7 +288,7 @@ export function OutlierFiltersPanel({
             {/* Data Final */}
             <div>
               <label className={labelStyles()} htmlFor="date-to">
-                Data Final
+                {t('dashboard.outlierFilters.endDate', 'Data Final')}
               </label>
               <input
                 id="date-to"
@@ -299,12 +302,12 @@ export function OutlierFiltersPanel({
             {/* Busca por título */}
             <div className="sm:col-span-2 lg:col-span-1">
               <label className={labelStyles()} htmlFor="search">
-                Buscar no Título
+                {t('dashboard.outlierFilters.searchInTitle', 'Buscar no Título')}
               </label>
               <input
                 id="search"
                 type="text"
-                placeholder="Ex: tutorial, review..."
+                placeholder={t('outlierFiltersExt.searchPlaceholder', 'Ex: tutorial, review...')}
                 value={filters.search || ''}
                 onChange={(e) => handleChange('search', e.target.value || undefined)}
                 className={inputStyles()}
@@ -319,7 +322,7 @@ export function OutlierFiltersPanel({
               className={buttonStyles({ variant: 'secondary' })}
               disabled={isLoading}
             >
-              Limpar
+              {t('dashboard.outlierFilters.clear', 'Limpar')}
             </button>
             <button
               type="button"
@@ -327,7 +330,7 @@ export function OutlierFiltersPanel({
               className={buttonStyles({ variant: 'primary' })}
               disabled={isLoading}
             >
-              {isLoading ? 'Carregando...' : 'Aplicar Filtros'}
+              {isLoading ? t('dashboard.summaryLoading', 'Carregando...') : t('dashboard.outlierFilters.applyFilters', 'Aplicar Filtros')}
             </button>
           </div>
         </div>

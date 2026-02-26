@@ -24,10 +24,9 @@ import {
   Copy,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -46,6 +45,8 @@ import {
   type DayVariationResponse
 } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
 
 function planTitle(plan: ContentPlan): string {
   try {
@@ -97,7 +98,9 @@ function parsePlanJson(plan: ContentPlan | null): PlanData {
 }
 
 export function ContentPlans() {
+  useLocale()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [plans, setPlans] = useState<ContentPlan[]>([])
   const [selectedPlan, setSelectedPlan] = useState<ContentPlan | null>(null)
   const [progress, setProgress] = useState<UserProgress[]>([])
@@ -110,9 +113,9 @@ export function ContentPlans() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [expandedStep, setExpandedStep] = useState<string | null>(null)
   const [total, setTotal] = useState(0)
-  // Fluxo leigo: criar novo plano direto na página (7 dias, Shorts, tempo, Gerar)
+  // Fluxo leigo: criar novo plano direto na página (sempre 21 dias, Shorts, tempo, Gerar)
   const [showQuickCreate, setShowQuickCreate] = useState(false)
-  const [quickPeriod, setQuickPeriod] = useState<7 | 30>(7)
+  const quickPeriod = 21
   const [quickFormat, setQuickFormat] = useState<'shorts' | 'long' | 'mixed'>('shorts')
   const [quickEffort, setQuickEffort] = useState<'15min' | '30min' | '1h'>('30min')
   const [quickMode, setQuickMode] = useState<'safe' | 'viral' | 'authority'>('viral')
@@ -123,6 +126,13 @@ export function ContentPlans() {
   useEffect(() => {
     loadPlans()
   }, [])
+
+  const openPlanId = searchParams.get('open')
+  useEffect(() => {
+    if (!openPlanId || plans.length === 0) return
+    const plan = plans.find((p) => p.id === openPlanId)
+    if (plan) setSelectedPlan(plan)
+  }, [openPlanId, plans])
 
   useEffect(() => {
     setExpandedStep(null)
@@ -185,12 +195,12 @@ export function ContentPlans() {
       const response = await updateContentPlanProgress(selectedPlan.id, { step, status: newStatus })
       setCompletionPercentage(response.completion_rate)
       setProgress(prev => prev.map(p => p.step === step ? { ...p, status: newStatus } : p))
-      toast.success('Progresso atualizado', {
-        description: `Passo "${stepLabel(step)}" marcado como ${newStatus === 'completed' ? 'concluído' : newStatus}.`,
+      toast.success(t('contentPlansExt.progressUpdatedToast', 'Progresso atualizado'), {
+        description: t('contentPlansExt.stepMarked', 'Passo "{{step}}" marcado como {{status}}.').replace('{{step}}', stepLabel(step)).replace('{{status}}', newStatus === 'completed' ? t('contentPlansExt.completed', 'concluído') : newStatus),
       })
     } catch (error) {
-      toast.error('Erro ao atualizar progresso', {
-        description: error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+      toast.error(t('contentPlansExt.updateProgressError', 'Erro ao atualizar progresso'), {
+        description: error instanceof Error ? error.message : t('contentPlansExt.tryAgainLater', 'Tente novamente mais tarde.'),
       })
     }
   }
@@ -245,19 +255,26 @@ export function ContentPlans() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin" />
+      <div
+        className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16"
+        data-slot="content-plans-loading"
+      >
+        <Loader2 className="size-8 animate-spin text-brand" />
+        <p className="mt-3 text-sm text-foreground-subtle">{t('contentPlans.loadingPlans', 'Carregando planos...')}</p>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
+    <div
+      data-slot="content-plans"
+      className="flex min-w-0 flex-col gap-6"
+    >
       {/* Modal Confirmar Exclusão */}
       <Dialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
-        title="Excluir Plano"
+        title={t('contentPlansExt.deletePlan', 'Excluir Plano')}
         description="Tem certeza que deseja excluir este plano?"
         preventCloseOnLoading={true}
         loading={deleting}
@@ -285,7 +302,7 @@ export function ContentPlans() {
               setDeleting(true)
               try {
                 await deleteContentPlan(selectedPlan.id)
-                toast.success('Plano excluído.')
+                toast.success(t('contentPlansExt.planDeleted', 'Plano excluído.'))
                 setDeleteDialogOpen(false)
                 setSelectedPlan(null)
                 await loadPlans()
@@ -303,14 +320,7 @@ export function ContentPlans() {
         </DialogFooter>
       </Dialog>
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground md:text-xl">Planos de Conteúdo</h2>
-          <p className="text-muted-foreground">
-            Gerencie seus planos de conteúdo e acompanhe o progresso
-          </p>
-        </div>
+      <div className="flex items-center justify-end">
         <Button
           onClick={() => (plans.length > 0 ? setShowQuickCreate((v) => !v) : router.push('/dashboard/starter-wizard'))}
           className="gap-2"
@@ -320,43 +330,32 @@ export function ContentPlans() {
         </Button>
       </div>
 
-      {/* Fluxo leigo: escolhe 7 dias, Shorts, tempo, Gerar — tudo na mesma página */}
+      {/* Fluxo leigo: plano de 21 dias, Shorts, tempo, Gerar — tudo na mesma página */}
       {showQuickCreate && plans.length > 0 && (
-        <Card className="border-brand/30 bg-brand/5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Zap className="h-5 w-5" />
-              Novo plano rápido
-            </CardTitle>
-            <CardDescription>
-              Escolha o tipo de plano e o tempo por dia. Você recebe os 7 (ou 30) vídeos prontos com título e roteiro.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+        <div
+          className="rounded-xl border border-brand/30 bg-primary-glow p-5 transition-all duration-300"
+          data-slot="content-plans-quick-create"
+        >
+          <div className="flex items-center gap-2">
+            <Zap className="size-5 text-brand" />
+            <h3 className="font-semibold text-foreground">{t('contentPlansExt.newPlanQuick', 'Novo plano rápido')}</h3>
+          </div>
+          <p className="mt-1 text-sm text-foreground-subtle">
+            {t('contentPlansExt.quickCreateDesc', 'Escolha o tipo de conteúdo e o tempo por dia. Você recebe o plano de 21 dias (10 dias de conteúdo com 3 vídeos por dia — título e roteiro).')}
+          </p>
+          <div className="mt-4 space-y-6">
             <div>
-              <p className="text-sm font-medium mb-2">Quantos dias?</p>
-              <div className="flex gap-2">
-                {([7, 30] as const).map((d) => (
-                  <Button
-                    key={d}
-                    type="button"
-                    variant={quickPeriod === d ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setQuickPeriod(d)}
-                  >
-                    {d} dias
-                  </Button>
-                ))}
-              </div>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.planDuration', 'Duração do plano')}</p>
+              <p className="text-sm text-foreground-subtle">{t('contentPlansExt.planDurationDefault', '21 dias (padrão do Starter)')}</p>
             </div>
             <div>
-              <p className="text-sm font-medium mb-2">Qual tipo de conteúdo?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.whatContentType', 'Qual tipo de conteúdo?')}</p>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { value: 'shorts' as const, label: 'Shorts (mais fácil)' },
-                  { value: 'long' as const, label: 'Vídeos longos' },
-                  { value: 'mixed' as const, label: 'Shorts + Longos' },
-                ].map(({ value, label }) => (
+                  { value: 'shorts' as const, labelKey: 'contentPlansExt.shortsEasier' },
+                  { value: 'long' as const, labelKey: 'contentPlansExt.longVideos' },
+                  { value: 'mixed' as const, labelKey: 'contentPlansExt.mixedShortsLong' },
+                ].map(({ value, labelKey }) => (
                   <Button
                     key={value}
                     type="button"
@@ -364,13 +363,13 @@ export function ContentPlans() {
                     size="sm"
                     onClick={() => setQuickFormat(value)}
                   >
-                    {label}
+                    {t(labelKey, value === 'shorts' ? 'Shorts (mais fácil)' : value === 'long' ? 'Vídeos longos' : 'Shorts + Longos')}
                   </Button>
                 ))}
               </div>
             </div>
             <div>
-              <p className="text-sm font-medium mb-2">Quanto tempo você tem por dia?</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.howMuchTimePerDay', 'Quanto tempo você tem por dia?')}</p>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: '15min' as const, label: '15 min' },
@@ -390,13 +389,13 @@ export function ContentPlans() {
               </div>
             </div>
             <div>
-              <p className="text-sm font-medium mb-2">Modo do plano</p>
+              <p className="mb-2 text-sm font-medium text-foreground">{t('contentPlansExt.planMode', 'Modo do plano')}</p>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { value: 'safe' as const, label: 'Seguro (mais fácil)' },
-                  { value: 'viral' as const, label: 'Viral (crescer rápido)' },
-                  { value: 'authority' as const, label: 'Autoridade (sólido)' },
-                ].map(({ value, label }) => (
+                  { value: 'safe' as const, labelKey: 'contentPlansExt.safeEasier' },
+                  { value: 'viral' as const, labelKey: 'contentPlansExt.viral' },
+                  { value: 'authority' as const, labelKey: 'contentPlansExt.authority' },
+                ].map(({ value, labelKey }) => (
                   <Button
                     key={value}
                     type="button"
@@ -404,7 +403,7 @@ export function ContentPlans() {
                     size="sm"
                     onClick={() => setQuickMode(value)}
                   >
-                    {label}
+                    {t(labelKey, value === 'safe' ? 'Seguro (mais fácil)' : value === 'viral' ? 'Viral (crescer rápido)' : 'Autoridade (sólido)')}
                   </Button>
                 ))}
               </div>
@@ -420,71 +419,77 @@ export function ContentPlans() {
               ) : (
                 <Zap className="h-4 w-4" />
               )}
-              Gerar meu plano de {quickPeriod} dias
+              {t('contentPlansExt.generatePlanDays', 'Gerar meu plano de {{days}} dias').replace('{{days}}', String(quickPeriod))}
             </Button>
-            <p className="text-xs text-muted-foreground">
-              Usando o mesmo nicho do seu último plano. Para trocar de nicho, use Starter AI no menu.
+            <p className="text-xs text-foreground-subtle">
+              {t('contentPlansExt.usingSameNiche', 'Usando o mesmo nicho do seu último plano. Para trocar de nicho, use Starter AI no menu.')}
             </p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
       {/* Plans Grid */}
       <div className="grid gap-6">
         {plans.length === 0 ? (
-          <Card className="p-12 text-center">
-            <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">Você ainda não escolheu seu nicho</h3>
-            <p className="text-muted-foreground mb-4">
-              Clique aqui para começar. Depois você poderá gerar seu plano de 7 dias (título + roteiro por dia) direto nesta página.
+          <div
+            className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16 text-center"
+            data-slot="content-plans-empty"
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary-glow text-brand">
+              <FileText className="size-6" />
+            </div>
+            <h3 className="mt-4 font-semibold text-foreground">{t('contentPlansExt.noNicheChosen', 'Você ainda não escolheu seu nicho')}</h3>
+            <p className="mt-1 max-w-sm text-sm text-foreground-subtle">
+              {t('contentPlansExt.clickToStart', 'Clique aqui para começar. Depois você poderá gerar seu plano de 21 dias (10 dias com 3 vídeos por dia — título + roteiro) direto nesta página.')}
             </p>
-            <Button onClick={() => router.push('/dashboard/starter-wizard')} className="gap-2">
-              <Zap className="h-4 w-4" />
-              Ir para Starter AI
+            <Button
+              onClick={() => router.push('/dashboard/starter-wizard')}
+              className="mt-6 gap-2"
+            >
+              <Zap className="size-4" />
+              {t('contentPlansExt.goToStarter', 'Ir para Starter AI')}
             </Button>
-          </Card>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {plans.map((plan) => {
               const metrics = getPlanMetrics(plan)
               return (
-                <Card 
-                  key={plan.id} 
-                  className={cn(
-                    "cursor-pointer transition-all hover:shadow-md",
-                    selectedPlan?.id === plan.id && "ring-2 ring-brand"
-                  )}
+                <div
+                  key={plan.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handlePlanClick(plan)}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePlanClick(plan)}
+                  className={cn(
+                    'cursor-pointer rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20',
+                    selectedPlan?.id === plan.id && 'ring-2 ring-brand'
+                  )}
+                  data-slot="content-plan-card"
                 >
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <CardTitle className="text-lg">{planTitle(plan)}</CardTitle>
-                        <CardDescription className="mt-1">
-                          {planDescription(plan)}
-                        </CardDescription>
-                      </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-semibold text-foreground">{planTitle(plan)}</h3>
+                      <p className="mt-1 text-sm text-foreground-subtle">{planDescription(plan)}</p>
                     </div>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">Duração</span>
-                      <span className="font-medium">{plan.period_days} dias</span>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between text-sm">
+                    <span className="text-foreground-subtle">{t('contentPlansExt.duration', 'Duração')}</span>
+                    <span className="font-medium text-foreground">{plan.period_days} dias</span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div className="rounded-lg border border-border bg-surface/50 py-2 text-center">
+                      <Eye className="mx-auto size-4 text-info" />
+                      <div className="mt-1 font-medium text-foreground">{metrics.estimatedViews}</div>
+                      <div className="text-xs text-foreground-subtle">{t('contentPlansExt.viewsEst', 'Views Est.')}</div>
                     </div>
-                    <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div className="text-center">
-                        <Eye className="h-4 w-4 mx-auto mb-1 text-blue-500" />
-                        <div className="font-medium">{metrics.estimatedViews}</div>
-                        <div className="text-xs text-muted-foreground">Views Est.</div>
-                      </div>
-                      <div className="text-center">
-                        <DollarSign className="h-4 w-4 mx-auto mb-1 text-green-500" />
-                        <div className="font-medium">{metrics.estimatedEarnings}</div>
-                        <div className="text-xs text-muted-foreground">Receita Est.</div>
-                      </div>
+                    <div className="rounded-lg border border-border bg-surface/50 py-2 text-center">
+                      <DollarSign className="mx-auto size-4 text-success" />
+                      <div className="mt-1 font-medium text-foreground">{metrics.estimatedEarnings}</div>
+                      <div className="text-xs text-foreground-subtle">{t('contentPlansExt.revenueEst', 'Receita Est.')}</div>
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               )
             })}
           </div>
@@ -493,27 +498,29 @@ export function ContentPlans() {
 
       {/* Selected Plan Detail */}
       {selectedPlan && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
+        <div
+          className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300"
+          data-slot="content-plan-detail"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <Target className="size-5 text-brand" />
               <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Target className="h-5 w-5" />
-                  {planTitle(selectedPlan)}
-                </CardTitle>
-                <CardDescription>{planDescription(selectedPlan)}</CardDescription>
+                <h3 className="font-semibold text-foreground">{planTitle(selectedPlan)}</h3>
+                <p className="text-sm text-foreground-subtle">{planDescription(selectedPlan)}</p>
               </div>
+            </div>
               <div
                   className="flex items-center gap-2"
                   onClick={(e) => e.stopPropagation()}
                   role="group"
-                  aria-label="Ações do plano"
+                  aria-label={t('contentPlans.planActionsAria', 'Ações do plano')}
                 >
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    title="Criar novo plano (edição em breve)"
+                    title={t('contentPlans.createPlanTitle', 'Criar novo plano (edição em breve)')}
                     onClick={(e) => {
                       e.preventDefault()
                       e.stopPropagation()
@@ -528,7 +535,7 @@ export function ContentPlans() {
                     variant="outline"
                     size="sm"
                     disabled={deleting}
-                    title="Excluir plano"
+                    title={t('contentPlansExt.deletePlanShort', 'Excluir plano')}
                     onClick={(e) => {
                       e.preventDefault()
                       e.stopPropagation()
@@ -538,13 +545,13 @@ export function ContentPlans() {
                     {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                   </Button>
                 </div>
-            </div>
-          </CardHeader>
-          
-          <CardContent className="space-y-6">
+          </div>
+
+          <div className="mt-6 space-y-6">
             {loadingProgress ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin" />
+              <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface/50 py-12">
+                <Loader2 className="size-6 animate-spin text-brand" />
+                <p className="mt-2 text-sm text-foreground-subtle">{t('contentPlans.loadingProgress', 'Carregando progresso...')}</p>
               </div>
             ) : (
               <>
@@ -568,14 +575,12 @@ export function ContentPlans() {
                   const scriptStr = typeof scriptToShow === 'string' ? scriptToShow : Array.isArray(scriptToShow) ? scriptToShow.join('\n') : ''
                   if (!currentDayInfo) return null
                   return (
-                    <Card className="border-brand/40 bg-brand/10">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-lg flex items-center gap-2">
-                          <Target className="h-5 w-5" />
-                          Dia {currentDayNumber} — Poste isso hoje
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-3">
+                    <div className="rounded-xl border border-brand/40 bg-primary-glow p-5">
+                      <div className="flex items-center gap-2">
+                        <Target className="size-5 text-brand" />
+                        <h4 className="font-semibold text-foreground">Dia {currentDayNumber} — Poste isso hoje</h4>
+                      </div>
+                      <div className="mt-4 space-y-3">
                         {titleToShow && (
                           <p className="font-medium">{titleToShow}</p>
                         )}
@@ -590,7 +595,7 @@ export function ContentPlans() {
                               className="gap-1.5"
                               onClick={() => {
                                 void navigator.clipboard.writeText(titleToShow!)
-                                toast.success('Título copiado.')
+                                toast.success(t('contentPlansExt.titleCopied', 'Título copiado.'))
                               }}
                             >
                               <Copy className="h-3.5 w-3.5" />
@@ -636,9 +641,9 @@ export function ContentPlans() {
                               try {
                                 const res = await generateDayVariation(selectedPlan.id, currentDayNumber)
                                 setVariationResult(res)
-                                toast.success('Nova versão gerada. Copie o que preferir.')
+                                toast.success(t('contentPlansExt.variationGenerated', 'Nova versão gerada. Copie o que preferir.'))
                               } catch {
-                                toast.error('Falha ao gerar variação.')
+                                toast.error(t('contentPlansExt.variationFail', 'Falha ao gerar variação.'))
                               } finally {
                                 setVariationLoading(false)
                               }
@@ -649,12 +654,12 @@ export function ContentPlans() {
                           </Button>
                         </div>
                         {displayVariation && (
-                          <p className="text-xs text-muted-foreground">
+                          <p className="text-xs text-foreground-subtle">
                             Exibindo a versão alternativa. Use os botões acima para copiar.
                           </p>
                         )}
-                      </CardContent>
-                    </Card>
+                      </div>
+                    </div>
                   )
                 })()}
 
@@ -667,20 +672,20 @@ export function ContentPlans() {
                   return (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">Progresso Geral</span>
-                        <span className="text-sm font-bold">{dayPercentage.toFixed(1)}%</span>
+                        <span className="text-sm font-medium text-foreground">Progresso Geral</span>
+                        <span className="text-sm font-bold text-foreground">{dayPercentage.toFixed(1)}%</span>
                       </div>
                       <Progress value={dayPercentage} className="h-3" />
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="flex items-center justify-between text-xs text-foreground-subtle">
                         <span>{completedDays} de {totalDays} dias</span>
                       </div>
                       {totalDays > 0 && (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-foreground-subtle">
                           {dayPercentage >= 100
-                            ? 'Parabéns! Você completou este ciclo.'
+                            ? t('contentPlansExt.congratsCycle', 'Parabéns! Você completou este ciclo.')
                             : dayPercentage >= 50
                               ? 'Falta pouco para entrar no ritmo do algoritmo.'
-                              : 'Conclua os passos na ordem para desbloquear o próximo.'}
+                              : t('contentPlansExt.completeStepsOrder', 'Conclua os passos na ordem para desbloquear o próximo.')}
                         </p>
                       )}
                     </div>
@@ -689,8 +694,8 @@ export function ContentPlans() {
 
                 {/* Steps — apenas Dias 1..N */}
                 <div className="space-y-3">
-                  <h4 className="font-medium flex items-center gap-2">
-                    <Calendar className="h-4 w-4" />
+                  <h4 className="flex items-center gap-2 font-semibold text-foreground">
+                    <Calendar className="size-4 text-brand" />
                     Passos do plano
                   </h4>
                   <Alert className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200 dark:bg-amber-500/20">
@@ -759,7 +764,7 @@ export function ContentPlans() {
                                     canToggle && handleProgressUpdate(p.step, isCompleted ? 'pending' : 'completed')
                                   }}
                                   className="h-8 w-8 p-0 shrink-0"
-                                  title={!canToggle ? 'Conclua o passo anterior primeiro' : undefined}
+                                  title={!canToggle ? t('contentPlansExt.completePreviousFirst', 'Conclua o passo anterior primeiro') : undefined}
                                 >
                                   {isCompleted ? (
                                     <CheckCircle2 className="h-4 w-4 text-green-600" />
@@ -796,7 +801,7 @@ export function ContentPlans() {
                                       )}
                                       {dayInfo.title && (
                                         <div>
-                                          <p className="text-xs font-medium text-muted-foreground">Título</p>
+                                          <p className="text-xs font-medium text-muted-foreground">{t('contentPlansExt.title', 'Título')}</p>
                                           <p className="text-sm">{dayInfo.title}</p>
                                         </div>
                                       )}
@@ -834,8 +839,8 @@ export function ContentPlans() {
                                       )}
                                       {(dayInfo.duration || dayInfo.publishing_time) && (
                                         <div className="flex gap-4 text-xs text-muted-foreground">
-                                          {dayInfo.duration && <span>Duração: {dayInfo.duration}</span>}
-                                          {dayInfo.publishing_time && <span>Horário: {dayInfo.publishing_time}</span>}
+                                          {dayInfo.duration && <span>{t('contentPlansExt.durationLabel', 'Duração:')} {dayInfo.duration}</span>}
+                                          {dayInfo.publishing_time && <span>{t('contentPlansExt.timeLabel', 'Horário:')} {dayInfo.publishing_time}</span>}
                                         </div>
                                       )}
                                       {dayInfo.thumbnail_prompt && (
@@ -846,10 +851,10 @@ export function ContentPlans() {
                                       )}
                                       {dayInfo.retention_tips && dayInfo.retention_tips.length > 0 && (
                                         <div>
-                                          <p className="text-xs font-medium text-muted-foreground">Dicas de retenção</p>
+                                          <p className="text-xs font-medium text-muted-foreground">{t('contentPlansExt.retentionTips', 'Dicas de retenção')}</p>
                                           <ul className="list-disc list-inside text-sm">
-                                            {dayInfo.retention_tips.map((t, i) => (
-                                              <li key={i}>{t}</li>
+                                            {dayInfo.retention_tips.map((tip, i) => (
+                                              <li key={i}>{tip}</li>
                                             ))}
                                           </ul>
                                         </div>
@@ -871,7 +876,7 @@ export function ContentPlans() {
                                       )}
                                     </>
                                   ) : (
-                                    <p className="text-sm text-muted-foreground">Nenhum conteúdo para este dia.</p>
+                                    <p className="text-sm text-muted-foreground">{t('contentPlans.noContentForDay', 'Nenhum conteúdo para este dia.')}</p>
                                   )
                                 ) : milestoneInfo ? (
                                   <>
@@ -894,7 +899,7 @@ export function ContentPlans() {
                                     )}
                                   </>
                                 ) : (
-                                  <p className="text-sm text-muted-foreground">Nenhum detalhe adicional.</p>
+                                  <p className="text-sm text-muted-foreground">{t('contentPlans.noExtraDetails', 'Nenhum detalhe adicional.')}</p>
                                 )}
                               </div>
                             )}
@@ -906,8 +911,8 @@ export function ContentPlans() {
                 </div>
               </>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
     </div>
   )

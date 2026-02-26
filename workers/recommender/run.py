@@ -4,12 +4,14 @@ Worker recommender: calcula scores de oportunidade para nichos e subnichos.
 Executa a cada 12h para atualizar rankings com base em dados recentes.
 
 Fórmula OpportunityScore:
-  (GrowthScore * 0.35) + (OutlierRateScore * 0.25) + 
+  (GrowthScore * 0.35) + (OutlierRateScore * 0.25) +
   (MonetizationScore * 0.25) + (LowCompetitionScore * 0.15)
 
 Uso (na raiz do repositório):
   PYTHONPATH=apps/api python workers/recommender/run.py
 Requer DATABASE_URL no ambiente (ou .env).
+
+Idempotência: lock de arquivo evita execuções concorrentes (RECOMMENDER_LOCK_PATH opcional).
 """
 import os
 import sys
@@ -17,28 +19,39 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any
 
-# Permite importar app quando rodando da raiz do repo
+# Permite importar app e workers quando rodando da raiz do repo
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _API_PATH = os.path.join(_REPO_ROOT, "apps", "api")
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 if _API_PATH not in sys.path:
     sys.path.insert(0, _API_PATH)
 
-from app.core.database import SessionLocal
-from app.repositories.niche_repository import (
-    NicheRepository, SubnicheRepository, 
-    NicheScoreRepository, SubnicheScoreRepository
-)
-from app.repositories.channel_repository import ChannelRepository
-from app.repositories.user_channel_repository import UserChannelRepository
-from app.repositories.video_repository import VideoRepository
-from app.services.starter_service import ScoringEngine
+from workers.worker_utils import run_lock, log_structured as _log_structured
 
-# Configuração de logging
+from app.core.database import SessionLocal
+from app.starter.infrastructure.repositories import (
+    NicheRepository, SubnicheRepository,
+    NicheScoreRepository, SubnicheScoreRepository,
+    ChannelRepository, VideoRepository, UserChannelRepository, CPMRepository,
+)
+from app.starter.domain.services.scoring_service import ScoringEngine
+from app.starter.domain.opportunity_score import default_calculator
+
+# Configuração de logging (logs estruturados: worker=recommender key=value)
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+WORKER_NAME = "recommender"
+LOCK_PATH = os.environ.get("RECOMMENDER_LOCK_PATH", "/tmp/tubequant_recommender.lock")
+
+
+def log_structured(level: str, event: str, **kwargs: Any) -> None:
+    _log_structured(WORKER_NAME, level, event, **kwargs)
+
 
 # Parâmetros de configuração
 MIN_VIDEOS_FOR_ANALYSIS = 10
@@ -58,7 +71,17 @@ class RecommenderWorker:
         self.channel_repo = ChannelRepository(db)
         self.video_repo = VideoRepository(db)
         self.user_channel_repo = UserChannelRepository(db)
-        self.scoring_engine = ScoringEngine(db)
+        cpm_repo = CPMRepository(db)
+        self.scoring_engine = ScoringEngine(
+            channel_repo=self.channel_repo,
+            video_repo=self.video_repo,
+            niche_repo=self.niche_repo,
+            subniche_repo=self.subniche_repo,
+            niche_score_repo=self.niche_score_repo,
+            subniche_score_repo=self.subniche_score_repo,
+            user_channel_repo=self.user_channel_repo,
+            cpm_repo=cpm_repo,
+        )
 
     def calculate_niche_metrics(self, niche_id: int) -> Dict[str, Any]:
         """Calcula métricas brutas para um nicho."""
@@ -158,43 +181,34 @@ class RecommenderWorker:
         
         for niche in niches:
             try:
-                # Usar ScoringEngine real para calcular score
-                final_score = self.scoring_engine.calculate_niche_score(niche.id)
-                
-                # Obter métricas detalhadas para logging
-                growth_score = self.scoring_engine._calculate_growth_score(niche.id)
-                outlier_score = self.scoring_engine._calculate_outlier_score(niche.id)
-                monetization_score = self.scoring_engine._calculate_monetization_score(niche.id)
-                competition_score = self.scoring_engine._calculate_competition_score(niche.id)
-                
-                # Criar novo registro de score
+                # Um único cálculo via OpportunityScoreCalculator (pesos centralizados)
+                os = self.scoring_engine.calculate_niche_opportunity_score(niche.id)
+                # outlier_rate no modelo = percentual; manter escala compatível
+                outlier_rate = round(os.outlier / 4, 2) if os.outlier else 0
+
                 from app.models.niche import NicheScore
                 niche_score = NicheScore(
                     niche_id=niche.id,
-                    score=round(final_score, 1),
-                    competition_score=round(competition_score, 1),
-                    growth_score=round(growth_score, 1),
-                    monetization_score=round(monetization_score, 1),
-                    outlier_rate=round(outlier_score / 4, 2) if outlier_score else 0,  # Reverter normalização
+                    score=round(os.total, 1),
+                    competition_score=round(os.competition, 1),
+                    growth_score=round(os.growth, 1),
+                    monetization_score=round(os.monetization, 1),
+                    outlier_rate=outlier_rate,
                     avg_vph=self._get_avg_vph_for_niche(niche.id)
                 )
-                
+
                 self.niche_score_repo.create(niche_score)
                 updated_count += 1
-                
-                logger.info(f"Niche '{niche.name}' (ID: {niche.id}) - Score: {final_score:.1f}")
-                
+                logger.debug("worker=%s niche_id=%s niche_name=%s score=%s", WORKER_NAME, niche.id, niche.name, round(os.total, 1))
             except Exception as e:
-                logger.error(f"Error processing niche {niche.id}: {e}")
+                log_structured("error", "niche_failed", niche_id=niche.id, error=str(e))
         
         return updated_count
     
     def _get_avg_vph_for_niche(self, niche_id: int) -> float:
         """Calcula VPH médio para um niche."""
         try:
-            from app.repositories.user_channel_repository import UserChannelRepository
-            uc_repo = UserChannelRepository(self.db)
-            user_channels = uc_repo.get_all_with_categories()
+            user_channels = self.user_channel_repo.get_all_with_categories()
             
             niche_channels = [uc.channel for uc in user_channels if uc.category and 
                            self._category_matches_niche(uc.category, niche_id)]
@@ -239,17 +253,12 @@ class RecommenderWorker:
                 outlier_score = min(100, max(0, niche_metrics['outlier_rate'] * 4 + variance))
                 monetization_score = min(100, max(0, niche_metrics['monetization_score'] + variance))
                 competition_score = min(100, max(0, niche_metrics['competition_score'] - variance))
-                
-                competition_score_normalized = 100 - competition_score
-                
-                final_score = (
-                    growth_score * 0.35 +
-                    outlier_score * 0.25 +
-                    monetization_score * 0.25 +
-                    competition_score_normalized * 0.15
+
+                # Fórmula centralizada (mesmo calculator que API e niche scores)
+                os = default_calculator.compute(
+                    growth_score, outlier_score, monetization_score, competition_score
                 )
-                
-                final_score = min(100, max(0, final_score))
+                final_score = os.total
                 
                 # Criar novo registro de score
                 from app.models.niche import SubnicheScore
@@ -265,12 +274,9 @@ class RecommenderWorker:
                 
                 self.subniche_score_repo.create(subniche_score)
                 updated_count += 1
-                
-                logger.info(f"Subniche '{subniche.name}' (ID: {subniche.id}) - Score: {final_score:.1f}")
-                
+                logger.debug("worker=%s subniche_id=%s subniche_name=%s score=%s", WORKER_NAME, subniche.id, subniche.name, round(final_score, 1))
             except Exception as e:
-                logger.error(f"Error processing subniche {subniche.id}: {e}")
-                continue
+                log_structured("error", "subniche_failed", subniche_id=subniche.id, error=str(e))
         
         return updated_count
     
@@ -287,43 +293,43 @@ class RecommenderWorker:
         except Exception as e:
             logger.error(f"Error cleaning up old scores: {e}")
     
-    def run(self):
-        """Executa o processo completo de recomendação."""
-        logger.info("Starting recommender worker...")
+    def run(self) -> None:
+        """Executa o processo completo de recomendação (com lock e logs estruturados)."""
         start_time = datetime.now(timezone.utc)
-        
+        log_structured("info", "start")
+
         try:
-            # Calcular scores de nichos
-            logger.info("Calculating niche scores...")
             niche_updates = self.calculate_and_save_niche_scores()
-            
-            # Calcular scores de subnichos
-            logger.info("Calculating subniche scores...")
+            log_structured("info", "niches_done", niches_updated=niche_updates)
+
             subniche_updates = self.calculate_and_save_subniche_scores()
-            
-            # Limpar scores antigos (opcional)
-            # self.cleanup_old_scores()
-            
-            duration = (datetime.now(timezone.utc) - start_time).total_seconds()
-            
-            logger.info(f"Recommender worker completed successfully!")
-            logger.info(f"- Niches updated: {niche_updates}")
-            logger.info(f"- Subniches updated: {subniche_updates}")
-            logger.info(f"- Duration: {duration:.2f} seconds")
-            
+            log_structured("info", "subniches_done", subniches_updated=subniche_updates)
+
+            duration_sec = round((datetime.now(timezone.utc) - start_time).total_seconds(), 2)
+            log_structured(
+                "info", "complete",
+                niches_updated=niche_updates,
+                subniches_updated=subniche_updates,
+                duration_sec=duration_sec,
+            )
         except Exception as e:
-            logger.error(f"Error in recommender worker: {e}")
+            duration_sec = round((datetime.now(timezone.utc) - start_time).total_seconds(), 2)
+            log_structured("error", "failed", error=str(e), duration_sec=duration_sec)
             raise
 
 
-def main():
-    """Função principal do worker."""
-    db = SessionLocal()
-    try:
-        worker = RecommenderWorker(db)
-        worker.run()
-    finally:
-        db.close()
+def main() -> None:
+    """Função principal do worker (com lock para evitar execuções duplicadas)."""
+    with run_lock(LOCK_PATH) as acquired:
+        if not acquired:
+            log_structured("warning", "skip", reason="another_instance_running")
+            return
+        db = SessionLocal()
+        try:
+            worker = RecommenderWorker(db)
+            worker.run()
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":
