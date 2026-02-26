@@ -6,7 +6,7 @@ import uuid
 import pytest
 from datetime import datetime, timezone
 
-from app.models.niche import Niche, UserLaunchProgress
+from app.models.niche import Niche, UserLaunch, UserLaunchProgress, UserLaunchState
 from app.models.user import User
 from app.starter.application.use_cases.generate_content_plan import GenerateContentPlanUseCase
 from app.starter.application.launch_roadmap_structure import PHASE_2_COMPLETE_TASK_IDS
@@ -48,9 +48,18 @@ def integration_user(db_session):
 @pytest.fixture
 def phase_2_complete(db_session, integration_user):
     """Marca todas as tarefas dos dias 1–7 como concluídas para o usuário (exigido para gerar plano)."""
+    launch = UserLaunch(user_id=integration_user.id, name="Test launch")
+    db_session.add(launch)
+    db_session.commit()
+    db_session.refresh(launch)
+
+    state = UserLaunchState(user_id=integration_user.id, active_launch_id=launch.id)
+    db_session.add(state)
+    db_session.commit()
+
     for task_id in PHASE_2_COMPLETE_TASK_IDS:
         progress = UserLaunchProgress(
-            user_id=integration_user.id,
+            launch_id=launch.id,
             task_id=task_id,
             status="completed",
         )
