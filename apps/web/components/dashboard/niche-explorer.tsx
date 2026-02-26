@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useState, useEffect, useMemo } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -18,9 +19,12 @@ import { getScrapedNiches, type ScrapedNicheItem } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { VideoSearchLive } from '@/components/dashboard/video-search-live'
 
 export function NicheExplorer() {
   useLocale()
+  const searchParams = useSearchParams()
+  const launchIdFromUrl = searchParams.get('launch_id') ?? ''
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<'count' | 'name'>('count')
   const [niches, setNiches] = useState<ScrapedNicheItem[]>([])
@@ -141,7 +145,7 @@ export function NicheExplorer() {
                   </p>
                 </div>
                 <Link
-                  href={`/dashboard/videos?niche=${encodeURIComponent(item.source)}`}
+                  href={`/dashboard/videos?niche=${encodeURIComponent(item.source)}${launchIdFromUrl ? `&launch_id=${encodeURIComponent(launchIdFromUrl)}` : ''}`}
                   className={cn(
                     'inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-brand-foreground',
                     'transition-colors hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -153,6 +157,18 @@ export function NicheExplorer() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {launchIdFromUrl && (
+        <div className="mt-8 rounded-xl border border-border bg-surface-raised p-5">
+          <h3 className="mb-2 text-lg font-semibold text-foreground">
+            {t('pages.niches.videoSearchTitle', 'Buscar vídeos por keyword')}
+          </h3>
+          <p className="mb-4 text-sm text-foreground-subtle">
+            {t('pages.niches.videoSearchDescLive', 'Busca em tempo real no YouTube (sem salvar no banco). Pesquise 3+ termos, veja Magic Score e favorite vídeos para validar seu nicho (Dia 1).')}
+          </p>
+          <VideoSearchLive />
         </div>
       )}
     </div>

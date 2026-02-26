@@ -499,6 +499,56 @@ export async function setActiveLaunch(launchId: string): Promise<void> {
   if (!response.ok) throw new Error('Falha ao definir lançamento ativo')
 }
 
+/** Alterna favorito de vídeo outlier (Dia 1 validação). */
+export async function toggleOutlierFavorite(launchId: string, videoId: string): Promise<{ is_favorited: boolean }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/outlier-favorites/${videoId}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao favoritar vídeo')
+  return response.json()
+}
+
+/** Progresso da validação Dia 1. */
+export interface ValidationProgress {
+  alert_viewed: boolean
+  searches_count: number
+  favorites_count: number
+}
+
+export async function getValidationProgress(launchId: string): Promise<ValidationProgress> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/validation-progress`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao carregar progresso')
+  return response.json()
+}
+
+export async function markAlertViewed(launchId: string): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/validation-progress/alert-viewed`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao marcar alerta')
+}
+
+export async function incrementValidationSearch(launchId: string): Promise<{ searches_count: number }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/validation-progress/increment-search`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao registrar busca')
+  return response.json()
+}
+
 /** Atualiza dados do lançamento (nome, nicho, subnicho) */
 export async function updateLaunch(
   launchId: string,

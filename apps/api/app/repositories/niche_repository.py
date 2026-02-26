@@ -526,8 +526,14 @@ class UserLaunchStateRepository:
         row = self.get_by_user_id(user_id)
         if row:
             if row.active_launch_id:
+                launch_id_str = str(row.active_launch_id)
                 progress_repo = UserLaunchProgressRepository(self.db)
-                progress_repo.delete_all_by_launch_id(str(row.active_launch_id))
+                progress_repo.delete_all_by_launch_id(launch_id_str)
+                from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository, ValidationProgressRepository
+                fav_repo = OutlierFavoriteRepository(self.db)
+                fav_repo.delete_all_by_launch_id(launch_id_str)
+                val_repo = ValidationProgressRepository(self.db)
+                val_repo.delete_by_launch_id(launch_id_str)
                 launch = self.db.get(UserLaunch, row.active_launch_id)
                 if launch:
                     launch.niche_id = None

@@ -42,6 +42,12 @@ export interface ScrapedVideoItem {
   source: string;
   country: string | null;
   scraped_at: string | null;
+  /** Magic Score 0-100 (viabilidade da keyword/nicho). */
+  magic_score?: number | null;
+  /** Vídeo outlier: views > subs*10 (furou a bolha). */
+  is_outlier?: boolean;
+  /** Usuário favoritou este outlier (Dia 1 validação). */
+  is_favorited?: boolean;
 }
 
 /** Filtros disponíveis para vídeos raspados. */
@@ -116,6 +122,8 @@ export interface ScrapedVideosOptions {
   country?: string;
   search?: string;
   sort?: 'recent' | 'title';
+  /** launch_id para contexto de validação Dia 1 (retorna is_favorited). */
+  launch_id?: string;
 }
 
 export async function getScrapedVideos(
@@ -128,11 +136,28 @@ export async function getScrapedVideos(
   if (opts?.country) params.append('country', opts.country);
   if (opts?.search?.trim()) params.append('search', opts.search.trim());
   if (opts?.sort && (opts.sort === 'recent' || opts.sort === 'title')) params.append('sort', opts.sort);
+  if (opts?.launch_id) params.append('launch_id', opts.launch_id);
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos?${params}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error('Erro ao carregar vídeos em alta');
   return res.json();
+}
+
+/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Para validação Dia 1. */
+export async function searchVideosLive(
+  query: string,
+  opts?: { country?: string; limit?: number; launch_id?: string }
+): Promise<ScrapedVideoItem[]> {
+  const params = new URLSearchParams({ q: query.trim() })
+  if (opts?.country) params.append('country', opts.country)
+  if (opts?.limit) params.append('limit', String(opts.limit))
+  if (opts?.launch_id) params.append('launch_id', opts.launch_id)
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao buscar vídeos')
+  return res.json()
 }
 
 export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {

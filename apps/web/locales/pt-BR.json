@@ -248,7 +248,15 @@
       "loadErrorHint": "Os nichos vêm dos vídeos raspados do YouTube. Execute o scraper em Admin → Scrapers.",
       "loadingNiches": "Carregando nichos...",
       "noNicheFound": "Nenhum nicho encontrado",
-      "noNicheHint": "Os nichos vêm dos vídeos raspados. Um admin pode executar o scraper em Admin → Scrapers para popular esta lista."
+      "noNicheHint": "Os nichos vêm dos vídeos raspados. Um admin pode executar o scraper em Admin → Scrapers para popular esta lista.",
+      "videoSearchTitle": "Buscar vídeos por keyword",
+      "videoSearchDesc": "Pesquise termos, veja Magic Score e Outliers, e favorite vídeos para validar seu nicho (Dia 1).",
+      "videoSearchDescLive": "Busca em tempo real no YouTube (sem salvar no banco). Pesquise 3+ termos, veja Magic Score e favorite vídeos para validar seu nicho (Dia 1).",
+      "searchKeywords": "Buscar por keyword",
+      "searchPlaceholderLive": "Ex: investir com pouco dinheiro, review IA...",
+      "liveSearchHint": "Busca em tempo real no YouTube. Não salva no banco. Cada busca conta para a Tarefa 1.2.",
+      "searchingYouTube": "Buscando no YouTube...",
+      "noResultsForQuery": "Nenhum resultado para \"{{query}}\". Tente outro termo."
     },
     "rastreador": {
       "loadError": "Erro ao carregar canais",
@@ -522,8 +530,9 @@
       "phaseChannelSetup": "Configuração do Canal",
       "phaseGeneratingVideos": "Seus primeiros 30 vídeos (3 por dia em 10 dias)",
       "phaseUploadVideos": "Upload de vídeos",
-      "taskDay1NicheTitle": "Estudar sobre nichos",
-      "taskDay1NicheDesc": "Explore o Explorador de Nichos para entender os nichos disponíveis antes de escolher.",
+      "taskDay1NicheTitle": "Validação de Nicho",
+      "taskDay1NicheDesc": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
+      "taskDay1ValidationDesc": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
       "taskDay2NicheTitle": "Escolha do Nicho",
       "taskDay2NicheDesc": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco.",
       "taskDay3ChannelNameTitle": "Gerar nome do canal",
@@ -1074,6 +1083,19 @@
     "createError": "Erro ao criar",
     "updateError": "Erro ao atualizar",
     "createNewLaunchDesc": "Dê um nome ao seu lançamento para identificá-lo depois.",
-    "createAndContinue": "Criar e continuar"
+    "createAndContinue": "Criar e continuar",
+    "day1StepperTitle": "Validação de Nicho — 4 passos",
+    "day1Task1Title": "1.1 Guia de Nichos Proibidos",
+    "day1Task1Desc": "Evite nichos de baixo CPM:",
+    "markAlertViewed": "Li e entendi",
+    "day1Task2Title": "1.2 Pesquisa de Keywords",
+    "day1Task2Desc": "Pesquise pelo menos 3 termos no Explorador.",
+    "day1Task3Title": "1.3 Salvar Outliers",
+    "day1Task3Desc": "Favorite pelo menos 3 vídeos com selo 🔥 OUTLIER.",
+    "day1Task4Title": "1.4 Decisão Final",
+    "day1Task4Desc": "Escolha o nicho para gerar os planos de conteúdo.",
+    "goToExplorer": "Ir para Explorador",
+    "selectNiche": "Selecione um nicho",
+    "refreshProgress": "Atualizar"
   }
 }

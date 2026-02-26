@@ -34,15 +34,26 @@ def get_scraped_videos(
     country: str | None = None,
     search: str | None = None,
     sort: str = "recent",
+    launch_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Vídeos raspados do YouTube. Filtros: country, niche, subniche, search (título/canal).
     sort: recent (mais recentes) | title (título A-Z).
+    launch_id: opcional, para contexto de validação Dia 1 (retorna is_favorited).
     """
     use_case = GetScrapedVideosUseCase(db)
-    return use_case.execute(limit=limit, niche=niche, subniche=subniche, country=country, search=search, sort=sort)
+    return use_case.execute(
+        limit=limit,
+        niche=niche,
+        subniche=subniche,
+        country=country,
+        search=search,
+        sort=sort,
+        launch_id=launch_id,
+        user_id=str(current_user.id),
+    )
 
 
 @router.get("/scraped-videos/filters", response_model=ScrapedVideosFilters)
@@ -71,6 +82,31 @@ def get_scraped_subniches(
     """Apenas subnichos extraídos do scraper (com "›")."""
     use_case = GetScrapedSubnichesUseCase(db)
     return use_case.execute()
+
+
+@router.get("/search-videos-live", response_model=list[ScrapedVideoItem])
+def search_videos_live(
+    q: str,
+    country: str | None = None,
+    limit: int = 50,
+    launch_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Busca vídeos no YouTube em tempo real (scraper). Não salva no banco.
+    Para validação Dia 1: passe launch_id e chame increment-search separadamente ao buscar.
+    """
+    from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
+
+    use_case = SearchVideosLiveUseCase(db)
+    return use_case.execute(
+        query=q,
+        country=country,
+        limit=min(limit, 50),
+        launch_id=launch_id,
+        user_id=str(current_user.id),
+    )
 
 
 @router.get("/summary", response_model=DashboardSummary)

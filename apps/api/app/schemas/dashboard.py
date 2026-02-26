@@ -51,6 +51,9 @@ class ScrapedVideoItem(BaseModel):
     source: str
     country: str | None
     scraped_at: datetime | None
+    magic_score: int | None = None  # 0-100, calculado a partir de VPH e autoridade do canal
+    is_outlier: bool = False  # Video_Views > (Channel_Subscribers * 10)
+    is_favorited: bool = False  # Usuário favoritou este outlier (Dia 1)
 
 
 class ScrapedVideosFilters(BaseModel):

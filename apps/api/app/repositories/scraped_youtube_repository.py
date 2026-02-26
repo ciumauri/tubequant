@@ -4,6 +4,7 @@ from sqlalchemy import select, desc, asc, distinct, or_
 from sqlalchemy.orm import Session
 
 from app.models.scraped_youtube_video import ScrapedYouTubeVideo
+from app.utils.view_count_parser import parse_view_count_text
 
 
 class ScrapedYouTubeRepository:
@@ -24,11 +25,16 @@ class ScrapedYouTubeRepository:
             video_id = (it.get("video_id") or "").strip()
             if not video_id:
                 continue
+            vct = it.get("view_count_text")
+            view_count = parse_view_count_text(vct) if vct else it.get("view_count")
             row = ScrapedYouTubeVideo(
                 video_id=video_id,
                 title=it.get("title"),
-                view_count_text=it.get("view_count_text"),
+                view_count_text=vct,
+                view_count=view_count,
                 channel_title=it.get("channel_title"),
+                channel_id=it.get("channel_id"),
+                channel_sub_count=it.get("channel_sub_count"),
                 thumbnail_url=(it.get("thumbnail_url") or "").strip() or None,
                 source=source,
                 country=country,

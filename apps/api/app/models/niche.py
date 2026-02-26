@@ -178,6 +178,29 @@ class UserLaunchProgress(Base):
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
+class UserLaunchOutlierFavorite(Base):
+    """Vídeo outlier favoritado pelo usuário (Dia 1 - Tarefa 1.3)."""
+
+    __tablename__ = "user_launch_outlier_favorites"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), nullable=False, index=True)
+    video_id = Column(String(16), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class UserLaunchValidationProgress(Base):
+    """Progresso da validação Dia 1 (alert viewed, searches count)."""
+
+    __tablename__ = "user_launch_validation_progress"
+
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), primary_key=True)
+    alert_viewed = Column(Boolean, nullable=False, default=False, server_default="false")
+    searches_count = Column(Integer, nullable=False, default=0, server_default="0")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
 class UserLaunchState(Base):
     """Estado do lançamento: active_launch_id aponta para o lançamento ativo. Legado: niche_id/content_plan_id."""
 

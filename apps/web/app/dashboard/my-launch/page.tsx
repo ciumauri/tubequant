@@ -21,6 +21,9 @@ import {
   setActiveLaunch,
   createLaunch,
   updateLaunch,
+  getValidationProgress,
+  markAlertViewed,
+  getNiches,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
   type ChannelConfigChecklistItem,
@@ -112,6 +115,163 @@ function getTaskDescKey(task: { task_id: string; day_number?: number; action_typ
   return keyMap[task.task_id] ?? ''
 }
 
+const NICHES_TO_AVOID = [
+  'Compilações',
+  'Kids',
+  'Meditação',
+  'Motivacional Genérico',
+  'Compliation',
+  'Kids Content',
+  'Meditation',
+  'Generic Motivation',
+]
+
+function Day1ValidationStepper({
+  launchId,
+  validationProgress,
+  onProgressChange,
+  onAlertViewed,
+  nicheStatus,
+  nichesForDropdown,
+  onNicheSelect,
+  explorerHref,
+  t,
+}: {
+  launchId: string
+  validationProgress: { alert_viewed: boolean; searches_count: number; favorites_count: number } | null
+  onProgressChange: () => void
+  onAlertViewed: () => void | Promise<void>
+  nicheStatus: { selected_niche?: string; selected_subniche?: string } | null
+  nichesForDropdown: Array<{ id: number; name: string }>
+  onNicheSelect: (nicheId: number) => void | Promise<void>
+  explorerHref: string
+  t: (key: string, fallback?: string) => string
+}) {
+  const alertViewed = validationProgress?.alert_viewed ?? false
+  const searchesOk = (validationProgress?.searches_count ?? 0) >= 3
+  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= 3
+  const nicheChosen = !!(nicheStatus?.selected_niche || nicheStatus?.selected_subniche)
+
+  return (
+    <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/20 p-4">
+      <h4 className="text-sm font-semibold text-foreground">
+        {t('myLaunchExt.day1StepperTitle', 'Validação de Nicho — 4 passos')}
+      </h4>
+      {/* 1.1 Alerta */}
+      <div className="flex items-start gap-3">
+        {alertViewed ? (
+          <Check className="size-5 shrink-0 text-green-600" />
+        ) : (
+          <Circle className="size-5 shrink-0 text-muted-foreground" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">
+            {t('myLaunchExt.day1Task1Title', '1.1 Guia de Nichos Proibidos')}
+          </p>
+          <p className="mt-0.5 text-sm text-foreground-subtle">
+            {t('myLaunchExt.day1Task1Desc', 'Evite nichos de baixo CPM:')} {NICHES_TO_AVOID.slice(0, 4).join(', ')}...
+          </p>
+          {!alertViewed && (
+            <Button
+              type="button"
+              size="sm"
+              className="mt-2"
+              onClick={async () => {
+                await onAlertViewed()
+              }}
+            >
+              {t('myLaunchExt.markAlertViewed', 'Li e entendi')}
+            </Button>
+          )}
+        </div>
+      </div>
+      {/* 1.2 Pesquisa */}
+      <div className="flex items-start gap-3">
+        {searchesOk ? (
+          <Check className="size-5 shrink-0 text-green-600" />
+        ) : (
+          <Circle className="size-5 shrink-0 text-muted-foreground" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">
+            {t('myLaunchExt.day1Task2Title', '1.2 Pesquisa de Keywords')}
+          </p>
+          <p className="mt-0.5 text-sm text-foreground-subtle">
+            {t('myLaunchExt.day1Task2Desc', 'Pesquise pelo menos 3 termos no Explorador.')}{' '}
+            ({validationProgress?.searches_count ?? 0}/3).{' '}
+            <button type="button" onClick={onProgressChange} className="text-brand hover:underline">
+              {t('myLaunchExt.refreshProgress', 'Atualizar')}
+            </button>
+          </p>
+          <Link href={explorerHref}>
+            <Button type="button" size="sm" variant="outline" className="mt-2">
+              {t('myLaunchExt.goToExplorer', 'Ir para Explorador')}
+            </Button>
+          </Link>
+        </div>
+      </div>
+      {/* 1.3 Favoritos */}
+      <div className="flex items-start gap-3">
+        {favoritesOk ? (
+          <Check className="size-5 shrink-0 text-green-600" />
+        ) : (
+          <Circle className="size-5 shrink-0 text-muted-foreground" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">
+            {t('myLaunchExt.day1Task3Title', '1.3 Salvar Outliers')}
+          </p>
+          <p className="mt-0.5 text-sm text-foreground-subtle">
+            {t('myLaunchExt.day1Task3Desc', 'Favorite pelo menos 3 vídeos com selo 🔥 OUTLIER.')}{' '}
+            ({validationProgress?.favorites_count ?? 0}/3).{' '}
+            <button type="button" onClick={onProgressChange} className="text-brand hover:underline">
+              {t('myLaunchExt.refreshProgress', 'Atualizar')}
+            </button>
+          </p>
+          <Link href={explorerHref}>
+            <Button type="button" size="sm" variant="outline" className="mt-2">
+              {t('myLaunchExt.goToExplorer', 'Ir para Explorador')}
+            </Button>
+          </Link>
+        </div>
+      </div>
+      {/* 1.4 Decisão */}
+      <div className="flex items-start gap-3">
+        {nicheChosen ? (
+          <Check className="size-5 shrink-0 text-green-600" />
+        ) : (
+          <Circle className="size-5 shrink-0 text-muted-foreground" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-foreground">
+            {t('myLaunchExt.day1Task4Title', '1.4 Decisão Final')}
+          </p>
+          <p className="mt-0.5 text-sm text-foreground-subtle">
+            {t('myLaunchExt.day1Task4Desc', 'Escolha o nicho para gerar os planos de conteúdo.')}
+          </p>
+          {nichesForDropdown.length > 0 && (
+            <select
+              className="mt-2 w-full max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
+              value={nichesForDropdown.find((n) => n.name === nicheStatus?.selected_niche)?.id ?? ''}
+              onChange={(e) => {
+                const id = Number(e.target.value)
+                if (id) onNicheSelect(id)
+              }}
+            >
+              <option value="">{t('myLaunchExt.selectNiche', 'Selecione um nicho')}</option>
+              {nichesForDropdown.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function MyLaunchPage() {
   const { user, isLoading } = useAuth()
   useLocale() // subscreve ao locale para re-render ao trocar idioma
@@ -147,6 +307,14 @@ export default function MyLaunchPage() {
   const [channelConfigChecklist, setChannelConfigChecklist] = useState<ChannelConfigChecklistItem[]>([])
   /** Itens do checklist de configuração expandidos (item_id). */
   const [expandedChannelConfigItems, setExpandedChannelConfigItems] = useState<Set<string>>(new Set())
+  /** Progresso da validação Dia 1 (alert, searches, favorites). */
+  const [validationProgress, setValidationProgress] = useState<{
+    alert_viewed: boolean
+    searches_count: number
+    favorites_count: number
+  } | null>(null)
+  /** Nichos para dropdown da Tarefa 1.4. */
+  const [nichesForDropdown, setNichesForDropdown] = useState<Array<{ id: number; name: string }>>([])
 
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
@@ -197,6 +365,20 @@ export default function MyLaunchPage() {
     }
   }, [user, launchIdFromUrl, refreshRoadmap])
 
+  const launchId = data?.launch_id ?? launchIdFromUrl
+  useEffect(() => {
+    if (!launchId) return
+    getValidationProgress(launchId)
+      .then(setValidationProgress)
+      .catch(() => setValidationProgress(null))
+  }, [launchId, data?.phases])
+
+  useEffect(() => {
+    getNiches({ limit: 100 })
+      .then((r) => setNichesForDropdown(r.niches.map((n) => ({ id: n.id, name: n.name }))))
+      .catch(() => setNichesForDropdown([]))
+  }, [])
+
   const handleResetLaunchClick = () => {
     setResetConfirmOpen(true)
   }
@@ -209,6 +391,7 @@ export default function MyLaunchPage() {
         description: t('myLaunchExt.resetSuccessDesc', 'Todas as etapas foram limpas. Você pode escolher um novo nicho no Starter AI ou criar um novo lançamento.'),
       })
       setResetConfirmOpen(false)
+      setValidationProgress(null)
       refreshRoadmap()
       getChannelConfigChecklist()
         .then((r) => setChannelConfigChecklist(r.items))
@@ -695,6 +878,7 @@ export default function MyLaunchPage() {
                     </div>
                   )}
                   {phase.tasks.map((task) => {
+                    const isDay1Niche = task.task_id === 'day_1_niche'
                     const isDay2Niche = task.task_id === 'day_2_niche'
                     const isDay6Channels = task.task_id === 'day_6_optimize'
                     const isVideoExecution = task.action_type === 'video_execution'
@@ -714,6 +898,13 @@ export default function MyLaunchPage() {
                       isVideoExecution && planDay != null
                         ? (planDay.ideas?.length ?? 0) >= 3 && (planDay.videos?.length ?? 0) >= 3
                         : true
+                    const vp = validationProgress
+                    const canCompleteDay1 =
+                      isDay1Niche &&
+                      (vp?.alert_viewed ?? false) &&
+                      (vp?.searches_count ?? 0) >= 3 &&
+                      (vp?.favorites_count ?? 0) >= 3 &&
+                      !!(nicheStatus?.selected_niche || nicheStatus?.selected_subniche)
                     return (
                       <div
                         key={task.task_id}
@@ -728,10 +919,18 @@ export default function MyLaunchPage() {
                           <button
                             type="button"
                             onClick={() => !isLocked && handleTaskToggle(task)}
-                            disabled={updating === task.task_id || isLocked || (isVideoExecution && !isCompleted && !canCompleteVideoDay)}
+                            disabled={
+                              updating === task.task_id ||
+                              isLocked ||
+                              (isVideoExecution && !isCompleted && !canCompleteVideoDay) ||
+                              (isDay1Niche && !isCompleted && !canCompleteDay1)
+                            }
                             className={cn(
                               'shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                              (isLocked || (isVideoExecution && !isCompleted && !canCompleteVideoDay)) && 'cursor-not-allowed'
+                              (isLocked ||
+                                (isVideoExecution && !isCompleted && !canCompleteVideoDay) ||
+                                (isDay1Niche && !isCompleted && !canCompleteDay1)) &&
+                              'cursor-not-allowed'
                             )}
 aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsCompleted', 'Marcar como concluída')}
                             >
@@ -780,6 +979,34 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                             <>
                             {task.description && !isVideoExecution && (
                               <p className="mt-0.5 text-sm text-foreground-subtle">{t(getTaskDescKey(task), task.description)}</p>
+                            )}
+                            {isDay1Niche && !isLocked && (
+                              <Day1ValidationStepper
+                                launchId={launchId ?? ''}
+                                validationProgress={validationProgress}
+                                onProgressChange={() => launchId && getValidationProgress(launchId).then(setValidationProgress)}
+                                onAlertViewed={async () => {
+                                  if (launchId) {
+                                    await markAlertViewed(launchId)
+                                    setValidationProgress((p) => (p ? { ...p, alert_viewed: true } : null))
+                                  }
+                                }}
+                                nicheStatus={nicheStatus}
+                                nichesForDropdown={nichesForDropdown}
+                                onNicheSelect={async (nicheId: number) => {
+                                  if (!launchId) return
+                                  await updateLaunch(launchId, { niche_id: nicheId })
+                                  refreshRoadmap()
+                                  getContentPlanStatus().then((s) =>
+                                    setNicheStatus({
+                                      selected_niche: s.selected_niche ?? undefined,
+                                      selected_subniche: s.selected_subniche ?? undefined,
+                                    })
+                                  )
+                                }}
+                                explorerHref={launchId ? `/dashboard/niches?launch_id=${launchId}` : '/dashboard/niches'}
+                                t={t}
+                              />
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
                               <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
@@ -1136,11 +1363,12 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                             {!isLocked &&
                               !isVideoExecution &&
                               (task.action_label || task.action_type === 'confirm') &&
+                              task.task_id !== 'day_1_niche' &&
                               task.task_id !== 'day_2_niche' &&
                               task.task_id !== 'day_6_optimize' && (
                               <div className="mt-3">
                                 {task.action_route ? (
-                                  <Link href={task.action_route}>
+                                  <Link href={task.action_route === '/dashboard/niches' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
                                     <Button type="button" variant="outline" size="sm">
                                       {task.action_label}
                                     </Button>

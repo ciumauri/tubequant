@@ -23,8 +23,8 @@ ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_1_niche",
         "day_number": 1,
-        "title": "Estudar sobre nichos",
-        "description": "Explore o Explorador de Nichos para entender os nichos disponíveis antes de escolher.",
+        "title": "Validação de Nicho",
+        "description": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
         "action_type": "internal_link",
         "action_label": "Ir para Explorador de Nichos",
         "action_route": "/dashboard/niches",

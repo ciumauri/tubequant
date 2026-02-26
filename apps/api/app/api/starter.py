@@ -267,6 +267,90 @@ def reset_launch_state(
     return {"ok": True}
 
 
+# --- Validação Dia 1 (Magic Score, Outliers, Favoritos) ---
+@router.post("/launches/{launch_id}/outlier-favorites/{video_id}")
+def toggle_outlier_favorite(
+    launch_id: str,
+    video_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Alterna favorito de vídeo outlier. Retorna { is_favorited: bool }."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = OutlierFavoriteRepository(db)
+    is_fav = fav_repo.toggle(str(current_user.id), launch_id, video_id[:16])
+    return {"is_favorited": is_fav}
+
+
+@router.get("/launches/{launch_id}/validation-progress")
+def get_validation_progress(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna progresso da validação Dia 1: alert_viewed, searches_count, favorites_count."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository, ValidationProgressRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    val_repo = ValidationProgressRepository(db)
+    fav_repo = OutlierFavoriteRepository(db)
+    progress = val_repo.get_or_create(launch_id)
+    favorites_count = fav_repo.count_by_launch(launch_id, str(current_user.id))
+    return {
+        "alert_viewed": progress.alert_viewed,
+        "searches_count": progress.searches_count,
+        "favorites_count": favorites_count,
+    }
+
+
+@router.post("/launches/{launch_id}/validation-progress/alert-viewed")
+def mark_alert_viewed(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Marca o alerta de nichos proibidos como visualizado (Tarefa 1.1)."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import ValidationProgressRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    val_repo = ValidationProgressRepository(db)
+    val_repo.mark_alert_viewed(launch_id)
+    return {"ok": True}
+
+
+@router.post("/launches/{launch_id}/validation-progress/increment-search")
+def increment_validation_search(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Incrementa contador de buscas no Explorador (Tarefa 1.2). Chamar ao aplicar busca."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import ValidationProgressRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    val_repo = ValidationProgressRepository(db)
+    count = val_repo.increment_searches(launch_id)
+    return {"searches_count": count}
+
+
 # --- Múltiplos lançamentos ---
 @router.get("/launches", response_model=LaunchesListResponse)
 def list_launches(
