@@ -18,21 +18,24 @@ def _phase(phase_id: str, title: str, days_range: str, tasks: list[dict[str, Any
 ROADMAP_TASKS_FLAT: list[dict[str, Any]] = []
 
 # --- FASE 1: ESCOLHA DO NICHO (3 dias) ---
+# Ordem: 1) Estudar nichos (Explorador) → 2) Escolher nicho (Starter) → 3) Gerar nome
 ROADMAP_TASKS_FLAT.extend([
     {
         "task_id": "day_1_niche",
         "day_number": 1,
-        "title": "Escolha do Nicho",
-        "description": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco. (Dia 1 de 2)",
-        "action_type": "confirm",
-        "action_label": "Confirmar meu nicho",
+        "title": "Estudar sobre nichos",
+        "description": "Explore o Explorador de Nichos para entender os nichos disponíveis antes de escolher.",
+        "action_type": "internal_link",
+        "action_label": "Ir para Explorador de Nichos",
+        "action_route": "/dashboard/niches",
     },
     {
         "task_id": "day_2_niche",
         "day_number": 2,
         "title": "Escolha do Nicho",
-        "description": "Conclua a validação do nicho. (Dia 2 de 2)",
-        "action_type": "checklist",
+        "description": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco.",
+        "action_type": "confirm",
+        "action_label": "Confirmar meu nicho",
     },
     {
         "task_id": "day_3_channel_name",

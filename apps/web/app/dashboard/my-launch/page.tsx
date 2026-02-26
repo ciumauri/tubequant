@@ -695,7 +695,7 @@ export default function MyLaunchPage() {
                     </div>
                   )}
                   {phase.tasks.map((task) => {
-                    const isDay1Niche = task.task_id === 'day_1_niche'
+                    const isDay2Niche = task.task_id === 'day_2_niche'
                     const isDay6Channels = task.task_id === 'day_6_optimize'
                     const isVideoExecution = task.action_type === 'video_execution'
                     const videoIndex = isVideoExecution && task.day_number >= 9 && task.day_number <= 18
@@ -1073,7 +1073,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 )}
                               </div>
                             )}
-                            {isDay1Niche && (
+                            {isDay2Niche && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
                                 {(nicheStatus?.selected_niche || nicheStatus?.selected_subniche) && (
                                   <div className="flex flex-wrap items-center gap-2">
@@ -1136,7 +1136,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                             {!isLocked &&
                               !isVideoExecution &&
                               (task.action_label || task.action_type === 'confirm') &&
-                              task.task_id !== 'day_1_niche' &&
+                              task.task_id !== 'day_2_niche' &&
                               task.task_id !== 'day_6_optimize' && (
                               <div className="mt-3">
                                 {task.action_route ? (
@@ -1158,7 +1158,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 ) : null}
                               </div>
                             )}
-                            {!isLocked && isDay1Niche && (nicheIntelligence || nicheStatus) && (
+                            {!isLocked && isDay2Niche && (nicheIntelligence || nicheStatus) && (
                               <div className="mt-3">
                                 <Button
                                   type="button"
