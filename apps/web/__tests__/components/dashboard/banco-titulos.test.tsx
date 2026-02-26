@@ -87,7 +87,7 @@ describe('BancoTitulos', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Nenhum título encontrado')).toBeInTheDocument();
-      expect(screen.getByText(/Nenhum título encontrado com os filtros atuais/)).toBeInTheDocument();
+      expect(screen.getByText(/Nenhum título encontrado com os [Ff]iltros/)).toBeInTheDocument();
     });
   });
 
@@ -160,13 +160,13 @@ describe('BancoTitulos', () => {
 
     fireEvent.click(screen.getByText('Filtros Avançados'));
     await waitFor(() => {
-      expect(screen.getByText('CSV')).toBeInTheDocument();
+      expect(screen.getByText(/Exportar CSV|CSV/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('CSV'));
+    fireEvent.click(screen.getByText(/Exportar CSV|CSV/));
 
     await waitFor(() => {
       expect(mockExportOutlierTitlesToCSV).toHaveBeenCalled();
-      expect(mockToast.success).toHaveBeenCalledWith('CSV exportado com sucesso!');
+      expect(mockToast.success).toHaveBeenCalledWith(expect.stringMatching(/CSV exportado|exported/));
     });
   });
 

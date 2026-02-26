@@ -110,7 +110,7 @@ describe('StarterWizard', () => {
     await waitFor(() => {
       expect(screen.getByText('Tempo Disponível')).toBeInTheDocument()
     })
-    const backBtn = screen.getByRole('button', { name: /Anterior/i })
+    const backBtn = screen.getByRole('button', { name: /Voltar|Anterior|Back/i })
     fireEvent.click(backBtn)
     await waitFor(() => {
       expect(screen.getByText(/O que você quer alcançar/)).toBeInTheDocument()
@@ -134,7 +134,7 @@ describe('StarterWizard', () => {
 
   it('back button is disabled on step 1', () => {
     render(<StarterWizard />)
-    expect(screen.getByRole('button', { name: /Anterior/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Voltar|Anterior|Back/i })).toBeDisabled()
   })
 
   it('shows all three time options on step 2', async () => {

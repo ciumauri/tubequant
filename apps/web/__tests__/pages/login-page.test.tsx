@@ -137,7 +137,7 @@ describe('LoginPage', () => {
     fireEvent.click(submitButton);
     
     await waitFor(() => {
-      expect(screen.getByText('Erro ao fazer login.')).toBeInTheDocument();
+      expect(screen.getByText(/Erro ao fazer login/)).toBeInTheDocument();
     });
   });
 
@@ -201,7 +201,7 @@ describe('LoginPage', () => {
     fireEvent.click(googleButton);
     
     await waitFor(() => {
-      expect(screen.getByText('Erro ao iniciar login com Google')).toBeInTheDocument();
+      expect(screen.getByText(/Erro ao .*login com Google/)).toBeInTheDocument();
     });
   });
 

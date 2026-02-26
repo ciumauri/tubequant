@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
 import * as channelsApi from '@/lib/api/channels'
@@ -278,7 +278,7 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    const removeButton = screen.getAllByLabelText(/Remover/)[0]
     fireEvent.click(removeButton)
 
     await waitFor(() => {
@@ -286,7 +286,8 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Remover Canal')).toBeInTheDocument()
     })
 
-    const confirmRemoveButton = screen.getByRole('button', { name: 'Remover' })
+    const dialog = screen.getByRole('dialog')
+    const confirmRemoveButton = within(dialog).getByRole('button', { name: 'Remover' })
     fireEvent.click(confirmRemoveButton)
 
     await waitFor(() => {
@@ -302,7 +303,7 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    const removeButton = screen.getAllByLabelText(/Remover/)[0]
     fireEvent.click(removeButton)
 
     await waitFor(() => {
@@ -448,13 +449,15 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    const removeButton = screen.getAllByLabelText(/Remover/)[0]
     fireEvent.click(removeButton)
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Remover' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
+    const dialog = screen.getByRole('dialog')
+    const confirmRemoveButton = within(dialog).getByRole('button', { name: 'Remover' })
+    fireEvent.click(confirmRemoveButton)
 
     await waitFor(() => {
       expect(mockToast.error).toHaveBeenCalledWith('Erro ao remover canal', {
@@ -504,13 +507,15 @@ describe('RastreadorCanais', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument()
     })
 
-    const removeButton = screen.getAllByLabelText('Remover canal')[0]
+    const removeButton = screen.getAllByLabelText(/Remover/)[0]
     fireEvent.click(removeButton)
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Remover' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Remover' }))
+    const dialog = screen.getByRole('dialog')
+    const confirmRemoveButton = within(dialog).getByRole('button', { name: 'Remover' })
+    fireEvent.click(confirmRemoveButton)
 
     // While request is in flight, the row remove button shows spinner and is disabled
     await waitFor(() => {

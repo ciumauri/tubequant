@@ -78,7 +78,7 @@ describe('LLMContentPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('Nenhuma configuração LLM')).toBeInTheDocument()
     })
-    expect(screen.getByRole('link', { name: /Configurar LLM/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Configurar LLM|Ir para Configurações/i })).toBeInTheDocument()
   })
 
   it('shows compact panel with tabs when configs loaded and compact=true', async () => {

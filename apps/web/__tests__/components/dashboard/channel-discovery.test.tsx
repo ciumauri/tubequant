@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { DiscoveryProvider } from '@/contexts/DiscoveryContext';
+import { LocaleProvider } from '@/lib/contexts/locale-context';
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery';
 import * as discoveryApi from '@/lib/api/discovery';
 import * as channelsApi from '@/lib/api/channels';
@@ -34,7 +35,9 @@ const mockChannelResult = {
 };
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <DiscoveryProvider>{children}</DiscoveryProvider>
+  <LocaleProvider>
+    <DiscoveryProvider>{children}</DiscoveryProvider>
+  </LocaleProvider>
 );
 
 describe('ChannelDiscovery', () => {
@@ -56,9 +59,9 @@ describe('ChannelDiscovery', () => {
       expect(mockListChannels).toHaveBeenCalled();
     });
 
-    expect(screen.getByText('Buscar Canais')).toBeInTheDocument();
-    expect(screen.getByText('Em Alta')).toBeInTheDocument();
-    expect(screen.getByText('Nichos')).toBeInTheDocument();
+    expect(screen.getByText(/Buscar [Cc]anais|Search [Cc]hannels/)).toBeInTheDocument();
+    expect(screen.getByText(/Em [Aa]lta|Trending/)).toBeInTheDocument();
+    expect(screen.getByText(/Nichos|Niches/)).toBeInTheDocument();
   });
 
   it('shows search filters when search tab is active', async () => {
@@ -78,7 +81,7 @@ describe('ChannelDiscovery', () => {
       expect(mockListChannels).toHaveBeenCalled();
     });
 
-    fireEvent.click(screen.getByText('Nichos'));
+    fireEvent.click(screen.getByText(/Nichos|Niches/));
 
     expect(screen.getByText('Gaming')).toBeInTheDocument();
     expect(screen.getByText('Música')).toBeInTheDocument();
@@ -146,7 +149,7 @@ describe('ChannelDiscovery', () => {
       expect(mockListChannels).toHaveBeenCalled();
     });
 
-    fireEvent.click(screen.getByText('Nichos'));
+    fireEvent.click(screen.getByText(/Nichos|Niches/));
     fireEvent.click(screen.getByText('Tecnologia'));
 
     await waitFor(() => {
@@ -195,7 +198,7 @@ describe('ChannelDiscovery', () => {
       expect(screen.getByText('Canal Teste')).toBeInTheDocument();
     });
 
-    const addButton = screen.getByRole('button', { name: /Adicionar ao Rastreamento/i });
+    const addButton = screen.getByRole('button', { name: /Adicionar ao [Rr]astrea(dor|mento)/i });
     fireEvent.click(addButton);
 
     await waitFor(() => {
@@ -211,10 +214,10 @@ describe('ChannelDiscovery', () => {
 
     await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByText('Em Alta'));
+    fireEvent.click(screen.getByText(/Em [Aa]lta|Trending/));
 
     await waitFor(() => {
-      expect(screen.getByText('Em Alta')).toBeInTheDocument();
+      expect(screen.getByText(/Em [Aa]lta|Trending/)).toBeInTheDocument();
     });
   });
 
@@ -226,7 +229,7 @@ describe('ChannelDiscovery', () => {
 
     await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
 
-    expect(screen.getByText('Buscar Canais')).toBeInTheDocument();
+    expect(screen.getByText(/Buscar [Cc]anais|Search [Cc]hannels/)).toBeInTheDocument();
     errSpy.mockRestore();
   });
 

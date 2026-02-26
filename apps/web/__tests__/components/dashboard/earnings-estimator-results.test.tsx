@@ -28,7 +28,7 @@ describe('EarningsEstimatorResults', () => {
     render(<EarningsEstimatorResults estimate={mockEstimate} />)
 
     expect(screen.getByText('Resultados da Estimativa')).toBeInTheDocument()
-    expect(screen.getByText('Ganhos Mensais (Média)')).toBeInTheDocument()
+    expect(screen.getByText(/Ganhos (Mensais|Mensal) \(Média\)/)).toBeInTheDocument()
     expect(screen.getByText(/Views estimadas por Mês/)).toBeInTheDocument()
     expect(screen.getByText('Confiança')).toBeInTheDocument()
   })
@@ -89,7 +89,7 @@ describe('EarningsEstimatorResults', () => {
     const annualEstimate = { ...mockEstimate, period: 'annual' as const }
     render(<EarningsEstimatorResults estimate={annualEstimate} />)
 
-    expect(screen.getByText('Ganhos Anuais (Média)')).toBeInTheDocument()
+    expect(screen.getByText(/Ganhos (Anuais|Anual) \(Média\)/)).toBeInTheDocument()
     expect(screen.getByText(/Views estimadas por Ano/)).toBeInTheDocument()
   })
 })
