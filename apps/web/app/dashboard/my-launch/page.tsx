@@ -137,6 +137,7 @@ export default function MyLaunchPage() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editLaunchName, setEditLaunchName] = useState('')
   const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false)
@@ -196,14 +197,22 @@ export default function MyLaunchPage() {
     }
   }, [user, launchIdFromUrl, refreshRoadmap])
 
-  const handleResetNiche = async () => {
+  const handleResetLaunchClick = () => {
+    setResetConfirmOpen(true)
+  }
+
+  const handleConfirmResetLaunch = async () => {
     setIsResettingLaunch(true)
     try {
       await resetLaunchState()
-      toast.success(t('myLaunchExt.resetSuccess', 'Nicho e plano resetados'), {
-        description: t('myLaunchExt.resetSuccessDesc', 'Você pode escolher um novo nicho no Starter AI ou criar um novo lançamento.'),
+      toast.success(t('myLaunchExt.resetSuccess', 'Lançamento resetado'), {
+        description: t('myLaunchExt.resetSuccessDesc', 'Todas as etapas foram limpas. Você pode escolher um novo nicho no Starter AI ou criar um novo lançamento.'),
       })
+      setResetConfirmOpen(false)
       refreshRoadmap()
+      getChannelConfigChecklist()
+        .then((r) => setChannelConfigChecklist(r.items))
+        .catch(() => setChannelConfigChecklist([]))
       setPlanDays([])
       setPlanDaysLoadFailed(false)
       setNicheStatus(null)
@@ -509,11 +518,11 @@ export default function MyLaunchPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleResetNiche}
+              onClick={handleResetLaunchClick}
               disabled={isResettingLaunch || loading}
             >
               {isResettingLaunch ? <Loader2 className="size-4 animate-spin mr-1" /> : null}
-              {t('myLaunchExt.resetNiche', 'Resetar nicho')}
+              {t('myLaunchExt.resetLaunch', 'Resetar lançamento')}
             </Button>
             <Button
               type="button"
@@ -549,11 +558,14 @@ export default function MyLaunchPage() {
                     const item = channelConfigChecklist[0]
                     const isCompleted = item.status === 'completed'
                     const isGoogleExpanded = expandedChannelConfigItems.has('google_account')
+                    const day3Task = data?.phases?.flatMap((p) => p.tasks).find((t) => t.task_id === 'day_3_channel_name')
+                    const isGoogleLocked = !day3Task || day3Task.status !== 'completed'
                     return (
                       <div
                         data-slot="roadmap-task"
                         className={cn(
                           'px-6 py-4 transition-colors',
+                          isGoogleLocked && 'bg-muted/30 opacity-75',
                           isCompleted && 'bg-green-500/5 border-l-4 border-l-green-500'
                         )}
                       >
@@ -561,13 +573,18 @@ export default function MyLaunchPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              item.task_id && !(updating === item.task_id) && handleChannelConfigToggle(item.task_id, item.status ?? 'pending')
+                              !isGoogleLocked && item.task_id && !(updating === item.task_id) && handleChannelConfigToggle(item.task_id, item.status ?? 'pending')
                             }
-                            disabled={!item.task_id || updating === item.task_id}
-                            className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            disabled={isGoogleLocked || !item.task_id || updating === item.task_id}
+                            className={cn(
+                              'shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              isGoogleLocked && 'cursor-not-allowed'
+                            )}
                             aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsCompleted', 'Marcar como concluída')}
                           >
-                            {item.task_id && updating === item.task_id ? (
+                            {isGoogleLocked ? (
+                              <Lock className="size-5 text-muted-foreground" />
+                            ) : item.task_id && updating === item.task_id ? (
                               <Loader2 className="size-5 animate-spin text-brand" />
                             ) : isCompleted ? (
                               <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
@@ -598,7 +615,10 @@ export default function MyLaunchPage() {
                                 </Button>
                               )}
                             </div>
-                            {(!isCompleted || isGoogleExpanded) && (
+                            {isGoogleLocked && (
+                              <p className="mt-1 text-sm text-muted-foreground">{t('dashboard.myLaunch.completePreviousToUnlock', 'Conclua a tarefa anterior para desbloquear.')}</p>
+                            )}
+                            {!isGoogleLocked && (!isCompleted || isGoogleExpanded) && (
                               <>
                                 <p className="mt-0.5 text-sm text-foreground-subtle">
                                   {t('dashboard.myLaunch.firstStepGoogleDescription', 'Crie ou use uma conta Google segura antes de criar o canal.')}
@@ -618,8 +638,8 @@ export default function MyLaunchPage() {
                                         <li key={sub.task_id} className="flex items-center gap-2">
                                           <button
                                             type="button"
-                                            onClick={() => !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
-                                            disabled={updating === sub.task_id}
+                                            onClick={() => !isGoogleLocked && !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
+                                            disabled={isGoogleLocked || updating === sub.task_id}
                                             className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                             aria-label={isSubCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsDone', 'Marcar como concluído')}
                                           >
@@ -1102,27 +1122,13 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 ) : (
                                   <>
                                     <p className="text-foreground-subtle">
-                                      {t('myLaunchExt.rpmChannelsHint', 'Para ver RPM e canais de referência do seu nicho, escolha um no Starter AI. Você também pode continuar sem nicho e voltar depois.')}
+                                      {t('myLaunchExt.rpmChannelsHint', 'Para ver RPM e canais de referência do seu nicho, escolha um no Starter AI.')}
                                     </p>
-                                    <div className="flex flex-wrap gap-2">
-                                      <Link href="/dashboard/starter-wizard">
-                                        <Button type="button" size="sm">
-                                          {t('myLaunchExt.chooseNicheStarter', 'Escolher meu nicho no Starter AI')}
-                                        </Button>
-                                      </Link>
-                                      <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => handleTaskToggle(task)}
-                                        disabled={updating === task.task_id}
-                                      >
-                                        {updating === task.task_id ? (
-                                          <Loader2 className="size-4 animate-spin mr-1" />
-                                        ) : null}
-                                        {t('myLaunchExt.alreadyKnowNiche', 'Já sei meu nicho, continuar')}
+                                    <Link href="/dashboard/starter-wizard">
+                                      <Button type="button" size="sm">
+                                        {t('myLaunchExt.chooseNicheStarter', 'Escolher Nicho')}
                                       </Button>
-                                    </div>
+                                    </Link>
                                   </>
                                 )}
                               </div>
@@ -1272,6 +1278,36 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
               {t('myLaunchExt.createAndContinue', 'Criar e continuar')}
             </Button>
           </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={resetConfirmOpen}
+        onOpenChange={setResetConfirmOpen}
+        title={t('myLaunchExt.resetLaunchConfirmTitle', 'Resetar lançamento?')}
+        description={t('myLaunchExt.resetLaunchConfirmDesc', 'Todas as etapas preenchidas serão apagadas (nicho, plano, progresso). Você poderá recomeçar do zero.')}
+        loading={isResettingLaunch}
+        preventCloseOnLoading
+      >
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setResetConfirmOpen(false)}
+            disabled={isResettingLaunch}
+          >
+            {t('common.cancel', 'Cancelar')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleConfirmResetLaunch}
+            disabled={isResettingLaunch}
+            className="gap-2 border-destructive text-destructive hover:bg-destructive/10"
+          >
+            {isResettingLaunch ? <Loader2 className="size-4 animate-spin" /> : null}
+            {t('myLaunchExt.resetLaunchConfirm', 'Sim, resetar')}
+          </Button>
         </div>
       </Dialog>
     </DashboardShell>

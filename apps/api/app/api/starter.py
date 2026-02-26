@@ -259,8 +259,8 @@ def reset_launch_state(
     db: Session = Depends(get_db),
 ):
     """
-    Reseta o nicho e o plano de conteúdo do lançamento atual.
-    Permite recomeçar ou criar um novo lançamento.
+    Reseta o lançamento atual: limpa nicho, plano e todo o progresso das etapas.
+    Permite recomeçar do zero. O frontend deve confirmar antes de chamar.
     """
     state_repo = UserLaunchStateRepository(db)
     state_repo.reset_niche_and_plan(str(current_user.id))

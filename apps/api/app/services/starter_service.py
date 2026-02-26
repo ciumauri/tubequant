@@ -507,9 +507,11 @@ class StarterService:
         last_plan_id = str(plans[0].id) if plans else None
 
         # Prioridade 1: launch ativo (niche_id, subniche_id, content_plan_id)
+        has_active_launch = False
         if state and state.active_launch_id:
             launch = self.launch_repo.get_by_id(str(state.active_launch_id), uid_str)
             if launch:
+                has_active_launch = True
                 if launch.niche_id is not None:
                     niche_id = int(launch.niche_id)
                     niche = self.niche_repo.get_by_id(niche_id)
@@ -523,8 +525,8 @@ class StarterService:
                 if launch.content_plan_id:
                     last_plan_id = str(launch.content_plan_id)
 
-        # Prioridade 2: state legado (user_launch_state.niche_id)
-        if niche_id is None and state and state.niche_id is not None:
+        # Prioridade 2: state legado (user_launch_state.niche_id) — só se não tiver launch ativo
+        if niche_id is None and not has_active_launch and state and state.niche_id is not None:
             niche_id = int(state.niche_id)
             subniche_id = int(state.subniche_id) if state.subniche_id is not None else None
             niche = self.niche_repo.get_by_id(niche_id)
@@ -535,8 +537,8 @@ class StarterService:
                 if sub:
                     selected_subniche = sub.name
 
-        # Prioridade 3: último plano (quando não há escolha explícita)
-        if niche_id is None and has_plan:
+        # Prioridade 3: último plano (quando não há launch ativo nem state explícito)
+        if niche_id is None and not has_active_launch and has_plan:
             last = plans[0]
             niche_id = int(last.niche_id) if last.niche_id is not None else None
             subniche_id = int(last.subniche_id) if last.subniche_id is not None else None

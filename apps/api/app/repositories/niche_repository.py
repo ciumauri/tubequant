@@ -380,6 +380,17 @@ class UserLaunchProgressRepository:
         stmt = select(UserLaunchProgress).where(UserLaunchProgress.launch_id == lid)
         return list(self.db.scalars(stmt).all())
 
+    def delete_all_by_launch_id(self, launch_id: str) -> int:
+        """Remove todo o progresso do lançamento. Retorna quantidade removida."""
+        from uuid import UUID
+        lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        stmt = select(UserLaunchProgress).where(UserLaunchProgress.launch_id == lid)
+        rows = list(self.db.scalars(stmt).all())
+        for r in rows:
+            self.db.delete(r)
+        self.db.commit()
+        return len(rows)
+
     def get_status_map(self, user_id: str) -> dict[str, str]:
         """Retorna um dict task_id -> status para o launch ativo do usuário."""
         launch_id = self._resolve_launch_id(user_id)
@@ -511,20 +522,22 @@ class UserLaunchStateRepository:
         return new_row
 
     def reset_niche_and_plan(self, user_id: str) -> Optional[UserLaunchState]:
-        """Limpa nicho, subnicho e plano do launch ativo (e state). Permite recomeçar."""
+        """Limpa nicho, subnicho, plano e todo o progresso do launch ativo. Permite recomeçar do zero."""
         row = self.get_by_user_id(user_id)
         if row:
-            row.niche_id = None
-            row.subniche_id = None
-            row.content_plan_id = None
-            row.updated_at = datetime.now(timezone.utc)
             if row.active_launch_id:
+                progress_repo = UserLaunchProgressRepository(self.db)
+                progress_repo.delete_all_by_launch_id(str(row.active_launch_id))
                 launch = self.db.get(UserLaunch, row.active_launch_id)
                 if launch:
                     launch.niche_id = None
                     launch.subniche_id = None
                     launch.content_plan_id = None
                     launch.updated_at = datetime.now(timezone.utc)
+            row.niche_id = None
+            row.subniche_id = None
+            row.content_plan_id = None
+            row.updated_at = datetime.now(timezone.utc)
             self.db.commit()
             self.db.refresh(row)
             return row
