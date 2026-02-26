@@ -65,7 +65,7 @@ export function AdminUsersPage() {
       setTotal(res.total)
     } catch (err) {
       toast.error(t('adminExt.loadUsersError', 'Erro ao carregar usuários'), {
-        description: err instanceof Error ? err.message : 'Tente novamente.',
+        description: err instanceof Error ? err.message : t('adminExt.tryAgain', 'Tente novamente.'),
       })
     } finally {
       setLoading(false)
@@ -86,13 +86,13 @@ export function AdminUsersPage() {
     try {
       await adminDeleteUser(user.id)
       toast.success(t('adminExt.userDeleted', 'Usuário excluído'), {
-        description: `${user.email} foi desativado (exclusão lógica).`,
+        description: t('adminExt.userDeactivatedDesc', '{{email}} foi desativado (exclusão lógica).').replace('{{email}}', user.email),
       })
       setDeleteConfirm(null)
       await loadUsers()
     } catch (err) {
       toast.error(t('adminExt.deleteUserError', 'Erro ao excluir usuário'), {
-        description: err instanceof Error ? err.message : 'Tente novamente.',
+        description: err instanceof Error ? err.message : t('adminExt.tryAgain', 'Tente novamente.'),
       })
     } finally {
       setDeleting(false)
@@ -128,7 +128,7 @@ export function AdminUsersPage() {
             </div>
           </div>
           <div className="w-full space-y-2 sm:w-48">
-            <Label>Papel</Label>
+            <Label>{t('adminExt.role', 'Papel')}</Label>
             <Select value={roleFilter} onValueChange={(v) => setRoleFilter(String(v ?? ''))}>
               <SelectTrigger>
                 <SelectValue placeholder={t('admin.allOption', 'Todos')} />
@@ -152,10 +152,10 @@ export function AdminUsersPage() {
               <table className="w-full min-w-[600px] text-sm">
                 <thead>
                   <tr className="border-b border-border bg-surface/50">
-                    <th className="px-4 py-2 text-left font-medium text-foreground">Email</th>
-                    <th className="px-4 py-2 text-left font-medium text-foreground">Papel</th>
-                    <th className="px-4 py-2 text-left font-medium text-foreground">Plano</th>
-                    <th className="px-4 py-2 text-left font-medium text-foreground">Cadastro</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.email', 'Email')}</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.role', 'Papel')}</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.plan', 'Plano')}</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.registration', 'Cadastro')}</th>
                     <th className="px-4 py-2 text-right font-medium text-foreground">{t('adminExt.actions', 'Ações')}</th>
                   </tr>
                 </thead>
@@ -212,7 +212,7 @@ export function AdminUsersPage() {
             {totalPages > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-foreground-subtle">
-                  {total} usuário(s) · página {currentPage} de {totalPages}
+                  {t('adminExt.usersCountPagination', '{{count}} usuário(s) · página {{current}} de {{total}}').replace('{{count}}', String(total)).replace('{{current}}', String(currentPage)).replace('{{total}}', String(totalPages))}
                 </p>
                 <div className="flex gap-2">
                   <Button
@@ -222,7 +222,7 @@ export function AdminUsersPage() {
                     disabled={skip === 0}
                   >
                     <ChevronLeft className="size-4" />
-                    Anterior
+                    {t('adminExt.previous', 'Anterior')}
                   </Button>
                   <Button
                     variant="outline"
@@ -230,7 +230,7 @@ export function AdminUsersPage() {
                     onClick={() => setSkip(skip + limit)}
                     disabled={skip + limit >= total}
                   >
-                    Próxima
+                    {t('adminExt.next', 'Próxima')}
                     <ChevronRight className="size-4" />
                   </Button>
                 </div>
@@ -254,7 +254,7 @@ export function AdminUsersPage() {
       >
         <DialogContent>
           <p className="text-sm text-foreground-subtle">
-            O usuário será desativado (exclusão lógica). Para reativar, seria necessário suporte no banco.
+            {t('adminExt.deactivateDisclaimer', 'O usuário será desativado (exclusão lógica). Para reativar, seria necessário suporte no banco.')}
           </p>
         </DialogContent>
         <DialogFooter>

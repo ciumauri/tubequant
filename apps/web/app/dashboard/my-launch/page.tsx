@@ -847,12 +847,12 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                             )}
                             {isVideoExecution && !planDay && data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">
-                                {planDaysLoadFailed ? 'Plano sem roteiros. Crie o plano novamente.' : 'Carregando roteiros…'}
+                                {planDaysLoadFailed ? t('dashboard.myLaunch.planNoScripts', 'Plano sem roteiros. Crie o plano novamente.') : t('dashboard.myLaunch.loadingScripts', 'Carregando roteiros…')}
                               </p>
                             )}
                             {isVideoExecution && !data?.content_plan_id && (
                               <p className="mt-2 text-sm text-foreground-subtle">
-                                Crie seu plano no card acima para desbloquear a geração de ideias e roteiros por dia.
+                                {t('dashboard.myLaunch.createPlanToUnlock', 'Crie seu plano no card acima para desbloquear a geração de ideias e roteiros por dia.')}
                               </p>
                             )}
                             {isDay6Channels && (
