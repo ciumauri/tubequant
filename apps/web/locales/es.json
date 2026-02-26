@@ -244,6 +244,7 @@
       "maxViews": "Máx. vistas",
       "filteredCount": "{{shown}} de {{total}} vídeo(s)",
       "shortBadge": "Shorts (≤60s)",
+      "filtersApplyOnSearch": "Define los filtros y haz clic en Buscar para aplicar.",
       "filtersHint": "Suscriptores no disponible en búsqueda en tiempo real."
     },
     "niches": {
@@ -259,7 +260,17 @@
       "loadErrorHint": "Los nichos vienen de vídeos raspados de YouTube. Ejecuta el scraper en Admin → Scrapers.",
       "loadingNiches": "Cargando nichos...",
       "noNicheFound": "Ningún nicho encontrado",
-      "noNicheHint": "Los nichos vienen de vídeos raspados. Un admin puede ejecutar el scraper en Admin → Scrapers para popular esta lista."
+      "noNicheHint": "Los nichos vienen de vídeos raspados. Un admin puede ejecutar el scraper en Admin → Scrapers para popular esta lista.",
+      "explorerTitle": "Explorador de Nichos",
+      "videoSearchTitle": "Buscar vídeos por keyword",
+      "videoSearchDesc": "Busca términos, ve Magic Score y Outliers, y marca vídeos favoritos para validar tu nicho (Día 1).",
+      "videoSearchDescLive": "Búsqueda en tiempo real en YouTube (sin guardar en base de datos). Busca 3+ términos, ve Magic Score y marca favoritos para validar tu nicho (Día 1).",
+      "videoSearchDescPublic": "Búsqueda en tiempo real en YouTube. Escribe un término y haz clic en Buscar para ver vídeos con Magic Score.",
+      "searchKeywords": "Buscar por keyword",
+      "searchPlaceholderLive": "Ej: invertir con poco dinero, review IA...",
+      "liveSearchHint": "Búsqueda en tiempo real en YouTube. No guarda en base de datos. Cada búsqueda cuenta para la Tarea 1.2.",
+      "searchingYouTube": "Buscando en YouTube...",
+      "noResultsForQuery": "Sin resultados para \"{{query}}\". Prueba otro término."
     },
     "rastreador": {
       "loadError": "Error al cargar canales",

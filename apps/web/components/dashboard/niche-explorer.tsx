@@ -13,7 +13,7 @@ export function NicheExplorer() {
 
   return (
     <div data-slot="niche-explorer" className="flex min-w-0 flex-col gap-6">
-      <div className="rounded-xl border border-border bg-surface-raised p-6">
+      <div className="rounded-xl border border-border bg-surface-raised p-4 sm:p-6">
         <h2 className="mb-2 text-xl font-semibold text-foreground">
           {t('pages.niches.explorerTitle', 'Explorador de Nichos')}
         </h2>

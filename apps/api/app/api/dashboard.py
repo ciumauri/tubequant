@@ -91,14 +91,17 @@ def search_videos_live(
     country: str | None = None,
     limit: int = 50,
     continuation: str | None = None,
+    search_type: str | None = None,
+    min_views: int | None = None,
+    max_views: int | None = None,
     launch_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Busca vídeos no YouTube em tempo real (scraper). Paginação: primeira chamada sem
-    continuation; para carregar mais, envie o next_token retornado como continuation.
-    Retorna {videos, next_token}. next_token null = fim dos resultados.
+    Busca vídeos no YouTube em tempo real (scraper). Filtros aplicados na busca:
+    search_type: all|videos|shorts, min_views, max_views.
+    Paginação: use continuation (next_token) para carregar mais.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
 
@@ -108,6 +111,9 @@ def search_videos_live(
         country=country,
         limit=min(limit, 50),
         continuation=continuation,
+        search_type=search_type,
+        min_views=min_views,
+        max_views=max_views,
         launch_id=launch_id,
         user_id=str(current_user.id),
     )

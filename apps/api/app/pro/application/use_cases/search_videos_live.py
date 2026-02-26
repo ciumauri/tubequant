@@ -79,10 +79,14 @@ class SearchVideosLiveUseCase:
         launch_id: Optional[str] = None,
         user_id: Optional[str] = None,
         continuation: Optional[str] = None,
+        search_type: Optional[str] = None,
+        min_views: Optional[int] = None,
+        max_views: Optional[int] = None,
     ) -> SearchVideosLiveResponse:
         """
-        Executa busca no YouTube. Se continuation for passado, retorna a próxima página.
-        Retorna {videos, next_token} para paginação "carregar mais".
+        Executa busca no YouTube. Filtros (search_type, min_views, max_views) são
+        aplicados aos resultados antes de retornar. Se continuation for passado,
+        retorna a próxima página.
         """
         limit = min(limit, 50)
         favorited_ids = self._get_favorited_ids(launch_id, user_id)
@@ -99,7 +103,26 @@ class SearchVideosLiveUseCase:
             )
 
         items = _raw_to_items(raw, query.strip() if query else "", country, favorited_ids)
+        items = self._apply_filters(items, search_type, min_views, max_views)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)
+
+    def _apply_filters(
+        self,
+        items: list[ScrapedVideoItem],
+        search_type: Optional[str],
+        min_views: Optional[int],
+        max_views: Optional[int],
+    ) -> list[ScrapedVideoItem]:
+        out = items
+        if search_type == "videos":
+            out = [v for v in out if not (v.is_short or False)]
+        elif search_type == "shorts":
+            out = [v for v in out if v.is_short or False]
+        if min_views is not None and min_views > 0:
+            out = [v for v in out if (v.view_count or 0) >= min_views]
+        if max_views is not None and max_views > 0:
+            out = [v for v in out if (v.view_count or 0) <= max_views]
+        return out
 
     def execute_all(
         self,

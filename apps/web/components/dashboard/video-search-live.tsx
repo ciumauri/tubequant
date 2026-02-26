@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ExternalLink, Filter, Loader2, Search, Star } from 'lucide-react'
+import { ExternalLink, Loader2, Search, Star } from 'lucide-react'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { incrementValidationSearch, toggleOutlierFavorite } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
@@ -142,18 +142,16 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
   const [filterType, setFilterType] = useState<'all' | 'videos' | 'shorts'>('all')
   const [minViews, setMinViews] = useState<string>('')
   const [maxViews, setMaxViews] = useState<string>('')
-  const [showFilters, setShowFilters] = useState(false)
 
-  const filteredVideos = useMemo(() => {
-    let list = videos
-    if (filterType === 'videos') list = list.filter((v) => !(v.is_short ?? false))
-    if (filterType === 'shorts') list = list.filter((v) => v.is_short ?? false)
-    const min = minViews.trim() ? parseInt(minViews, 10) : null
-    const max = maxViews.trim() ? parseInt(maxViews, 10) : null
-    if (min != null && !isNaN(min)) list = list.filter((v) => (v.view_count ?? 0) >= min)
-    if (max != null && !isNaN(max)) list = list.filter((v) => (v.view_count ?? 0) <= max)
-    return list
-  }, [videos, filterType, minViews, maxViews])
+  const filterOpts = () => {
+    const min = minViews.trim() ? parseInt(minViews, 10) : NaN
+    const max = maxViews.trim() ? parseInt(maxViews, 10) : NaN
+    return {
+      search_type: filterType !== 'all' ? filterType : undefined,
+      min_views: !isNaN(min) && min > 0 ? min : undefined,
+      max_views: !isNaN(max) && max > 0 ? max : undefined,
+    }
+  }
 
   useEffect(() => {
     if (!initialQuery?.trim()) return
@@ -166,6 +164,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
       country: country || undefined,
       limit: 50,
       launch_id: launchId || undefined,
+      ...filterOpts(),
     })
       .then((res) => {
         setVideos(res.videos)
@@ -192,6 +191,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         country: country || undefined,
         limit: 50,
         launch_id: launchId || undefined,
+        ...filterOpts(),
       })
       setVideos(res.videos)
       setNextToken(res.next_token)
@@ -220,6 +220,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         limit: 50,
         launch_id: launchId || undefined,
         continuation: nextToken,
+        ...filterOpts(),
       })
       setVideos((prev) => {
         const seen = new Set(prev.map((v) => v.video_id))
@@ -243,6 +244,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         country: country || undefined,
         limit: 50,
         launch_id: launchId || undefined,
+        ...filterOpts(),
       })
       setVideos(res.videos)
       setNextToken(res.next_token)
@@ -252,14 +254,65 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex-1 space-y-1.5">
+    <div className="min-w-0 space-y-4">
+      {/* Filtros antes do Buscar por keyword */}
+      <div className="rounded-lg border border-border bg-muted/30 p-4 sm:p-5">
+        <p className="mb-3 text-sm font-medium text-foreground">
+          {t('pages.videos.filters', 'Filtros')}
+        </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.filterType', 'Tipo')}</label>
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as 'all' | 'videos' | 'shorts')}
+              disabled={loading}
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+            >
+              <option value="all">{t('pages.videos.filterAll', 'Todos')}</option>
+              <option value="videos">{t('pages.videos.filterVideos', 'Só vídeos longos')}</option>
+              <option value="shorts">{t('pages.videos.filterShorts', 'Só Shorts')}</option>
+            </select>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.minViews', 'Mín. views')}</label>
+            <input
+              type="number"
+              placeholder="ex: 1000"
+              value={minViews}
+              onChange={(e) => setMinViews(e.target.value)}
+              min={0}
+              disabled={loading}
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="min-w-0 space-y-1.5 sm:col-span-2 lg:col-span-1">
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.maxViews', 'Máx. views')}</label>
+            <input
+              type="number"
+              placeholder="ex: 1000000"
+              value={maxViews}
+              onChange={(e) => setMaxViews(e.target.value)}
+              min={0}
+              disabled={loading}
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          {t('pages.videos.filtersApplyOnSearch', 'Defina os filtros e clique em Buscar para aplicar.')}
+          {' '}
+          {t('pages.videos.filtersHint', 'Inscritos não disponível na busca em tempo real.')}
+        </p>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <label htmlFor="live-search" className="block text-sm font-medium text-foreground">
             {t('pages.niches.searchKeywords', 'Buscar por keyword')}
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle" />
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 shrink-0 text-foreground-subtle" />
             <input
               id="live-search"
               type="text"
@@ -268,11 +321,11 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
               onChange={(e) => setSearchInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               disabled={loading}
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
             />
           </div>
         </div>
-        <div className="space-y-1.5">
+        <div className="w-full space-y-1.5 sm:w-auto sm:min-w-20">
           <label htmlFor="live-country" className="block text-sm font-medium text-foreground">
             {t('pages.videos.countryLabel', 'País')}
           </label>
@@ -281,7 +334,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
             value={country}
             onChange={(e) => setCountry(e.target.value)}
             disabled={loading}
-            className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+            className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
             <option value="BR">BR</option>
             <option value="US">US</option>
@@ -293,7 +346,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
           type="button"
           onClick={handleSearch}
           disabled={loading || !searchInput.trim()}
-          className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground hover:bg-brand/90 disabled:opacity-60"
+          className="flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground hover:bg-brand/90 disabled:opacity-60 sm:w-auto"
         >
           {loading ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
           {t('pages.videos.searchLabel', 'Buscar')}
@@ -320,74 +373,16 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         </p>
       ) : videos.length > 0 ? (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-sm text-foreground-subtle">
-              {filteredVideos.length === videos.length
-                ? t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))
-                : t('pages.videos.filteredCount', '{{shown}} de {{total}} vídeo(s)').replace('{{shown}}', String(filteredVideos.length)).replace('{{total}}', String(videos.length))}
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowFilters((s) => !s)}
-              className={cn(
-                'flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors',
-                (filterType !== 'all' || minViews || maxViews) ? 'bg-brand/20 text-brand' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              )}
-            >
-              <Filter className="size-3.5" />
-              {t('pages.videos.filters', 'Filtros')}
-            </button>
-          </div>
-          {showFilters && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-4 rounded-lg border border-border bg-muted/30 p-3">
-                <div className="space-y-1">
-                <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.filterType', 'Tipo')}</label>
-                <select
-                  value={filterType}
-                  onChange={(e) => setFilterType(e.target.value as 'all' | 'videos' | 'shorts')}
-                  className="rounded border border-border bg-surface px-2 py-1.5 text-sm"
-                >
-                  <option value="all">{t('pages.videos.filterAll', 'Todos')}</option>
-                  <option value="videos">{t('pages.videos.filterVideos', 'Só vídeos longos')}</option>
-                  <option value="shorts">{t('pages.videos.filterShorts', 'Só Shorts')}</option>
-                </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.minViews', 'Mín. views')}</label>
-                <input
-                  type="number"
-                  placeholder="ex: 1000"
-                  value={minViews}
-                  onChange={(e) => setMinViews(e.target.value)}
-                  min={0}
-                  className="w-28 rounded border border-border bg-surface px-2 py-1.5 text-sm"
-                />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.maxViews', 'Máx. views')}</label>
-                <input
-                  type="number"
-                  placeholder="ex: 1000000"
-                  value={maxViews}
-                  onChange={(e) => setMaxViews(e.target.value)}
-                  min={0}
-                  className="w-28 rounded border border-border bg-surface px-2 py-1.5 text-sm"
-                />
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {t('pages.videos.filtersHint', 'Inscritos não disponível na busca em tempo real.')}
-              </p>
-            </div>
-          )}
-          {filteredVideos.length === 0 ? (
+          <p className="text-sm text-foreground-subtle">
+            {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))}
+          </p>
+          {videos.length === 0 ? (
             <p className="py-8 text-center text-sm text-foreground-subtle">
               {t('pages.videos.noVideosForFilters', 'Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.')}
             </p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredVideos.map((v) => (
+              {videos.map((v) => (
                 <VideoCard
                   key={v.video_id}
                   v={v}

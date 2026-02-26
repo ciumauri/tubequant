@@ -159,16 +159,27 @@ export interface SearchVideosLiveResponse {
   next_token: string | null
 }
 
-/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Paginação: use next_token para carregar mais. */
+/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Filtros aplicados na busca. */
 export async function searchVideosLive(
   query: string,
-  opts?: { country?: string; limit?: number; launch_id?: string; continuation?: string }
+  opts?: {
+    country?: string
+    limit?: number
+    launch_id?: string
+    continuation?: string
+    search_type?: 'all' | 'videos' | 'shorts'
+    min_views?: number
+    max_views?: number
+  }
 ): Promise<SearchVideosLiveResponse> {
   const params = new URLSearchParams({ q: query.trim() })
   if (opts?.country) params.append('country', opts.country)
   params.append('limit', String(opts?.limit ?? 50))
   if (opts?.launch_id) params.append('launch_id', opts.launch_id)
   if (opts?.continuation) params.append('continuation', opts.continuation)
+  if (opts?.search_type && opts.search_type !== 'all') params.append('search_type', opts.search_type)
+  if (opts?.min_views != null && opts.min_views > 0) params.append('min_views', String(opts.min_views))
+  if (opts?.max_views != null && opts.max_views > 0) params.append('max_views', String(opts.max_views))
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
     headers: getAuthHeaders(),
   })
