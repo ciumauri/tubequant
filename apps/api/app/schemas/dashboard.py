@@ -40,12 +40,20 @@ class OutlierVideoItem(BaseModel):
         from_attributes = True
 
 
+class SearchVideosLiveResponse(BaseModel):
+    """Resposta da busca live com paginação."""
+
+    videos: list["ScrapedVideoItem"]
+    next_token: str | None = None
+
+
 class ScrapedVideoItem(BaseModel):
     """Vídeo raspado do YouTube (exibido no dashboard para leigos)."""
 
     video_id: str
     title: str | None
     view_count_text: str | None
+    view_count: int | None = None  # Número parseado para filtros
     channel_title: str | None
     thumbnail_url: str | None
     source: str
@@ -54,6 +62,7 @@ class ScrapedVideoItem(BaseModel):
     magic_score: int | None = None  # 0-100, calculado a partir de VPH e autoridade do canal
     is_outlier: bool = False  # Video_Views > (Channel_Subscribers * 10)
     is_favorited: bool = False  # Usuário favoritou este outlier (Dia 1)
+    is_short: bool = False  # YouTube Shorts (≤60s)
 
 
 class ScrapedVideosFilters(BaseModel):

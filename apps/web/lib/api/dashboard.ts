@@ -48,12 +48,22 @@ export interface ScrapedVideoItem {
   is_outlier?: boolean;
   /** Usuário favoritou este outlier (Dia 1 validação). */
   is_favorited?: boolean;
+  /** Número de views parseado (para filtros). */
+  view_count?: number | null;
+  /** Shorts (<=60s) vs vídeo longo. */
+  is_short?: boolean;
 }
 
 /** Filtros disponíveis para vídeos raspados. */
 export interface ScrapedVideosFilters {
   countries: string[];
   sources: string[];
+}
+
+/** Resposta da busca live com paginação. */
+export interface SearchVideosLiveResponse {
+  videos: ScrapedVideoItem[];
+  next_token: string | null;
 }
 
 /** Nicho extraído do scraper (source + contagem de vídeos). */
@@ -144,15 +154,21 @@ export async function getScrapedVideos(
   return res.json();
 }
 
-/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Para validação Dia 1. */
+export interface SearchVideosLiveResponse {
+  videos: ScrapedVideoItem[]
+  next_token: string | null
+}
+
+/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Paginação: use next_token para carregar mais. */
 export async function searchVideosLive(
   query: string,
-  opts?: { country?: string; limit?: number; launch_id?: string }
-): Promise<ScrapedVideoItem[]> {
+  opts?: { country?: string; limit?: number; launch_id?: string; continuation?: string }
+): Promise<SearchVideosLiveResponse> {
   const params = new URLSearchParams({ q: query.trim() })
   if (opts?.country) params.append('country', opts.country)
-  if (opts?.limit) params.append('limit', String(opts.limit))
+  params.append('limit', String(opts?.limit ?? 50))
   if (opts?.launch_id) params.append('launch_id', opts.launch_id)
+  if (opts?.continuation) params.append('continuation', opts.continuation)
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
     headers: getAuthHeaders(),
   })

@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ExternalLink, Loader2, Search, Star } from 'lucide-react'
+import { ExternalLink, Filter, Loader2, Search, Star } from 'lucide-react'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { incrementValidationSearch, toggleOutlierFavorite } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
@@ -58,6 +58,14 @@ function VideoCard({
             title={t('pages.videos.outlierBadgeHint', 'Vídeo furou a bolha: views > subs × 10')}
           >
             🔥 OUTLIER
+          </span>
+        )}
+        {(v.is_short ?? false) && (
+          <span
+            className="absolute right-2 top-2 rounded bg-violet-500/90 px-1.5 py-0.5 text-xs font-medium text-white"
+            title={t('pages.videos.shortBadge', 'Shorts (≤60s)')}
+          >
+            SHORTS
           </span>
         )}
       </div>
@@ -127,24 +135,47 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     if (initialQuery) setSearchInput(initialQuery)
   }, [initialQuery])
 
+  const [nextToken, setNextToken] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+
+  // Filtros (client-side)
+  const [filterType, setFilterType] = useState<'all' | 'videos' | 'shorts'>('all')
+  const [minViews, setMinViews] = useState<string>('')
+  const [maxViews, setMaxViews] = useState<string>('')
+  const [showFilters, setShowFilters] = useState(false)
+
+  const filteredVideos = useMemo(() => {
+    let list = videos
+    if (filterType === 'videos') list = list.filter((v) => !(v.is_short ?? false))
+    if (filterType === 'shorts') list = list.filter((v) => v.is_short ?? false)
+    const min = minViews.trim() ? parseInt(minViews, 10) : null
+    const max = maxViews.trim() ? parseInt(maxViews, 10) : null
+    if (min != null && !isNaN(min)) list = list.filter((v) => (v.view_count ?? 0) >= min)
+    if (max != null && !isNaN(max)) list = list.filter((v) => (v.view_count ?? 0) <= max)
+    return list
+  }, [videos, filterType, minViews, maxViews])
+
   useEffect(() => {
     if (!initialQuery?.trim()) return
     setSearchInput(initialQuery)
     setAppliedQuery(initialQuery)
     setLoading(true)
     setError(null)
+    setNextToken(null)
     searchVideosLive(initialQuery.trim(), {
       country: country || undefined,
-      limit: 40,
+      limit: 50,
       launch_id: launchId || undefined,
     })
-      .then((results) => {
-        setVideos(results)
+      .then((res) => {
+        setVideos(res.videos)
+        setNextToken(res.next_token)
         if (launchId) incrementValidationSearch(launchId).catch(() => {})
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
         setVideos([])
+        setNextToken(null)
       })
       .finally(() => setLoading(false))
   }, [initialQuery, country, launchId])
@@ -155,13 +186,15 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     setAppliedQuery(q)
     setLoading(true)
     setError(null)
+    setNextToken(null)
     try {
-      const results = await searchVideosLive(q, {
+      const res = await searchVideosLive(q, {
         country: country || undefined,
-        limit: 40,
+        limit: 50,
         launch_id: launchId || undefined,
       })
-      setVideos(results)
+      setVideos(res.videos)
+      setNextToken(res.next_token)
       if (launchId) {
         try {
           await incrementValidationSearch(launchId)
@@ -172,21 +205,47 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     } catch (e) {
       setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
       setVideos([])
+      setNextToken(null)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleLoadMore = async () => {
+    if (!nextToken || !appliedQuery.trim() || loadingMore) return
+    setLoadingMore(true)
+    try {
+      const res = await searchVideosLive(appliedQuery, {
+        country: country || undefined,
+        limit: 50,
+        launch_id: launchId || undefined,
+        continuation: nextToken,
+      })
+      setVideos((prev) => {
+        const seen = new Set(prev.map((v) => v.video_id))
+        const newOnes = res.videos.filter((v) => !seen.has(v.video_id))
+        return [...prev, ...newOnes]
+      })
+      setNextToken(res.next_token)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
+    } finally {
+      setLoadingMore(false)
     }
   }
 
   const refreshVideos = async () => {
     if (!appliedQuery.trim()) return
     setLoading(true)
+    setNextToken(null)
     try {
-      const results = await searchVideosLive(appliedQuery, {
+      const res = await searchVideosLive(appliedQuery, {
         country: country || undefined,
-        limit: 40,
+        limit: 50,
         launch_id: launchId || undefined,
       })
-      setVideos(results)
+      setVideos(res.videos)
+      setNextToken(res.next_token)
     } finally {
       setLoading(false)
     }
@@ -261,19 +320,98 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         </p>
       ) : videos.length > 0 ? (
         <>
-          <p className="text-sm text-foreground-subtle">
-            {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))}
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {videos.map((v) => (
-              <VideoCard
-                key={v.video_id}
-                v={v}
-                launchId={launchId || undefined}
-                onFavoriteChange={launchId ? refreshVideos : undefined}
-              />
-            ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-foreground-subtle">
+              {filteredVideos.length === videos.length
+                ? t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))
+                : t('pages.videos.filteredCount', '{{shown}} de {{total}} vídeo(s)').replace('{{shown}}', String(filteredVideos.length)).replace('{{total}}', String(videos.length))}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowFilters((s) => !s)}
+              className={cn(
+                'flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors',
+                (filterType !== 'all' || minViews || maxViews) ? 'bg-brand/20 text-brand' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              )}
+            >
+              <Filter className="size-3.5" />
+              {t('pages.videos.filters', 'Filtros')}
+            </button>
           </div>
+          {showFilters && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-4 rounded-lg border border-border bg-muted/30 p-3">
+                <div className="space-y-1">
+                <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.filterType', 'Tipo')}</label>
+                <select
+                  value={filterType}
+                  onChange={(e) => setFilterType(e.target.value as 'all' | 'videos' | 'shorts')}
+                  className="rounded border border-border bg-surface px-2 py-1.5 text-sm"
+                >
+                  <option value="all">{t('pages.videos.filterAll', 'Todos')}</option>
+                  <option value="videos">{t('pages.videos.filterVideos', 'Só vídeos longos')}</option>
+                  <option value="shorts">{t('pages.videos.filterShorts', 'Só Shorts')}</option>
+                </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.minViews', 'Mín. views')}</label>
+                <input
+                  type="number"
+                  placeholder="ex: 1000"
+                  value={minViews}
+                  onChange={(e) => setMinViews(e.target.value)}
+                  min={0}
+                  className="w-28 rounded border border-border bg-surface px-2 py-1.5 text-sm"
+                />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.maxViews', 'Máx. views')}</label>
+                <input
+                  type="number"
+                  placeholder="ex: 1000000"
+                  value={maxViews}
+                  onChange={(e) => setMaxViews(e.target.value)}
+                  min={0}
+                  className="w-28 rounded border border-border bg-surface px-2 py-1.5 text-sm"
+                />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t('pages.videos.filtersHint', 'Inscritos não disponível na busca em tempo real.')}
+              </p>
+            </div>
+          )}
+          {filteredVideos.length === 0 ? (
+            <p className="py-8 text-center text-sm text-foreground-subtle">
+              {t('pages.videos.noVideosForFilters', 'Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.')}
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredVideos.map((v) => (
+                <VideoCard
+                  key={v.video_id}
+                  v={v}
+                  launchId={launchId || undefined}
+                  onFavoriteChange={launchId ? refreshVideos : undefined}
+                />
+              ))}
+            </div>
+          )}
+          {nextToken && (
+            <div className="flex justify-center pt-4">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+                className="flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
+              >
+                {loadingMore ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : null}
+                {t('pages.videos.loadMore', 'Carregar mais')}
+              </button>
+            </div>
+          )}
         </>
       ) : null}
     </div>

@@ -234,7 +234,18 @@
       "loadingVideos": "Carregando vídeos...",
       "updating": "Atualizando…",
       "noVideosForFilters": "Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.",
-      "noVideosScrapedYet": "Nenhum vídeo raspado ainda. Um admin pode executar o scraper em Admin → Scrapers para popular esta seção."
+      "noVideosScrapedYet": "Nenhum vídeo raspado ainda. Um admin pode executar o scraper em Admin → Scrapers para popular esta seção.",
+      "loadMore": "Carregar mais",
+      "filters": "Filtros",
+      "filterType": "Tipo",
+      "filterAll": "Todos",
+      "filterVideos": "Só vídeos longos",
+      "filterShorts": "Só Shorts",
+      "minViews": "Mín. views",
+      "maxViews": "Máx. views",
+      "filteredCount": "{{shown}} de {{total}} vídeo(s)",
+      "shortBadge": "Shorts (≤60s)",
+      "filtersHint": "Inscritos não disponível na busca em tempo real."
     },
     "niches": {
       "filters": "Filtros",

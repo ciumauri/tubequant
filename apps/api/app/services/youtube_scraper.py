@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
 import requests
@@ -20,9 +21,11 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 SEARCH_URL = "https://www.youtube.com/results"
+YOUTUBEI_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search"
 TRENDING_URL = "https://www.youtube.com/feed/trending"
 MAX_VIDEOS_DEFAULT = 50
 MAX_PER_QUERY = 35
+MAX_CONTINUATION_PAGES = 6  # Máx. páginas extras via token (~20 vídeos/página)
 TRENDING_QUERY = "trending videos hoje"
 # Duas buscas por nicho para pegar mais vídeos (não só uma página)
 QUERY_SUFFIXES_PER_NICHE = ["trending", "viral"]
@@ -64,6 +67,12 @@ YOUTUBE_CATEGORIES = [
 ]
 
 
+def _extract_innertube_api_key(html: str) -> str | None:
+    """Extrai INNERTUBE_API_KEY do HTML da página (necessário para requisições de continuação)."""
+    match = re.search(r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"', html)
+    return match.group(1) if match else None
+
+
 def _extract_yt_initial_data(html: str) -> dict | None:
     start = html.find("var ytInitialData = ")
     if start == -1:
@@ -101,6 +110,29 @@ def _pick_thumbnail_url(thumbnails: list[dict] | None) -> str | None:
     return url or None
 
 
+def _parse_length_seconds(length_text: str | None) -> int | None:
+    """Converte '1:23' ou '0:15' em segundos. Retorna None se inválido."""
+    if not length_text or not isinstance(length_text, str):
+        return None
+    parts = length_text.strip().split(":")
+    if len(parts) == 1:
+        try:
+            return int(parts[0])
+        except ValueError:
+            return None
+    if len(parts) == 2:
+        try:
+            return int(parts[0]) * 60 + int(parts[1])
+        except ValueError:
+            return None
+    if len(parts) == 3:
+        try:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+        except ValueError:
+            return None
+    return None
+
+
 def _parse_video_renderer(vr: dict) -> dict | None:
     video_id = vr.get("videoId")
     if not video_id:
@@ -114,6 +146,26 @@ def _parse_video_renderer(vr: dict) -> dict | None:
     for run in (vr.get("viewCountText", {}).get("runs") or [])[:1]:
         view_count_text = (run.get("text") or "").strip()
         break
+    if not view_count_text and vr.get("shortViewCount"):
+        short_obj = vr.get("shortViewCount", {})
+        if isinstance(short_obj, dict):
+            for run in (short_obj.get("runs") or [])[:1]:
+                view_count_text = (run.get("text") or "").strip()
+                break
+            if not view_count_text and short_obj.get("simpleText"):
+                view_count_text = str(short_obj.get("simpleText", "")).strip()
+    # Shorts: shortViewCount existe OU duration <= 60s
+    is_short = bool(vr.get("shortViewCount"))
+    if not is_short:
+        length_obj = vr.get("lengthText") or {}
+        length_str = ""
+        for run in (length_obj.get("runs") or [])[:1]:
+            length_str = (run.get("text") or "").strip()
+            break
+        if not length_str and isinstance(length_obj.get("simpleText"), str):
+            length_str = length_obj.get("simpleText", "").strip()
+        secs = _parse_length_seconds(length_str)
+        is_short = secs is not None and secs <= 60
     owner = vr.get("ownerText", {}) or {}
     channel_title = ""
     for run in (owner.get("runs") or [])[:1]:
@@ -128,7 +180,28 @@ def _parse_video_renderer(vr: dict) -> dict | None:
         "view_count_text": view_count_text or None,
         "channel_title": channel_title or None,
         "thumbnail_url": thumbnail_url,
+        "is_short": is_short,
     }
+
+
+def _dig_continuation_token(obj: Any) -> str | None:
+    """Extrai o token de continuação de um continuationItemRenderer."""
+    if isinstance(obj, dict):
+        if "continuationItemRenderer" in obj:
+            ep = obj["continuationItemRenderer"].get("continuationEndpoint") or {}
+            cmd = ep.get("continuationCommand") or {}
+            token = (cmd.get("token") or "").strip()
+            return token if token else None
+        for v in obj.values():
+            found = _dig_continuation_token(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for item in obj:
+            found = _dig_continuation_token(item)
+            if found:
+                return found
+    return None
 
 
 def _dig_video_renderers(obj: Any, out: list[dict], seen_ids: set[str], limit: int) -> None:
@@ -197,17 +270,66 @@ def get_categories_for_scrape(country: str | None = None) -> list[str]:
     return categories
 
 
-def scrape_youtube_search(
-    query: str,
-    max_videos: int = MAX_VIDEOS_DEFAULT,
+def _fetch_continuation_page(
+    api_key: str,
+    token: str,
     country: str | None = None,
-) -> list[dict]:
+) -> dict | None:
     """
-    Raspa a página de busca do YouTube (results?search_query=...) e extrai
-    vídeos do JSON embutido (ytInitialData). Não usa API oficial.
-    country: código ISO (ex: BR, US) para gl=; resultados tendem ao país.
+    Requisição POST ao endpoint youtubei/v1/search com continuation para obter
+    mais resultados. O endpoint /next não retorna onResponseReceivedCommands
+    para busca; /search com continuation sim.
+    """
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Content-Type": "application/json",
+    }
+    body: dict[str, Any] = {
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20241219.09.00",
+            }
+        },
+        "continuation": token,
+    }
+    if country and len(country) >= 2:
+        body["context"]["client"]["gl"] = str(country).upper()[:2]
+    try:
+        resp = requests.post(
+            f"{YOUTUBEI_SEARCH_URL}?key={api_key}",
+            json=body,
+            headers=headers,
+            timeout=20,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return None
 
-    Retorna lista de dicts: video_id, title, view_count_text, channel_title, thumbnail_url.
+
+def _extract_continuation_items(data: dict) -> list[Any]:
+    """
+    Extrai os itens de uma resposta de continuação.
+    Estrutura: onResponseReceivedCommands[0].appendContinuationItemsAction.continuationItems
+    """
+    commands = data.get("onResponseReceivedCommands") or []
+    for cmd in commands:
+        action = cmd.get("appendContinuationItemsAction") or {}
+        items = action.get("continuationItems") or []
+        if items:
+            return items
+    return []
+
+
+def scrape_youtube_search_first_page(
+    query: str,
+    max_videos: int = 50,
+    country: str | None = None,
+) -> tuple[list[dict], str | None, str | None]:
+    """
+    Raspa apenas a primeira página de busca.
+    Retorna (vídeos, next_token, api_key). next_token é None se não houver mais.
     """
     params: dict[str, str] = {"search_query": query}
     if country and len(country) >= 2:
@@ -215,11 +337,94 @@ def scrape_youtube_search(
     headers = {"User-Agent": USER_AGENT}
     resp = requests.get(SEARCH_URL, params=params, headers=headers, timeout=20)
     resp.raise_for_status()
-    data = _extract_yt_initial_data(resp.text)
+    html = resp.text
+    data = _extract_yt_initial_data(html)
     if not data:
-        return []
+        return [], None, None
     out: list[dict] = []
-    _dig_video_renderers(data, out, set(), max_videos)
+    seen_ids: set[str] = set()
+    _dig_video_renderers(data, out, seen_ids, max_videos)
+    next_token = _dig_continuation_token(data)
+    api_key = _extract_innertube_api_key(html)
+    return out, next_token, api_key
+
+
+def _get_innertube_api_key(country: str | None = None) -> str | None:
+    """Faz um GET leve na página de busca para extrair a api_key (necessária para continuation)."""
+    params: dict[str, str] = {"search_query": "a"}
+    if country and len(country) >= 2:
+        params["gl"] = str(country).upper()[:2]
+    resp = requests.get(SEARCH_URL, params=params, headers={"User-Agent": USER_AGENT}, timeout=15)
+    return _extract_innertube_api_key(resp.text)
+
+
+def scrape_youtube_search_continuation(
+    continuation_token: str,
+    api_key: str | None = None,
+    max_videos: int = 50,
+    country: str | None = None,
+) -> tuple[list[dict], str | None]:
+    """
+    Busca a próxima página usando o token de continuação.
+    Se api_key não for passada, obtém da página (um GET extra).
+    Retorna (vídeos, next_token). next_token é None se não houver mais.
+    """
+    if not api_key:
+        api_key = _get_innertube_api_key(country)
+    if not api_key:
+        return [], None
+    cont_data = _fetch_continuation_page(api_key, continuation_token, country)
+    if not cont_data:
+        return [], None
+    items = _extract_continuation_items(cont_data)
+    if not items:
+        return [], None
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    _dig_video_renderers(items, out, seen_ids, max_videos)
+    next_token = _dig_continuation_token(items)
+    return out, next_token
+
+
+def scrape_youtube_search(
+    query: str,
+    max_videos: int = MAX_VIDEOS_DEFAULT,
+    country: str | None = None,
+) -> list[dict]:
+    """
+    Raspa a página de busca do YouTube (results?search_query=...) e extrai
+    vídeos do JSON embutido (ytInitialData). Usa paginação via continuation token
+    para obter mais resultados quando necessário.
+    country: código ISO (ex: BR, US) para gl=; resultados tendem ao país.
+
+    Retorna lista de dicts: video_id, title, view_count_text, channel_title, thumbnail_url.
+    """
+    out, continuation_token, api_key = scrape_youtube_search_first_page(query, max_videos, country)
+    if not continuation_token or not api_key:
+        return out
+
+    pages_fetched = 0
+    while (
+        len(out) < max_videos
+        and continuation_token
+        and pages_fetched < MAX_CONTINUATION_PAGES
+    ):
+        time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+        more, continuation_token = scrape_youtube_search_continuation(
+            continuation_token, api_key, max_videos, country
+        )
+        if not more:
+            break
+        seen = {v.get("video_id") for v in out}
+        for v in more:
+            vid = (v.get("video_id") or "").strip()
+            if vid and vid not in seen:
+                seen.add(vid)
+                out.append(v)
+                if len(out) >= max_videos:
+                    break
+        pages_fetched += 1
+
     return out
 
 

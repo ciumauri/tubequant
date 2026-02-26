@@ -233,7 +233,18 @@
       "loadingVideos": "Loading videos...",
       "updating": "Updating…",
       "noVideosForFilters": "No videos for the selected filters. Try another country, niche or search.",
-      "noVideosScrapedYet": "No scraped videos yet. An admin can run the scraper in Admin → Scrapers to populate this section."
+      "noVideosScrapedYet": "No scraped videos yet. An admin can run the scraper in Admin → Scrapers to populate this section.",
+      "loadMore": "Load more",
+      "filters": "Filters",
+      "filterType": "Type",
+      "filterAll": "All",
+      "filterVideos": "Long videos only",
+      "filterShorts": "Shorts only",
+      "minViews": "Min views",
+      "maxViews": "Max views",
+      "filteredCount": "{{shown}} of {{total}} video(s)",
+      "shortBadge": "Shorts (≤60s)",
+      "filtersHint": "Subscribers not available in real-time search."
     },
     "niches": {
       "filters": "Filters",

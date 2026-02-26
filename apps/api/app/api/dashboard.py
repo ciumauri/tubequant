@@ -14,6 +14,7 @@ from app.schemas.dashboard import (
     ScrapedVideosFilters,
     ScrapedNicheItem,
     ScrapedSubnicheItem,
+    SearchVideosLiveResponse,
 )
 from app.pro.application.use_cases import (
     GetScrapedVideosUseCase,
@@ -84,26 +85,29 @@ def get_scraped_subniches(
     return use_case.execute()
 
 
-@router.get("/search-videos-live", response_model=list[ScrapedVideoItem])
+@router.get("/search-videos-live", response_model=SearchVideosLiveResponse)
 def search_videos_live(
     q: str,
     country: str | None = None,
     limit: int = 50,
+    continuation: str | None = None,
     launch_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Busca vídeos no YouTube em tempo real (scraper). Não salva no banco.
-    Para validação Dia 1: passe launch_id e chame increment-search separadamente ao buscar.
+    Busca vídeos no YouTube em tempo real (scraper). Paginação: primeira chamada sem
+    continuation; para carregar mais, envie o next_token retornado como continuation.
+    Retorna {videos, next_token}. next_token null = fim dos resultados.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
 
     use_case = SearchVideosLiveUseCase(db)
     return use_case.execute(
-        query=q,
+        query=q or "",
         country=country,
         limit=min(limit, 50),
+        continuation=continuation,
         launch_id=launch_id,
         user_id=str(current_user.id),
     )
