@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Search, Star } from 'lucide-react'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
@@ -111,17 +111,43 @@ function VideoCard({
   )
 }
 
-export function VideoSearchLive() {
+export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string } = {}) {
   useLocale()
   const searchParams = useSearchParams()
   const launchId = searchParams.get('launch_id') ?? ''
 
-  const [searchInput, setSearchInput] = useState('')
+  const [searchInput, setSearchInput] = useState(initialQuery)
   const [appliedQuery, setAppliedQuery] = useState('')
   const [videos, setVideos] = useState<ScrapedVideoItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState('BR')
+
+  useEffect(() => {
+    if (initialQuery) setSearchInput(initialQuery)
+  }, [initialQuery])
+
+  useEffect(() => {
+    if (!initialQuery?.trim()) return
+    setSearchInput(initialQuery)
+    setAppliedQuery(initialQuery)
+    setLoading(true)
+    setError(null)
+    searchVideosLive(initialQuery.trim(), {
+      country: country || undefined,
+      limit: 40,
+      launch_id: launchId || undefined,
+    })
+      .then((results) => {
+        setVideos(results)
+        if (launchId) incrementValidationSearch(launchId).catch(() => {})
+      })
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
+        setVideos([])
+      })
+      .finally(() => setLoading(false))
+  }, [initialQuery, country, launchId])
 
   const handleSearch = async () => {
     const q = searchInput.trim()

@@ -1,6 +1,6 @@
 """
 Motor de inteligência: Magic Score e identificador de Outliers.
-Usado no Explorador de Nichos para validar viabilidade de keywords/nichos.
+Usado no Explorador de Vídeos para validar viabilidade de keywords/nichos.
 """
 import math
 

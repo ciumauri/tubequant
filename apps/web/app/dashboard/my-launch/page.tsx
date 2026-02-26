@@ -1004,7 +1004,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     })
                                   )
                                 }}
-                                explorerHref={launchId ? `/dashboard/niches?launch_id=${launchId}` : '/dashboard/niches'}
+                                explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
                                 t={t}
                               />
                             )}
@@ -1368,7 +1368,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               task.task_id !== 'day_6_optimize' && (
                               <div className="mt-3">
                                 {task.action_route ? (
-                                  <Link href={task.action_route === '/dashboard/niches' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
+                                  <Link href={task.action_route === '/dashboard/videos' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
                                     <Button type="button" variant="outline" size="sm">
                                       {task.action_label}
                                     </Button>

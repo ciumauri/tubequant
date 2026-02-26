@@ -26,8 +26,8 @@ ROADMAP_TASKS_FLAT.extend([
         "title": "Validação de Nicho",
         "description": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
         "action_type": "internal_link",
-        "action_label": "Ir para Explorador de Nichos",
-        "action_route": "/dashboard/niches",
+        "action_label": "Ir para Explorador de Vídeos",
+        "action_route": "/dashboard/videos",
     },
     {
         "task_id": "day_2_niche",

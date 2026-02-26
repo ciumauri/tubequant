@@ -36,7 +36,6 @@ import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
 import Link from 'next/link'
-import { Flame } from 'lucide-react'
 
 function PageContent() {
   useLocale()
@@ -94,6 +93,7 @@ function PageContent() {
     case 'starter-wizard':
       return <StarterWizard />
     case 'niches':
+    case 'videos':
       return <NicheExplorer />
     case 'content-plans':
       return <ContentPlans />

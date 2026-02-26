@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
-import { VideosEmAlta } from '@/components/dashboard/videos-em-alta'
+import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 
 export default function VideosPage() {
   const { user, isLoading } = useAuth()
@@ -24,13 +24,11 @@ export default function VideosPage() {
     )
   }
 
-  if (!user) {
-    return null
-  }
+  if (!user) return null
 
   return (
     <DashboardShell>
-      <VideosEmAlta />
+      <NicheExplorer />
     </DashboardShell>
   )
 }

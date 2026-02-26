@@ -26,7 +26,7 @@ from app.core.database import get_db
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
-@router.get("/scraped-videos", response_model=list[ScrapedVideoItem])
+@router.get("/scraped-videos", response_model=list[ScrapedVideoItem], deprecated=True)
 def get_scraped_videos(
     limit: int = 80,
     niche: str | None = None,
@@ -66,7 +66,7 @@ def get_scraped_videos_filters(
     return use_case.execute()
 
 
-@router.get("/scraped-videos/niches", response_model=list[ScrapedNicheItem])
+@router.get("/scraped-videos/niches", response_model=list[ScrapedNicheItem], deprecated=True)
 def get_scraped_niches(
     db: Session = Depends(get_db),
 ):
@@ -75,7 +75,7 @@ def get_scraped_niches(
     return use_case.execute()
 
 
-@router.get("/scraped-videos/subniches", response_model=list[ScrapedSubnicheItem])
+@router.get("/scraped-videos/subniches", response_model=list[ScrapedSubnicheItem], deprecated=True)
 def get_scraped_subniches(
     db: Session = Depends(get_db),
 ):
