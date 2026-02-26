@@ -470,6 +470,7 @@
       "videos": { "title": "Trending videos", "subtitle": "By country and niche — scraped from YouTube" },
       "starter-wizard": { "title": "Starter AI", "subtitle": "Find the perfect niche for you" },
       "my-launch": { "title": "My Launch", "subtitle": "21-day action plan: 10 days with 3 videos per day to launch your channel" },
+      "my-launches": { "title": "My Launches", "subtitle": "Manage your channel launches" },
       "niches": { "title": "Niche Explorer", "subtitle": "Discover opportunities with real-time scores" },
       "content-plans": { "title": "Content Plans", "subtitle": "Manage your plans and track progress" },
       "gerador-conteudo": { "title": "AI Content Generator", "subtitle": "Scripts, titles and ideas with AI" },
@@ -1035,6 +1036,17 @@
     "generatePlanError": "Error generating plan",
     "generateIdeasError": "Error generating ideas",
     "generateScriptsError": "Error generating scripts",
-    "resetDayError": "Error resetting day"
+    "resetDayError": "Error resetting day",
+    "resetNiche": "Reset niche",
+    "createNewLaunch": "Create new launch",
+    "resetSuccess": "Niche and plan reset",
+    "resetSuccessDesc": "You can choose a new niche in Starter AI or create a new launch.",
+    "resetError": "Error resetting",
+    "redirectingToWizard": "Redirecting to create new launch...",
+    "myLaunchesTitle": "My launches",
+    "currentLaunch": "My launch",
+    "currentLaunchDesc": "21-day plan with 10 recording days",
+    "noLaunchesYet": "No launches yet",
+    "noLaunchesDesc": "Create your first launch to start the 21-day plan and launch your YouTube channel."
   }
 }

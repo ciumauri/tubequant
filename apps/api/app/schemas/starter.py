@@ -329,6 +329,26 @@ class LaunchStateNicheRequest(BaseModel):
     subniche_id: Optional[int] = Field(None, description="ID do subnicho (opcional)")
 
 
+class LaunchCreateRequest(BaseModel):
+    """Cria um novo lançamento."""
+    name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
+
+
+class LaunchListItem(BaseModel):
+    """Item da lista de lançamentos do usuário."""
+    id: str
+    name: str
+    niche_id: Optional[int] = None
+    niche_name: Optional[str] = None
+    created_at: datetime
+    is_active: bool = False
+
+
+class LaunchesListResponse(BaseModel):
+    launches: List[LaunchListItem]
+    active_launch_id: Optional[str] = None
+
+
 class ContentPlansResponse(BaseModel):
     plans: List[ContentPlan]
     total: int

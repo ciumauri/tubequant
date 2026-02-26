@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.starter.infrastructure.repositories import (
     NicheRepository, SubnicheRepository, NicheScoreRepository,
     SubnicheScoreRepository, VideoFormatRepository,
-    ContentPlanRepository, UserProgressRepository, UserLaunchProgressRepository, UserLaunchStateRepository,
+    ContentPlanRepository, UserProgressRepository,
+    UserLaunchRepository, UserLaunchProgressRepository, UserLaunchStateRepository,
     UserVideoIdeaRepository,
     ChannelRepository, VideoRepository, UserChannelRepository, CPMRepository,
 )
@@ -68,6 +69,7 @@ class StarterService:
         self.video_format_repo = VideoFormatRepository(db)
         self.content_plan_repo = ContentPlanRepository(db)
         self.progress_repo = UserProgressRepository(db)
+        self.launch_repo = UserLaunchRepository(db)
         self.launch_progress_repo = UserLaunchProgressRepository(db)
         self.launch_state_repo = UserLaunchStateRepository(db)
         self.video_idea_repo = UserVideoIdeaRepository(db)
@@ -325,12 +327,20 @@ class StarterService:
         
         created_plan = self.content_plan_repo.create(content_plan)
 
-        # Vincular plano ao roadmap (Dias 9-18 exibem este plano)
+        # Vincular plano ao launch ativo (e state para legado)
         try:
             uid = str(user_id)
             self.launch_state_repo.set_content_plan(uid, str(created_plan.id))
+            state = self.launch_state_repo.get_by_user_id(uid)
+            if state and state.active_launch_id:
+                launch = self.launch_repo.get_by_id(str(state.active_launch_id), uid)
+                if launch:
+                    launch.content_plan_id = created_plan.id
+                    launch.niche_id = niche.id
+                    launch.subniche_id = subniche.id if subniche else None
+                    self.launch_repo.update(launch)
         except Exception as e:
-            logger.warning("Could not link plan to launch state: %s", e)
+            logger.warning("Could not link plan to launch: %s", e)
 
         # Criar progress tracking inicial
         try:
@@ -484,8 +494,7 @@ class StarterService:
     def get_content_plan_status(self, user_id: UUID) -> Dict:
         """
         Status para fluxo: has_session (tem nicho), has_plan.
-        Nicho exibido em Meu Lançamento vem da escolha atual (user_launch_state);
-        se o usuário alterou o nicho no wizard, esse valor tem prioridade sobre o plano antigo.
+        Nicho exibido em Meu Lançamento vem do launch ativo (ou state legado).
         """
         uid_str = str(user_id)
         state = self.launch_state_repo.get_by_user_id(uid_str)
@@ -497,8 +506,25 @@ class StarterService:
         selected_subniche = None
         last_plan_id = str(plans[0].id) if plans else None
 
-        # Prioridade 1: escolha atual do usuário (Alterar nicho no Meu Lançamento)
-        if state and state.niche_id is not None:
+        # Prioridade 1: launch ativo (niche_id, subniche_id, content_plan_id)
+        if state and state.active_launch_id:
+            launch = self.launch_repo.get_by_id(str(state.active_launch_id), uid_str)
+            if launch:
+                if launch.niche_id is not None:
+                    niche_id = int(launch.niche_id)
+                    niche = self.niche_repo.get_by_id(niche_id)
+                    if niche:
+                        selected_niche = niche.name
+                if launch.subniche_id is not None:
+                    subniche_id = int(launch.subniche_id)
+                    sub = self.subniche_repo.get_by_id(subniche_id)
+                    if sub:
+                        selected_subniche = sub.name
+                if launch.content_plan_id:
+                    last_plan_id = str(launch.content_plan_id)
+
+        # Prioridade 2: state legado (user_launch_state.niche_id)
+        if niche_id is None and state and state.niche_id is not None:
             niche_id = int(state.niche_id)
             subniche_id = int(state.subniche_id) if state.subniche_id is not None else None
             niche = self.niche_repo.get_by_id(niche_id)
@@ -509,7 +535,7 @@ class StarterService:
                 if sub:
                     selected_subniche = sub.name
 
-        # Prioridade 2: último plano (quando não há escolha explícita em launch_state)
+        # Prioridade 3: último plano (quando não há escolha explícita)
         if niche_id is None and has_plan:
             last = plans[0]
             niche_id = int(last.niche_id) if last.niche_id is not None else None

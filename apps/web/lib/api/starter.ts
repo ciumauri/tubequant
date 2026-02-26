@@ -430,6 +430,67 @@ export async function saveLaunchStateNiche(nicheId: number, subnicheId?: number)
   if (!response.ok) throw new Error('Falha ao salvar nicho')
 }
 
+/** Reseta nicho e plano de conteúdo. Permite recomeçar ou criar novo lançamento. */
+export async function resetLaunchState(): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launch-state/reset`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao resetar lançamento')
+}
+
+/** Lançamento na lista de Meus lançamentos */
+export interface LaunchListItem {
+  id: string
+  name: string
+  niche_id?: number | null
+  niche_name?: string | null
+  created_at: string
+  is_active: boolean
+}
+
+export interface LaunchesListResponse {
+  launches: LaunchListItem[]
+  active_launch_id: string | null
+}
+
+/** Lista todos os lançamentos do usuário */
+export async function listLaunches(): Promise<LaunchesListResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao listar lançamentos')
+  return response.json()
+}
+
+/** Cria um novo lançamento e define como ativo */
+export async function createLaunch(name?: string): Promise<LaunchListItem> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ name: name || 'Meu lançamento' })
+  })
+  if (!response.ok) throw new Error('Falha ao criar lançamento')
+  return response.json()
+}
+
+/** Define o lançamento ativo do usuário */
+export async function setActiveLaunch(launchId: string): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/active`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao definir lançamento ativo')
+}
+
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
   

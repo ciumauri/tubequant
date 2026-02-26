@@ -149,23 +149,42 @@ class UserProgress(Base):
     __table_args__ = (UniqueConstraint("user_id", "plan_id", "step", name="uq_user_plan_step"),)
 
 
+class UserLaunch(Base):
+    """Lançamento de canal do usuário (múltiplos por usuário)."""
+
+    __tablename__ = "user_launches"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False, server_default="Meu lançamento")
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)
+    content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    niche = relationship("Niche")
+    subniche = relationship("Subniche")
+
+
 class UserLaunchProgress(Base):
-    """Progresso do usuário no roadmap de 21 dias (Meu Lançamento)."""
+    """Progresso no roadmap de 21 dias, por launch."""
 
     __tablename__ = "user_launch_progress"
 
-    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), primary_key=True)
     task_id = Column(String(64), primary_key=True)
     status = Column(String(20), nullable=False, default="pending", server_default="pending")
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
 class UserLaunchState(Base):
-    """Estado do lançamento: plano de conteúdo vinculado ao roadmap (Fase 3 = Dias 12-21). niche_id/subniche_id = escolha do usuário no wizard (sem plano ainda)."""
+    """Estado do lançamento: active_launch_id aponta para o lançamento ativo. Legado: niche_id/content_plan_id."""
 
     __tablename__ = "user_launch_state"
 
     user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    active_launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="SET NULL"), nullable=True, index=True)
     content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
     niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
     subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)

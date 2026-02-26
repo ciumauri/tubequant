@@ -21,6 +21,7 @@ from app.schemas.starter import (
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
+    LaunchCreateRequest, LaunchListItem, LaunchesListResponse,
     ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
@@ -62,7 +63,8 @@ from app.starter.application.use_cases import (
     SetVideoIdeaSelectionUseCase,
 )
 from app.core.database import get_db
-from app.repositories.niche_repository import UserLaunchStateRepository
+from app.repositories.niche_repository import UserLaunchStateRepository, UserLaunchRepository
+from app.schemas.starter import LaunchCreateRequest, LaunchesListResponse, LaunchListItem
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
@@ -239,16 +241,121 @@ def update_launch_state_niche(
     state = state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
     if state and state.content_plan_id:
         try:
-            use_case = UpdatePlanNicheUseCase(db)
-            use_case.execute(
-                plan_id=str(state.content_plan_id),
-                user_id=current_user.id,
-                niche_id=body.niche_id,
-                subniche_id=body.subniche_id,
-            )
+            from app.repositories.niche_repository import ContentPlanRepository
+            plan_repo = ContentPlanRepository(db)
+            plan = plan_repo.get_by_id(str(state.content_plan_id))
+            if plan and str(plan.user_id) == str(current_user.id):
+                plan.niche_id = body.niche_id
+                plan.subniche_id = body.subniche_id
+                plan_repo.update(plan)
         except Exception:
             pass
     return {"ok": True}
+
+
+@router.post("/launch-state/reset")
+def reset_launch_state(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Reseta o nicho e o plano de conteúdo do lançamento atual.
+    Permite recomeçar ou criar um novo lançamento.
+    """
+    state_repo = UserLaunchStateRepository(db)
+    state_repo.reset_niche_and_plan(str(current_user.id))
+    return {"ok": True}
+
+
+# --- Múltiplos lançamentos ---
+@router.get("/launches", response_model=LaunchesListResponse)
+def list_launches(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista todos os lançamentos do usuário com id, nome, nicho e data.
+    Inclui qual é o lançamento ativo.
+    """
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+    from app.repositories.niche_repository import NicheRepository
+
+    launches = launch_repo.list_by_user(str(current_user.id))
+    state = state_repo.get_by_user_id(str(current_user.id))
+    active_id = str(state.active_launch_id) if state and state.active_launch_id else None
+
+    niche_repo = NicheRepository(db)
+    items = []
+    for launch in launches:
+        niche_name = None
+        if launch.niche_id:
+            niche = niche_repo.get_by_id(launch.niche_id)
+            if niche:
+                niche_name = niche.name
+        items.append(LaunchListItem(
+            id=str(launch.id),
+            name=launch.name or "Meu lançamento",
+            niche_id=launch.niche_id,
+            niche_name=niche_name,
+            created_at=launch.created_at,
+            is_active=(str(launch.id) == active_id),
+        ))
+    return LaunchesListResponse(launches=items, active_launch_id=active_id)
+
+
+@router.post("/launches", response_model=LaunchListItem)
+def create_launch(
+    body: LaunchCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cria um novo lançamento com nome opcional.
+    Define como ativo e retorna o lançamento criado.
+    """
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+    from app.repositories.niche_repository import NicheRepository
+
+    name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
+    launch = launch_repo.create(str(current_user.id), name[:200])
+    state_repo.set_active_launch(str(current_user.id), str(launch.id))
+
+    niche_name = None
+    if launch.niche_id:
+        niche_repo = NicheRepository(db)
+        niche = niche_repo.get_by_id(launch.niche_id)
+        if niche:
+            niche_name = niche.name
+
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=niche_name,
+        created_at=launch.created_at,
+        is_active=True,
+    )
+
+
+@router.patch("/launches/{launch_id}/active")
+def set_active_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Define o lançamento ativo do usuário.
+    O launch_id deve pertencer ao usuário.
+    """
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lançamento não encontrado")
+    state_repo = UserLaunchStateRepository(db)
+    state_repo.set_active_launch(str(current_user.id), launch_id)
+    return {"ok": True, "active_launch_id": launch_id}
 
 
 # --- Ideias de vídeo (geradas uma a uma por IA, como concorrente) ---

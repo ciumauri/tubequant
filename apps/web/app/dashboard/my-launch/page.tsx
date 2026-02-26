@@ -1,8 +1,8 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 import {
@@ -17,6 +17,9 @@ import {
   updatePlanDay,
   generatePlanDayIdeas,
   generatePlanDayScripts,
+  resetLaunchState,
+  setActiveLaunch,
+  createLaunch,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
   type ChannelConfigChecklistItem,
@@ -31,6 +34,8 @@ import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Dialog } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 
 /** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 9-18). */
 interface PlanDay {
@@ -110,6 +115,8 @@ export default function MyLaunchPage() {
   const { user, isLoading } = useAuth()
   useLocale() // subscreve ao locale para re-render ao trocar idioma
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const launchIdFromUrl = searchParams.get('launch_id')
   const [data, setData] = useState<LaunchRoadmapResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState<string | null>(null)
@@ -126,6 +133,9 @@ export default function MyLaunchPage() {
   const [generatingIdeasDay, setGeneratingIdeasDay] = useState<number | null>(null)
   const [generatingScriptsDay, setGeneratingScriptsDay] = useState<number | null>(null)
   const [resettingDay, setResettingDay] = useState<number | null>(null)
+  const [isResettingLaunch, setIsResettingLaunch] = useState(false)
+  const [createModalOpen, setCreateModalOpen] = useState(false)
+  const [newLaunchName, setNewLaunchName] = useState('')
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
   /** Checklist de configuração do canal (itens com subitens). */
@@ -162,13 +172,70 @@ export default function MyLaunchPage() {
     }
   }, [user, isLoading, router])
 
-  useEffect(() => {
+  const refreshRoadmap = useCallback(() => {
     if (!user) return
+    setLoading(true)
     getLaunchRoadmap()
       .then(setData)
       .catch(() => toast.error(t('myLaunchExt.loadRoadmapError', 'Erro ao carregar roadmap')))
       .finally(() => setLoading(false))
   }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    if (launchIdFromUrl) {
+      setActiveLaunch(launchIdFromUrl)
+        .then(() => refreshRoadmap())
+        .catch(() => refreshRoadmap())
+    } else {
+      refreshRoadmap()
+    }
+  }, [user, launchIdFromUrl, refreshRoadmap])
+
+  const handleResetNiche = async () => {
+    setIsResettingLaunch(true)
+    try {
+      await resetLaunchState()
+      toast.success(t('myLaunchExt.resetSuccess', 'Nicho e plano resetados'), {
+        description: t('myLaunchExt.resetSuccessDesc', 'Você pode escolher um novo nicho no Starter AI ou criar um novo lançamento.'),
+      })
+      refreshRoadmap()
+      setPlanDays([])
+      setPlanDaysLoadFailed(false)
+      setNicheStatus(null)
+      setNicheIntelligence(null)
+      setPlanGenerationPayload(null)
+    } catch (e) {
+      toast.error(t('myLaunchExt.resetError', 'Erro ao resetar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setIsResettingLaunch(false)
+    }
+  }
+
+  const handleCreateNewLaunch = () => {
+    setNewLaunchName('')
+    setCreateModalOpen(true)
+  }
+
+  const handleConfirmCreateNewLaunch = async () => {
+    setIsResettingLaunch(true)
+    try {
+      await createLaunch(newLaunchName.trim() || undefined)
+      toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'), {
+        description: t('myLaunchExt.redirectingToWizard', 'Redirecionando para configurar...'),
+      })
+      setCreateModalOpen(false)
+      router.push('/dashboard/starter-wizard')
+    } catch (e) {
+      toast.error(t('myLaunchExt.createError', 'Erro ao criar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setIsResettingLaunch(false)
+    }
+  }
 
   useEffect(() => {
     if (!user) return
@@ -391,11 +458,37 @@ export default function MyLaunchPage() {
   return (
     <DashboardShell>
       <div data-slot="my-launch-page" className="space-y-8">
-        {data?.can_generate_content_plan && (
-          <Badge className="bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
-            {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
-          </Badge>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            {data?.can_generate_content_plan && (
+              <Badge className="bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
+                {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
+              </Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleResetNiche}
+              disabled={isResettingLaunch || loading}
+            >
+              {isResettingLaunch ? <Loader2 className="size-4 animate-spin mr-1" /> : null}
+              {t('myLaunchExt.resetNiche', 'Resetar nicho')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCreateNewLaunch}
+              disabled={isResettingLaunch || loading}
+            >
+              {isResettingLaunch ? <Loader2 className="size-4 animate-spin mr-1" /> : null}
+              {t('myLaunchExt.createNewLaunch', 'Criar novo lançamento')}
+            </Button>
+          </div>
+        </div>
 
         {loading ? (
           <div className="flex justify-center py-12">
@@ -1049,6 +1142,53 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
           <p className="text-foreground-subtle">{t('myLaunchExt.roadmapLoadFailed', 'Não foi possível carregar o roadmap.')}</p>
         )}
       </div>
+
+      <Dialog
+        open={createModalOpen}
+        onOpenChange={setCreateModalOpen}
+        title={t('myLaunchExt.createNewLaunch', 'Criar novo lançamento')}
+        description={t('myLaunchExt.createNewLaunchDesc', 'Dê um nome ao seu lançamento para identificá-lo depois.')}
+        loading={isResettingLaunch}
+        preventCloseOnLoading
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="launch-name-my" className="block text-sm font-medium text-foreground mb-1">
+              {t('myLaunchExt.launchName', 'Nome do lançamento')}
+            </label>
+            <Input
+              id="launch-name-my"
+              type="text"
+              placeholder={t('myLaunchExt.launchNamePlaceholder', 'Ex: Canal de Tecnologia')}
+              value={newLaunchName}
+              onChange={(e) => setNewLaunchName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleConfirmCreateNewLaunch()}
+              disabled={isResettingLaunch}
+              maxLength={200}
+              className="w-full"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCreateModalOpen(false)}
+              disabled={isResettingLaunch}
+            >
+              {t('common.cancel', 'Cancelar')}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmCreateNewLaunch}
+              disabled={isResettingLaunch}
+              className="gap-2"
+            >
+              {isResettingLaunch ? <Loader2 className="size-4 animate-spin" /> : null}
+              {t('myLaunchExt.createAndContinue', 'Criar e continuar')}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </DashboardShell>
   )
 }

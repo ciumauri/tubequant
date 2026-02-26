@@ -32,6 +32,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   videos: Flame,
   'starter-wizard': Zap,
   'my-launch': Rocket,
+  'my-launches': Rocket,
   niches: Compass,
   'content-plans': Target,
   'gerador-conteudo': Sparkles,

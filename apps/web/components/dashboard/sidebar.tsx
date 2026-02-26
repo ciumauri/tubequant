@@ -40,7 +40,7 @@ type NavItem = { icon: typeof Rocket; page: PageId }
 type NavGroupBase = { groupKey: string; items: NavItem[] }
 
 const navGroupsBase: NavGroupBase[] = [
-  { groupKey: 'starter', items: [{ icon: Rocket, page: 'my-launch' }, { icon: Compass, page: 'niches' }, { icon: Flame, page: 'videos' }] },
+  { groupKey: 'starter', items: [{ icon: Rocket, page: 'my-launches' }, { icon: Compass, page: 'niches' }, { icon: Flame, page: 'videos' }] },
   { groupKey: 'pro', items: [{ icon: LayoutDashboard, page: 'dashboard' }, { icon: Search, page: 'channel-discovery' }, { icon: Radio, page: 'rastreador-canais' }, { icon: Trophy, page: 'ranking' }, { icon: Compass, page: 'explorar-nichos' }, { icon: BookOpen, page: 'banco-titulos' }, { icon: TrendingUp, page: 'channel-stats' }, { icon: BarChart3, page: 'insights' }, { icon: DollarSign, page: 'earnings-estimator' }, { icon: Sparkles, page: 'gerador-conteudo' }] },
   { groupKey: 'config', items: [{ icon: Settings, page: 'configuracoes' }] },
   { groupKey: 'support', items: [{ icon: HelpCircle, page: 'ajuda' }] },
@@ -98,6 +98,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   videos: '/dashboard/videos',
   'starter-wizard': '/dashboard/starter-wizard',
   'my-launch': '/dashboard/my-launch',
+  'my-launches': '/dashboard/my-launches',
   niches: '/dashboard/niches',
   'content-plans': '/dashboard/content-plans',
   'gerador-conteudo': '/dashboard/gerador-conteudo',

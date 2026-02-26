@@ -470,6 +470,7 @@
       "videos": { "title": "Vídeos en tendencia", "subtitle": "Por país y nicho — de YouTube" },
       "starter-wizard": { "title": "Starter AI", "subtitle": "Encuentra el nicho perfecto para ti" },
       "my-launch": { "title": "Mi Lanzamiento", "subtitle": "Plan de acción de 21 días: 10 días con 3 vídeos por día para lanzar tu canal" },
+      "my-launches": { "title": "Mis Lanzamientos", "subtitle": "Gestiona tus lanzamientos de canales" },
       "niches": { "title": "Explorador de Nichos", "subtitle": "Descubre oportunidades con puntuaciones en tiempo real" },
       "content-plans": { "title": "Planes de Contenido", "subtitle": "Gestiona tus planes y sigue el progreso" },
       "gerador-conteudo": { "title": "Generador de Contenido IA", "subtitle": "Guiones, títulos e ideas con IA" },
@@ -1035,6 +1036,17 @@
     "generatePlanError": "Error al generar plan",
     "generateIdeasError": "Error al generar ideas",
     "generateScriptsError": "Error al generar guiones",
-    "resetDayError": "Error al restablecer día"
+    "resetDayError": "Error al restablecer día",
+    "resetNiche": "Restablecer nicho",
+    "createNewLaunch": "Crear nuevo lanzamiento",
+    "resetSuccess": "Nicho y plan restablecidos",
+    "resetSuccessDesc": "Puedes elegir un nuevo nicho en Starter AI o crear un nuevo lanzamiento.",
+    "resetError": "Error al restablecer",
+    "redirectingToWizard": "Redirigiendo para crear nuevo lanzamiento...",
+    "myLaunchesTitle": "Mis lanzamientos",
+    "currentLaunch": "Mi lanzamiento",
+    "currentLaunchDesc": "Plan de 21 días con 10 días de grabación",
+    "noLaunchesYet": "Sin lanzamientos aún",
+    "noLaunchesDesc": "Crea tu primer lanzamiento para comenzar el plan de 21 días y lanzar tu canal de YouTube."
   }
 }

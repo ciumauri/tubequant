@@ -9,13 +9,18 @@ from app.starter.application.launch_roadmap_structure import (
     ROADMAP_TASKS_FLAT,
     PHASE_2_COMPLETE_TASK_IDS,
 )
-from app.starter.infrastructure.repositories import UserLaunchProgressRepository, UserLaunchStateRepository
+from app.starter.infrastructure.repositories import (
+    UserLaunchProgressRepository,
+    UserLaunchStateRepository,
+    UserLaunchRepository,
+)
 
 
 class GetLaunchRoadmapUseCase:
     def __init__(self, db: Session):
         self._repo = UserLaunchProgressRepository(db)
         self._state_repo = UserLaunchStateRepository(db)
+        self._launch_repo = UserLaunchRepository(db)
 
     def execute(self, user_id: str | UUID) -> LaunchRoadmapResponse:
         uid = str(user_id)
@@ -62,8 +67,15 @@ class GetLaunchRoadmapUseCase:
                 tasks=tasks,
             ))
 
+        # content_plan_id: prioridade do launch ativo, depois state
+        content_plan_id = None
         state = self._state_repo.get_by_user_id(uid)
-        content_plan_id = str(state.content_plan_id) if state and state.content_plan_id else None
+        if state and state.active_launch_id:
+            launch = self._launch_repo.get_by_id(str(state.active_launch_id), uid)
+            if launch and launch.content_plan_id:
+                content_plan_id = str(launch.content_plan_id)
+        if content_plan_id is None and state and state.content_plan_id:
+            content_plan_id = str(state.content_plan_id)
 
         return LaunchRoadmapResponse(
             phases=phases,
