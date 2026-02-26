@@ -356,6 +356,10 @@ export interface LaunchRoadmapResponse {
   can_generate_content_plan: boolean
   /** Plano vinculado ao roadmap (Dias 9-18 exibem os vídeos deste plano) */
   content_plan_id?: string | null
+  /** ID do lançamento ativo (para edição) */
+  launch_id?: string | null
+  /** Nome do lançamento ativo */
+  launch_name?: string | null
 }
 
 export interface LaunchRoadmapUpdateRequest {
@@ -447,8 +451,12 @@ export interface LaunchListItem {
   name: string
   niche_id?: number | null
   niche_name?: string | null
+  subniche_id?: number | null
+  subniche_name?: string | null
   created_at: string
   is_active: boolean
+  status: 'not_started' | 'in_progress' | 'completed'
+  progress_percentage: number
 }
 
 export interface LaunchesListResponse {
@@ -489,6 +497,26 @@ export async function setActiveLaunch(launchId: string): Promise<void> {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Falha ao definir lançamento ativo')
+}
+
+/** Atualiza dados do lançamento (nome, nicho, subnicho) */
+export async function updateLaunch(
+  launchId: string,
+  data: { name?: string; niche_id?: number; subniche_id?: number }
+): Promise<LaunchListItem> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, unknown> = {}
+  if (data.name !== undefined) body.name = data.name
+  if (data.niche_id !== undefined) body.niche_id = data.niche_id
+  if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error('Falha ao atualizar lançamento')
+  return response.json()
 }
 
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {

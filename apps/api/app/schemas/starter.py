@@ -297,6 +297,8 @@ class LaunchRoadmapResponse(BaseModel):
     phases: List[LaunchRoadmapPhase]
     can_generate_content_plan: bool = False  # true quando Fase 2 (Estratégia) está completa
     content_plan_id: Optional[str] = None  # plano vinculado ao roadmap (Fase 3 = Dias 12-21)
+    launch_id: Optional[str] = None  # id do lançamento ativo (para edição)
+    launch_name: Optional[str] = None  # nome do lançamento ativo (para exibição/edição)
 
 
 class LaunchRoadmapUpdateRequest(BaseModel):
@@ -334,14 +336,25 @@ class LaunchCreateRequest(BaseModel):
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
 
 
+class LaunchUpdateRequest(BaseModel):
+    """Atualiza dados do lançamento."""
+    name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento")
+    niche_id: Optional[int] = Field(None, description="ID do nicho")
+    subniche_id: Optional[int] = Field(None, description="ID do subnicho")
+
+
 class LaunchListItem(BaseModel):
     """Item da lista de lançamentos do usuário."""
     id: str
     name: str
     niche_id: Optional[int] = None
     niche_name: Optional[str] = None
+    subniche_id: Optional[int] = None
+    subniche_name: Optional[str] = None
     created_at: datetime
     is_active: bool = False
+    status: str = "not_started"  # not_started | in_progress | completed
+    progress_percentage: int = 0  # 0-100
 
 
 class LaunchesListResponse(BaseModel):

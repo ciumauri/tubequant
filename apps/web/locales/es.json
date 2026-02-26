@@ -1047,6 +1047,20 @@
     "currentLaunch": "Mi lanzamiento",
     "currentLaunchDesc": "Plan de 21 días con 10 días de grabación",
     "noLaunchesYet": "Sin lanzamientos aún",
-    "noLaunchesDesc": "Crea tu primer lanzamiento para comenzar el plan de 21 días y lanzar tu canal de YouTube."
+    "noLaunchesDesc": "Crea tu primer lanzamiento para comenzar el plan de 21 días y lanzar tu canal de YouTube.",
+    "statusNotStarted": "No iniciado",
+    "statusInProgress": "En progreso",
+    "statusCompleted": "Finalizado",
+    "active": "Activo",
+    "editLaunch": "Editar lanzamiento",
+    "editLaunchDesc": "Cambia el nombre u otros datos del lanzamiento.",
+    "launchName": "Nombre del lanzamiento",
+    "launchNamePlaceholder": "Ej: Canal de Tecnología",
+    "launchCreated": "¡Lanzamiento creado!",
+    "launchUpdated": "¡Lanzamiento actualizado!",
+    "createError": "Error al crear",
+    "updateError": "Error al actualizar",
+    "createNewLaunchDesc": "Dale un nombre a tu lanzamiento para identificarlo después.",
+    "createAndContinue": "Crear y continuar"
   }
 }

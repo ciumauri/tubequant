@@ -5,11 +5,12 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
-import { listLaunches, createLaunch, type LaunchListItem } from '@/lib/api/starter'
+import { listLaunches, createLaunch, updateLaunch, type LaunchListItem } from '@/lib/api/starter'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
-import { Rocket, Plus, Loader2, ArrowRight } from 'lucide-react'
+import { Rocket, Plus, Loader2, ArrowRight, Pencil } from 'lucide-react'
 import { toast } from '@/lib/utils/toast'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -24,6 +25,10 @@ export default function MyLaunchesPage() {
   const [isCreating, setIsCreating] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
+  const [editModalOpen, setEditModalOpen] = useState(false)
+  const [editingLaunch, setEditingLaunch] = useState<LaunchListItem | null>(null)
+  const [editName, setEditName] = useState('')
+  const [isUpdating, setIsUpdating] = useState(false)
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/login')
@@ -67,6 +72,34 @@ export default function MyLaunchesPage() {
       })
     } finally {
       setIsCreating(false)
+    }
+  }
+
+  const handleEditLaunch = (launch: LaunchListItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setEditingLaunch(launch)
+    setEditName(launch.name || '')
+    setEditModalOpen(true)
+  }
+
+  const handleConfirmEdit = async () => {
+    if (!editingLaunch) return
+    setIsUpdating(true)
+    try {
+      const updated = await updateLaunch(editingLaunch.id, { name: editName.trim() || undefined })
+      setLaunches((prev) =>
+        prev.map((l) => (l.id === updated.id ? { ...l, ...updated } : l))
+      )
+      toast.success(t('myLaunchExt.launchUpdated', 'Lançamento atualizado!'))
+      setEditModalOpen(false)
+      setEditingLaunch(null)
+    } catch (e) {
+      toast.error(t('myLaunchExt.updateError', 'Erro ao atualizar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setIsUpdating(false)
     }
   }
 
@@ -117,18 +150,42 @@ export default function MyLaunchesPage() {
               <Link
                 key={launch.id}
                 href={`/dashboard/my-launch?launch_id=${launch.id}`}
-                className="group flex flex-col rounded-xl border border-border bg-surface-raised p-6 transition-all hover:border-brand/30 hover:shadow-md"
+                className={cn(
+                  'group flex flex-col rounded-xl border bg-surface-raised p-6 transition-all hover:border-brand/30 hover:shadow-md',
+                  launch.is_active ? 'border-l-4 border-l-brand' : 'border-border'
+                )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-glow text-brand">
                     <Rocket className="size-5" />
                   </div>
-                  {launch.is_active && (
-                    <span className="rounded-full bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand">
-                      {t('myLaunchExt.active', 'Ativo')}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={cn(
+                        'rounded-full px-2 py-0.5 text-xs font-medium',
+                        launch.status === 'completed' && 'bg-green-500/20 text-green-600 dark:text-green-400',
+                        launch.status === 'in_progress' && 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
+                        launch.status === 'not_started' && 'bg-muted text-muted-foreground'
+                      )}
+                    >
+                      {launch.status === 'completed'
+                        ? t('myLaunchExt.statusCompleted', 'Finalizado')
+                        : launch.status === 'in_progress'
+                          ? t('myLaunchExt.statusInProgress', 'Em andamento')
+                          : t('myLaunchExt.statusNotStarted', 'Não iniciado')}
                     </span>
-                  )}
-                  <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0 opacity-70 hover:opacity-100"
+                      onClick={(e) => handleEditLaunch(launch, e)}
+                      aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />
+                  </div>
                 </div>
                 <h3 className="mt-4 font-semibold text-foreground">
                   {launch.name || t('myLaunchExt.currentLaunch', 'Meu lançamento')}
@@ -139,7 +196,12 @@ export default function MyLaunchesPage() {
                   </p>
                 )}
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {formatDate(launch.created_at)} · {t('myLaunchExt.currentLaunchDesc', 'Plano de 21 dias com 10 dias de gravação')}
+                  {formatDate(launch.created_at)}
+                  {launch.status !== 'not_started' && (
+                    <span className="ml-1">
+                      · {launch.progress_percentage}%
+                    </span>
+                  )}
                 </p>
               </Link>
             ))}
@@ -208,6 +270,56 @@ export default function MyLaunchesPage() {
             >
               {isCreating ? <Loader2 className="size-4 animate-spin" /> : null}
               {t('myLaunchExt.createAndContinue', 'Criar e continuar')}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={editModalOpen}
+        onOpenChange={(open) => {
+          setEditModalOpen(open)
+          if (!open) setEditingLaunch(null)
+        }}
+        title={t('myLaunchExt.editLaunch', 'Editar lançamento')}
+        description={t('myLaunchExt.editLaunchDesc', 'Altere o nome ou outros dados do lançamento.')}
+        loading={isUpdating}
+        preventCloseOnLoading
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="edit-launch-name" className="block text-sm font-medium text-foreground mb-1">
+              {t('myLaunchExt.launchName', 'Nome do lançamento')}
+            </label>
+            <Input
+              id="edit-launch-name"
+              type="text"
+              placeholder={t('myLaunchExt.launchNamePlaceholder', 'Ex: Canal de Tecnologia')}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleConfirmEdit()}
+              disabled={isUpdating}
+              maxLength={200}
+              className="w-full"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditModalOpen(false)}
+              disabled={isUpdating}
+            >
+              {t('common.cancel', 'Cancelar')}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmEdit}
+              disabled={isUpdating || !editName.trim()}
+              className="gap-2"
+            >
+              {isUpdating ? <Loader2 className="size-4 animate-spin" /> : null}
+              {t('common.save', 'Salvar')}
             </Button>
           </div>
         </div>

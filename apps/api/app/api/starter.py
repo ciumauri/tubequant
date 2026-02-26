@@ -3,7 +3,7 @@ import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +63,8 @@ from app.starter.application.use_cases import (
     SetVideoIdeaSelectionUseCase,
 )
 from app.core.database import get_db
-from app.repositories.niche_repository import UserLaunchStateRepository, UserLaunchRepository
-from app.schemas.starter import LaunchCreateRequest, LaunchesListResponse, LaunchListItem
+from app.repositories.niche_repository import UserLaunchStateRepository, UserLaunchRepository, UserLaunchProgressRepository
+from app.schemas.starter import LaunchCreateRequest, LaunchUpdateRequest, LaunchesListResponse, LaunchListItem
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
@@ -279,27 +279,53 @@ def list_launches(
     """
     launch_repo = UserLaunchRepository(db)
     state_repo = UserLaunchStateRepository(db)
-    from app.repositories.niche_repository import NicheRepository
+    progress_repo = UserLaunchProgressRepository(db)
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+    from app.starter.application.launch_roadmap_structure import ROADMAP_TASKS_FLAT
 
     launches = launch_repo.list_by_user(str(current_user.id))
     state = state_repo.get_by_user_id(str(current_user.id))
     active_id = str(state.active_launch_id) if state and state.active_launch_id else None
 
     niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    total_tasks = len(ROADMAP_TASKS_FLAT)
+    task_ids = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
+
     items = []
     for launch in launches:
         niche_name = None
+        subniche_name = None
         if launch.niche_id:
             niche = niche_repo.get_by_id(launch.niche_id)
             if niche:
                 niche_name = niche.name
+        if launch.subniche_id:
+            subniche = subniche_repo.get_by_id(launch.subniche_id)
+            if subniche:
+                subniche_name = subniche.name
+
+        progress_rows = progress_repo.get_by_launch_id(str(launch.id))
+        completed = sum(1 for r in progress_rows if r.status == "completed" and r.task_id in task_ids)
+        pct = round((completed / total_tasks) * 100) if total_tasks else 0
+        if pct >= 100:
+            status = "completed"
+        elif pct > 0:
+            status = "in_progress"
+        else:
+            status = "not_started"
+
         items.append(LaunchListItem(
             id=str(launch.id),
             name=launch.name or "Meu lançamento",
             niche_id=launch.niche_id,
             niche_name=niche_name,
+            subniche_id=launch.subniche_id,
+            subniche_name=subniche_name,
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
+            status=status,
+            progress_percentage=min(100, pct),
         ))
     return LaunchesListResponse(launches=items, active_launch_id=active_id)
 
@@ -316,26 +342,36 @@ def create_launch(
     """
     launch_repo = UserLaunchRepository(db)
     state_repo = UserLaunchStateRepository(db)
-    from app.repositories.niche_repository import NicheRepository
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
 
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
     launch = launch_repo.create(str(current_user.id), name[:200])
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
 
     niche_name = None
+    subniche_name = None
     if launch.niche_id:
         niche_repo = NicheRepository(db)
         niche = niche_repo.get_by_id(launch.niche_id)
         if niche:
             niche_name = niche.name
+    if launch.subniche_id:
+        subniche_repo = SubnicheRepository(db)
+        subniche = subniche_repo.get_by_id(launch.subniche_id)
+        if subniche:
+            subniche_name = subniche.name
 
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
         niche_id=launch.niche_id,
         niche_name=niche_name,
+        subniche_id=launch.subniche_id,
+        subniche_name=subniche_name,
         created_at=launch.created_at,
         is_active=True,
+        status="not_started",
+        progress_percentage=0,
     )
 
 
@@ -356,6 +392,85 @@ def set_active_launch(
     state_repo = UserLaunchStateRepository(db)
     state_repo.set_active_launch(str(current_user.id), launch_id)
     return {"ok": True, "active_launch_id": launch_id}
+
+
+@router.patch("/launches/{launch_id}", response_model=LaunchListItem)
+def update_launch(
+    launch_id: str,
+    body: LaunchUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Atualiza dados do lançamento (nome, nicho, subnicho).
+    O launch_id deve pertencer ao usuário.
+    """
+    launch_repo = UserLaunchRepository(db)
+    from app.repositories.niche_repository import NicheRepository
+
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lançamento não encontrado")
+
+    if body.name is not None:
+        launch.name = (body.name or "Meu lançamento").strip()[:200] or "Meu lançamento"
+    if body.niche_id is not None:
+        launch.niche_id = body.niche_id
+    if body.subniche_id is not None:
+        launch.subniche_id = body.subniche_id
+
+    launch_repo.update(launch)
+
+    # Sincronizar state se este for o launch ativo
+    state_repo = UserLaunchStateRepository(db)
+    state = state_repo.get_by_user_id(str(current_user.id))
+    if state and state.active_launch_id and str(state.active_launch_id) == launch_id:
+        if body.niche_id is not None:
+            state.niche_id = body.niche_id
+        if body.subniche_id is not None:
+            state.subniche_id = body.subniche_id
+        if body.niche_id is not None or body.subniche_id is not None:
+            state.updated_at = datetime.now(timezone.utc)
+            db.commit()
+
+    niche_name = None
+    subniche_name = None
+    if launch.niche_id:
+        niche_repo = NicheRepository(db)
+        niche = niche_repo.get_by_id(launch.niche_id)
+        if niche:
+            niche_name = niche.name
+    if launch.subniche_id:
+        from app.repositories.niche_repository import SubnicheRepository
+        subniche_repo = SubnicheRepository(db)
+        subniche = subniche_repo.get_by_id(launch.subniche_id)
+        if subniche:
+            subniche_name = subniche.name
+
+    state = UserLaunchStateRepository(db).get_by_user_id(str(current_user.id))
+    active_id = str(state.active_launch_id) if state and state.active_launch_id else None
+
+    from app.starter.application.launch_roadmap_structure import ROADMAP_TASKS_FLAT
+    progress_repo = UserLaunchProgressRepository(db)
+    progress_rows = progress_repo.get_by_launch_id(launch_id)
+    task_ids = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
+    total_tasks = len(ROADMAP_TASKS_FLAT)
+    completed = sum(1 for r in progress_rows if r.status == "completed" and r.task_id in task_ids)
+    pct = round((completed / total_tasks) * 100) if total_tasks else 0
+    status = "completed" if pct >= 100 else ("in_progress" if pct > 0 else "not_started")
+
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=niche_name,
+        subniche_id=launch.subniche_id,
+        subniche_name=subniche_name,
+        created_at=launch.created_at,
+        is_active=(str(launch.id) == active_id),
+        status=status,
+        progress_percentage=min(100, pct),
+    )
 
 
 # --- Ideias de vídeo (geradas uma a uma por IA, como concorrente) ---

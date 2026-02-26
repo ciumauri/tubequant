@@ -67,13 +67,18 @@ class GetLaunchRoadmapUseCase:
                 tasks=tasks,
             ))
 
-        # content_plan_id: prioridade do launch ativo, depois state
+        # content_plan_id, launch_id, launch_name: prioridade do launch ativo, depois state
         content_plan_id = None
+        launch_id = None
+        launch_name = None
         state = self._state_repo.get_by_user_id(uid)
         if state and state.active_launch_id:
-            launch = self._launch_repo.get_by_id(str(state.active_launch_id), uid)
-            if launch and launch.content_plan_id:
-                content_plan_id = str(launch.content_plan_id)
+            launch_id = str(state.active_launch_id)
+            launch = self._launch_repo.get_by_id(launch_id, uid)
+            if launch:
+                launch_name = launch.name or "Meu lançamento"
+                if launch.content_plan_id:
+                    content_plan_id = str(launch.content_plan_id)
         if content_plan_id is None and state and state.content_plan_id:
             content_plan_id = str(state.content_plan_id)
 
@@ -81,4 +86,6 @@ class GetLaunchRoadmapUseCase:
             phases=phases,
             can_generate_content_plan=can_generate,
             content_plan_id=content_plan_id,
+            launch_id=launch_id,
+            launch_name=launch_name,
         )

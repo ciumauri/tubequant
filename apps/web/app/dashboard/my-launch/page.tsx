@@ -20,6 +20,7 @@ import {
   resetLaunchState,
   setActiveLaunch,
   createLaunch,
+  updateLaunch,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
   type ChannelConfigChecklistItem,
@@ -136,6 +137,9 @@ export default function MyLaunchPage() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
+  const [editModalOpen, setEditModalOpen] = useState(false)
+  const [editLaunchName, setEditLaunchName] = useState('')
+  const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false)
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
   /** Checklist de configuração do canal (itens com subitens). */
@@ -217,6 +221,29 @@ export default function MyLaunchPage() {
   const handleCreateNewLaunch = () => {
     setNewLaunchName('')
     setCreateModalOpen(true)
+  }
+
+  const handleEditLaunch = () => {
+    setEditLaunchName(data?.launch_name || '')
+    setEditModalOpen(true)
+  }
+
+  const handleConfirmEditLaunch = async () => {
+    if (!data?.launch_id) return
+    setIsUpdatingLaunch(true)
+    try {
+      await updateLaunch(data.launch_id, { name: editLaunchName.trim() || undefined })
+      const fresh = await getLaunchRoadmap()
+      setData(fresh)
+      toast.success(t('myLaunchExt.launchUpdated', 'Lançamento atualizado!'))
+      setEditModalOpen(false)
+    } catch (e) {
+      toast.error(t('myLaunchExt.updateError', 'Erro ao atualizar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setIsUpdatingLaunch(false)
+    }
   }
 
   const handleConfirmCreateNewLaunch = async () => {
@@ -467,6 +494,17 @@ export default function MyLaunchPage() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            {data?.launch_id && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleEditLaunch}
+                disabled={loading || isUpdatingLaunch}
+              >
+                {t('myLaunchExt.editLaunch', 'Editar lançamento')}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -1142,6 +1180,53 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
           <p className="text-foreground-subtle">{t('myLaunchExt.roadmapLoadFailed', 'Não foi possível carregar o roadmap.')}</p>
         )}
       </div>
+
+      <Dialog
+        open={editModalOpen}
+        onOpenChange={setEditModalOpen}
+        title={t('myLaunchExt.editLaunch', 'Editar lançamento')}
+        description={t('myLaunchExt.editLaunchDesc', 'Altere o nome ou outros dados do lançamento.')}
+        loading={isUpdatingLaunch}
+        preventCloseOnLoading
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="edit-launch-name-my" className="block text-sm font-medium text-foreground mb-1">
+              {t('myLaunchExt.launchName', 'Nome do lançamento')}
+            </label>
+            <Input
+              id="edit-launch-name-my"
+              type="text"
+              placeholder={t('myLaunchExt.launchNamePlaceholder', 'Ex: Canal de Tecnologia')}
+              value={editLaunchName}
+              onChange={(e) => setEditLaunchName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleConfirmEditLaunch()}
+              disabled={isUpdatingLaunch}
+              maxLength={200}
+              className="w-full"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditModalOpen(false)}
+              disabled={isUpdatingLaunch}
+            >
+              {t('common.cancel', 'Cancelar')}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmEditLaunch}
+              disabled={isUpdatingLaunch || !editLaunchName.trim()}
+              className="gap-2"
+            >
+              {isUpdatingLaunch ? <Loader2 className="size-4 animate-spin" /> : null}
+              {t('common.save', 'Salvar')}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog
         open={createModalOpen}
