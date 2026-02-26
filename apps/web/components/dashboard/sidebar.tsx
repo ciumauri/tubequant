@@ -74,7 +74,7 @@ export function Sidebar() {
         className={cn(
           'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300',
           'max-md:hidden',
-          mounted ? (collapsed ? 'w-[68px]' : 'w-[240px]') : 'w-[240px]'
+          mounted ? (collapsed ? 'w-[68px]' : 'w-[280px]') : 'w-[280px]'
         )}
       >
         <SidebarContent navGroups={navGroupsToShow} collapsed={mounted ? collapsed : false} toggle={toggle} showClose={false} />
@@ -83,7 +83,7 @@ export function Sidebar() {
       <aside
         data-slot="sidebar-mobile"
         className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen w-[260px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-300 md:hidden',
+          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-300 md:hidden',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
@@ -166,13 +166,13 @@ function SidebarContent({
         )}
       </div>
 
-      <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-1 px-3 py-4 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-500">
+      <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-3 px-3 py-4 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-500">
         {navGroups.map((group) => {
           const groupLabel = t(`nav.groups.${group.groupKey}`, group.groupKey)
           const isExpanded = expandedGroups.includes(group.groupKey)
 
           return (
-            <div key={group.groupKey} className="space-y-1">
+            <div key={group.groupKey} className="space-y-2">
               {!collapsed && (
                 <button
                   type="button"
@@ -197,7 +197,7 @@ function SidebarContent({
               
               {/* Items do grupo */}
               <div className={cn(
-                'space-y-0.5',
+                'space-y-1',
                 !collapsed && isExpanded && 'px-2'
               )}>
                 {group.items.map((item) => {
@@ -217,7 +217,7 @@ function SidebarContent({
                       data-active={isActive ? '' : undefined}
                       onClick={() => closeMobile()}
                       className={cn(
-                        'group flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200 text-left',
+                        'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 text-left',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                         'hover:translate-x-0.5',
                         isActive

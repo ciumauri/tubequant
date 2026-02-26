@@ -142,7 +142,7 @@ function PageContent() {
 
 function InnerShell({ content }: { content?: ReactNode }) {
   const { collapsed, mounted, toggleMobile } = useSidebar()
-  const sidebarWidth = mounted ? (collapsed ? 68 : 240) : 240
+  const sidebarWidth = mounted ? (collapsed ? 68 : 280) : 280
 
   return (
     <div data-slot="dashboard-shell" className="flex min-h-screen bg-surface">
