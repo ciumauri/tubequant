@@ -246,7 +246,8 @@
       "filteredCount": "{{shown}} de {{total}} vídeo(s)",
       "shortBadge": "Shorts (≤60s)",
       "filtersApplyOnSearch": "Defina os filtros e clique em Buscar para aplicar.",
-      "filtersHint": "Inscritos não disponível na busca em tempo real."
+      "filtersHint": "Inscritos não disponível na busca em tempo real.",
+      "searchVideos": "Buscar vídeos"
     },
     "niches": {
       "filters": "Filtros",

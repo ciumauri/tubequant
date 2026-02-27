@@ -11,6 +11,6 @@ describe('NicheExplorer', () => {
   it('renders explorer title and search', () => {
     render(<NicheExplorer />)
     expect(screen.getByText('Explorador de Vídeos')).toBeInTheDocument()
-    expect(screen.getByLabelText(/Buscar por keyword/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Buscar vídeos/i)).toBeInTheDocument()
   })
 })

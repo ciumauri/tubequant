@@ -245,7 +245,8 @@
       "filteredCount": "{{shown}} of {{total}} video(s)",
       "shortBadge": "Shorts (≤60s)",
       "filtersApplyOnSearch": "Set filters and click Search to apply.",
-      "filtersHint": "Subscribers not available in real-time search."
+      "filtersHint": "Subscribers not available in real-time search.",
+      "searchVideos": "Search videos"
     },
     "niches": {
       "filters": "Filters",

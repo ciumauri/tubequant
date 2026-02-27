@@ -255,7 +255,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
 
   return (
     <div className="min-w-0 space-y-4">
-      {/* Filtros antes do Buscar por keyword */}
+      {/* Filtros antes do Buscar vídeos */}
       <div className="rounded-lg border border-border bg-muted/30 p-4 sm:p-5">
         <p className="mb-3 text-sm font-medium text-foreground">
           {t('pages.videos.filters', 'Filtros')}
@@ -309,7 +309,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1 space-y-1.5">
           <label htmlFor="live-search" className="block text-sm font-medium text-foreground">
-            {t('pages.niches.searchKeywords', 'Buscar por keyword')}
+            {t('pages.videos.searchVideos', 'Buscar vídeos')}
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 shrink-0 text-foreground-subtle" />

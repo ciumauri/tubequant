@@ -61,7 +61,7 @@ describe('VideoSearchLive', () => {
     render(<VideoSearchLive />)
 
     expect(screen.getByText('Filtros')).toBeInTheDocument()
-    expect(screen.getByLabelText(/Buscar por keyword/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Buscar vídeos/i)).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/investir com pouco dinheiro/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Buscar/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/País/i)).toBeInTheDocument()
