@@ -20,14 +20,18 @@ import {
   resetLaunchState,
   setActiveLaunch,
   createLaunch,
+  archiveLaunch,
   updateLaunch,
   getValidationProgress,
   markAlertViewed,
+  LaunchLimitError,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
   type ChannelConfigChecklistItem,
   type ChannelConfigChecklistSubItem,
+  type LaunchLimitExceededError,
 } from '@/lib/api/starter'
+import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
@@ -272,6 +276,11 @@ export default function MyLaunchPage() {
     searches_count: number
     favorites_count: number
   } | null>(null)
+  /** Modal de upgrade (limite de slots). */
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [upgradeLimitInfo, setUpgradeLimitInfo] = useState<LaunchLimitExceededError | null>(null)
+  /** ID do lançamento sendo arquivado. */
+  const [archivingLaunchId, setArchivingLaunchId] = useState<string | null>(null)
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -398,11 +407,34 @@ export default function MyLaunchPage() {
       setCreateModalOpen(false)
       router.push('/dashboard/starter-wizard')
     } catch (e) {
+      if (e instanceof LaunchLimitError) {
+        setCreateModalOpen(false)
+        setUpgradeLimitInfo(e.info)
+        setUpgradeModalOpen(true)
+        return
+      }
       toast.error(t('myLaunchExt.createError', 'Erro ao criar'), {
         description: e instanceof Error ? e.message : undefined,
       })
     } finally {
       setIsResettingLaunch(false)
+    }
+  }
+
+  const handleArchiveLaunch = async (launchId: string) => {
+    setArchivingLaunchId(launchId)
+    try {
+      await archiveLaunch(launchId)
+      toast.success(t('myLaunchExt.launchArchived', 'Lançamento arquivado'), {
+        description: t('myLaunchExt.launchArchivedDesc', 'O slot foi liberado. Podes criar um novo lançamento.'),
+      })
+      refreshRoadmap()
+    } catch (e) {
+      toast.error(t('myLaunchExt.archiveError', 'Erro ao arquivar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setArchivingLaunchId(null)
     }
   }
 
@@ -1474,6 +1506,18 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
           </Button>
         </div>
       </Dialog>
+
+      {/* Modal de upgrade ao atingir limite de slots */}
+      <UpgradeModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        limitInfo={upgradeLimitInfo}
+        onArchive={() => {
+          // Rola para a lista de lançamentos onde o usuário pode arquivar
+          const el = document.getElementById('launches-list')
+          if (el) el.scrollIntoView({ behavior: 'smooth' })
+        }}
+      />
     </DashboardShell>
   )
 }

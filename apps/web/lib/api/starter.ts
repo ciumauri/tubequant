@@ -455,6 +455,7 @@ export interface LaunchListItem {
   subniche_name?: string | null
   created_at: string
   is_active: boolean
+  is_archived: boolean
   status: 'not_started' | 'in_progress' | 'completed'
   progress_percentage: number
 }
@@ -462,6 +463,23 @@ export interface LaunchListItem {
 export interface LaunchesListResponse {
   launches: LaunchListItem[]
   active_launch_id: string | null
+  plan_limit: number
+  active_count: number
+}
+
+export interface LaunchLimitExceededError {
+  error_code: 'LAUNCH_LIMIT_EXCEEDED'
+  plan: string
+  limit: number
+  current: number
+  upgrade_to: string
+}
+
+export class LaunchLimitError extends Error {
+  constructor(public readonly info: LaunchLimitExceededError) {
+    super('LAUNCH_LIMIT_EXCEEDED')
+    this.name = 'LaunchLimitError'
+  }
 }
 
 /** Lista todos os lançamentos do usuário */
@@ -475,7 +493,8 @@ export async function listLaunches(): Promise<LaunchesListResponse> {
   return response.json()
 }
 
-/** Cria um novo lançamento e define como ativo */
+/** Cria um novo lançamento e define como ativo.
+ *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido. */
 export async function createLaunch(name?: string): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -484,7 +503,23 @@ export async function createLaunch(name?: string): Promise<LaunchListItem> {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ name: name || 'Meu lançamento' })
   })
+  if (response.status === 402) {
+    const body = await response.json()
+    throw new LaunchLimitError(body.detail as LaunchLimitExceededError)
+  }
   if (!response.ok) throw new Error('Falha ao criar lançamento')
+  return response.json()
+}
+
+/** Arquiva um lançamento, liberando o slot do plano. */
+export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/archive`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw new Error('Falha ao arquivar lançamento')
   return response.json()
 }
 

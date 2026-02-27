@@ -1096,6 +1096,13 @@
     "noLaunchesYet": "Sin lanzamientos aún",
     "noLaunchesDesc": "Crea tu primer lanzamiento para comenzar el plan de 21 días y lanzar tu canal de YouTube.",
     "statusNotStarted": "No iniciado",
+    "statusArchived": "Archivado",
+    "archiveLaunch": "Archivar lanzamiento",
+    "archiveConfirm": "¿Archivar este lanzamiento? El slot será liberado.",
+    "launchArchived": "Lanzamiento archivado",
+    "launchArchivedDesc": "El slot ha sido liberado. Puedes crear un nuevo lanzamiento.",
+    "archiveError": "Error al archivar",
+    "slotsUsed": "{{used}} de {{total}} slots ocupados",
     "statusInProgress": "En progreso",
     "statusCompleted": "Finalizado",
     "active": "Activo",
@@ -1109,5 +1116,13 @@
     "updateError": "Error al actualizar",
     "createNewLaunchDesc": "Dale un nombre a tu lanzamiento para identificarlo después.",
     "createAndContinue": "Crear y continuar"
+  },
+  "upgradeModal": {
+    "title": "Límite de lanzamientos alcanzado",
+    "desc": "Ya tienes {{current}} lanzamiento activo (límite del plan {{plan}}: {{limit}} slot).",
+    "upgradeCta": "Actualiza al plan {{plan}} y gestiona hasta {{slots}} canales simultáneamente.",
+    "upgradeBtn": "Actualizar a {{plan}}",
+    "archiveBtn": "Archivar un lanzamiento existente",
+    "cancelBtn": "Cancelar"
   }
 }

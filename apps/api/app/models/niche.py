@@ -160,6 +160,8 @@ class UserLaunch(Base):
     niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
     subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)
     content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
+    # is_archived: True = slot liberado (não conta no limite do plano)
+    is_archived = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 

@@ -353,6 +353,7 @@ class LaunchListItem(BaseModel):
     subniche_name: Optional[str] = None
     created_at: datetime
     is_active: bool = False
+    is_archived: bool = False
     status: str = "not_started"  # not_started | in_progress | completed
     progress_percentage: int = 0  # 0-100
 
@@ -360,6 +361,17 @@ class LaunchListItem(BaseModel):
 class LaunchesListResponse(BaseModel):
     launches: List[LaunchListItem]
     active_launch_id: Optional[str] = None
+    plan_limit: int = 1       # limite de slots do plano atual
+    active_count: int = 0     # slots ocupados (não arquivados)
+
+
+class LaunchLimitExceededError(BaseModel):
+    """Retornado com HTTP 402 quando o limite de lançamentos do plano é atingido."""
+    error_code: str = "LAUNCH_LIMIT_EXCEEDED"
+    plan: str
+    limit: int
+    current: int
+    upgrade_to: str  # plano sugerido para upgrade
 
 
 class ContentPlansResponse(BaseModel):

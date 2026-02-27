@@ -328,6 +328,27 @@ class UserLaunchRepository:
         )
         return list(self.db.scalars(stmt).all())
 
+    def count_active(self, user_id: str) -> int:
+        """Conta lançamentos não arquivados (slots ocupados)."""
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        stmt = (
+            select(func.count())
+            .select_from(UserLaunch)
+            .where(UserLaunch.user_id == uid, UserLaunch.is_archived == False)  # noqa: E712
+        )
+        return self.db.scalar(stmt) or 0
+
+    def archive(self, launch_id: str, user_id: str) -> Optional[UserLaunch]:
+        """Arquiva um lançamento, liberando o slot do plano."""
+        launch = self.get_by_id(launch_id, user_id)
+        if not launch:
+            return None
+        launch.is_archived = True
+        self.db.commit()
+        self.db.refresh(launch)
+        return launch
+
     def create(self, user_id: str, name: str = "Meu lançamento") -> UserLaunch:
         from uuid import UUID
         uid = UUID(user_id) if isinstance(user_id, str) else user_id

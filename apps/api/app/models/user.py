@@ -17,8 +17,18 @@ class UserRole(str, enum.Enum):
 class SubscriptionPlan(str, enum.Enum):
     """Plano de assinatura. Starter inclui 7 dias grátis (trial_ends_at)."""
     STARTER = "starter"
+    CREATOR = "creator"
     PRO = "pro"
     ENTERPRISE = "enterprise"
+
+
+# Limite de lançamentos ativos (não arquivados) por plano
+PLAN_LAUNCH_LIMITS: dict[str, int] = {
+    SubscriptionPlan.STARTER.value:    1,
+    SubscriptionPlan.CREATOR.value:    3,
+    SubscriptionPlan.PRO.value:        10,
+    SubscriptionPlan.ENTERPRISE.value: 999,
+}
 
 
 class User(Base):

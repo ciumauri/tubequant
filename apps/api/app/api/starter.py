@@ -408,10 +408,22 @@ def list_launches(
             subniche_name=subniche_name,
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
+            is_archived=bool(launch.is_archived),
             status=status,
             progress_percentage=min(100, pct),
         ))
-    return LaunchesListResponse(launches=items, active_launch_id=active_id)
+
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    plan = (current_user.subscription_plan or "starter").lower()
+    plan_limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    active_count = launch_repo.count_active(str(current_user.id))
+
+    return LaunchesListResponse(
+        launches=items,
+        active_launch_id=active_id,
+        plan_limit=plan_limit,
+        active_count=active_count,
+    )
 
 
 @router.post("/launches", response_model=LaunchListItem)
@@ -422,11 +434,33 @@ def create_launch(
 ):
     """
     Cria um novo lançamento com nome opcional.
-    Define como ativo e retorna o lançamento criado.
+    Verifica limite de slots do plano antes de criar.
+    Retorna HTTP 402 com error_code LAUNCH_LIMIT_EXCEEDED se o limite for atingido.
     """
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    from app.schemas.starter import LaunchLimitExceededError
+
     launch_repo = UserLaunchRepository(db)
     state_repo = UserLaunchStateRepository(db)
     from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+
+    # Verificar limite de slots
+    plan = (current_user.subscription_plan or "starter").lower()
+    limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    current_count = launch_repo.count_active(str(current_user.id))
+
+    if current_count >= limit:
+        upgrade_map = {"starter": "creator", "creator": "pro", "pro": "enterprise"}
+        upgrade_to = upgrade_map.get(plan, "pro")
+        raise HTTPException(
+            status_code=402,
+            detail=LaunchLimitExceededError(
+                plan=plan,
+                limit=limit,
+                current=current_count,
+                upgrade_to=upgrade_to,
+            ).model_dump(),
+        )
 
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
     launch = launch_repo.create(str(current_user.id), name[:200])
@@ -454,6 +488,45 @@ def create_launch(
         subniche_name=subniche_name,
         created_at=launch.created_at,
         is_active=True,
+        is_archived=False,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.patch("/launches/{launch_id}/archive", response_model=LaunchListItem)
+def archive_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Arquiva um lançamento, liberando o slot do plano.
+    Um lançamento arquivado não conta no limite de slots.
+    """
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+
+    launch = launch_repo.archive(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+
+    # Se era o ativo, remove referência
+    state = state_repo.get_by_user_id(str(current_user.id))
+    if state and state.active_launch_id and str(state.active_launch_id) == launch_id:
+        state.active_launch_id = None
+        db.commit()
+
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=None,
+        subniche_id=launch.subniche_id,
+        subniche_name=None,
+        created_at=launch.created_at,
+        is_active=False,
+        is_archived=True,
         status="not_started",
         progress_percentage=0,
     )

@@ -5,15 +5,24 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
-import { listLaunches, createLaunch, updateLaunch, type LaunchListItem } from '@/lib/api/starter'
+import {
+  listLaunches,
+  createLaunch,
+  archiveLaunch,
+  updateLaunch,
+  LaunchLimitError,
+  type LaunchListItem,
+  type LaunchLimitExceededError,
+} from '@/lib/api/starter'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
-import { Rocket, Plus, Loader2, ArrowRight, Pencil } from 'lucide-react'
+import { Rocket, Plus, Loader2, ArrowRight, Pencil, Archive } from 'lucide-react'
 import { toast } from '@/lib/utils/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 
 export default function MyLaunchesPage() {
   const { user, isLoading } = useAuth()
@@ -22,6 +31,8 @@ export default function MyLaunchesPage() {
   const [loading, setLoading] = useState(true)
   const [launches, setLaunches] = useState<LaunchListItem[]>([])
   const [activeLaunchId, setActiveLaunchId] = useState<string | null>(null)
+  const [planLimit, setPlanLimit] = useState(1)
+  const [activeCount, setActiveCount] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
@@ -29,6 +40,9 @@ export default function MyLaunchesPage() {
   const [editingLaunch, setEditingLaunch] = useState<LaunchListItem | null>(null)
   const [editName, setEditName] = useState('')
   const [isUpdating, setIsUpdating] = useState(false)
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [upgradeLimitInfo, setUpgradeLimitInfo] = useState<LaunchLimitExceededError | null>(null)
+  const [archivingId, setArchivingId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/login')
@@ -40,6 +54,8 @@ export default function MyLaunchesPage() {
       .then((data) => {
         setLaunches(data.launches)
         setActiveLaunchId(data.active_launch_id)
+        setPlanLimit(data.plan_limit ?? 1)
+        setActiveCount(data.active_count ?? 0)
       })
       .catch(() => {
         setLaunches([])
@@ -60,18 +76,44 @@ export default function MyLaunchesPage() {
   const handleConfirmCreate = async () => {
     setIsCreating(true)
     try {
-      const launch = await createLaunch(newLaunchName.trim() || undefined)
+      await createLaunch(newLaunchName.trim() || undefined)
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'), {
         description: t('myLaunchExt.redirectingToWizard', 'Redirecionando para configurar...'),
       })
       setCreateModalOpen(false)
       router.push('/dashboard/starter-wizard')
     } catch (e) {
+      if (e instanceof LaunchLimitError) {
+        setCreateModalOpen(false)
+        setUpgradeLimitInfo(e.info)
+        setUpgradeModalOpen(true)
+        return
+      }
       toast.error(t('myLaunchExt.createError', 'Erro ao criar'), {
         description: e instanceof Error ? e.message : undefined,
       })
     } finally {
       setIsCreating(false)
+    }
+  }
+
+  const handleArchive = async (launch: LaunchListItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!confirm(t('myLaunchExt.archiveConfirm', `Arquivar "${launch.name}"? O slot será liberado.`))) return
+    setArchivingId(launch.id)
+    try {
+      await archiveLaunch(launch.id)
+      toast.success(t('myLaunchExt.launchArchived', 'Lançamento arquivado'), {
+        description: t('myLaunchExt.launchArchivedDesc', 'O slot foi liberado.'),
+      })
+      refreshLaunches()
+    } catch (e) {
+      toast.error(t('myLaunchExt.archiveError', 'Erro ao arquivar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setArchivingId(null)
     }
   }
 
@@ -126,9 +168,16 @@ export default function MyLaunchesPage() {
     <DashboardShell>
       <div data-slot="my-launches-page" className="space-y-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold text-foreground">
-            {t('myLaunchExt.myLaunchesTitle', 'Meus lançamentos')}
-          </h2>
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-semibold text-foreground">
+              {t('myLaunchExt.myLaunchesTitle', 'Meus lançamentos')}
+            </h2>
+            {!loading && (
+              <p className="text-sm text-muted-foreground">
+                {t('myLaunchExt.slotsUsed', `${activeCount} de ${planLimit} slot${planLimit !== 1 ? 's' : ''} ocupado${activeCount !== 1 ? 's' : ''}`, { used: activeCount, total: planLimit })}
+              </p>
+            )}
+          </div>
           <Button
             type="button"
             onClick={handleCreateNew}
@@ -145,14 +194,15 @@ export default function MyLaunchesPage() {
             <Loader2 className="size-8 animate-spin text-brand" />
           </div>
         ) : launches.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div id="launches-list" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {launches.map((launch) => (
               <Link
                 key={launch.id}
                 href={`/dashboard/my-launch?launch_id=${launch.id}`}
                 className={cn(
                   'group flex flex-col rounded-xl border bg-surface-raised p-6 transition-all hover:border-brand/30 hover:shadow-md',
-                  launch.is_active ? 'border-l-4 border-l-brand' : 'border-border'
+                  launch.is_active ? 'border-l-4 border-l-brand' : 'border-border',
+                  launch.is_archived && 'opacity-60'
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -160,30 +210,54 @@ export default function MyLaunchesPage() {
                     <Rocket className="size-5" />
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={cn(
-                        'rounded-full px-2 py-0.5 text-xs font-medium',
-                        launch.status === 'completed' && 'bg-green-500/20 text-green-600 dark:text-green-400',
-                        launch.status === 'in_progress' && 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
-                        launch.status === 'not_started' && 'bg-muted text-muted-foreground'
-                      )}
-                    >
-                      {launch.status === 'completed'
-                        ? t('myLaunchExt.statusCompleted', 'Finalizado')
-                        : launch.status === 'in_progress'
-                          ? t('myLaunchExt.statusInProgress', 'Em andamento')
-                          : t('myLaunchExt.statusNotStarted', 'Não iniciado')}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 shrink-0 opacity-70 hover:opacity-100"
-                      onClick={(e) => handleEditLaunch(launch, e)}
-                      aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
+                    {launch.is_archived ? (
+                      <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
+                        {t('myLaunchExt.statusArchived', 'Arquivado')}
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-xs font-medium',
+                          launch.status === 'completed' && 'bg-green-500/20 text-green-600 dark:text-green-400',
+                          launch.status === 'in_progress' && 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
+                          launch.status === 'not_started' && 'bg-muted text-muted-foreground'
+                        )}
+                      >
+                        {launch.status === 'completed'
+                          ? t('myLaunchExt.statusCompleted', 'Finalizado')
+                          : launch.status === 'in_progress'
+                            ? t('myLaunchExt.statusInProgress', 'Em andamento')
+                            : t('myLaunchExt.statusNotStarted', 'Não iniciado')}
+                      </span>
+                    )}
+                    {!launch.is_archived && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0 opacity-70 hover:opacity-100"
+                        onClick={(e) => handleEditLaunch(launch, e)}
+                        aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                    )}
+                    {!launch.is_archived && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
+                        onClick={(e) => handleArchive(launch, e)}
+                        disabled={archivingId === launch.id}
+                        aria-label={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}
+                      >
+                        {archivingId === launch.id
+                          ? <Loader2 className="size-4 animate-spin" />
+                          : <Archive className="size-4" />
+                        }
+                      </Button>
+                    )}
                     <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />
                   </div>
                 </div>
@@ -197,7 +271,7 @@ export default function MyLaunchesPage() {
                 )}
                 <p className="mt-2 text-sm text-muted-foreground">
                   {formatDate(launch.created_at)}
-                  {launch.status !== 'not_started' && (
+                  {launch.status !== 'not_started' && !launch.is_archived && (
                     <span className="ml-1">
                       · {launch.progress_percentage}%
                     </span>
@@ -324,6 +398,15 @@ export default function MyLaunchesPage() {
           </div>
         </div>
       </Dialog>
+      <UpgradeModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        limitInfo={upgradeLimitInfo}
+        onArchive={() => {
+          const el = document.getElementById('launches-list')
+          if (el) el.scrollIntoView({ behavior: 'smooth' })
+        }}
+      />
     </DashboardShell>
   )
 }

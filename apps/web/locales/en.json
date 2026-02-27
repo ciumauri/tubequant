@@ -1096,6 +1096,13 @@
     "noLaunchesYet": "No launches yet",
     "noLaunchesDesc": "Create your first launch to start the 21-day plan and launch your YouTube channel.",
     "statusNotStarted": "Not started",
+    "statusArchived": "Archived",
+    "archiveLaunch": "Archive launch",
+    "archiveConfirm": "Archive this launch? The slot will be freed.",
+    "launchArchived": "Launch archived",
+    "launchArchivedDesc": "The slot has been freed. You can create a new launch.",
+    "archiveError": "Error archiving",
+    "slotsUsed": "{{used}} of {{total}} slots used",
     "statusInProgress": "In progress",
     "statusCompleted": "Completed",
     "active": "Active",
@@ -1109,5 +1116,13 @@
     "updateError": "Error updating",
     "createNewLaunchDesc": "Give your launch a name to identify it later.",
     "createAndContinue": "Create and continue"
+  },
+  "upgradeModal": {
+    "title": "Launch limit reached",
+    "desc": "You already have {{current}} active launch ({{plan}} plan limit: {{limit}} slot).",
+    "upgradeCta": "Upgrade to the {{plan}} plan and manage up to {{slots}} channels simultaneously.",
+    "upgradeBtn": "Upgrade to {{plan}}",
+    "archiveBtn": "Archive an existing launch",
+    "cancelBtn": "Cancel"
   }
 }
