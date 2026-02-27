@@ -135,36 +135,64 @@ class SearchVideosLiveUseCase:
             extra_pages += 1
 
         items = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
-        items = self._enrich_view_counts(items, min_views, max_views, youtube_api_key)
+        items = self._enrich_with_youtube_api(items, min_views, max_views, youtube_api_key)
         items = self._apply_filters(items, search_type, min_views, max_views)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)
 
-    def _enrich_view_counts(
+    def _enrich_with_youtube_api(
         self,
         items: list[ScrapedVideoItem],
         min_views: Optional[int],
         max_views: Optional[int],
         youtube_api_key: Optional[str],
     ) -> list[ScrapedVideoItem]:
-        """Enriquece view_count via YouTube Data API quando o scraper não retornou e há filtros."""
-        needs_views = (min_views and min_views > 0) or (max_views and max_views > 0)
-        if not needs_views or not youtube_api_key or len(youtube_api_key.strip()) < 10:
+        """
+        Enriquece via YouTube Data API: view_count (para filtros) e channel_sub_count
+        (para Magic Score e selo Outlier). Ativado quando há API key.
+        """
+        if not youtube_api_key or len(youtube_api_key.strip()) < 10:
             return items
-        missing_ids = [it.video_id for it in items if it.view_count is None]
-        if not missing_ids:
+        video_ids = [it.video_id for it in items]
+        if not video_ids:
             return items
-        from app.services.youtube_videos import fetch_video_statistics
 
-        stats = fetch_video_statistics(missing_ids, api_key=youtube_api_key)
-        if not stats:
+        from app.services.youtube_videos import fetch_channel_subscriber_counts, fetch_video_and_channel_data
+
+        video_data = fetch_video_and_channel_data(video_ids, api_key=youtube_api_key)
+        if not video_data:
             return items
+
+        channel_ids = [d["channel_id"] for d in video_data.values() if d.get("channel_id")]
+        sub_counts = fetch_channel_subscriber_counts(channel_ids, api_key=youtube_api_key) if channel_ids else {}
+
         out = []
         for it in items:
-            if it.view_count is None and it.video_id in stats:
-                vc = stats[it.video_id]
-                out.append(it.model_copy(update={"view_count": vc, "view_count_text": str(vc)}))
-            else:
+            data = video_data.get(it.video_id)
+            if not data:
                 out.append(it)
+                continue
+            vc = data.get("view_count", 0)
+            ch_id = data.get("channel_id")
+            ch_subs = sub_counts.get(ch_id) if ch_id else None
+
+            # Usar view_count da API se o scraper não retornou
+            new_vc = it.view_count if it.view_count is not None else vc
+            new_vc_text = it.view_count_text if it.view_count_text else str(new_vc) if new_vc else None
+
+            # Recalcular Magic Score e Outlier com channel_sub_count
+            magic = calculate_magic_score(new_vc, ch_subs) if new_vc else None
+            outlier = is_outlier(new_vc, ch_subs) if (new_vc and ch_subs) else False
+
+            out.append(
+                it.model_copy(
+                    update={
+                        "view_count": new_vc,
+                        "view_count_text": new_vc_text,
+                        "magic_score": magic,
+                        "is_outlier": outlier,
+                    }
+                )
+            )
         return out
 
     def _apply_filters(

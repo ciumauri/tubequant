@@ -55,7 +55,7 @@ function VideoCard({
         {isOutlier && (
           <span
             className="absolute left-2 top-2 rounded bg-amber-500/90 px-1.5 py-0.5 text-xs font-medium text-white"
-            title={t('pages.videos.outlierBadgeHint', 'Vídeo furou a bolha: views > subs × 10')}
+            title={t('pages.videos.outlierBadgeHint', 'Vídeo furou a bolha: views > subs × 6')}
           >
             🔥 OUTLIER
           </span>
@@ -85,7 +85,7 @@ function VideoCard({
               className="rounded bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand"
               title={t('pages.videos.magicScoreHint', 'Magic Score: potencial da keyword (0-100)')}
             >
-              {magicScore}
+              MS - {magicScore}
             </span>
           )}
           {launchId && (

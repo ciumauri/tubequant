@@ -12,6 +12,7 @@ from app.services.youtube_resolve import is_channel_id
 
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 
 
 def fetch_channel_videos(channel_id: str, api_key: Optional[str] = None, max_results: int = 50) -> List[dict]:
@@ -102,9 +103,56 @@ def fetch_channel_videos(channel_id: str, api_key: Optional[str] = None, max_res
 
 def fetch_video_statistics(video_ids: list[str], api_key: Optional[str] = None) -> dict[str, int]:
     """
-    Busca view_count e is_short (via contentDetails.duration) para uma lista de video IDs.
+    Busca view_count para uma lista de video IDs.
     Retorna dict {video_id: view_count}. Vídeos não encontrados ficam de fora.
     Custa 1 unidade de quota por request (até 50 IDs por request).
+    """
+    data = fetch_video_and_channel_data(video_ids, api_key)
+    return {vid: info["view_count"] for vid, info in data.items()}
+
+
+def fetch_channel_subscriber_counts(channel_ids: list[str], api_key: Optional[str] = None) -> dict[str, int]:
+    """
+    Busca subscriber_count para uma lista de channel IDs.
+    Retorna dict {channel_id: subscriber_count}. Canais não encontrados ficam de fora.
+    Custa 1 unidade de quota por request (até 50 IDs por request).
+    """
+    if not channel_ids:
+        return {}
+    if not api_key:
+        api_key = (settings.youtube_api_key or "").strip()
+    if not api_key or len(api_key) < 10:
+        return {}
+
+    result: dict[str, int] = {}
+    unique_ids = list(dict.fromkeys(c for c in channel_ids if c))
+    for i in range(0, len(unique_ids), 50):
+        batch = unique_ids[i : i + 50]
+        params = {"part": "statistics", "id": ",".join(batch), "key": api_key}
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.get(CHANNELS_URL, params=params)
+            if resp.status_code != 200:
+                continue
+            for ch in (resp.json().get("items") or []):
+                cid = ch.get("id")
+                if not cid:
+                    continue
+                try:
+                    result[cid] = int((ch.get("statistics") or {}).get("subscriberCount") or 0)
+                except (TypeError, ValueError):
+                    result[cid] = 0
+        except Exception:
+            continue
+    return result
+
+
+def fetch_video_and_channel_data(
+    video_ids: list[str], api_key: Optional[str] = None
+) -> dict[str, dict]:
+    """
+    Busca view_count e channel_id para uma lista de video IDs.
+    Retorna dict {video_id: {"view_count": int, "channel_id": str | None}}.
     """
     if not video_ids:
         return {}
@@ -113,11 +161,11 @@ def fetch_video_statistics(video_ids: list[str], api_key: Optional[str] = None) 
     if not api_key or len(api_key) < 10:
         return {}
 
-    result: dict[str, int] = {}
+    result: dict[str, dict] = {}
     for i in range(0, len(video_ids), 50):
         batch = video_ids[i : i + 50]
         params = {
-            "part": "statistics,contentDetails",
+            "part": "statistics,snippet",
             "id": ",".join(batch),
             "key": api_key,
         }
@@ -126,16 +174,18 @@ def fetch_video_statistics(video_ids: list[str], api_key: Optional[str] = None) 
                 resp = client.get(VIDEOS_URL, params=params)
             if resp.status_code != 200:
                 continue
-            data = resp.json()
-            for v in data.get("items") or []:
+            for v in (resp.json().get("items") or []):
                 vid = v.get("id")
                 if not vid:
                     continue
                 stats = v.get("statistics") or {}
+                snippet = v.get("snippet") or {}
                 try:
-                    result[vid] = int(stats.get("viewCount") or 0)
+                    vc = int(stats.get("viewCount") or 0)
                 except (TypeError, ValueError):
-                    result[vid] = 0
+                    vc = 0
+                ch_id = (snippet.get("channelId") or "").strip() or None
+                result[vid] = {"view_count": vc, "channel_id": ch_id}
         except Exception:
             continue
     return result

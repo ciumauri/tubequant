@@ -5,7 +5,7 @@
 | Item | Status | Notas |
 |------|--------|-------|
 | **2.1** Magic Score (0-100) | ✅ Feito | `calculate_magic_score` em `magic_score_service.py` — Volume (60%) + Dificuldade (40%) + bónus canal pequeno |
-| **2.2** Selo 🔥 OUTLIER | ✅ Feito | `is_outlier(view_count, channel_sub_count)` quando `views > subs × 10` |
+| **2.2** Selo 🔥 OUTLIER | ✅ Feito | `is_outlier(view_count, channel_sub_count)` quando `views > subs × 6` |
 | **2.3** Seed Keywords | ⏳ Pendente | Sugestões iniciais por categoria (Finanças, Tecnologia, Desporto) |
 | **3** Dia 1 Stepper (4 tarefas) | ✅ Feito | 1.1 Alerta, 1.2 Pesquisa 3x, 1.3 Favoritar 3 outliers, 1.4 Escolher nicho |
 | **3** Botão "Concluir Dia 1" bloqueado | ✅ Feito | Só ativa quando 4 tarefas concluídas (incl. 3 favoritos) |

@@ -42,13 +42,14 @@ def calculate_magic_score(
 
 def is_outlier(view_count: int | None, channel_sub_count: int | None) -> bool:
     """
-    Vídeo é Outlier quando: Video_Views > (Channel_Subscribers * 10).
-    Indica que o conteúdo 'furou a bolha' e o nicho aceita novos players.
+    Vídeo é Outlier quando: Video_Views > (Channel_Subscribers * 6).
+    Indica que o conteúdo 'furou a bolha' (ex: 1M views em canal de 161k).
+    Multiplicador 6 captura casos onde views >> subs sem ser excessivamente restritivo.
     Retorna False se não tivermos ambos os valores.
     """
     if view_count is None or channel_sub_count is None or channel_sub_count <= 0:
         return False
-    return view_count > (channel_sub_count * 10)
+    return view_count > (channel_sub_count * 6)
 
 
 # Nichos de baixo CPM / risco de monetização (especificação)

@@ -44,7 +44,7 @@ export interface ScrapedVideoItem {
   scraped_at: string | null;
   /** Magic Score 0-100 (viabilidade da keyword/nicho). */
   magic_score?: number | null;
-  /** Vídeo outlier: views > subs*10 (furou a bolha). */
+  /** Vídeo outlier: views > subs*6 (furou a bolha). */
   is_outlier?: boolean;
   /** Usuário favoritou este outlier (Dia 1 validação). */
   is_favorited?: boolean;
