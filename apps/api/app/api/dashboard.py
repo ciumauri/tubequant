@@ -104,6 +104,10 @@ def search_videos_live(
     Paginação: use continuation (next_token) para carregar mais.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
+    from app.utils.youtube_api import get_user_youtube_api_key
+    from app.core.config import settings
+
+    youtube_api_key = get_user_youtube_api_key(db, current_user) or settings.youtube_api_key or None
 
     use_case = SearchVideosLiveUseCase(db)
     return use_case.execute(
@@ -116,6 +120,7 @@ def search_videos_live(
         max_views=max_views,
         launch_id=launch_id,
         user_id=str(current_user.id),
+        youtube_api_key=youtube_api_key,
     )
 
 

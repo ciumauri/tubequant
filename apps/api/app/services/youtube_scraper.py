@@ -142,10 +142,17 @@ def _parse_video_renderer(vr: dict) -> dict | None:
     for run in (title_obj.get("runs") or [])[:1]:
         title = (run.get("text") or "").strip()
         break
+    vct_obj = vr.get("viewCountText") or {}
     view_count_text = ""
-    for run in (vr.get("viewCountText", {}).get("runs") or [])[:1]:
+    for run in (vct_obj.get("runs") or [])[:1]:
         view_count_text = (run.get("text") or "").strip()
         break
+    if not view_count_text and isinstance(vct_obj.get("simpleText"), str):
+        view_count_text = str(vct_obj.get("simpleText", "")).strip()
+    if not view_count_text:
+        acc = vct_obj.get("accessibility") or vct_obj.get("accessibilityData") or {}
+        if isinstance(acc.get("label"), str):
+            view_count_text = str(acc.get("label", "")).strip()
     if not view_count_text and vr.get("shortViewCount"):
         short_obj = vr.get("shortViewCount", {})
         if isinstance(short_obj, dict):

@@ -32,11 +32,21 @@ def parse_view_count_text(text: str | None) -> int | None:
             return int(num * 1_000_000_000)
         return None
 
-    # Apenas número (ex: 12345)
-    m = re.search(r'^([\d.,]+)', s)
-    if m:
+    # Número com separador de milhares (BR: 760.186 = 760186; EN: 1,234.56)
+    num_str = (re.search(r'^([\d.,\s]+)', s) or [None, ""])[1].replace(" ", "")
+    if num_str:
+        # Formato BR: ponto como milhares (760.186 ou 1.234.567)
+        if re.match(r"^\d{1,3}(\.\d{3})+$", num_str.replace(",", ".")):
+            return int(num_str.replace(".", "").replace(",", ""))
+        # Formato com vírgula decimal (1,2 ou 1.234,56)
         try:
-            return int(float(m.group(1).replace(',', '.')))
+            normalized = num_str.replace(".", "").replace(",", ".")
+            return int(float(normalized))
+        except (ValueError, TypeError):
+            pass
+        # Fallback: número simples
+        try:
+            return int(float(num_str.replace(",", ".")))
         except (ValueError, TypeError):
             pass
     return None

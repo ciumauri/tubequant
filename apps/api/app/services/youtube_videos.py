@@ -98,3 +98,44 @@ def fetch_channel_videos(channel_id: str, api_key: Optional[str] = None, max_res
             })
 
     return results
+
+
+def fetch_video_statistics(video_ids: list[str], api_key: Optional[str] = None) -> dict[str, int]:
+    """
+    Busca view_count e is_short (via contentDetails.duration) para uma lista de video IDs.
+    Retorna dict {video_id: view_count}. Vídeos não encontrados ficam de fora.
+    Custa 1 unidade de quota por request (até 50 IDs por request).
+    """
+    if not video_ids:
+        return {}
+    if not api_key:
+        api_key = (settings.youtube_api_key or "").strip()
+    if not api_key or len(api_key) < 10:
+        return {}
+
+    result: dict[str, int] = {}
+    for i in range(0, len(video_ids), 50):
+        batch = video_ids[i : i + 50]
+        params = {
+            "part": "statistics,contentDetails",
+            "id": ",".join(batch),
+            "key": api_key,
+        }
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.get(VIDEOS_URL, params=params)
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            for v in data.get("items") or []:
+                vid = v.get("id")
+                if not vid:
+                    continue
+                stats = v.get("statistics") or {}
+                try:
+                    result[vid] = int(stats.get("viewCount") or 0)
+                except (TypeError, ValueError):
+                    result[vid] = 0
+        except Exception:
+            continue
+    return result

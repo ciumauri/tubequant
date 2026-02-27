@@ -82,14 +82,21 @@ class SearchVideosLiveUseCase:
         search_type: Optional[str] = None,
         min_views: Optional[int] = None,
         max_views: Optional[int] = None,
+        youtube_api_key: Optional[str] = None,
     ) -> SearchVideosLiveResponse:
         """
         Executa busca no YouTube. Filtros (search_type, min_views, max_views) são
         aplicados aos resultados antes de retornar. Se continuation for passado,
         retorna a próxima página.
+        Quando há filtros e a página vem vazia, busca mais páginas até preencher
+        ou esgotar (máx. 3 páginas extras).
         """
+        import time
+        from app.services.youtube_scraper import DELAY_BETWEEN_REQUESTS_SEC
+
         limit = min(limit, 50)
         favorited_ids = self._get_favorited_ids(launch_id, user_id)
+        has_filters = search_type in ("videos", "shorts") or (min_views and min_views > 0) or (max_views and max_views > 0)
 
         if continuation:
             raw, next_token = scrape_youtube_search_continuation(
@@ -102,9 +109,63 @@ class SearchVideosLiveUseCase:
                 query.strip(), max_videos=limit, country=country
             )
 
-        items = _raw_to_items(raw, query.strip() if query else "", country, favorited_ids)
+        all_raw = list(raw)
+        cont_token = next_token
+        extra_pages = 0
+        max_extra = 6  # Busca até 6 páginas extras quando filtros retornam vazio
+
+        while has_filters and cont_token and extra_pages < max_extra:
+            items_so_far = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
+            filtered = self._apply_filters(items_so_far, search_type, min_views, max_views)
+            if filtered:
+                break
+            time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
+            more, cont_token = scrape_youtube_search_continuation(
+                cont_token, api_key=None, max_videos=limit, country=country
+            )
+            if not more:
+                break
+            seen = {v.get("video_id") for v in all_raw}
+            for v in more:
+                vid = (v.get("video_id") or "").strip()
+                if vid and vid not in seen:
+                    seen.add(vid)
+                    all_raw.append(v)
+            next_token = cont_token
+            extra_pages += 1
+
+        items = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
+        items = self._enrich_view_counts(items, min_views, max_views, youtube_api_key)
         items = self._apply_filters(items, search_type, min_views, max_views)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)
+
+    def _enrich_view_counts(
+        self,
+        items: list[ScrapedVideoItem],
+        min_views: Optional[int],
+        max_views: Optional[int],
+        youtube_api_key: Optional[str],
+    ) -> list[ScrapedVideoItem]:
+        """Enriquece view_count via YouTube Data API quando o scraper não retornou e há filtros."""
+        needs_views = (min_views and min_views > 0) or (max_views and max_views > 0)
+        if not needs_views or not youtube_api_key or len(youtube_api_key.strip()) < 10:
+            return items
+        missing_ids = [it.video_id for it in items if it.view_count is None]
+        if not missing_ids:
+            return items
+        from app.services.youtube_videos import fetch_video_statistics
+
+        stats = fetch_video_statistics(missing_ids, api_key=youtube_api_key)
+        if not stats:
+            return items
+        out = []
+        for it in items:
+            if it.view_count is None and it.video_id in stats:
+                vc = stats[it.video_id]
+                out.append(it.model_copy(update={"view_count": vc, "view_count_text": str(vc)}))
+            else:
+                out.append(it)
+        return out
 
     def _apply_filters(
         self,
