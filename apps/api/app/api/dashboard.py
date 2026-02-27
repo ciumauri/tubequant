@@ -134,7 +134,7 @@ def suggest_keywords(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Motor A: Sugestões de keywords long-tail com volume de busca real (Google Keyword Insight via RapidAPI).
+    Motor A: Sugestões de keywords long-tail via Google Trends (pytrends, gprop=youtube).
     API separada da busca de vídeos. Usuário pesquisa palavra → vê sugestões com volume e trend.
     """
     from app.services.keyword_service import expand_keyword_alphabet_soup
@@ -150,18 +150,14 @@ def suggest_keywords(
             max_suggestions=min(max_suggestions, 20),
             country=country,
         )
-    except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except RuntimeError as e:
-        err_str = str(e)
-        if "429" in err_str:
+    except Exception as e:
+        err_str = str(e).lower()
+        if "429" in err_str or "toomany" in err_str or "rate" in err_str:
             raise HTTPException(
                 status_code=429,
-                detail="Limite de requisições atingido. Aguarde alguns segundos e tente novamente.",
+                detail="Google Trends está bloqueando temporariamente as requisições. Aguarde alguns minutos e tente novamente.",
             )
-        raise HTTPException(status_code=502, detail=f"Erro na API de keywords: {err_str}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erro inesperado: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar Google Trends: {e}")
 
     keywords = [
         KeywordSuggestionItem(keyword=r["keyword"], volume_score=r["volume_score"], trend=r["trend"])
