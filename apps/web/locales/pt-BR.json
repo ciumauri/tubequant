@@ -247,7 +247,10 @@
       "shortBadge": "Shorts (≤60s)",
       "filtersApplyOnSearch": "Defina os filtros e clique em Buscar para aplicar.",
       "filtersHint": "Inscritos não disponível na busca em tempo real.",
-      "searchVideos": "Buscar vídeos"
+      "searchVideos": "Buscar vídeos",
+      "suggestKeywords": "Sugerir keywords",
+      "suggestKeywordsHint": "Motor A: expande a palavra em variações long-tail",
+      "keywordSuggestionsTitle": "Keywords sugeridas (clique para buscar vídeos)"
     },
     "niches": {
       "filters": "Filtros",
@@ -273,6 +276,23 @@
       "liveSearchHint": "Busca em tempo real no YouTube. Não salva no banco. Cada busca conta para a Tarefa 1.2.",
       "searchingYouTube": "Buscando no YouTube...",
       "noResultsForQuery": "Nenhum resultado para \"{{query}}\". Tente outro termo."
+    },
+    "keywordAnalyzer": {
+      "title": "Keyword Analyzer",
+      "subtitle": "Mede o interesse do público. Digite um termo-semente e veja variações long-tail com Search Volume Score (0-100).",
+      "seedLabel": "Termo-semente",
+      "seedPlaceholder": "Ex: Inteligência Artificial, Investimentos...",
+      "analyzeButton": "Analisar demanda",
+      "analyzing": "Analisando demanda...",
+      "volumeScore": "Search Volume",
+      "audienceSummary": "Resumo de público",
+      "audienceGood": "Tema com bom público",
+      "audienceLow": "Público moderado — considere nichos mais específicos",
+      "avgVolumeScore": "Média Search Volume Score",
+      "resultsTitle": "Variações long-tail (o que as pessoas buscam)",
+      "trendUp": "↑ subindo",
+      "trendDown": "↓ caindo",
+      "trendStable": "→ estável"
     },
     "rastreador": {
       "loadError": "Erro ao carregar canais",

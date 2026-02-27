@@ -15,6 +15,8 @@ from app.schemas.dashboard import (
     ScrapedNicheItem,
     ScrapedSubnicheItem,
     SearchVideosLiveResponse,
+    SuggestKeywordsResponse,
+    KeywordSuggestionItem,
 )
 from app.pro.application.use_cases import (
     GetScrapedVideosUseCase,
@@ -122,6 +124,50 @@ def search_videos_live(
         user_id=str(current_user.id),
         youtube_api_key=youtube_api_key,
     )
+
+
+@router.get("/suggest-keywords", response_model=SuggestKeywordsResponse)
+def suggest_keywords(
+    q: str,
+    country: str = "BR",
+    max_suggestions: int = 20,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Motor A: Sugestões de keywords long-tail com volume de busca real (Google Keyword Insight via RapidAPI).
+    API separada da busca de vídeos. Usuário pesquisa palavra → vê sugestões com volume e trend.
+    """
+    from app.services.keyword_service import expand_keyword_alphabet_soup
+    from fastapi import HTTPException
+
+    seed = (q or "").strip()
+    if not seed:
+        return SuggestKeywordsResponse(keywords=[])
+
+    try:
+        raw = expand_keyword_alphabet_soup(
+            seed,
+            max_suggestions=min(max_suggestions, 20),
+            country=country,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    except RuntimeError as e:
+        err_str = str(e)
+        if "429" in err_str:
+            raise HTTPException(
+                status_code=429,
+                detail="Limite de requisições atingido. Aguarde alguns segundos e tente novamente.",
+            )
+        raise HTTPException(status_code=502, detail=f"Erro na API de keywords: {err_str}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro inesperado: {e}")
+
+    keywords = [
+        KeywordSuggestionItem(keyword=r["keyword"], volume_score=r["volume_score"], trend=r["trend"])
+        for r in raw
+    ]
+    return SuggestKeywordsResponse(keywords=keywords)
 
 
 @router.get("/summary", response_model=DashboardSummary)

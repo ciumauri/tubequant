@@ -36,6 +36,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   niches: Compass,
   'content-plans': Target,
   'gerador-conteudo': Sparkles,
+  'keyword-analyzer': BarChart3,
   'explorar-nichos': Compass,
   'rastreador-canais': Radio,
   'banco-titulos': BookOpen,

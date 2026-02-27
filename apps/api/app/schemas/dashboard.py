@@ -65,6 +65,20 @@ class SearchVideosLiveResponse(BaseModel):
     next_token: str | None = None
 
 
+class KeywordSuggestionItem(BaseModel):
+    """Sugestão de keyword long-tail (Motor A)."""
+
+    keyword: str
+    volume_score: int  # 0-100, estimativa de popularidade
+    trend: str  # "up" | "down" | "stable"
+
+
+class SuggestKeywordsResponse(BaseModel):
+    """Resposta da sugestão de keywords (Alphabet Soup)."""
+
+    keywords: list[KeywordSuggestionItem]
+
+
 class ScrapedVideosFilters(BaseModel):
     """Filtros disponíveis para vídeos raspados (países e nichos)."""
 

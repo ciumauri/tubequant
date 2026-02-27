@@ -246,7 +246,10 @@
       "shortBadge": "Shorts (≤60s)",
       "filtersApplyOnSearch": "Set filters and click Search to apply.",
       "filtersHint": "Subscribers not available in real-time search.",
-      "searchVideos": "Search videos"
+      "searchVideos": "Search videos",
+      "suggestKeywords": "Suggest keywords",
+      "suggestKeywordsHint": "Motor A: expands the word into long-tail variations",
+      "keywordSuggestionsTitle": "Suggested keywords (click to search videos)"
     },
     "niches": {
       "filters": "Filters",
@@ -272,6 +275,23 @@
       "liveSearchHint": "Real-time YouTube search. Does not save to database. Each search counts towards Task 1.2.",
       "searchingYouTube": "Searching YouTube...",
       "noResultsForQuery": "No results for \"{{query}}\". Try another term."
+    },
+    "keywordAnalyzer": {
+      "title": "Keyword Analyzer",
+      "subtitle": "Measures audience interest. Enter a seed term and see long-tail variations with Search Volume Score (0-100).",
+      "seedLabel": "Seed term",
+      "seedPlaceholder": "E.g. Artificial Intelligence, Investments...",
+      "analyzeButton": "Analyze demand",
+      "analyzing": "Analyzing demand...",
+      "volumeScore": "Search Volume",
+      "audienceSummary": "Audience summary",
+      "audienceGood": "Topic with good audience",
+      "audienceLow": "Moderate audience — consider more specific niches",
+      "avgVolumeScore": "Average Search Volume Score",
+      "resultsTitle": "Long-tail variations (what people search)",
+      "trendUp": "↑ rising",
+      "trendDown": "↓ falling",
+      "trendStable": "→ stable"
     },
     "rastreador": {
       "loadError": "Error loading channels",

@@ -32,6 +32,7 @@ import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
+import { KeywordAnalyzer } from '@/components/dashboard/keyword-analyzer'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
@@ -97,6 +98,8 @@ function PageContent() {
       return <NicheExplorer />
     case 'content-plans':
       return <ContentPlans />
+    case 'keyword-analyzer':
+      return <KeywordAnalyzer />
     case 'gerador-conteudo':
       return (
         <div className="space-y-6">

@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # Encryption key for API keys (Fernet)
     encryption_key: str = ""
 
+    # RapidAPI — google-keyword-insight1 (Motor A: Keyword Analyzer)
+    rapidapi_key: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

@@ -159,6 +159,31 @@ export interface SearchVideosLiveResponse {
   next_token: string | null
 }
 
+export interface KeywordSuggestionItem {
+  keyword: string
+  volume_score: number
+  trend: string
+}
+
+export interface SuggestKeywordsResponse {
+  keywords: KeywordSuggestionItem[]
+}
+
+/** Motor A: Sugestões de keywords long-tail (Alphabet Soup). API separada da busca de vídeos. */
+export async function suggestKeywords(
+  query: string,
+  opts?: { country?: string; max_suggestions?: number }
+): Promise<SuggestKeywordsResponse> {
+  const params = new URLSearchParams({ q: query.trim() })
+  if (opts?.country) params.append('country', opts.country)
+  if (opts?.max_suggestions != null) params.append('max_suggestions', String(opts.max_suggestions))
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/suggest-keywords?${params}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao sugerir keywords')
+  return res.json()
+}
+
 /** Busca vídeos no YouTube em tempo real (sem salvar no banco). Filtros aplicados na busca. */
 export async function searchVideosLive(
   query: string,
