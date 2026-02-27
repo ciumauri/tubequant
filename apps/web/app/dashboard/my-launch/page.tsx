@@ -23,7 +23,6 @@ import {
   updateLaunch,
   getValidationProgress,
   markAlertViewed,
-  getNiches,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
   type ChannelConfigChecklistItem,
@@ -131,9 +130,6 @@ function Day1ValidationStepper({
   validationProgress,
   onProgressChange,
   onAlertViewed,
-  nicheStatus,
-  nichesForDropdown,
-  onNicheSelect,
   explorerHref,
   t,
 }: {
@@ -141,21 +137,17 @@ function Day1ValidationStepper({
   validationProgress: { alert_viewed: boolean; searches_count: number; favorites_count: number } | null
   onProgressChange: () => void
   onAlertViewed: () => void | Promise<void>
-  nicheStatus: { selected_niche?: string; selected_subniche?: string } | null
-  nichesForDropdown: Array<{ id: number; name: string }>
-  onNicheSelect: (nicheId: number) => void | Promise<void>
   explorerHref: string
   t: (key: string, fallback?: string) => string
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false
   const searchesOk = (validationProgress?.searches_count ?? 0) >= 3
   const favoritesOk = (validationProgress?.favorites_count ?? 0) >= 3
-  const nicheChosen = !!(nicheStatus?.selected_niche || nicheStatus?.selected_subniche)
 
   return (
     <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/20 p-4">
       <h4 className="text-sm font-semibold text-foreground">
-        {t('myLaunchExt.day1StepperTitle', 'Validação de Nicho — 4 passos')}
+        {t('myLaunchExt.day1StepperTitle', 'Validação de Nicho — 3 passos')}
       </h4>
       {/* 1.1 Alerta */}
       <div className="flex items-start gap-3">
@@ -235,39 +227,6 @@ function Day1ValidationStepper({
           </Link>
         </div>
       </div>
-      {/* 1.4 Decisão */}
-      <div className="flex items-start gap-3">
-        {nicheChosen ? (
-          <Check className="size-5 shrink-0 text-green-600" />
-        ) : (
-          <Circle className="size-5 shrink-0 text-muted-foreground" />
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground">
-            {t('myLaunchExt.day1Task4Title', '1.4 Decisão Final')}
-          </p>
-          <p className="mt-0.5 text-sm text-foreground-subtle">
-            {t('myLaunchExt.day1Task4Desc', 'Escolha o nicho para gerar os planos de conteúdo.')}
-          </p>
-          {nichesForDropdown.length > 0 && (
-            <select
-              className="mt-2 w-full max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground"
-              value={nichesForDropdown.find((n) => n.name === nicheStatus?.selected_niche)?.id ?? ''}
-              onChange={(e) => {
-                const id = Number(e.target.value)
-                if (id) onNicheSelect(id)
-              }}
-            >
-              <option value="">{t('myLaunchExt.selectNiche', 'Selecione um nicho')}</option>
-              {nichesForDropdown.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      </div>
     </div>
   )
 }
@@ -313,9 +272,6 @@ export default function MyLaunchPage() {
     searches_count: number
     favorites_count: number
   } | null>(null)
-  /** Nichos para dropdown da Tarefa 1.4. */
-  const [nichesForDropdown, setNichesForDropdown] = useState<Array<{ id: number; name: string }>>([])
-
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -372,12 +328,6 @@ export default function MyLaunchPage() {
       .then(setValidationProgress)
       .catch(() => setValidationProgress(null))
   }, [launchId, data?.phases])
-
-  useEffect(() => {
-    getNiches({ limit: 100 })
-      .then((r) => setNichesForDropdown(r.niches.map((n) => ({ id: n.id, name: n.name }))))
-      .catch(() => setNichesForDropdown([]))
-  }, [])
 
   const handleResetLaunchClick = () => {
     setResetConfirmOpen(true)
@@ -903,8 +853,7 @@ export default function MyLaunchPage() {
                       isDay1Niche &&
                       (vp?.alert_viewed ?? false) &&
                       (vp?.searches_count ?? 0) >= 3 &&
-                      (vp?.favorites_count ?? 0) >= 3 &&
-                      !!(nicheStatus?.selected_niche || nicheStatus?.selected_subniche)
+                      (vp?.favorites_count ?? 0) >= 3
                     return (
                       <div
                         key={task.task_id}
@@ -990,19 +939,6 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     await markAlertViewed(launchId)
                                     setValidationProgress((p) => (p ? { ...p, alert_viewed: true } : null))
                                   }
-                                }}
-                                nicheStatus={nicheStatus}
-                                nichesForDropdown={nichesForDropdown}
-                                onNicheSelect={async (nicheId: number) => {
-                                  if (!launchId) return
-                                  await updateLaunch(launchId, { niche_id: nicheId })
-                                  refreshRoadmap()
-                                  getContentPlanStatus().then((s) =>
-                                    setNicheStatus({
-                                      selected_niche: s.selected_niche ?? undefined,
-                                      selected_subniche: s.selected_subniche ?? undefined,
-                                    })
-                                  )
                                 }}
                                 explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
                                 t={t}
