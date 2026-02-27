@@ -7,7 +7,10 @@ Fonte exclusiva: Google Trends (pytrends) com gprop='youtube'.
 - Trend calculado: recente vs anterior
 
 Proxy: defina TRENDS_PROXIES no .env para rotacionar IPs e evitar rate limit 429.
-Formato: TRENDS_PROXIES=https://user:pass@ip1:port,https://user:pass@ip2:port
+Formato: http://user:pass@ip1:port,http://user:pass@ip2:port
+
+Nota: pytrends com retries>0 falha no urllib3 2.x (method_whitelist removido).
+Solução: retries=0 no TrendReq; rotação de proxy é feita manualmente aqui.
 """
 
 from __future__ import annotations
@@ -21,8 +24,8 @@ HL_MAP  = {"BR": "pt-BR", "PT": "pt-PT", "US": "en-US", "ES": "es-ES", "MX": "es
 def _get_proxies() -> list[str]:
     """
     Lê TRENDS_PROXIES do .env.
-    Retorna lista de proxies HTTPS ou lista vazia (sem proxy).
-    Formato esperado: https://user:pass@ip:port,https://ip2:port
+    Retorna lista de proxies HTTP ou lista vazia (sem proxy).
+    Formato esperado: http://user:pass@ip:port,http://ip2:port
     """
     try:
         from app.core.config import settings
@@ -37,24 +40,47 @@ def _get_proxies() -> list[str]:
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
-def _build_trendreq(hl: str, proxies: list[str]):
+def _build_trendreq(hl: str, proxy: str | None = None):
     """
-    Cria instância TrendReq com ou sem proxies.
-    Com proxies: retries=3, backoff_factor=0.5 para rotação automática em 429.
+    Cria instância TrendReq para um único proxy (ou sem proxy).
+
+    IMPORTANTE: retries=0 (padrão) para evitar bug pytrends + urllib3 2.x
+    (method_whitelist foi removido no urllib3 2.0+).
+    A rotação entre proxies é feita manualmente em _call_with_proxy_rotation().
     """
     from pytrends.request import TrendReq
 
-    if proxies:
+    if proxy:
         return TrendReq(
             hl=hl,
             tz=180,
             timeout=(10, 30),
-            proxies=proxies,
-            retries=3,
-            backoff_factor=0.5,
+            proxies=[proxy],
+            # retries=0 intencional — evita TypeError com urllib3 >= 2.0
         )
 
     return TrendReq(hl=hl, tz=180, timeout=(10, 30))
+
+
+def _call_with_proxy_rotation(fn, hl: str, proxies: list[str]):
+    """
+    Tenta executar fn(trendreq) com cada proxy da lista até obter sucesso.
+    Se todos falharem (ou não houver proxies), tenta sem proxy.
+    fn recebe uma instância TrendReq pronta e retorna o resultado.
+    """
+    candidates = list(proxies) + [None]  # None = sem proxy como último recurso
+
+    last_exc: Exception | None = None
+    for proxy in candidates:
+        try:
+            pt = _build_trendreq(hl, proxy)
+            return fn(pt)
+        except Exception as exc:
+            last_exc = exc
+            time.sleep(0.5)
+            continue
+
+    raise last_exc or RuntimeError("Todos os proxies falharam.")
 
 
 def _get_trends_scores(
@@ -70,16 +96,12 @@ def _get_trends_scores(
     if not keywords:
         return {}
 
+    def _fetch(pt):
+        pt.build_payload(keywords, cat=0, timeframe="today 3-m", geo=geo, gprop="youtube")
+        return pt.interest_over_time()
+
     try:
-        pt = _build_trendreq(hl, proxies)
-        pt.build_payload(
-            keywords,
-            cat=0,
-            timeframe="today 3-m",
-            geo=geo,
-            gprop="youtube",
-        )
-        df = pt.interest_over_time()
+        df = _call_with_proxy_rotation(_fetch, hl, proxies)
     except Exception:
         return {}
 
@@ -127,8 +149,8 @@ def expand_keyword_alphabet_soup(
     2. interest_over_time() — Search_Volume_Score (0-100) real para cada termo
     3. Trend calculado comparando recente vs anterior
 
-    Se TRENDS_PROXIES estiver configurado no .env, rotaciona proxies para evitar
-    o rate limit 429 do Google. Sem proxies, funciona normalmente (sujeito a 429).
+    Com TRENDS_PROXIES configurado: rotaciona proxies automaticamente em caso de erro.
+    Sem proxies: tenta direto (sujeito a 429 em uso intenso no mesmo IP).
     """
     seed = (seed or "").strip()
     if not seed:
@@ -140,15 +162,12 @@ def expand_keyword_alphabet_soup(
 
     # 1) Obter variações via related_queries
     keywords_to_score: list[str] = [seed]
-    pt = _build_trendreq(hl, proxies)
-    pt.build_payload(
-        [seed],
-        cat=0,
-        timeframe="today 3-m",
-        geo=geo,
-        gprop="youtube",
-    )
-    related = pt.related_queries()
+
+    def _fetch_related(pt):
+        pt.build_payload([seed], cat=0, timeframe="today 3-m", geo=geo, gprop="youtube")
+        return pt.related_queries()
+
+    related = _call_with_proxy_rotation(_fetch_related, hl, proxies)
 
     if related and seed in related:
         df_top    = related[seed].get("top")
@@ -164,7 +183,6 @@ def expand_keyword_alphabet_soup(
             if len(keywords_to_score) >= max_suggestions:
                 break
 
-    # Pausa menor quando há proxy (menos risco de 429), maior sem proxy
     time.sleep(0.5 if proxies else 1.5)
 
     # 2) Obter scores em lotes de 5 (limite do Google Trends)
