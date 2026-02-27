@@ -138,18 +138,18 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
   const [nextToken, setNextToken] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
 
-  // Filtros (client-side)
+  // Filtros enviados na busca (API retorna já filtrado)
   const [filterType, setFilterType] = useState<'all' | 'videos' | 'shorts'>('all')
   const [minViews, setMinViews] = useState<string>('')
   const [maxViews, setMaxViews] = useState<string>('')
 
-  const filterOpts = () => {
-    const min = minViews.trim() ? parseInt(minViews, 10) : NaN
-    const max = maxViews.trim() ? parseInt(maxViews, 10) : NaN
+  const getFilterOpts = () => {
+    const min = minViews.trim() ? parseInt(minViews, 10) : undefined
+    const max = maxViews.trim() ? parseInt(maxViews, 10) : undefined
     return {
       search_type: filterType !== 'all' ? filterType : undefined,
-      min_views: !isNaN(min) && min > 0 ? min : undefined,
-      max_views: !isNaN(max) && max > 0 ? max : undefined,
+      min_views: min != null && !isNaN(min) && min > 0 ? min : undefined,
+      max_views: max != null && !isNaN(max) && max > 0 ? max : undefined,
     }
   }
 
@@ -164,7 +164,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
       country: country || undefined,
       limit: 50,
       launch_id: launchId || undefined,
-      ...filterOpts(),
+      ...getFilterOpts(),
     })
       .then((res) => {
         setVideos(res.videos)
@@ -191,7 +191,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         country: country || undefined,
         limit: 50,
         launch_id: launchId || undefined,
-        ...filterOpts(),
+        ...getFilterOpts(),
       })
       setVideos(res.videos)
       setNextToken(res.next_token)
@@ -220,7 +220,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         limit: 50,
         launch_id: launchId || undefined,
         continuation: nextToken,
-        ...filterOpts(),
+        ...getFilterOpts(),
       })
       setVideos((prev) => {
         const seen = new Set(prev.map((v) => v.video_id))
@@ -244,7 +244,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         country: country || undefined,
         limit: 50,
         launch_id: launchId || undefined,
-        ...filterOpts(),
+        ...getFilterOpts(),
       })
       setVideos(res.videos)
       setNextToken(res.next_token)
@@ -376,13 +376,8 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
           <p className="text-sm text-foreground-subtle">
             {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))}
           </p>
-          {videos.length === 0 ? (
-            <p className="py-8 text-center text-sm text-foreground-subtle">
-              {t('pages.videos.noVideosForFilters', 'Nenhum vídeo para os filtros selecionados. Tente outro país, nicho ou busca.')}
-            </p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {videos.map((v) => (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {videos.map((v) => (
                 <VideoCard
                   key={v.video_id}
                   v={v}
@@ -390,8 +385,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
                   onFavoriteChange={launchId ? refreshVideos : undefined}
                 />
               ))}
-            </div>
-          )}
+          </div>
           {nextToken && (
             <div className="flex justify-center pt-4">
               <button
