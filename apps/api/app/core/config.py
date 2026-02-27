@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     # Encryption key for API keys (Fernet)
     encryption_key: str = ""
 
+    # Proxies HTTPS para pytrends (Motor A) — evita rate limit 429 do Google Trends
+    # Formato: https://user:pass@ip1:port,https://user:pass@ip2:port
+    # Deixar vazio para rodar sem proxy (sujeito a 429 em uso intenso)
+    trends_proxies: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):
