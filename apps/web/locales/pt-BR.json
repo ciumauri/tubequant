@@ -505,6 +505,7 @@
     "groups": {
       "starter": "TubeQuant Starter",
       "pro": "TubeQuant Pro",
+      "creator": "TubeQuant Creator",
       "config": "Configurações",
       "support": "Suporte",
       "admin": "Admin"
