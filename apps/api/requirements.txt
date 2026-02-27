@@ -53,5 +53,5 @@ cryptography>=46.0.0
 # OpenAI (já existente mas garantindo versão)
 openai>=1.0.0
 
-# Google Trends (Motor A: Keyword Analyzer - Search_Volume_Score)
-pytrends>=4.9.0
+# Motor A: Keyword Analyzer — Google Ads API (Keyword Planner, gratuito)
+google-ads>=25.0.0

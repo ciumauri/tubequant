@@ -60,8 +60,14 @@ class Settings(BaseSettings):
     # Encryption key for API keys (Fernet)
     encryption_key: str = ""
 
-    # RapidAPI — google-keyword-insight1 (Motor A: Keyword Analyzer)
-    rapidapi_key: str = ""
+    # Google Ads API — Keyword Planner (Motor A: volume real, gratuito)
+    # Obter em: https://ads.google.com/aw/apicenter
+    google_ads_developer_token: str = ""
+    google_ads_client_id: str = ""
+    google_ads_client_secret: str = ""
+    google_ads_refresh_token: str = ""
+    # ID da conta Google Ads sem hífens (ex: 1234567890)
+    google_ads_login_customer_id: str = ""
 
     @property
     def cors_origins_list(self) -> list[str]:
