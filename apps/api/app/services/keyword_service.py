@@ -2,115 +2,137 @@
 Motor A: Keyword Intelligence — Demanda Real de Busca.
 
 Fonte exclusiva: Google Trends (pytrends) com gprop='youtube'.
-- related_queries() → variações que as pessoas realmente buscam
-- interest_over_time() → Search_Volume_Score (0-100) real
-- Trend calculado: recente vs anterior
 
-Proxy: defina TRENDS_PROXIES no .env para rotacionar IPs e evitar rate limit 429.
-Formato: http://user:pass@ip1:port,http://user:pass@ip2:port
+Otimizações de latência:
+1. Cache in-memory (TTL 4h) — requests repetidas retornam instantâneo
+2. Dead proxy tracker (TTL 5min) — proxies com falha recente são ignorados
+3. Batches paralelos — ThreadPoolExecutor, cada batch usa um proxy diferente
+4. Timeout reduzido (5s/10s) — falha rápida ao invés de esperar 30s
+5. Proxy round-robin — distribui carga entre os proxies disponíveis
 
-Nota: pytrends com retries>0 falha no urllib3 2.x (method_whitelist removido).
-Solução: retries=0 no TrendReq; rotação de proxy é feita manualmente aqui.
+Nota: retries=0 intencional no TrendReq — evita TypeError com urllib3 >= 2.0
+(method_whitelist foi removido no urllib3 2.0+).
 """
 
 from __future__ import annotations
 
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 GEO_MAP = {"BR": "BR", "PT": "PT", "US": "US", "ES": "ES", "MX": "MX", "AR": "AR"}
 HL_MAP  = {"BR": "pt-BR", "PT": "pt-PT", "US": "en-US", "ES": "es-ES", "MX": "es-MX", "AR": "es-AR"}
 
+# ---------------------------------------------------------------------------
+# Cache in-memory com TTL
+# ---------------------------------------------------------------------------
+_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_CACHE_LOCK = threading.Lock()
+CACHE_TTL = 4 * 3600  # 4 horas
 
+
+def _cache_get(key: str) -> list[dict] | None:
+    with _CACHE_LOCK:
+        entry = _CACHE.get(key)
+        if entry is None:
+            return None
+        ts, data = entry
+        if time.time() - ts > CACHE_TTL:
+            del _CACHE[key]
+            return None
+        return data
+
+
+def _cache_set(key: str, data: list[dict]) -> None:
+    with _CACHE_LOCK:
+        _CACHE[key] = (time.time(), data)
+
+
+# ---------------------------------------------------------------------------
+# Dead proxy tracker (TTL 5 min)
+# ---------------------------------------------------------------------------
+_DEAD: dict[str, float] = {}
+_DEAD_LOCK = threading.Lock()
+DEAD_TTL = 300  # 5 minutos
+
+
+def _mark_dead(proxy: str) -> None:
+    with _DEAD_LOCK:
+        _DEAD[proxy] = time.time()
+
+
+def _is_alive(proxy: str) -> bool:
+    with _DEAD_LOCK:
+        died_at = _DEAD.get(proxy)
+        if died_at is None:
+            return True
+        if time.time() - died_at > DEAD_TTL:
+            del _DEAD[proxy]
+            return True
+        return False
+
+
+def _live_proxies(proxies: list[str]) -> list[str]:
+    return [p for p in proxies if _is_alive(p)]
+
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
 def _get_proxies() -> list[str]:
-    """
-    Lê TRENDS_PROXIES do .env.
-    Retorna lista de proxies HTTP ou lista vazia (sem proxy).
-    Formato esperado: http://user:pass@ip:port,http://ip2:port
-    """
     try:
         from app.core.config import settings
         raw = getattr(settings, "trends_proxies", "") or ""
     except Exception:
         import os
         raw = os.environ.get("TRENDS_PROXIES", "")
-
-    if not raw.strip():
-        return []
-
-    return [p.strip() for p in raw.split(",") if p.strip()]
+    return [p.strip() for p in raw.split(",") if p.strip()] if raw.strip() else []
 
 
 def _build_trendreq(hl: str, proxy: str | None = None):
-    """
-    Cria instância TrendReq para um único proxy (ou sem proxy).
-
-    IMPORTANTE: retries=0 (padrão) para evitar bug pytrends + urllib3 2.x
-    (method_whitelist foi removido no urllib3 2.0+).
-    A rotação entre proxies é feita manualmente em _call_with_proxy_rotation().
-    """
     from pytrends.request import TrendReq
-
+    kwargs: dict = {"hl": hl, "tz": 180, "timeout": (5, 10)}  # timeout reduzido
     if proxy:
-        return TrendReq(
-            hl=hl,
-            tz=180,
-            timeout=(10, 30),
-            proxies=[proxy],
-            # retries=0 intencional — evita TypeError com urllib3 >= 2.0
-        )
-
-    return TrendReq(hl=hl, tz=180, timeout=(10, 30))
+        kwargs["proxies"] = [proxy]
+    return TrendReq(**kwargs)
 
 
-def _call_with_proxy_rotation(fn, hl: str, proxies: list[str]):
+# ---------------------------------------------------------------------------
+# Rotação de proxy com dead tracker
+# ---------------------------------------------------------------------------
+def _call_with_rotation(fn, hl: str, proxies: list[str], max_attempts: int = 5):
     """
-    Tenta executar fn(trendreq) com cada proxy da lista até obter sucesso.
-    Se todos falharem (ou não houver proxies), tenta sem proxy.
-    fn recebe uma instância TrendReq pronta e retorna o resultado.
+    Tenta fn(trendreq) com proxies vivos em ordem.
+    Marca dead os que falharem. Fallback sem proxy ao final.
     """
-    candidates = list(proxies) + [None]  # None = sem proxy como último recurso
+    live = _live_proxies(proxies)
+    candidates: list[str | None] = live[:max_attempts] + [None]
 
     last_exc: Exception | None = None
     for proxy in candidates:
         try:
             pt = _build_trendreq(hl, proxy)
-            return fn(pt)
+            result = fn(pt)
+            return result
         except Exception as exc:
+            if proxy:
+                _mark_dead(proxy)
             last_exc = exc
-            time.sleep(0.5)
-            continue
+            time.sleep(0.2)
 
     raise last_exc or RuntimeError("Todos os proxies falharam.")
 
 
-def _get_trends_scores(
-    keywords: list[str],
-    geo: str,
-    hl: str,
-    proxies: list[str],
-) -> dict[str, tuple[float, str]]:
-    """
-    Busca Search_Volume_Score e Trend para cada keyword via Google Trends.
-    Retorna dict: keyword -> (volume_score 0-100, trend: "up"|"down"|"stable")
-    """
-    if not keywords:
-        return {}
-
-    def _fetch(pt):
-        pt.build_payload(keywords, cat=0, timeframe="today 3-m", geo=geo, gprop="youtube")
-        return pt.interest_over_time()
-
-    try:
-        df = _call_with_proxy_rotation(_fetch, hl, proxies)
-    except Exception:
-        return {}
-
+# ---------------------------------------------------------------------------
+# Processamento do DataFrame retornado pelo interest_over_time
+# ---------------------------------------------------------------------------
+def _process_df(df, keywords: list[str]) -> dict[str, tuple[float, str]]:
     if df is None or df.empty:
         return {}
 
     df = df.drop(columns=["isPartial"], errors="ignore")
-
     result: dict[str, tuple[float, str]] = {}
+
     for kw in keywords:
         if kw not in df.columns:
             continue
@@ -135,6 +157,65 @@ def _get_trends_scores(
     return result
 
 
+# ---------------------------------------------------------------------------
+# Busca de scores em paralelo
+# ---------------------------------------------------------------------------
+def _fetch_scores_parallel(
+    keywords: list[str],
+    geo: str,
+    hl: str,
+    proxies: list[str],
+) -> dict[str, tuple[float, str]]:
+    """
+    Divide keywords em lotes de 5 e executa todos em paralelo.
+    Cada lote usa um proxy diferente (round-robin nos proxies vivos).
+    """
+    if not keywords:
+        return {}
+
+    batches = [keywords[i : i + 5] for i in range(0, len(keywords), 5)]
+    live = _live_proxies(proxies) or [None]
+
+    def fetch_batch(idx: int, batch: list[str]) -> dict[str, tuple[float, str]]:
+        # Atribui proxy por round-robin; tenta próximos se falhar
+        start = idx % len(live)
+        ordered = live[start:] + live[:start] + [None]
+
+        last_exc: Exception | None = None
+        for proxy in ordered[:5]:
+            try:
+                def _fn(pt, b=batch):
+                    pt.build_payload(b, cat=0, timeframe="today 3-m", geo=geo, gprop="youtube")
+                    return pt.interest_over_time()
+
+                pt = _build_trendreq(hl, proxy)
+                df = _fn(pt)
+                return _process_df(df, batch)
+            except Exception as exc:
+                if proxy:
+                    _mark_dead(proxy)
+                last_exc = exc
+                time.sleep(0.2)
+
+        return {}
+
+    all_scores: dict[str, tuple[float, str]] = {}
+    max_workers = min(4, len(batches))
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(fetch_batch, i, batch): i for i, batch in enumerate(batches)}
+        for future in as_completed(futures):
+            try:
+                all_scores.update(future.result())
+            except Exception:
+                pass
+
+    return all_scores
+
+
+# ---------------------------------------------------------------------------
+# Função pública
+# ---------------------------------------------------------------------------
 def expand_keyword_alphabet_soup(
     seed: str,
     *,
@@ -145,12 +226,14 @@ def expand_keyword_alphabet_soup(
     """
     Retorna variações reais de uma Seed Keyword usando Google Trends (gprop=youtube).
 
-    1. related_queries() — termos realmente buscados no YouTube relacionados ao seed
-    2. interest_over_time() — Search_Volume_Score (0-100) real para cada termo
-    3. Trend calculado comparando recente vs anterior
+    Fluxo:
+    1. Cache hit → retorna instantâneo (TTL 4h)
+    2. related_queries() → variações long-tail reais
+    3. interest_over_time() em paralelo → scores 0-100 e trend
+    4. Salva no cache e retorna
 
-    Com TRENDS_PROXIES configurado: rotaciona proxies automaticamente em caso de erro.
-    Sem proxies: tenta direto (sujeito a 429 em uso intenso no mesmo IP).
+    Otimizações ativas: cache TTL, dead proxy tracker, batches paralelos,
+    timeout reduzido, proxy round-robin.
     """
     seed = (seed or "").strip()
     if not seed:
@@ -160,19 +243,24 @@ def expand_keyword_alphabet_soup(
     hl      = HL_MAP.get(country.upper(), "pt-BR")
     proxies = _get_proxies()
 
-    # 1) Obter variações via related_queries
+    # 1) Cache hit
+    cache_key = f"{seed.lower()}::{country.upper()}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached[:max_suggestions]
+
+    # 2) Buscar variações via related_queries
     keywords_to_score: list[str] = [seed]
 
     def _fetch_related(pt):
         pt.build_payload([seed], cat=0, timeframe="today 3-m", geo=geo, gprop="youtube")
         return pt.related_queries()
 
-    related = _call_with_proxy_rotation(_fetch_related, hl, proxies)
+    related = _call_with_rotation(_fetch_related, hl, proxies)
 
     if related and seed in related:
-        df_top    = related[seed].get("top")
-        df_rising = related[seed].get("rising")
-        for df in (df_top, df_rising):
+        for df_key in ("top", "rising"):
+            df = related[seed].get(df_key)
             if df is not None and not df.empty and "query" in df.columns:
                 for q in df["query"].dropna().astype(str).tolist():
                     q = q.strip()
@@ -183,18 +271,13 @@ def expand_keyword_alphabet_soup(
             if len(keywords_to_score) >= max_suggestions:
                 break
 
-    time.sleep(0.5 if proxies else 1.5)
+    # Pausa mínima entre related_queries e interest_over_time
+    time.sleep(0.3 if proxies else 1.0)
 
-    # 2) Obter scores em lotes de 5 (limite do Google Trends)
-    all_scores: dict[str, tuple[float, str]] = {}
-    for i in range(0, len(keywords_to_score), 5):
-        batch        = keywords_to_score[i : i + 5]
-        batch_scores = _get_trends_scores(batch, geo, hl, proxies)
-        all_scores.update(batch_scores)
-        if i + 5 < len(keywords_to_score):
-            time.sleep(0.5 if proxies else 2)
+    # 3) Buscar scores em paralelo
+    all_scores = _fetch_scores_parallel(keywords_to_score, geo, hl, proxies)
 
-    # 3) Montar resultado — só keywords com score real do Trends
+    # 4) Montar resultado
     results: list[dict] = []
     for kw in keywords_to_score:
         if kw in all_scores:
@@ -206,4 +289,9 @@ def expand_keyword_alphabet_soup(
             })
 
     results.sort(key=lambda x: x["volume_score"], reverse=True)
-    return results[:max_suggestions]
+    results = results[:max_suggestions]
+
+    # 5) Salvar no cache
+    _cache_set(cache_key, results)
+
+    return results
