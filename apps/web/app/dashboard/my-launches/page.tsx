@@ -43,6 +43,8 @@ export default function MyLaunchesPage() {
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
   const [upgradeLimitInfo, setUpgradeLimitInfo] = useState<LaunchLimitExceededError | null>(null)
   const [archivingId, setArchivingId] = useState<string | null>(null)
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false)
+  const [archiveTarget, setArchiveTarget] = useState<LaunchListItem | null>(null)
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/login')
@@ -97,13 +99,19 @@ export default function MyLaunchesPage() {
     }
   }
 
-  const handleArchive = async (launch: LaunchListItem, e: React.MouseEvent) => {
+  const handleArchiveClick = (launch: LaunchListItem, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    if (!confirm(t('myLaunchExt.archiveConfirm', `Arquivar "${launch.name}"? O slot será liberado.`))) return
-    setArchivingId(launch.id)
+    setArchiveTarget(launch)
+    setArchiveConfirmOpen(true)
+  }
+
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget) return
+    setArchivingId(archiveTarget.id)
+    setArchiveConfirmOpen(false)
     try {
-      await archiveLaunch(launch.id)
+      await archiveLaunch(archiveTarget.id)
       toast.success(t('myLaunchExt.launchArchived', 'Lançamento arquivado'), {
         description: t('myLaunchExt.launchArchivedDesc', 'O slot foi liberado.'),
       })
@@ -114,6 +122,7 @@ export default function MyLaunchesPage() {
       })
     } finally {
       setArchivingId(null)
+      setArchiveTarget(null)
     }
   }
 
@@ -248,7 +257,7 @@ export default function MyLaunchesPage() {
                         variant="ghost"
                         size="icon"
                         className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
-                        onClick={(e) => handleArchive(launch, e)}
+                        onClick={(e) => handleArchiveClick(launch, e)}
                         disabled={archivingId === launch.id}
                         aria-label={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}
                       >
@@ -398,6 +407,38 @@ export default function MyLaunchesPage() {
           </div>
         </div>
       </Dialog>
+      <Dialog
+        open={archiveConfirmOpen}
+        onOpenChange={(open) => {
+          setArchiveConfirmOpen(open)
+          if (!open) setArchiveTarget(null)
+        }}
+        title={t('myLaunchExt.archiveConfirmTitle', 'Arquivar lançamento?')}
+        description={t(
+          'myLaunchExt.archiveConfirmDesc',
+          `O lançamento "${archiveTarget?.name}" será arquivado e o slot ficará disponível para um novo lançamento.`
+        )}
+        loading={!!archivingId}
+      >
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => { setArchiveConfirmOpen(false); setArchiveTarget(null) }}
+          >
+            {t('common.cancel', 'Cancelar')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-2 border-destructive text-destructive hover:bg-destructive/10"
+            onClick={handleConfirmArchive}
+          >
+            {t('myLaunchExt.archiveConfirmBtn', 'Sim, arquivar')}
+          </Button>
+        </div>
+      </Dialog>
+
       <UpgradeModal
         open={upgradeModalOpen}
         onClose={() => setUpgradeModalOpen(false)}
