@@ -1,7 +1,5 @@
 'use client'
 
-import { useState } from 'react'
-
 import {
   LayoutDashboard,
   Compass,
@@ -9,8 +7,6 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
-  ChevronUp,
   Zap,
   X,
   Search,
@@ -20,7 +16,6 @@ import {
   Trophy,
   TrendingUp,
   DollarSign,
-  Database,
   HelpCircle,
   RefreshCw,
   Shield,
@@ -37,61 +32,31 @@ import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 
 type NavItem = { icon: typeof Rocket; page: PageId }
-type NavGroupBase = { groupKey: string; items: NavItem[] }
 
-const navGroupsBase: NavGroupBase[] = [
-  { groupKey: 'starter', items: [{ icon: Rocket, page: 'my-launches' }, { icon: Compass, page: 'niches' }] },
-  { groupKey: 'pro', items: [{ icon: LayoutDashboard, page: 'dashboard' }, { icon: Search, page: 'channel-discovery' }, { icon: BarChart2, page: 'keyword-analyzer' }, { icon: Radio, page: 'rastreador-canais' }, { icon: Trophy, page: 'ranking' }, { icon: Compass, page: 'explorar-nichos' }, { icon: BookOpen, page: 'banco-titulos' }, { icon: TrendingUp, page: 'channel-stats' }, { icon: BarChart3, page: 'insights' }, { icon: DollarSign, page: 'earnings-estimator' }, { icon: Sparkles, page: 'gerador-conteudo' }] },
-  { groupKey: 'config', items: [{ icon: Settings, page: 'configuracoes' }] },
-  { groupKey: 'support', items: [{ icon: HelpCircle, page: 'ajuda' }] },
+// Dashboard primeiro; Meus Lançamentos + Keyword Analyzer juntos (ferramentas starter);
+// restante em ordem alfabética pelos títulos em pt-BR
+const navItems: NavItem[] = [
+  { icon: LayoutDashboard, page: 'dashboard' },         // Dashboard
+  { icon: Rocket,          page: 'my-launches' },       // Meus Lançamentos
+  { icon: BarChart2,       page: 'keyword-analyzer' },  // Análise de Keywords (starter)
+  { icon: BookOpen,        page: 'banco-titulos' },     // Banco de Títulos
+  { icon: HelpCircle,      page: 'ajuda' },             // Central de Ajuda
+  { icon: Settings,        page: 'configuracoes' },     // Configurações
+  { icon: Search,          page: 'channel-discovery' }, // Descoberta de Canais
+  { icon: DollarSign,      page: 'earnings-estimator' }, // Earnings Estimator
+  { icon: TrendingUp,      page: 'channel-stats' },     // Estatísticas do Canal
+  { icon: Compass,         page: 'niches' },            // Explorador de Vídeos
+  { icon: Compass,         page: 'explorar-nichos' },   // Explorar Nichos
+  { icon: Sparkles,        page: 'gerador-conteudo' },  // Gerador de Conteúdo AI
+  { icon: BarChart3,       page: 'insights' },          // Insights Estratégicos
+  { icon: Radio,           page: 'rastreador-canais' }, // Rastreador de Canais
+  { icon: Trophy,          page: 'ranking' },           // Ranking de Canais
 ]
 
-const adminNavGroupBase: NavGroupBase = {
-  groupKey: 'admin',
-  items: [{ icon: Shield, page: 'admin-users' }, { icon: RefreshCw, page: 'admin-scrapers' }],
-}
-
-export function Sidebar() {
-  const { collapsed, mobileOpen, mounted, toggle, closeMobile } = useSidebar()
-  const { user } = useAuth()
-  const isAdmin = user?.role === 'ADMIN'
-  const navGroupsToShow: NavGroupBase[] = [...navGroupsBase, ...(isAdmin ? [adminNavGroupBase] : [])]
-
-  return (
-    <>
-      {mobileOpen && (
-        <div
-          data-slot="sidebar-overlay"
-          className="fixed inset-0 z-40 bg-black/60 md:hidden"
-          onClick={closeMobile}
-          onKeyDown={(e) => e.key === 'Escape' && closeMobile()}
-          role="presentation"
-        />
-      )}
-
-      <aside
-        data-slot="sidebar"
-        className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300',
-          'max-md:hidden',
-          mounted ? (collapsed ? 'w-[68px]' : 'w-[280px]') : 'w-[280px]'
-        )}
-      >
-        <SidebarContent navGroups={navGroupsToShow} collapsed={mounted ? collapsed : false} toggle={toggle} showClose={false} />
-      </aside>
-
-      <aside
-        data-slot="sidebar-mobile"
-        className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-300 md:hidden',
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        )}
-      >
-        <SidebarContent navGroups={navGroupsToShow} collapsed={false} toggle={toggle} showClose onClose={closeMobile} />
-      </aside>
-    </>
-  )
-}
+const adminNavItems: NavItem[] = [
+  { icon: Shield,    page: 'admin-users' },
+  { icon: RefreshCw, page: 'admin-scrapers' },
+]
 
 const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
@@ -118,14 +83,56 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'llm-configs': '/dashboard/configuracoes',
 }
 
+export function Sidebar() {
+  const { collapsed, mobileOpen, mounted, toggle, closeMobile } = useSidebar()
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'ADMIN'
+  const itemsToShow = [...navItems, ...(isAdmin ? adminNavItems : [])]
+
+  return (
+    <>
+      {mobileOpen && (
+        <div
+          data-slot="sidebar-overlay"
+          className="fixed inset-0 z-40 bg-black/60 md:hidden"
+          onClick={closeMobile}
+          onKeyDown={(e) => e.key === 'Escape' && closeMobile()}
+          role="presentation"
+        />
+      )}
+
+      <aside
+        data-slot="sidebar"
+        className={cn(
+          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300',
+          'max-md:hidden',
+          mounted ? (collapsed ? 'w-[68px]' : 'w-[280px]') : 'w-[280px]'
+        )}
+      >
+        <SidebarContent items={itemsToShow} collapsed={mounted ? collapsed : false} toggle={toggle} showClose={false} />
+      </aside>
+
+      <aside
+        data-slot="sidebar-mobile"
+        className={cn(
+          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-300 md:hidden',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        )}
+      >
+        <SidebarContent items={itemsToShow} collapsed={false} toggle={toggle} showClose onClose={closeMobile} />
+      </aside>
+    </>
+  )
+}
+
 function SidebarContent({
-  navGroups,
+  items,
   collapsed,
   toggle,
   showClose,
   onClose,
 }: {
-  navGroups: NavGroupBase[]
+  items: NavItem[]
   collapsed: boolean
   toggle: () => void
   showClose: boolean
@@ -135,13 +142,6 @@ function SidebarContent({
   const pathname = usePathname()
   const { closeMobile } = useSidebar()
   const isOnChannelPage = pathname?.startsWith('/dashboard/channel/')
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['starter', 'pro'])
-
-  const toggleGroup = (groupKey: string) => {
-    setExpandedGroups((prev) =>
-      prev.includes(groupKey) ? prev.filter((g) => g !== groupKey) : [...prev, groupKey]
-    )
-  }
 
   return (
     <>
@@ -168,80 +168,44 @@ function SidebarContent({
         )}
       </div>
 
-      <nav data-slot="sidebar-nav" className="flex flex-1 flex-col gap-3 px-3 py-4 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-500">
-        {navGroups.map((group) => {
-          const groupLabel = t(`nav.groups.${group.groupKey}`, group.groupKey)
-          const isExpanded = expandedGroups.includes(group.groupKey)
+      <nav
+        data-slot="sidebar-nav"
+        className="flex flex-1 flex-col gap-1 px-3 py-4 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-gray-600 scrollbar-track-transparent hover:scrollbar-thumb-gray-400 dark:hover:scrollbar-thumb-gray-500"
+      >
+        {items.map((item) => {
+          const itemLabel = t(`nav.pages.${item.page}.title`, PAGE_TITLES[item.page].title)
+          const route = PAGE_ROUTES[item.page]
+          const isActive = isOnChannelPage
+            ? item.page === 'channel-stats'
+            : pathname === route
 
           return (
-            <div key={group.groupKey} className="space-y-2">
-              {!collapsed && (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.groupKey)}
-                  className={cn(
-                    'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                    'hover:bg-accent hover:text-foreground',
-                    'text-muted-foreground'
-                  )}
-                >
-                  <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
-                    {groupLabel}
-                  </span>
-                  {isExpanded ? (
-                    <ChevronUp className="size-4" />
-                  ) : (
-                    <ChevronDown className="size-4" />
-                  )}
-                </button>
+            <Link
+              key={item.page}
+              href={route}
+              data-slot="sidebar-nav-item"
+              data-active={isActive ? '' : undefined}
+              onClick={() => closeMobile()}
+              className={cn(
+                'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 text-left',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                'hover:translate-x-0.5',
+                isActive
+                  ? 'bg-accent text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                collapsed && 'justify-center px-2'
               )}
-              
-              {/* Items do grupo */}
-              <div className={cn(
-                'space-y-1',
-                !collapsed && isExpanded && 'px-2'
-              )}>
-                {group.items.map((item) => {
-                  const itemLabel = t(`nav.pages.${item.page}.title`, PAGE_TITLES[item.page].title)
-                  const route = PAGE_ROUTES[item.page]
-                  const isActive = isOnChannelPage
-                    ? item.page === 'channel-stats'
-                    : pathname === route
-
-                  if (!collapsed && !isExpanded) return null
-
-                  return (
-                    <Link
-                      key={item.page}
-                      href={route}
-                      data-slot="sidebar-nav-item"
-                      data-active={isActive ? '' : undefined}
-                      onClick={() => closeMobile()}
-                      className={cn(
-                        'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 text-left',
-                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                        'hover:translate-x-0.5',
-                        isActive
-                          ? 'bg-accent text-foreground shadow-sm'
-                          : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                        collapsed && 'justify-center px-2'
-                      )}
-                      aria-current={isActive ? 'page' : undefined}
-                      title={collapsed ? itemLabel : undefined}
-                    >
-                      <item.icon
-                        className={cn(
-                          'size-[18px] shrink-0 transition-colors',
-                          isActive ? 'text-brand' : 'text-muted-foreground group-hover:text-foreground'
-                        )}
-                      />
-                      {!collapsed && <span>{itemLabel}</span>}
-                    </Link>
-                  )
-                })}
-              </div>
-            </div>
+              aria-current={isActive ? 'page' : undefined}
+              title={collapsed ? itemLabel : undefined}
+            >
+              <item.icon
+                className={cn(
+                  'size-[18px] shrink-0 transition-colors',
+                  isActive ? 'text-brand' : 'text-muted-foreground group-hover:text-foreground'
+                )}
+              />
+              {!collapsed && <span>{itemLabel}</span>}
+            </Link>
           )
         })}
       </nav>

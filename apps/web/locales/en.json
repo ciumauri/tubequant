@@ -517,6 +517,7 @@
       "niches": { "title": "Video Explorer", "subtitle": "Real-time search on YouTube" },
       "content-plans": { "title": "Content Plans", "subtitle": "Manage your plans and track progress" },
       "gerador-conteudo": { "title": "AI Content Generator", "subtitle": "Scripts, titles and ideas with AI" },
+      "keyword-analyzer": { "title": "Keyword Analyzer", "subtitle": "Measures search demand — what the audience is typing" },
       "explorar-nichos": { "title": "Explore Niches", "subtitle": "Discover opportunities in YouTube niches" },
       "rastreador-canais": { "title": "Channel Tracker", "subtitle": "Track your favorite channels' performance" },
       "banco-titulos": { "title": "Title Bank", "subtitle": "Get inspired by viral titles" },
