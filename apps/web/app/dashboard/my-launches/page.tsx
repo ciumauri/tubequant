@@ -78,12 +78,10 @@ export default function MyLaunchesPage() {
   const handleConfirmCreate = async () => {
     setIsCreating(true)
     try {
-      await createLaunch(newLaunchName.trim() || undefined)
-      toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'), {
-        description: t('myLaunchExt.redirectingToWizard', 'Redirecionando para configurar...'),
-      })
+      const launch = await createLaunch(newLaunchName.trim() || undefined)
+      toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
-      router.push('/dashboard/starter-wizard')
+      router.push(`/dashboard/my-launch?launch_id=${launch.id}`)
     } catch (e) {
       if (e instanceof LaunchLimitError) {
         setCreateModalOpen(false)
