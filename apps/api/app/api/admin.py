@@ -9,7 +9,8 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, get_current_admin_user
-from app.models.user import User, UserRole
+from pydantic import BaseModel
+from app.models.user import User, UserRole, SubscriptionPlan
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
 
@@ -34,6 +35,28 @@ def list_users(
         "skip": skip,
         "limit": limit,
     }
+
+
+class UpdatePlanRequest(BaseModel):
+    plan: SubscriptionPlan
+
+
+@router.patch("/users/{user_id}/plan", response_model=AdminUserResponse, summary="Alterar plano do usuário")
+def update_user_plan(
+    user_id: UUID,
+    body: UpdatePlanRequest,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Altera o plano de assinatura de um usuário. Requer ADMIN."""
+    repo = UserRepository(db)
+    user = repo.get_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Usuário não encontrado.")
+    user.subscription_plan = body.plan.value
+    db.commit()
+    db.refresh(user)
+    return AdminUserResponse.model_validate(user)
 
 
 @router.delete("/users/{user_id}", status_code=204, summary="Excluir usuário")

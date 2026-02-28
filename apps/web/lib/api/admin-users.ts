@@ -71,3 +71,19 @@ export async function adminListUsers(options: {
 export async function adminDeleteUser(userId: string): Promise<void> {
   await adminFetch<void>(`${ADMIN_API}/users/${userId}`, { method: 'DELETE' })
 }
+
+export type SubscriptionPlan = 'starter' | 'creator' | 'pro' | 'enterprise'
+
+export const PLAN_LABELS: Record<SubscriptionPlan, string> = {
+  starter:    'Starter',
+  creator:    'Creator',
+  pro:        'Pro',
+  enterprise: 'Enterprise',
+}
+
+export async function adminUpdateUserPlan(userId: string, plan: SubscriptionPlan): Promise<AdminUser> {
+  return adminFetch<AdminUser>(`${ADMIN_API}/users/${userId}/plan`, {
+    method: 'PATCH',
+    body: JSON.stringify({ plan }),
+  })
+}

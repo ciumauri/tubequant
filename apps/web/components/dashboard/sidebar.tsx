@@ -68,7 +68,7 @@ const navGroupsBase: NavGroupBase[] = [
 
 const adminNavGroupBase: NavGroupBase = {
   groupKey: 'admin',
-  items: [{ icon: Shield, page: 'admin-users' }, { icon: RefreshCw, page: 'admin-scrapers' }],
+  items: [{ icon: Shield, page: 'admin-users' }],
 }
 
 const PAGE_ROUTES: Record<PageId, string> = {
