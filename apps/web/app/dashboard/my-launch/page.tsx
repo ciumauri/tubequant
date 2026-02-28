@@ -135,6 +135,7 @@ function Day1ValidationStepper({
   onProgressChange,
   onAlertViewed,
   explorerHref,
+  keywordHref,
   t,
 }: {
   launchId: string
@@ -142,6 +143,7 @@ function Day1ValidationStepper({
   onProgressChange: () => void
   onAlertViewed: () => void | Promise<void>
   explorerHref: string
+  keywordHref: string
   t: (key: string, fallback?: string) => string
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false
@@ -199,7 +201,7 @@ function Day1ValidationStepper({
               {t('myLaunchExt.refreshProgress', 'Atualizar')}
             </button>
           </p>
-          <Link href={explorerHref}>
+          <Link href={keywordHref}>
             <Button type="button" size="sm" variant="outline" className="mt-2">
               {t('myLaunchExt.goToExplorer', 'Ir para Explorador')}
             </Button>
@@ -970,6 +972,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     setValidationProgress((p) => (p ? { ...p, alert_viewed: true } : null))
                                   }
                                 }}
+                                keywordHref="/dashboard/keyword-analyzer"
                                 explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
                                 t={t}
                               />
