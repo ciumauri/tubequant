@@ -277,7 +277,7 @@
       "noResultsForQuery": "Sin resultados para \"{{query}}\". Prueba otro término."
     },
     "keywordAnalyzer": {
-      "title": "Keyword Analyzer",
+      "title": "Análisis de Keywords",
       "subtitle": "Mide el interés del público. Escribe un término-semilla y ve variaciones long-tail con Search Volume Score (0-100).",
       "seedLabel": "Término-semilla",
       "seedPlaceholder": "Ej: Inteligencia Artificial, Inversiones...",
