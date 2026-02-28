@@ -1,10 +1,10 @@
-"""Repository para favoritos de outliers (Dia 1 - validação de nicho)."""
+"""Repository para favoritos de outliers e keywords (Dia 1 - validação de nicho)."""
 
 from uuid import UUID
 
 from sqlalchemy import select, and_, delete
 
-from app.models.niche import UserLaunchOutlierFavorite, UserLaunchValidationProgress
+from app.models.niche import UserLaunchKeywordFavorite, UserLaunchOutlierFavorite, UserLaunchValidationProgress
 
 
 class OutlierFavoriteRepository:
@@ -85,6 +85,67 @@ class OutlierFavoriteRepository:
         lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
         stmt = delete(UserLaunchOutlierFavorite).where(UserLaunchOutlierFavorite.launch_id == lid)
         self.db.execute(stmt)
+        self.db.commit()
+
+
+class KeywordFavoriteRepository:
+    def __init__(self, db):
+        self.db = db
+
+    def get_favorited_keywords(self, user_id: str, launch_id: str) -> list[UserLaunchKeywordFavorite]:
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        stmt = select(UserLaunchKeywordFavorite).where(
+            and_(
+                UserLaunchKeywordFavorite.user_id == uid,
+                UserLaunchKeywordFavorite.launch_id == lid,
+            )
+        ).order_by(UserLaunchKeywordFavorite.created_at.desc())
+        return list(self.db.scalars(stmt).all())
+
+    def get_favorited_keyword_texts(self, user_id: str, launch_id: str) -> set[str]:
+        return {r.keyword for r in self.get_favorited_keywords(user_id, launch_id)}
+
+    def count_by_launch(self, launch_id: str, user_id: str | None = None) -> int:
+        lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        stmt = select(UserLaunchKeywordFavorite.keyword).where(
+            UserLaunchKeywordFavorite.launch_id == lid
+        )
+        if user_id:
+            uid = UUID(user_id) if isinstance(user_id, str) else user_id
+            stmt = stmt.where(UserLaunchKeywordFavorite.user_id == uid)
+        return len(self.db.scalars(stmt).all())
+
+    def toggle(self, user_id: str, launch_id: str, keyword: str, volume_score: int | None = None, trend: str | None = None) -> bool:
+        """Alterna favorito. Retorna True se está favoritado após o toggle."""
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        existing = self.db.scalar(
+            select(UserLaunchKeywordFavorite).where(
+                and_(
+                    UserLaunchKeywordFavorite.user_id == uid,
+                    UserLaunchKeywordFavorite.launch_id == lid,
+                    UserLaunchKeywordFavorite.keyword == keyword,
+                )
+            )
+        )
+        if existing:
+            self.db.delete(existing)
+            self.db.commit()
+            return False
+        self.db.add(UserLaunchKeywordFavorite(
+            user_id=uid,
+            launch_id=lid,
+            keyword=keyword,
+            volume_score=volume_score,
+            trend=trend,
+        ))
+        self.db.commit()
+        return True
+
+    def delete_all_by_launch_id(self, launch_id: str) -> None:
+        lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        self.db.execute(delete(UserLaunchKeywordFavorite).where(UserLaunchKeywordFavorite.launch_id == lid))
         self.db.commit()
 
 

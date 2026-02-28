@@ -2,6 +2,7 @@
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
+from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime, timezone
 
@@ -285,6 +286,58 @@ def toggle_outlier_favorite(
         raise HTTPException(status_code=404, detail="Lançamento não encontrado")
     fav_repo = OutlierFavoriteRepository(db)
     is_fav = fav_repo.toggle(str(current_user.id), launch_id, video_id[:16])
+    return {"is_favorited": is_fav}
+
+
+@router.get("/launches/{launch_id}/keyword-favorites")
+def list_keyword_favorites(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista keywords favoritadas para o lançamento."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import KeywordFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = KeywordFavoriteRepository(db)
+    favorites = fav_repo.get_favorited_keywords(str(current_user.id), launch_id)
+    return {
+        "keywords": [
+            {"keyword": f.keyword, "volume_score": f.volume_score, "trend": f.trend}
+            for f in favorites
+        ]
+    }
+
+
+class KeywordFavoriteRequest(BaseModel):
+    keyword: str
+    volume_score: int | None = None
+    trend: str | None = None
+
+
+@router.post("/launches/{launch_id}/keyword-favorites")
+def toggle_keyword_favorite(
+    launch_id: str,
+    body: KeywordFavoriteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Alterna favorito de keyword. Retorna { is_favorited: bool }."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import KeywordFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = KeywordFavoriteRepository(db)
+    is_fav = fav_repo.toggle(
+        str(current_user.id), launch_id, body.keyword, body.volume_score, body.trend
+    )
     return {"is_favorited": is_fav}
 
 

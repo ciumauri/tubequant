@@ -42,9 +42,9 @@ const navGroupsBase: NavGroupBase[] = [
   {
     groupKey: 'starter',
     items: [
-      { icon: Rocket,   page: 'my-launches' },
-      { icon: Compass,  page: 'niches' },
+      { icon: Rocket,    page: 'my-launches' },
       { icon: BarChart2, page: 'keyword-analyzer' },
+      { icon: Compass,   page: 'niches' },
     ],
   },
   {

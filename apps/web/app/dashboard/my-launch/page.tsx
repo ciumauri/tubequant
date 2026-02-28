@@ -972,7 +972,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     setValidationProgress((p) => (p ? { ...p, alert_viewed: true } : null))
                                   }
                                 }}
-                                keywordHref="/dashboard/keyword-analyzer"
+                                keywordHref={launchId ? `/dashboard/keyword-analyzer?launch_id=${launchId}` : '/dashboard/keyword-analyzer'}
                                 explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
                                 t={t}
                               />

@@ -7,14 +7,28 @@
  * Mede o interesse do público: o que estão digitando na barra de busca?
  * Fonte: Google Trends (gprop=youtube) + Autocomplete do YouTube (fallback).
  */
-import { useState } from 'react'
-import { Loader2, Search, TrendingUp } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { Loader2, Search, Star, TrendingUp } from 'lucide-react'
 import { suggestKeywords, type KeywordSuggestionItem } from '@/lib/api/dashboard'
+import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches } from '@/lib/api/starter'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
-function KeywordCard({ k }: { k: KeywordSuggestionItem }) {
+function KeywordCard({
+  k,
+  launchId,
+  isFavorited,
+  onToggle,
+}: {
+  k: KeywordSuggestionItem
+  launchId?: string
+  isFavorited?: boolean
+  onToggle?: (keyword: string, nowFavorited: boolean) => void
+}) {
+  const [loading, setLoading] = useState(false)
+
   const scoreColor =
     k.volume_score >= 70 ? 'text-green-600' : k.volume_score >= 40 ? 'text-amber-600' : 'text-muted-foreground'
   const trendLabel =
@@ -25,6 +39,18 @@ function KeywordCard({ k }: { k: KeywordSuggestionItem }) {
         : k.trend === 'stable'
           ? t('pages.keywordAnalyzer.trendStable', '→')
           : k.trend
+
+  const handleFavorite = async () => {
+    if (!launchId || loading) return
+    setLoading(true)
+    try {
+      const res = await toggleKeywordFavorite(launchId, k.keyword, k.volume_score, k.trend)
+      onToggle?.(k.keyword, res.is_favorited)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <div className="flex items-center justify-between rounded-lg border border-border bg-surface-raised px-4 py-3">
       <span className="text-sm font-medium text-foreground">{k.keyword}</span>
@@ -46,6 +72,26 @@ function KeywordCard({ k }: { k: KeywordSuggestionItem }) {
             {trendLabel}
           </span>
         )}
+        {launchId && (
+          <button
+            type="button"
+            onClick={handleFavorite}
+            disabled={loading}
+            title={isFavorited ? t('pages.keywordAnalyzer.unfavorite', 'Remover favorito') : t('pages.keywordAnalyzer.favorite', 'Salvar keyword')}
+            className={cn(
+              'ml-1 rounded p-1 transition-colors disabled:opacity-50',
+              isFavorited
+                ? 'text-amber-500 hover:text-amber-600'
+                : 'text-muted-foreground hover:text-amber-500'
+            )}
+          >
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Star className={cn('size-3.5', isFavorited && 'fill-current')} />
+            )}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -53,11 +99,36 @@ function KeywordCard({ k }: { k: KeywordSuggestionItem }) {
 
 export function KeywordAnalyzer() {
   useLocale()
+  const searchParams = useSearchParams()
+  const launchIdFromUrl = searchParams.get('launch_id') ?? ''
+
+  const [launchId, setLaunchId] = useState(launchIdFromUrl)
   const [seedInput, setSeedInput] = useState('')
   const [keywords, setKeywords] = useState<KeywordSuggestionItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState('BR')
+  const [favoritedKeywords, setFavoritedKeywords] = useState<Set<string>>(new Set())
+
+  // Se não veio launch_id pela URL, busca o lançamento ativo do usuário
+  useEffect(() => {
+    if (launchIdFromUrl) {
+      setLaunchId(launchIdFromUrl)
+      return
+    }
+    listLaunches()
+      .then((res) => {
+        if (res.active_launch_id) setLaunchId(res.active_launch_id)
+      })
+      .catch(() => {})
+  }, [launchIdFromUrl])
+
+  useEffect(() => {
+    if (!launchId) return
+    getKeywordFavorites(launchId)
+      .then((items) => setFavoritedKeywords(new Set(items.map((i) => i.keyword))))
+      .catch(() => {})
+  }, [launchId])
 
   const handleAnalyze = async () => {
     const seed = seedInput.trim()
@@ -68,11 +139,23 @@ export function KeywordAnalyzer() {
     try {
       const res = await suggestKeywords(seed, { country, max_suggestions: 20 })
       setKeywords(res.keywords)
+      if (launchId) {
+        incrementValidationSearch(launchId).catch(() => {})
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleToggleFavorite = (keyword: string, nowFavorited: boolean) => {
+    setFavoritedKeywords((prev) => {
+      const next = new Set(prev)
+      if (nowFavorited) next.add(keyword)
+      else next.delete(keyword)
+      return next
+    })
   }
 
   const avgScore = keywords.length > 0
@@ -171,7 +254,13 @@ export function KeywordAnalyzer() {
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {keywords.map((k) => (
-              <KeywordCard key={k.keyword} k={k} />
+              <KeywordCard
+                key={k.keyword}
+                k={k}
+                launchId={launchId || undefined}
+                isFavorited={favoritedKeywords.has(k.keyword)}
+                onToggle={handleToggleFavorite}
+              />
             ))}
           </div>
         </div>

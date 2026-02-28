@@ -192,6 +192,22 @@ class UserLaunchOutlierFavorite(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class UserLaunchKeywordFavorite(Base):
+    """Keyword favoritada pelo usuário no Keyword Analyzer (Dia 1 - Tarefa 1.2)."""
+
+    __tablename__ = "user_launch_keyword_favorites"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), nullable=False, index=True)
+    keyword = Column(String(255), nullable=False)
+    volume_score = Column(Integer, nullable=True)
+    trend = Column(String(20), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("user_id", "launch_id", "keyword", name="uq_user_launch_keyword"),)
+
+
 class UserLaunchValidationProgress(Base):
     """Progresso da validação Dia 1 (alert viewed, searches count)."""
 
