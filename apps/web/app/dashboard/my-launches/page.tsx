@@ -183,7 +183,7 @@ export default function MyLaunchesPage() {
             </h2>
             {!loading && (
               <p className="text-sm text-muted-foreground">
-                {t('myLaunchExt.slotsUsed', `${activeCount} de ${planLimit} slot${planLimit !== 1 ? 's' : ''} ocupado${activeCount !== 1 ? 's' : ''}`, { used: activeCount, total: planLimit })}
+                {`${activeCount} de ${planLimit} slot${planLimit !== 1 ? 's' : ''} ocupado${activeCount !== 1 ? 's' : ''}`}
               </p>
             )}
           </div>
@@ -204,90 +204,111 @@ export default function MyLaunchesPage() {
           </div>
         ) : launches.length > 0 ? (
           <div id="launches-list" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {launches.map((launch) => (
-              <Link
-                key={launch.id}
-                href={`/dashboard/my-launch?launch_id=${launch.id}`}
-                className={cn(
-                  'group flex flex-col rounded-xl border bg-surface-raised p-6 transition-all hover:border-brand/30 hover:shadow-md',
-                  launch.is_active ? 'border-l-4 border-l-brand' : 'border-border',
-                  launch.is_archived && 'opacity-60'
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-glow text-brand">
-                    <Rocket className="size-5" />
+            {launches.map((launch) => {
+              const cardContent = (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className={cn(
+                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
+                      launch.is_archived ? 'bg-muted text-muted-foreground' : 'bg-primary-glow text-brand'
+                    )}>
+                      <Rocket className="size-5" />
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {launch.is_archived ? (
+                        <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
+                          {t('myLaunchExt.statusArchived', 'Arquivado')}
+                        </span>
+                      ) : (
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-xs font-medium',
+                            launch.status === 'completed' && 'bg-green-500/20 text-green-600 dark:text-green-400',
+                            launch.status === 'in_progress' && 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
+                            launch.status === 'not_started' && 'bg-muted text-muted-foreground'
+                          )}
+                        >
+                          {launch.status === 'completed'
+                            ? t('myLaunchExt.statusCompleted', 'Finalizado')
+                            : launch.status === 'in_progress'
+                              ? t('myLaunchExt.statusInProgress', 'Em andamento')
+                              : t('myLaunchExt.statusNotStarted', 'Não iniciado')}
+                        </span>
+                      )}
+                      {!launch.is_archived && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 opacity-70 hover:opacity-100"
+                          onClick={(e) => handleEditLaunch(launch, e)}
+                          aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                      )}
+                      {!launch.is_archived && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
+                          onClick={(e) => handleArchiveClick(launch, e)}
+                          disabled={archivingId === launch.id}
+                          aria-label={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}
+                        >
+                          {archivingId === launch.id
+                            ? <Loader2 className="size-4 animate-spin" />
+                            : <Archive className="size-4" />
+                          }
+                        </Button>
+                      )}
+                      {!launch.is_archived && (
+                        <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {launch.is_archived ? (
-                      <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
-                        {t('myLaunchExt.statusArchived', 'Arquivado')}
-                      </span>
-                    ) : (
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-xs font-medium',
-                          launch.status === 'completed' && 'bg-green-500/20 text-green-600 dark:text-green-400',
-                          launch.status === 'in_progress' && 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
-                          launch.status === 'not_started' && 'bg-muted text-muted-foreground'
-                        )}
-                      >
-                        {launch.status === 'completed'
-                          ? t('myLaunchExt.statusCompleted', 'Finalizado')
-                          : launch.status === 'in_progress'
-                            ? t('myLaunchExt.statusInProgress', 'Em andamento')
-                            : t('myLaunchExt.statusNotStarted', 'Não iniciado')}
-                      </span>
-                    )}
-                    {!launch.is_archived && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 shrink-0 opacity-70 hover:opacity-100"
-                        onClick={(e) => handleEditLaunch(launch, e)}
-                        aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                    )}
-                    {!launch.is_archived && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
-                        onClick={(e) => handleArchiveClick(launch, e)}
-                        disabled={archivingId === launch.id}
-                        aria-label={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}
-                      >
-                        {archivingId === launch.id
-                          ? <Loader2 className="size-4 animate-spin" />
-                          : <Archive className="size-4" />
-                        }
-                      </Button>
-                    )}
-                    <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />
-                  </div>
-                </div>
-                <h3 className="mt-4 font-semibold text-foreground">
-                  {launch.name || t('myLaunchExt.currentLaunch', 'Meu lançamento')}
-                </h3>
-                {launch.niche_name && (
-                  <p className="mt-1 text-sm text-foreground-subtle">
-                    {translateNicheName(launch.niche_name)}
-                  </p>
-                )}
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {formatDate(launch.created_at)}
-                  {launch.status !== 'not_started' && !launch.is_archived && (
-                    <span className="ml-1">
-                      · {launch.progress_percentage}%
-                    </span>
+                  <h3 className={cn('mt-4 font-semibold', launch.is_archived ? 'text-muted-foreground' : 'text-foreground')}>
+                    {launch.name || t('myLaunchExt.currentLaunch', 'Meu lançamento')}
+                  </h3>
+                  {launch.niche_name && (
+                    <p className="mt-1 text-sm text-foreground-subtle">
+                      {translateNicheName(launch.niche_name)}
+                    </p>
                   )}
-                </p>
-              </Link>
-            ))}
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {formatDate(launch.created_at)}
+                    {launch.status !== 'not_started' && !launch.is_archived && (
+                      <span className="ml-1">· {launch.progress_percentage}%</span>
+                    )}
+                  </p>
+                </>
+              )
+
+              if (launch.is_archived) {
+                return (
+                  <div
+                    key={launch.id}
+                    className="flex flex-col rounded-xl border border-border bg-surface-raised/50 p-6 opacity-50 cursor-default select-none"
+                  >
+                    {cardContent}
+                  </div>
+                )
+              }
+
+              return (
+                <Link
+                  key={launch.id}
+                  href={`/dashboard/my-launch?launch_id=${launch.id}`}
+                  className={cn(
+                    'group flex flex-col rounded-xl border bg-surface-raised p-6 transition-all hover:border-brand/30 hover:shadow-md',
+                    launch.is_active ? 'border-l-4 border-l-brand' : 'border-border'
+                  )}
+                >
+                  {cardContent}
+                </Link>
+              )
+            })}
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface/50 py-16 text-center">
