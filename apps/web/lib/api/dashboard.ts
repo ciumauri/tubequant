@@ -195,6 +195,9 @@ export async function searchVideosLive(
     search_type?: 'all' | 'videos' | 'shorts'
     min_views?: number
     max_views?: number
+    date_range?: string
+    sort_by?: string
+    channel_size?: string
   }
 ): Promise<SearchVideosLiveResponse> {
   const params = new URLSearchParams({ q: query.trim() })
@@ -205,6 +208,9 @@ export async function searchVideosLive(
   if (opts?.search_type && opts.search_type !== 'all') params.append('search_type', opts.search_type)
   if (opts?.min_views != null && opts.min_views > 0) params.append('min_views', String(opts.min_views))
   if (opts?.max_views != null && opts.max_views > 0) params.append('max_views', String(opts.max_views))
+  if (opts?.date_range) params.append('date_range', opts.date_range)
+  if (opts?.sort_by && opts.sort_by !== 'relevance') params.append('sort_by', opts.sort_by)
+  if (opts?.channel_size) params.append('channel_size', opts.channel_size)
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
     headers: getAuthHeaders(),
   })

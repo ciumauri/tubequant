@@ -329,18 +329,69 @@ def _extract_continuation_items(data: dict) -> list[Any]:
     return []
 
 
+def build_search_sp(sort_by: str | None = None, date_range: str | None = None) -> str | None:
+    """
+    Gera o parâmetro 'sp' para a busca do YouTube combinando sort_by e date_range.
+    Baseado nos valores protobuf conhecidos do YouTube.
+    sort_by: 'relevance' | 'upload_date' | 'views' | 'rating'
+    date_range: 'last_hour' | 'today' | 'this_week' | 'this_month' | 'this_year'
+    """
+    import base64
+
+    sort_map = {
+        'relevance': 0,
+        'rating': 1,
+        'upload_date': 2,
+        'views': 3,
+    }
+    date_map = {
+        'last_hour': 1,
+        'today': 2,
+        'this_week': 3,
+        'this_month': 4,
+        'this_year': 5,
+    }
+    sort_val = sort_map.get(sort_by or 'relevance', 0)
+    date_val = date_map.get(date_range or '', 0)
+
+    if sort_val == 0 and date_val == 0:
+        return None  # sem filtros → sem sp
+
+    buf = bytearray()
+    if sort_val > 0:
+        # field 1, wire type 0 (varint)
+        buf += b'\x08' + bytes([sort_val])
+    if date_val > 0:
+        if sort_val > 0:
+            # sub-message com date + sentinel: \x12\x04\x08{date}\x10\x01
+            buf += b'\x12\x04' + bytes([0x08, date_val, 0x10, 0x01])
+        else:
+            # somente date: \x12\x02\x08{date}
+            buf += b'\x12\x02' + bytes([0x08, date_val])
+    else:
+        if sort_val > 0:
+            # somente sort: \x12\x02\x10\x01
+            buf += b'\x12\x02\x10\x01'
+
+    return base64.b64encode(bytes(buf)).decode()
+
+
 def scrape_youtube_search_first_page(
     query: str,
     max_videos: int = 50,
     country: str | None = None,
+    sp: str | None = None,
 ) -> tuple[list[dict], str | None, str | None]:
     """
     Raspa apenas a primeira página de busca.
     Retorna (vídeos, next_token, api_key). next_token é None se não houver mais.
+    sp: parâmetro de filtro/ordenação do YouTube (calculado via build_search_sp).
     """
     params: dict[str, str] = {"search_query": query}
     if country and len(country) >= 2:
         params["gl"] = str(country).upper()[:2]
+    if sp:
+        params["sp"] = sp
     headers = {"User-Agent": USER_AGENT}
     resp = requests.get(SEARCH_URL, params=params, headers=headers, timeout=20)
     resp.raise_for_status()

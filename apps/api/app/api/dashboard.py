@@ -96,13 +96,19 @@ def search_videos_live(
     search_type: str | None = None,
     min_views: int | None = None,
     max_views: int | None = None,
+    date_range: str | None = None,
+    sort_by: str | None = None,
+    channel_size: str | None = None,
     launch_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Busca vídeos no YouTube em tempo real (scraper). Filtros aplicados na busca:
-    search_type: all|videos|shorts, min_views, max_views.
+    Busca vídeos no YouTube em tempo real (scraper).
+    Filtros: search_type, min_views, max_views, date_range, sort_by, channel_size.
+    date_range: last_hour | today | this_week | this_month | this_year
+    sort_by: relevance | upload_date | views | rating
+    channel_size: 0-10k | 10k-100k | 100k-1m | 1m+
     Paginação: use continuation (next_token) para carregar mais.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
@@ -120,6 +126,9 @@ def search_videos_live(
         search_type=search_type,
         min_views=min_views,
         max_views=max_views,
+        date_range=date_range,
+        sort_by=sort_by,
+        channel_size=channel_size,
         launch_id=launch_id,
         user_id=str(current_user.id),
         youtube_api_key=youtube_api_key,

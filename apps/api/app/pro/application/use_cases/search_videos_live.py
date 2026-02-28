@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.schemas.dashboard import ScrapedVideoItem, SearchVideosLiveResponse
 from app.services.magic_score_service import calculate_magic_score, is_outlier
 from app.services.youtube_scraper import (
+    build_search_sp,
     scrape_youtube_search,
     scrape_youtube_search_continuation,
     scrape_youtube_search_first_page,
@@ -82,14 +83,17 @@ class SearchVideosLiveUseCase:
         search_type: Optional[str] = None,
         min_views: Optional[int] = None,
         max_views: Optional[int] = None,
+        date_range: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        channel_size: Optional[str] = None,
         youtube_api_key: Optional[str] = None,
     ) -> SearchVideosLiveResponse:
         """
-        Executa busca no YouTube. Filtros (search_type, min_views, max_views) são
-        aplicados aos resultados antes de retornar. Se continuation for passado,
-        retorna a próxima página.
-        Quando há filtros e a página vem vazia, busca mais páginas até preencher
-        ou esgotar (máx. 3 páginas extras).
+        Executa busca no YouTube. Filtros (search_type, min_views, max_views,
+        date_range, sort_by, channel_size) são aplicados aos resultados antes de retornar.
+        date_range: last_hour | today | this_week | this_month | this_year
+        sort_by: relevance | upload_date | views | rating
+        channel_size: 0-10k | 10k-100k | 100k-1m | 1m+
         """
         import time
         from app.services.youtube_scraper import DELAY_BETWEEN_REQUESTS_SEC
@@ -97,6 +101,7 @@ class SearchVideosLiveUseCase:
         limit = min(limit, 50)
         favorited_ids = self._get_favorited_ids(launch_id, user_id)
         has_filters = search_type in ("videos", "shorts") or (min_views and min_views > 0) or (max_views and max_views > 0)
+        sp = build_search_sp(sort_by=sort_by, date_range=date_range)
 
         if continuation:
             raw, next_token = scrape_youtube_search_continuation(
@@ -106,7 +111,7 @@ class SearchVideosLiveUseCase:
             if not query or not query.strip():
                 return SearchVideosLiveResponse(videos=[], next_token=None)
             raw, next_token, _ = scrape_youtube_search_first_page(
-                query.strip(), max_videos=limit, country=country
+                query.strip(), max_videos=limit, country=country, sp=sp
             )
 
         all_raw = list(raw)
@@ -136,7 +141,7 @@ class SearchVideosLiveUseCase:
 
         items = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
         items = self._enrich_with_youtube_api(items, min_views, max_views, youtube_api_key)
-        items = self._apply_filters(items, search_type, min_views, max_views)
+        items = self._apply_filters(items, search_type, min_views, max_views, channel_size)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)
 
     def _enrich_with_youtube_api(
@@ -190,6 +195,7 @@ class SearchVideosLiveUseCase:
                         "view_count_text": new_vc_text,
                         "magic_score": magic,
                         "is_outlier": outlier,
+                        "channel_sub_count": ch_subs,
                     }
                 )
             )
@@ -201,6 +207,7 @@ class SearchVideosLiveUseCase:
         search_type: Optional[str],
         min_views: Optional[int],
         max_views: Optional[int],
+        channel_size: Optional[str] = None,
     ) -> list[ScrapedVideoItem]:
         out = items
         if search_type == "videos":
@@ -211,6 +218,19 @@ class SearchVideosLiveUseCase:
             out = [v for v in out if (v.view_count or 0) >= min_views]
         if max_views is not None and max_views > 0:
             out = [v for v in out if (v.view_count or 0) <= max_views]
+        if channel_size:
+            _channel_size_bounds = {
+                '0-10k':    (0, 10_000),
+                '10k-100k': (10_000, 100_000),
+                '100k-1m':  (100_000, 1_000_000),
+                '1m+':      (1_000_000, None),
+            }
+            bounds = _channel_size_bounds.get(channel_size)
+            if bounds:
+                lo, hi = bounds
+                filtered = [v for v in out if v.channel_sub_count is not None and (v.channel_sub_count or 0) >= lo and (hi is None or (v.channel_sub_count or 0) < hi)]
+                if filtered:
+                    out = filtered
         return out
 
     def execute_all(

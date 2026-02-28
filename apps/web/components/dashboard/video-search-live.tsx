@@ -138,18 +138,55 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
   const [nextToken, setNextToken] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
 
-  // Filtros enviados na busca (API retorna já filtrado)
+  // Filtros enviados na busca
   const [filterType, setFilterType] = useState<'all' | 'videos' | 'shorts'>('all')
-  const [minViews, setMinViews] = useState<string>('')
-  const [maxViews, setMaxViews] = useState<string>('')
+  const [sortBy, setSortBy] = useState<string>('relevance')
+  const [dateRange, setDateRange] = useState<string>('')
+  const [viewsRange, setViewsRange] = useState<string>('')
+  const [channelSize, setChannelSize] = useState<string>('')
 
-  const getFilterOpts = () => {
-    const min = minViews.trim() ? parseInt(minViews, 10) : undefined
-    const max = maxViews.trim() ? parseInt(maxViews, 10) : undefined
+  const VIEWS_RANGE_MAP: Record<string, { min?: number; max?: number }> = {
+    '0-10k':    { max: 10_000 },
+    '10k-100k': { min: 10_000, max: 100_000 },
+    '100k-1m':  { min: 100_000, max: 1_000_000 },
+    '1m+':      { min: 1_000_000 },
+  }
+
+  const getFilterOpts = (overrides?: { filterType?: string; sortBy?: string; dateRange?: string; viewsRange?: string; channelSize?: string }) => {
+    const ft = (overrides?.filterType ?? filterType) as 'all' | 'videos' | 'shorts'
+    const vr = VIEWS_RANGE_MAP[overrides?.viewsRange ?? viewsRange] ?? {}
     return {
-      search_type: filterType !== 'all' ? filterType : undefined,
-      min_views: min != null && !isNaN(min) && min > 0 ? min : undefined,
-      max_views: max != null && !isNaN(max) && max > 0 ? max : undefined,
+      search_type: ft !== 'all' ? ft : undefined,
+      min_views: vr.min,
+      max_views: vr.max,
+      date_range: (overrides?.dateRange ?? dateRange) || undefined,
+      sort_by: (overrides?.sortBy ?? sortBy) !== 'relevance' ? (overrides?.sortBy ?? sortBy) : undefined,
+      channel_size: (overrides?.channelSize ?? channelSize) || undefined,
+    }
+  }
+
+  // Re-busca automaticamente quando qualquer filtro muda (só se já há uma query aplicada)
+  const triggerSearchWithFilters = async (overrides: Parameters<typeof getFilterOpts>[0]) => {
+    const q = appliedQuery.trim()
+    if (!q) return
+    setLoading(true)
+    setError(null)
+    setNextToken(null)
+    try {
+      const res = await searchVideosLive(q, {
+        country: country || undefined,
+        limit: 50,
+        launch_id: launchId || undefined,
+        ...getFilterOpts(overrides),
+      })
+      setVideos(res.videos)
+      setNextToken(res.next_token)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
+      setVideos([])
+      setNextToken(null)
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -255,54 +292,114 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
 
   return (
     <div className="min-w-0 space-y-4">
-      {/* Filtros antes do Buscar vídeos */}
+      {/* Filtros */}
       <div className="rounded-lg border border-border bg-muted/30 p-4 sm:p-5">
         <p className="mb-3 text-sm font-medium text-foreground">
           {t('pages.videos.filters', 'Filtros')}
         </p>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {/* Tipo */}
           <div className="min-w-0 space-y-1.5">
             <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.filterType', 'Tipo')}</label>
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value as 'all' | 'videos' | 'shorts')}
+              onChange={(e) => {
+                const v = e.target.value as 'all' | 'videos' | 'shorts'
+                setFilterType(v)
+                triggerSearchWithFilters({ filterType: v })
+              }}
               disabled={loading}
-              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-2 text-sm"
             >
               <option value="all">{t('pages.videos.filterAll', 'Todos')}</option>
-              <option value="videos">{t('pages.videos.filterVideos', 'Só vídeos longos')}</option>
+              <option value="videos">{t('pages.videos.filterVideos', 'Só vídeos')}</option>
               <option value="shorts">{t('pages.videos.filterShorts', 'Só Shorts')}</option>
             </select>
           </div>
+          {/* Ordenar por */}
           <div className="min-w-0 space-y-1.5">
-            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.minViews', 'Mín. views')}</label>
-            <input
-              type="number"
-              placeholder="ex: 1000"
-              value={minViews}
-              onChange={(e) => setMinViews(e.target.value)}
-              min={0}
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.sortBy', 'Ordenar por')}</label>
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                const v = e.target.value
+                setSortBy(v)
+                triggerSearchWithFilters({ sortBy: v })
+              }}
               disabled={loading}
-              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-            />
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-2 text-sm"
+            >
+              <option value="relevance">{t('pages.videos.sortRelevance', 'Relevância')}</option>
+              <option value="views">{t('pages.videos.sortViews', 'Visualizações')}</option>
+              <option value="upload_date">{t('pages.videos.sortUploadDate', 'Data upload')}</option>
+              <option value="rating">{t('pages.videos.sortRating', 'Avaliação')}</option>
+            </select>
           </div>
-          <div className="min-w-0 space-y-1.5 sm:col-span-2 lg:col-span-1">
-            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.maxViews', 'Máx. views')}</label>
-            <input
-              type="number"
-              placeholder="ex: 1000000"
-              value={maxViews}
-              onChange={(e) => setMaxViews(e.target.value)}
-              min={0}
+          {/* Data de upload */}
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.dateRange', 'Período')}</label>
+            <select
+              value={dateRange}
+              onChange={(e) => {
+                const v = e.target.value
+                setDateRange(v)
+                triggerSearchWithFilters({ dateRange: v })
+              }}
               disabled={loading}
-              className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-            />
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-2 text-sm"
+            >
+              <option value="">{t('pages.videos.dateAny', 'Qualquer data')}</option>
+              <option value="last_hour">{t('pages.videos.dateLastHour', 'Última hora')}</option>
+              <option value="today">{t('pages.videos.dateToday', 'Hoje')}</option>
+              <option value="this_week">{t('pages.videos.dateThisWeek', 'Esta semana')}</option>
+              <option value="this_month">{t('pages.videos.dateThisMonth', 'Este mês')}</option>
+              <option value="this_year">{t('pages.videos.dateThisYear', 'Este ano')}</option>
+            </select>
+          </div>
+          {/* Views Range */}
+          <div className="min-w-0 space-y-1.5">
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.viewsRange', 'Faixa de views')}</label>
+            <select
+              value={viewsRange}
+              onChange={(e) => {
+                const v = e.target.value
+                setViewsRange(v)
+                triggerSearchWithFilters({ viewsRange: v })
+              }}
+              disabled={loading}
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-2 text-sm"
+            >
+              <option value="">{t('pages.videos.viewsAny', 'Qualquer')}</option>
+              <option value="0-10k">0 – 10K</option>
+              <option value="10k-100k">10K – 100K</option>
+              <option value="100k-1m">100K – 1M</option>
+              <option value="1m+">1M+</option>
+            </select>
+          </div>
+          {/* Channel Size */}
+          <div className="min-w-0 space-y-1.5 col-span-2 sm:col-span-1">
+            <label className="block text-xs font-medium text-foreground-subtle">{t('pages.videos.channelSize', 'Tamanho do canal')}</label>
+            <select
+              value={channelSize}
+              onChange={(e) => {
+                const v = e.target.value
+                setChannelSize(v)
+                triggerSearchWithFilters({ channelSize: v })
+              }}
+              disabled={loading}
+              className="w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-2 text-sm"
+            >
+              <option value="">{t('pages.videos.channelAny', 'Qualquer')}</option>
+              <option value="0-10k">0 – 10K subs</option>
+              <option value="10k-100k">10K – 100K subs</option>
+              <option value="100k-1m">100K – 1M subs</option>
+              <option value="1m+">1M+ subs</option>
+            </select>
           </div>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
           {t('pages.videos.filtersApplyOnSearch', 'Defina os filtros e clique em Buscar para aplicar.')}
-          {' '}
-          {t('pages.videos.filtersHint', 'Inscritos não disponível na busca em tempo real.')}
+          {' '}{t('pages.videos.channelSizeHint', 'Tamanho do canal requer YouTube API Key configurada.')}
         </p>
       </div>
 
