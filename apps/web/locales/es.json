@@ -257,6 +257,7 @@
       "channelSize": "Tamaño del canal",
       "channelAny": "Cualquiera",
       "channelSizeHint": "Tamaño del canal requiere YouTube API Key configurada.",
+      "subscribers": "suscriptores",
       "minViews": "Mín. vistas",
       "maxViews": "Máx. vistas",
       "filteredCount": "{{shown}} de {{total}} vídeo(s)",

@@ -54,6 +54,7 @@ def _raw_to_items(
                 is_favorited=video_id in favorited_ids,
                 view_count=view_count,
                 is_short=v.get("is_short", False),
+                published_time_text=v.get("published_time_text"),
             )
         )
     return result

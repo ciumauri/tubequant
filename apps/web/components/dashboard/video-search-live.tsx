@@ -12,6 +12,12 @@ import { t } from '@/lib/i18n/translate'
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
 
+function formatSubCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  return String(n)
+}
+
 function VideoCard({
   v,
   launchId,
@@ -29,6 +35,8 @@ function VideoCard({
   const isOutlier = v.is_outlier ?? false
   const isFavorited = v.is_favorited ?? false
   const magicScore = v.magic_score ?? null
+  const publishedText = v.published_time_text ?? null
+  const subCount = v.channel_sub_count != null ? formatSubCount(v.channel_sub_count) : null
 
   const handleFavoriteClick = async (e: React.MouseEvent) => {
     e.preventDefault()
@@ -78,7 +86,17 @@ function VideoCard({
           {title.length >= 70 ? '…' : ''}
         </p>
         <p className="mt-0.5 truncate text-xs text-foreground-subtle">{channel}</p>
-        <p className="mt-1 text-xs text-foreground-subtle">{views}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="text-xs text-foreground-subtle">{views}</span>
+          {publishedText && (
+            <span className="text-xs text-muted-foreground">• {publishedText}</span>
+          )}
+        </div>
+        {subCount && (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {subCount} {t('pages.videos.subscribers', 'inscritos')}
+          </p>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {magicScore != null && (
             <span

@@ -57,6 +57,7 @@ class ScrapedVideoItem(BaseModel):
     is_favorited: bool = False  # Usuário favoritou este outlier (Dia 1)
     is_short: bool = False  # YouTube Shorts (≤60s)
     channel_sub_count: int | None = None  # Inscritos do canal (disponível com YouTube API key)
+    published_time_text: str | None = None  # Texto relativo de publicação (ex: "5 days ago")
 
 
 class SearchVideosLiveResponse(BaseModel):

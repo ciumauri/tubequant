@@ -181,6 +181,15 @@ def _parse_video_renderer(vr: dict) -> dict | None:
     thumbs = vr.get("thumbnails") or {}
     thumb_list = thumbs.get("thumbnails") if isinstance(thumbs.get("thumbnails"), list) else None
     thumbnail_url = _pick_thumbnail_url(thumb_list)
+    # Data de publicação (ex: "5 days ago", "há 2 semanas")
+    pub_obj = vr.get("publishedTimeText") or {}
+    published_time_text: str | None = None
+    if isinstance(pub_obj.get("simpleText"), str):
+        published_time_text = pub_obj["simpleText"].strip() or None
+    if not published_time_text:
+        for run in (pub_obj.get("runs") or [])[:1]:
+            published_time_text = (run.get("text") or "").strip() or None
+            break
     return {
         "video_id": video_id,
         "title": title or None,
@@ -188,6 +197,7 @@ def _parse_video_renderer(vr: dict) -> dict | None:
         "channel_title": channel_title or None,
         "thumbnail_url": thumbnail_url,
         "is_short": is_short,
+        "published_time_text": published_time_text,
     }
 
 
