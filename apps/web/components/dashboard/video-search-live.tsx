@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Search, Star } from 'lucide-react'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
-import { incrementValidationSearch, toggleOutlierFavorite } from '@/lib/api/starter'
+import { incrementValidationSearch, listLaunches, toggleOutlierFavorite } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
@@ -21,19 +21,17 @@ function formatSubCount(n: number): string {
 function VideoCard({
   v,
   launchId,
-  onFavoriteChange,
 }: {
   v: ScrapedVideoItem
   launchId?: string
-  onFavoriteChange?: () => void
 }) {
   const [favLoading, setFavLoading] = useState(false)
+  const [isFavorited, setIsFavorited] = useState(v.is_favorited ?? false)
   const title = (v.title || t('pages.videos.noTitle', 'Sem título')).slice(0, 70)
   const channel = (v.channel_title || '—').slice(0, 40)
   const views = v.view_count_text || '—'
   const thumb = v.thumbnail_url || DEFAULT_THUMB(v.video_id)
   const isOutlier = v.is_outlier ?? false
-  const isFavorited = v.is_favorited ?? false
   const magicScore = v.magic_score ?? null
   const publishedText = v.published_time_text ?? null
   const subCount = v.channel_sub_count != null ? formatSubCount(v.channel_sub_count) : null
@@ -44,8 +42,8 @@ function VideoCard({
     if (!launchId || favLoading) return
     setFavLoading(true)
     try {
-      await toggleOutlierFavorite(launchId, v.video_id)
-      onFavoriteChange?.()
+      const res = await toggleOutlierFavorite(launchId, v.video_id)
+      setIsFavorited(res.is_favorited)
     } finally {
       setFavLoading(false)
     }
@@ -140,7 +138,20 @@ function VideoCard({
 export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string } = {}) {
   useLocale()
   const searchParams = useSearchParams()
-  const launchId = searchParams.get('launch_id') ?? ''
+  const launchIdFromUrl = searchParams.get('launch_id') ?? ''
+
+  const [launchId, setLaunchId] = useState(launchIdFromUrl)
+
+  // Se não veio launch_id pela URL, busca o lançamento ativo automaticamente
+  useEffect(() => {
+    if (launchIdFromUrl) {
+      setLaunchId(launchIdFromUrl)
+      return
+    }
+    listLaunches()
+      .then((res) => { if (res.active_launch_id) setLaunchId(res.active_launch_id) })
+      .catch(() => {})
+  }, [launchIdFromUrl])
 
   const [searchInput, setSearchInput] = useState(initialQuery)
   const [appliedQuery, setAppliedQuery] = useState('')
@@ -290,23 +301,6 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     }
   }
 
-  const refreshVideos = async () => {
-    if (!appliedQuery.trim()) return
-    setLoading(true)
-    setNextToken(null)
-    try {
-      const res = await searchVideosLive(appliedQuery, {
-        country: country || undefined,
-        limit: 50,
-        launch_id: launchId || undefined,
-        ...getFilterOpts(),
-      })
-      setVideos(res.videos)
-      setNextToken(res.next_token)
-    } finally {
-      setLoading(false)
-    }
-  }
 
   return (
     <div className="min-w-0 space-y-4">
@@ -497,7 +491,6 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
                   key={v.video_id}
                   v={v}
                   launchId={launchId || undefined}
-                  onFavoriteChange={launchId ? refreshVideos : undefined}
                 />
               ))}
           </div>
