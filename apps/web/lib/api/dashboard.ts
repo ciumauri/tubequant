@@ -173,14 +173,15 @@ export interface SuggestKeywordsResponse {
   keywords: KeywordSuggestionItem[]
 }
 
-/** Motor A: Sugestões de keywords long-tail (Alphabet Soup). API separada da busca de vídeos. */
+/** Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup. */
 export async function suggestKeywords(
   query: string,
-  opts?: { country?: string; max_suggestions?: number }
+  opts?: { country?: string; max_suggestions?: number; expand?: boolean }
 ): Promise<SuggestKeywordsResponse> {
   const params = new URLSearchParams({ q: query.trim() })
   if (opts?.country) params.append('country', opts.country)
   if (opts?.max_suggestions != null) params.append('max_suggestions', String(opts.max_suggestions))
+  if (opts?.expand) params.append('expand', 'true')
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/suggest-keywords?${params}`, {
     headers: getAuthHeaders(),
   })

@@ -2,43 +2,36 @@
 
 /**
  * Motor A: Keyword Analyzer (Demanda)
- *
- * Ferramenta separada do Explorador de Vídeos.
- * Mede o interesse do público: o que estão digitando na barra de busca?
- * Fonte: Google Trends (gprop=youtube) + Autocomplete do YouTube (fallback).
+ * Fonte: YouTube Autocomplete Alphabet Soup
+ * Score: posição no ranking × frequência entre queries
  */
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'next/navigation'
-import { Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { ChevronRight, Expand, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
 import { suggestKeywords, type KeywordSuggestionItem } from '@/lib/api/dashboard'
 import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem } from '@/lib/api/starter'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
-function KeywordCard({
+function KeywordRow({
   k,
   launchId,
   isFavorited,
   onToggle,
+  onAnalyze,
 }: {
   k: KeywordSuggestionItem
   launchId?: string
   isFavorited?: boolean
   onToggle?: (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => void
+  onAnalyze?: (keyword: string) => void
 }) {
   const [loading, setLoading] = useState(false)
 
   const scoreColor =
-    k.volume_score >= 70 ? 'text-green-600' : k.volume_score >= 40 ? 'text-amber-600' : 'text-muted-foreground'
-  const trendLabel =
-    k.trend === 'up'
-      ? t('pages.keywordAnalyzer.trendUp', '↑')
-      : k.trend === 'down'
-        ? t('pages.keywordAnalyzer.trendDown', '↓')
-        : k.trend === 'stable'
-          ? t('pages.keywordAnalyzer.trendStable', '→')
-          : k.trend
+    k.volume_score >= 70 ? 'text-green-500' :
+    k.volume_score >= 40 ? 'text-amber-500' : 'text-muted-foreground'
 
   const handleFavorite = async () => {
     if (!launchId || loading) return
@@ -52,63 +45,78 @@ function KeywordCard({
   }
 
   return (
-    <div className="flex items-center justify-between rounded-lg border border-border bg-surface-raised px-4 py-3">
-      <span className="text-sm font-medium text-foreground">{k.keyword}</span>
-      <div className="flex items-center gap-2">
-        <span className={cn('text-sm font-semibold', scoreColor)}>{k.volume_score}</span>
-        <span className="text-xs text-muted-foreground">
-          {t('pages.keywordAnalyzer.volumeScore', 'Search Volume')}
+    <tr className="group border-b border-border transition-colors hover:bg-muted/30">
+      <td className="px-4 py-3 text-sm text-foreground">{k.keyword}</td>
+      <td className="px-4 py-3 text-right">
+        <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>{k.volume_score}</span>
+      </td>
+      <td className="px-4 py-3 text-center">
+        <span
+          className={cn(
+            'inline-block rounded px-2 py-0.5 text-xs font-medium',
+            k.trend === 'up' && 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+            k.trend === 'down' && 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+            (k.trend === 'stable' || !['up', 'down'].includes(k.trend)) && 'bg-muted text-muted-foreground'
+          )}
+        >
+          {k.trend === 'up' ? '↑' : k.trend === 'down' ? '↓' : '→'}
         </span>
-        {k.trend && (
-          <span
-            className={cn(
-              'rounded px-1.5 py-0.5 text-xs font-medium',
-              k.trend === 'up' && 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-              k.trend === 'down' && 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-              (k.trend === 'stable' || !['up', 'down'].includes(k.trend)) &&
-                'bg-muted text-muted-foreground'
-            )}
-          >
-            {trendLabel}
-          </span>
-        )}
-        {launchId && (
+      </td>
+      <td className="px-4 py-3">
+        <div className="flex items-center justify-end gap-1">
+          {/* Botão Analisar Competição */}
           <button
             type="button"
-            onClick={handleFavorite}
-            disabled={loading}
-            title={isFavorited ? t('pages.keywordAnalyzer.unfavorite', 'Remover favorito') : t('pages.keywordAnalyzer.favorite', 'Salvar keyword')}
-            className={cn(
-              'ml-1 rounded p-1 transition-colors disabled:opacity-50',
-              isFavorited
-                ? 'text-amber-500 hover:text-amber-600'
-                : 'text-muted-foreground hover:text-amber-500'
-            )}
+            onClick={() => onAnalyze?.(k.keyword)}
+            title={t('pages.keywordAnalyzer.analyzeCompetition', 'Analisar Competição')}
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground opacity-0 transition-all hover:bg-muted hover:text-foreground group-hover:opacity-100"
           >
-            {loading ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Star className={cn('size-3.5', isFavorited && 'fill-current')} />
-            )}
+            {t('pages.keywordAnalyzer.analyzeBtn', 'Competição')}
+            <ChevronRight className="size-3" />
           </button>
-        )}
-      </div>
-    </div>
+          {/* Botão Salvar */}
+          {launchId && (
+            <button
+              type="button"
+              onClick={handleFavorite}
+              disabled={loading}
+              title={isFavorited ? t('pages.keywordAnalyzer.unfavorite', 'Remover favorito') : t('pages.keywordAnalyzer.favorite', 'Salvar keyword')}
+              className={cn(
+                'rounded p-1.5 transition-colors disabled:opacity-50',
+                isFavorited
+                  ? 'text-amber-500 hover:text-amber-600'
+                  : 'text-muted-foreground hover:text-amber-500'
+              )}
+            >
+              {loading ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Star className={cn('size-3.5', isFavorited && 'fill-current')} />
+              )}
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
   )
 }
 
 export function KeywordAnalyzer() {
   useLocale()
   const searchParams = useSearchParams()
+  const router = useRouter()
   const launchIdFromUrl = searchParams.get('launch_id') ?? ''
 
   const [launchId, setLaunchId] = useState(launchIdFromUrl)
   const [seedInput, setSeedInput] = useState('')
+  const [lastSeed, setLastSeed] = useState('')
   const [keywords, setKeywords] = useState<KeywordSuggestionItem[]>([])
   const [loading, setLoading] = useState(false)
+  const [expanding, setExpanding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState('BR')
   const [savedKeywords, setSavedKeywords] = useState<KeywordFavoriteItem[]>([])
+  const [isExpanded, setIsExpanded] = useState(false)
 
   const favoritedSet = new Set(savedKeywords.map((k) => k.keyword))
 
@@ -138,9 +146,11 @@ export function KeywordAnalyzer() {
     setLoading(true)
     setError(null)
     setKeywords([])
+    setIsExpanded(false)
     try {
-      const res = await suggestKeywords(seed, { country, max_suggestions: 20 })
+      const res = await suggestKeywords(seed, { country, max_suggestions: 30 })
       setKeywords(res.keywords)
+      setLastSeed(seed)
       if (launchId) {
         incrementValidationSearch(launchId).catch(() => {})
       }
@@ -149,6 +159,27 @@ export function KeywordAnalyzer() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleExpand = async () => {
+    const seed = lastSeed || seedInput.trim()
+    if (!seed || expanding) return
+    setExpanding(true)
+    try {
+      const res = await suggestKeywords(seed, { country, max_suggestions: 100, expand: true })
+      setKeywords(res.keywords)
+      setIsExpanded(true)
+    } catch {
+      // silencioso
+    } finally {
+      setExpanding(false)
+    }
+  }
+
+  const handleAnalyzeCompetition = (keyword: string) => {
+    const params = new URLSearchParams({ q: keyword })
+    if (launchId) params.append('launch_id', launchId)
+    router.push(`/dashboard/niches?${params}`)
   }
 
   const handleToggleFavorite = (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => {
@@ -233,6 +264,20 @@ export function KeywordAnalyzer() {
             {loading ? <Loader2 className="size-4 animate-spin" /> : <TrendingUp className="size-4" />}
             {t('pages.keywordAnalyzer.analyzeButton', 'Analisar demanda')}
           </button>
+          {lastSeed && !isExpanded && (
+            <button
+              type="button"
+              onClick={handleExpand}
+              disabled={expanding}
+              title={t('pages.keywordAnalyzer.expandTooltip', 'Varre A-Z + intenções para encontrar 100+ variações')}
+              className="flex w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60 sm:w-auto"
+            >
+              {expanding ? <Loader2 className="size-4 animate-spin" /> : <Expand className="size-4" />}
+              {expanding
+                ? t('pages.keywordAnalyzer.expanding', 'Expandindo...')
+                : t('pages.keywordAnalyzer.expandButton', 'Expandir Sugestões')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -262,77 +307,138 @@ export function KeywordAnalyzer() {
               </p>
             </div>
           )}
-          <p className="text-sm font-medium text-foreground">
-            {t('pages.keywordAnalyzer.resultsTitle', 'Variações long-tail (o que as pessoas buscam)')}
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {keywords.map((k) => (
-              <KeywordCard
-                key={k.keyword}
-                k={k}
-                launchId={launchId || undefined}
-                isFavorited={favoritedSet.has(k.keyword)}
-                onToggle={handleToggleFavorite}
-              />
-            ))}
+          <div className="overflow-hidden rounded-xl border border-border">
+            <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-foreground">
+                  {t('pages.keywordAnalyzer.resultsTitle', 'Variações encontradas')}
+                </span>
+                <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
+                  {keywords.length}
+                </span>
+                {isExpanded && (
+                  <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                    {t('pages.keywordAnalyzer.expandedBadge', 'Expandido A-Z')}
+                  </span>
+                )}
+              </div>
+              {!isExpanded && lastSeed && (
+                <button
+                  type="button"
+                  onClick={handleExpand}
+                  disabled={expanding}
+                  className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  {expanding ? <Loader2 className="size-3 animate-spin" /> : <Expand className="size-3" />}
+                  {expanding
+                    ? t('pages.keywordAnalyzer.expanding', 'Expandindo...')
+                    : t('pages.keywordAnalyzer.expandButton', 'Expandir A-Z')}
+                </button>
+              )}
+            </div>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    {t('pages.keywordAnalyzer.colKeyword', 'Keyword')}
+                  </th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    {t('pages.keywordAnalyzer.colVolume', 'Score')}
+                  </th>
+                  <th className="px-4 py-2.5 text-center text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    {t('pages.keywordAnalyzer.colTrend', 'Tendência')}
+                  </th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    {t('pages.keywordAnalyzer.colActions', 'Ações')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {keywords.map((k) => (
+                  <KeywordRow
+                    key={k.keyword}
+                    k={k}
+                    launchId={launchId || undefined}
+                    isFavorited={favoritedSet.has(k.keyword)}
+                    onToggle={handleToggleFavorite}
+                    onAnalyze={handleAnalyzeCompetition}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : null}
 
       {/* Seção de Keywords Salvas */}
       {launchId && savedKeywords.length > 0 && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-6">
-          <div className="mb-3 flex items-center gap-2">
+        <div className="overflow-hidden rounded-xl border border-amber-500/30 bg-amber-500/5">
+          <div className="flex items-center gap-2 border-b border-amber-500/20 px-4 py-3">
             <Star className="size-4 fill-amber-500 text-amber-500" />
             <h3 className="text-sm font-semibold text-foreground">
               {t('pages.keywordAnalyzer.savedTitle', 'Keywords Salvas')}
-              <span className="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-600">
-                {savedKeywords.length}
-              </span>
             </h3>
+            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-600">
+              {savedKeywords.length}
+            </span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {savedKeywords.map((k) => {
-              const scoreColor =
-                (k.volume_score ?? 0) >= 70 ? 'text-green-600' :
-                (k.volume_score ?? 0) >= 40 ? 'text-amber-600' : 'text-muted-foreground'
-              const trendLabel =
-                k.trend === 'up' ? t('pages.keywordAnalyzer.trendUp', '↑') :
-                k.trend === 'down' ? t('pages.keywordAnalyzer.trendDown', '↓') :
-                k.trend === 'stable' ? t('pages.keywordAnalyzer.trendStable', '→') : k.trend
-              return (
-                <div
-                  key={k.keyword}
-                  className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-surface-raised px-4 py-3"
-                >
-                  <span className="text-sm font-medium text-foreground">{k.keyword}</span>
-                  <div className="flex items-center gap-2">
-                    {k.volume_score != null && (
-                      <span className={cn('text-sm font-semibold', scoreColor)}>{k.volume_score}</span>
-                    )}
-                    {k.trend && (
-                      <span className={cn(
-                        'rounded px-1.5 py-0.5 text-xs font-medium',
-                        k.trend === 'up' && 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-                        k.trend === 'down' && 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-                        (k.trend === 'stable' || !['up', 'down'].includes(k.trend)) && 'bg-muted text-muted-foreground'
-                      )}>
-                        {trendLabel}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveSaved(k.keyword)}
-                      title={t('pages.keywordAnalyzer.unfavorite', 'Remover favorito')}
-                      className="ml-1 rounded p-1 text-muted-foreground transition-colors hover:text-destructive"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-amber-500/10">
+                <th className="px-4 py-2.5 text-left font-medium text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colKeyword', 'Keyword')}
+                </th>
+                <th className="px-4 py-2.5 text-right font-medium text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colVolume', 'Search Volume')}
+                </th>
+                <th className="px-4 py-2.5 text-center font-medium text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colTrend', 'Tendência')}
+                </th>
+                <th className="px-4 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {savedKeywords.map((k) => {
+                const scoreColor =
+                  (k.volume_score ?? 0) >= 70 ? 'text-green-500' :
+                  (k.volume_score ?? 0) >= 40 ? 'text-amber-500' : 'text-muted-foreground'
+                return (
+                  <tr key={k.keyword} className="border-b border-amber-500/10 last:border-0 hover:bg-amber-500/5">
+                    <td className="px-4 py-3 text-sm font-medium text-foreground">{k.keyword}</td>
+                    <td className="px-4 py-3 text-right">
+                      {k.volume_score != null && (
+                        <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>
+                          {k.volume_score}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      {k.trend && (
+                        <span className={cn(
+                          'inline-block rounded px-2 py-0.5 text-xs font-medium',
+                          k.trend === 'up' && 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+                          k.trend === 'down' && 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+                          (k.trend === 'stable' || !['up', 'down'].includes(k.trend)) && 'bg-muted text-muted-foreground'
+                        )}>
+                          {k.trend === 'up' ? '↑' : k.trend === 'down' ? '↓' : '→'}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSaved(k.keyword)}
+                        title={t('pages.keywordAnalyzer.unfavorite', 'Remover favorito')}
+                        className="rounded p-1.5 text-muted-foreground transition-colors hover:text-destructive"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

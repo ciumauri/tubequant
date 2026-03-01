@@ -139,12 +139,14 @@ def search_videos_live(
 def suggest_keywords(
     q: str,
     country: str = "BR",
-    max_suggestions: int = 20,
+    max_suggestions: int = 30,
+    expand: bool = False,
     current_user: User = Depends(get_current_user),
 ):
     """
-    Motor A: Sugestões de keywords long-tail via Google Trends (pytrends, gprop=youtube).
-    API separada da busca de vídeos. Usuário pesquisa palavra → vê sugestões com volume e trend.
+    Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup.
+    Score baseado em posição no ranking × frequência entre queries (0-100).
+    expand=false → rápido (seed + intenção) | expand=true → completo (a-z + intenção)
     """
     from app.services.keyword_service import expand_keyword_alphabet_soup
     from fastapi import HTTPException
@@ -156,17 +158,12 @@ def suggest_keywords(
     try:
         raw = expand_keyword_alphabet_soup(
             seed,
-            max_suggestions=min(max_suggestions, 20),
+            max_suggestions=min(max_suggestions, 100),
             country=country,
+            expand=expand,
         )
     except Exception as e:
-        err_str = str(e).lower()
-        if "429" in err_str or "toomany" in err_str or "rate" in err_str:
-            raise HTTPException(
-                status_code=429,
-                detail="Google Trends está bloqueando temporariamente as requisições. Aguarde alguns minutos e tente novamente.",
-            )
-        raise HTTPException(status_code=500, detail=f"Erro ao consultar Google Trends: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar sugestões: {e}")
 
     keywords = [
         KeywordSuggestionItem(keyword=r["keyword"], volume_score=r["volume_score"], trend=r["trend"])
