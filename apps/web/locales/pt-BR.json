@@ -259,6 +259,8 @@
       "channelAny": "Qualquer",
       "channelSizeHint": "Tamanho do canal requer YouTube API Key configurada.",
       "subscribers": "inscritos",
+      "savedTitle": "Vídeos Salvos",
+      "removeSaved": "Remover dos salvos",
       "minViews": "Mín. views",
       "maxViews": "Máx. views",
       "filteredCount": "{{shown}} de {{total}} vídeo(s)",
@@ -312,7 +314,8 @@
       "trendDown": "↓ caindo",
       "trendStable": "→ estável",
       "favorite": "Salvar keyword",
-      "unfavorite": "Remover favorito"
+      "unfavorite": "Remover favorito",
+      "savedTitle": "Keywords Salvas"
     },
     "rastreador": {
       "loadError": "Erro ao carregar canais",

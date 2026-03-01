@@ -258,6 +258,8 @@
       "channelAny": "Any",
       "channelSizeHint": "Channel size requires a YouTube API Key configured.",
       "subscribers": "subscribers",
+      "savedTitle": "Saved Videos",
+      "removeSaved": "Remove from saved",
       "minViews": "Min views",
       "maxViews": "Max views",
       "filteredCount": "{{shown}} of {{total}} video(s)",
@@ -311,7 +313,8 @@
       "trendDown": "↓ falling",
       "trendStable": "→ stable",
       "favorite": "Save keyword",
-      "unfavorite": "Remove favorite"
+      "unfavorite": "Remove favorite",
+      "savedTitle": "Saved Keywords"
     },
     "rastreador": {
       "loadError": "Error loading channels",

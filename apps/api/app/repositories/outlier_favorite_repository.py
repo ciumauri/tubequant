@@ -35,8 +35,30 @@ class OutlierFavoriteRepository:
         stmt = stmt.distinct()
         return len(set(self.db.scalars(stmt).all()))
 
-    def add(self, user_id: str, launch_id: str, video_id: str) -> bool:
-        """Adiciona favorito. Retorna True se adicionou, False se já existia."""
+    def list_by_launch(self, user_id: str, launch_id: str) -> list[UserLaunchOutlierFavorite]:
+        """Lista todos os favoritos do usuário para o launch, ordenados do mais recente."""
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        stmt = select(UserLaunchOutlierFavorite).where(
+            and_(
+                UserLaunchOutlierFavorite.user_id == uid,
+                UserLaunchOutlierFavorite.launch_id == lid,
+            )
+        ).order_by(UserLaunchOutlierFavorite.created_at.desc())
+        return list(self.db.scalars(stmt).all())
+
+    def add(
+        self,
+        user_id: str,
+        launch_id: str,
+        video_id: str,
+        title: str | None = None,
+        thumbnail_url: str | None = None,
+        channel_title: str | None = None,
+        view_count_text: str | None = None,
+        published_time_text: str | None = None,
+    ) -> bool:
+        """Adiciona favorito com metadados opcionais. Retorna True se adicionou, False se já existia."""
         uid = UUID(user_id) if isinstance(user_id, str) else user_id
         lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
         existing = self.db.scalar(
@@ -50,7 +72,12 @@ class OutlierFavoriteRepository:
         )
         if existing:
             return False
-        self.db.add(UserLaunchOutlierFavorite(user_id=uid, launch_id=lid, video_id=video_id))
+        self.db.add(UserLaunchOutlierFavorite(
+            user_id=uid, launch_id=lid, video_id=video_id,
+            title=title, thumbnail_url=thumbnail_url,
+            channel_title=channel_title, view_count_text=view_count_text,
+            published_time_text=published_time_text,
+        ))
         self.db.commit()
         return True
 
@@ -73,11 +100,21 @@ class OutlierFavoriteRepository:
         self.db.commit()
         return True
 
-    def toggle(self, user_id: str, launch_id: str, video_id: str) -> bool:
+    def toggle(
+        self,
+        user_id: str,
+        launch_id: str,
+        video_id: str,
+        title: str | None = None,
+        thumbnail_url: str | None = None,
+        channel_title: str | None = None,
+        view_count_text: str | None = None,
+        published_time_text: str | None = None,
+    ) -> bool:
         """Alterna favorito. Retorna True se está favoritado após o toggle."""
         if self.remove(user_id, launch_id, video_id):
             return False
-        self.add(user_id, launch_id, video_id)
+        self.add(user_id, launch_id, video_id, title, thumbnail_url, channel_title, view_count_text, published_time_text)
         return True
 
     def delete_all_by_launch_id(self, launch_id: str) -> None:

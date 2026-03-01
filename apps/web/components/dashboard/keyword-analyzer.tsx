@@ -9,9 +9,9 @@
  */
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Loader2, Search, Star, TrendingUp } from 'lucide-react'
+import { Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
 import { suggestKeywords, type KeywordSuggestionItem } from '@/lib/api/dashboard'
-import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches } from '@/lib/api/starter'
+import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem } from '@/lib/api/starter'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -25,7 +25,7 @@ function KeywordCard({
   k: KeywordSuggestionItem
   launchId?: string
   isFavorited?: boolean
-  onToggle?: (keyword: string, nowFavorited: boolean) => void
+  onToggle?: (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => void
 }) {
   const [loading, setLoading] = useState(false)
 
@@ -45,7 +45,7 @@ function KeywordCard({
     setLoading(true)
     try {
       const res = await toggleKeywordFavorite(launchId, k.keyword, k.volume_score, k.trend)
-      onToggle?.(k.keyword, res.is_favorited)
+      onToggle?.(k.keyword, res.is_favorited, k)
     } finally {
       setLoading(false)
     }
@@ -108,7 +108,9 @@ export function KeywordAnalyzer() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState('BR')
-  const [favoritedKeywords, setFavoritedKeywords] = useState<Set<string>>(new Set())
+  const [savedKeywords, setSavedKeywords] = useState<KeywordFavoriteItem[]>([])
+
+  const favoritedSet = new Set(savedKeywords.map((k) => k.keyword))
 
   // Se não veio launch_id pela URL, busca o lançamento ativo do usuário
   useEffect(() => {
@@ -126,7 +128,7 @@ export function KeywordAnalyzer() {
   useEffect(() => {
     if (!launchId) return
     getKeywordFavorites(launchId)
-      .then((items) => setFavoritedKeywords(new Set(items.map((i) => i.keyword))))
+      .then((items) => setSavedKeywords(items))
       .catch(() => {})
   }, [launchId])
 
@@ -149,13 +151,24 @@ export function KeywordAnalyzer() {
     }
   }
 
-  const handleToggleFavorite = (keyword: string, nowFavorited: boolean) => {
-    setFavoritedKeywords((prev) => {
-      const next = new Set(prev)
-      if (nowFavorited) next.add(keyword)
-      else next.delete(keyword)
-      return next
+  const handleToggleFavorite = (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => {
+    setSavedKeywords((prev) => {
+      if (nowFavorited && item) {
+        if (prev.some((k) => k.keyword === keyword)) return prev
+        return [{ keyword, volume_score: item.volume_score, trend: item.trend ?? null }, ...prev]
+      }
+      return prev.filter((k) => k.keyword !== keyword)
     })
+  }
+
+  const handleRemoveSaved = async (keyword: string) => {
+    if (!launchId) return
+    try {
+      await toggleKeywordFavorite(launchId, keyword)
+      setSavedKeywords((prev) => prev.filter((k) => k.keyword !== keyword))
+    } catch {
+      // silencioso
+    }
   }
 
   const avgScore = keywords.length > 0
@@ -258,13 +271,70 @@ export function KeywordAnalyzer() {
                 key={k.keyword}
                 k={k}
                 launchId={launchId || undefined}
-                isFavorited={favoritedKeywords.has(k.keyword)}
+                isFavorited={favoritedSet.has(k.keyword)}
                 onToggle={handleToggleFavorite}
               />
             ))}
           </div>
         </div>
       ) : null}
+
+      {/* Seção de Keywords Salvas */}
+      {launchId && savedKeywords.length > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-6">
+          <div className="mb-3 flex items-center gap-2">
+            <Star className="size-4 fill-amber-500 text-amber-500" />
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('pages.keywordAnalyzer.savedTitle', 'Keywords Salvas')}
+              <span className="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-600">
+                {savedKeywords.length}
+              </span>
+            </h3>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {savedKeywords.map((k) => {
+              const scoreColor =
+                (k.volume_score ?? 0) >= 70 ? 'text-green-600' :
+                (k.volume_score ?? 0) >= 40 ? 'text-amber-600' : 'text-muted-foreground'
+              const trendLabel =
+                k.trend === 'up' ? t('pages.keywordAnalyzer.trendUp', '↑') :
+                k.trend === 'down' ? t('pages.keywordAnalyzer.trendDown', '↓') :
+                k.trend === 'stable' ? t('pages.keywordAnalyzer.trendStable', '→') : k.trend
+              return (
+                <div
+                  key={k.keyword}
+                  className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-surface-raised px-4 py-3"
+                >
+                  <span className="text-sm font-medium text-foreground">{k.keyword}</span>
+                  <div className="flex items-center gap-2">
+                    {k.volume_score != null && (
+                      <span className={cn('text-sm font-semibold', scoreColor)}>{k.volume_score}</span>
+                    )}
+                    {k.trend && (
+                      <span className={cn(
+                        'rounded px-1.5 py-0.5 text-xs font-medium',
+                        k.trend === 'up' && 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+                        k.trend === 'down' && 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+                        (k.trend === 'stable' || !['up', 'down'].includes(k.trend)) && 'bg-muted text-muted-foreground'
+                      )}>
+                        {trendLabel}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSaved(k.keyword)}
+                      title={t('pages.keywordAnalyzer.unfavorite', 'Remover favorito')}
+                      className="ml-1 rounded p-1 text-muted-foreground transition-colors hover:text-destructive"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

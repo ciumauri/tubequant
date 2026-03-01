@@ -569,12 +569,43 @@ export async function toggleKeywordFavorite(
   return response.json()
 }
 
-export async function toggleOutlierFavorite(launchId: string, videoId: string): Promise<{ is_favorited: boolean }> {
+export interface OutlierFavoriteItem {
+  video_id: string
+  title: string | null
+  thumbnail_url: string | null
+  channel_title: string | null
+  view_count_text: string | null
+  published_time_text: string | null
+}
+
+export async function getOutlierFavorites(launchId: string): Promise<OutlierFavoriteItem[]> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/outlier-favorites`, {
+    headers: { Authorization: `Bearer ${token}` }
+  })
+  if (!response.ok) throw new Error('Falha ao carregar favoritos')
+  const data = await response.json()
+  return data.videos
+}
+
+export async function toggleOutlierFavorite(
+  launchId: string,
+  videoId: string,
+  meta?: {
+    title?: string | null
+    thumbnail_url?: string | null
+    channel_title?: string | null
+    view_count_text?: string | null
+    published_time_text?: string | null
+  }
+): Promise<{ is_favorited: boolean }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/outlier-favorites/${videoId}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` }
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(meta ?? {}),
   })
   if (!response.ok) throw new Error('Falha ao favoritar vídeo')
   return response.json()

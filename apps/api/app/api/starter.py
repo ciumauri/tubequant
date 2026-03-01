@@ -269,14 +269,21 @@ def reset_launch_state(
 
 
 # --- Validação Dia 1 (Magic Score, Outliers, Favoritos) ---
-@router.post("/launches/{launch_id}/outlier-favorites/{video_id}")
-def toggle_outlier_favorite(
+class OutlierFavoriteMetadata(BaseModel):
+    title: str | None = None
+    thumbnail_url: str | None = None
+    channel_title: str | None = None
+    view_count_text: str | None = None
+    published_time_text: str | None = None
+
+
+@router.get("/launches/{launch_id}/outlier-favorites")
+def list_outlier_favorites(
     launch_id: str,
-    video_id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Alterna favorito de vídeo outlier. Retorna { is_favorited: bool }."""
+    """Lista vídeos favoritos do usuário para o lançamento."""
     from app.repositories.niche_repository import UserLaunchRepository
     from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
 
@@ -285,7 +292,45 @@ def toggle_outlier_favorite(
     if not launch:
         raise HTTPException(status_code=404, detail="Lançamento não encontrado")
     fav_repo = OutlierFavoriteRepository(db)
-    is_fav = fav_repo.toggle(str(current_user.id), launch_id, video_id[:16])
+    items = fav_repo.list_by_launch(str(current_user.id), launch_id)
+    return {
+        "videos": [
+            {
+                "video_id": f.video_id,
+                "title": f.title,
+                "thumbnail_url": f.thumbnail_url,
+                "channel_title": f.channel_title,
+                "view_count_text": f.view_count_text,
+                "published_time_text": f.published_time_text,
+            }
+            for f in items
+        ]
+    }
+
+
+@router.post("/launches/{launch_id}/outlier-favorites/{video_id}")
+def toggle_outlier_favorite(
+    launch_id: str,
+    video_id: str,
+    meta: OutlierFavoriteMetadata = OutlierFavoriteMetadata(),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Alterna favorito de vídeo outlier. Aceita metadados opcionais no body. Retorna { is_favorited: bool }."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = OutlierFavoriteRepository(db)
+    is_fav = fav_repo.toggle(
+        str(current_user.id), launch_id, video_id[:16],
+        title=meta.title, thumbnail_url=meta.thumbnail_url,
+        channel_title=meta.channel_title, view_count_text=meta.view_count_text,
+        published_time_text=meta.published_time_text,
+    )
     return {"is_favorited": is_fav}
 
 
@@ -347,9 +392,9 @@ def get_validation_progress(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Retorna progresso da validação Dia 1: alert_viewed, searches_count, favorites_count."""
+    """Retorna progresso da validação Dia 1: alert_viewed, keyword_favorites_count, favorites_count (outliers)."""
     from app.repositories.niche_repository import UserLaunchRepository
-    from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository, ValidationProgressRepository
+    from app.repositories.outlier_favorite_repository import KeywordFavoriteRepository, OutlierFavoriteRepository, ValidationProgressRepository
 
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_id(launch_id, str(current_user.id))
@@ -357,12 +402,15 @@ def get_validation_progress(
         raise HTTPException(status_code=404, detail="Lançamento não encontrado")
     val_repo = ValidationProgressRepository(db)
     fav_repo = OutlierFavoriteRepository(db)
+    kw_fav_repo = KeywordFavoriteRepository(db)
     progress = val_repo.get_or_create(launch_id)
     favorites_count = fav_repo.count_by_launch(launch_id, str(current_user.id))
+    keyword_favorites_count = kw_fav_repo.count_by_launch(launch_id, str(current_user.id))
     return {
         "alert_viewed": progress.alert_viewed,
         "searches_count": progress.searches_count,
         "favorites_count": favorites_count,
+        "keyword_favorites_count": keyword_favorites_count,
     }
 
 

@@ -139,7 +139,7 @@ function Day1ValidationStepper({
   t,
 }: {
   launchId: string
-  validationProgress: { alert_viewed: boolean; searches_count: number; favorites_count: number } | null
+  validationProgress: { alert_viewed: boolean; searches_count: number; favorites_count: number; keyword_favorites_count?: number } | null
   onProgressChange: () => void
   onAlertViewed: () => void | Promise<void>
   explorerHref: string
@@ -147,7 +147,7 @@ function Day1ValidationStepper({
   t: (key: string, fallback?: string) => string
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false
-  const searchesOk = (validationProgress?.searches_count ?? 0) >= 3
+  const searchesOk = (validationProgress?.keyword_favorites_count ?? 0) >= 3
   const favoritesOk = (validationProgress?.favorites_count ?? 0) >= 3
 
   return (
@@ -195,8 +195,8 @@ function Day1ValidationStepper({
             {t('myLaunchExt.day1Task2Title', '1.2 Pesquisa de Keywords')}
           </p>
           <p className="mt-0.5 text-sm text-foreground-subtle">
-            {t('myLaunchExt.day1Task2Desc', 'Pesquise pelo menos 3 termos no Explorador.')}{' '}
-            ({validationProgress?.searches_count ?? 0}/3).{' '}
+            {t('myLaunchExt.day1Task2Desc', 'Favorite pelo menos 3 keywords no Análise de Keywords.')}{' '}
+            ({validationProgress?.keyword_favorites_count ?? 0}/3).{' '}
             <button type="button" onClick={onProgressChange} className="text-brand hover:underline">
               {t('myLaunchExt.refreshProgress', 'Atualizar')}
             </button>
@@ -277,6 +277,7 @@ export default function MyLaunchPage() {
     alert_viewed: boolean
     searches_count: number
     favorites_count: number
+    keyword_favorites_count?: number
   } | null>(null)
   /** Modal de upgrade (limite de slots). */
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
@@ -889,7 +890,7 @@ export default function MyLaunchPage() {
                     const canCompleteDay1 =
                       isDay1Niche &&
                       (vp?.alert_viewed ?? false) &&
-                      (vp?.searches_count ?? 0) >= 3 &&
+                      (vp?.keyword_favorites_count ?? 0) >= 3 &&
                       (vp?.favorites_count ?? 0) >= 3
                     return (
                       <div

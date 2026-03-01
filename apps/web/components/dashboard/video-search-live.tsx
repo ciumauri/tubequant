@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ExternalLink, Loader2, Search, Star } from 'lucide-react'
+import { ExternalLink, Loader2, Search, Star, X } from 'lucide-react'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
-import { incrementValidationSearch, listLaunches, toggleOutlierFavorite } from '@/lib/api/starter'
+import { getOutlierFavorites, incrementValidationSearch, listLaunches, toggleOutlierFavorite, type OutlierFavoriteItem } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
@@ -21,9 +21,11 @@ function formatSubCount(n: number): string {
 function VideoCard({
   v,
   launchId,
+  onFavoriteToggle,
 }: {
   v: ScrapedVideoItem
   launchId?: string
+  onFavoriteToggle?: (item: OutlierFavoriteItem, nowFavorited: boolean) => void
 }) {
   const [favLoading, setFavLoading] = useState(false)
   const [isFavorited, setIsFavorited] = useState(v.is_favorited ?? false)
@@ -42,8 +44,18 @@ function VideoCard({
     if (!launchId || favLoading) return
     setFavLoading(true)
     try {
-      const res = await toggleOutlierFavorite(launchId, v.video_id)
+      const res = await toggleOutlierFavorite(launchId, v.video_id, {
+        title: v.title,
+        thumbnail_url: v.thumbnail_url,
+        channel_title: v.channel_title,
+        view_count_text: v.view_count_text,
+        published_time_text: v.published_time_text,
+      })
       setIsFavorited(res.is_favorited)
+      onFavoriteToggle?.(
+        { video_id: v.video_id, title: v.title ?? null, thumbnail_url: v.thumbnail_url ?? null, channel_title: v.channel_title ?? null, view_count_text: v.view_count_text ?? null, published_time_text: v.published_time_text ?? null },
+        res.is_favorited,
+      )
     } finally {
       setFavLoading(false)
     }
@@ -142,6 +154,8 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
 
   const [launchId, setLaunchId] = useState(launchIdFromUrl)
 
+  const [savedVideos, setSavedVideos] = useState<OutlierFavoriteItem[]>([])
+
   // Se não veio launch_id pela URL, busca o lançamento ativo automaticamente
   useEffect(() => {
     if (launchIdFromUrl) {
@@ -152,6 +166,32 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
       .then((res) => { if (res.active_launch_id) setLaunchId(res.active_launch_id) })
       .catch(() => {})
   }, [launchIdFromUrl])
+
+  // Carrega vídeos salvos ao resolver o launchId
+  useEffect(() => {
+    if (!launchId) return
+    getOutlierFavorites(launchId)
+      .then((items) => setSavedVideos(items))
+      .catch(() => {})
+  }, [launchId])
+
+  const handleFavoriteToggle = (item: OutlierFavoriteItem, nowFavorited: boolean) => {
+    setSavedVideos((prev) => {
+      if (nowFavorited) {
+        if (prev.some((v) => v.video_id === item.video_id)) return prev
+        return [item, ...prev]
+      }
+      return prev.filter((v) => v.video_id !== item.video_id)
+    })
+  }
+
+  const handleRemoveSavedVideo = async (videoId: string) => {
+    if (!launchId) return
+    try {
+      await toggleOutlierFavorite(launchId, videoId)
+      setSavedVideos((prev) => prev.filter((v) => v.video_id !== videoId))
+    } catch { /* silencioso */ }
+  }
 
   const [searchInput, setSearchInput] = useState(initialQuery)
   const [appliedQuery, setAppliedQuery] = useState('')
@@ -491,6 +531,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
                   key={v.video_id}
                   v={v}
                   launchId={launchId || undefined}
+                  onFavoriteToggle={launchId ? handleFavoriteToggle : undefined}
                 />
               ))}
           </div>
@@ -511,6 +552,59 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
           )}
         </>
       ) : null}
+
+      {/* Seção Vídeos Salvos */}
+      {launchId && savedVideos.length > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <Star className="size-4 fill-amber-500 text-amber-500" />
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('pages.videos.savedTitle', 'Vídeos Salvos')}
+              <span className="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-600">
+                {savedVideos.length}
+              </span>
+            </h3>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {savedVideos.map((v) => {
+              const thumb = v.thumbnail_url || DEFAULT_THUMB(v.video_id)
+              const title = (v.title || '—').slice(0, 70)
+              return (
+                <div key={v.video_id} className="relative flex flex-col overflow-hidden rounded-xl border border-amber-500/20 bg-surface-raised">
+                  <a
+                    href={`${YOUTUBE_WATCH}${v.video_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex flex-col"
+                  >
+                    <div className="relative aspect-video w-full shrink-0 bg-muted">
+                      <img src={thumb} alt="" className="h-full w-full object-cover" />
+                    </div>
+                    <div className="flex flex-1 flex-col p-3">
+                      <p className="min-w-0 truncate text-sm font-medium text-foreground" title={v.title ?? undefined}>{title}</p>
+                      <p className="mt-0.5 truncate text-xs text-foreground-subtle">{v.channel_title || '—'}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2">
+                        <span className="text-xs text-foreground-subtle">{v.view_count_text || '—'}</span>
+                        {v.published_time_text && (
+                          <span className="text-xs text-muted-foreground">• {v.published_time_text}</span>
+                        )}
+                      </div>
+                    </div>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSavedVideo(v.video_id)}
+                    title={t('pages.videos.removeSaved', 'Remover dos salvos')}
+                    className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white transition-colors hover:bg-destructive"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -189,6 +189,11 @@ class UserLaunchOutlierFavorite(Base):
     user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), nullable=False, index=True)
     video_id = Column(String(16), nullable=False)
+    title = Column(String(500), nullable=True)
+    thumbnail_url = Column(String(500), nullable=True)
+    channel_title = Column(String(255), nullable=True)
+    view_count_text = Column(String(100), nullable=True)
+    published_time_text = Column(String(100), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
