@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Rocket } from 'lucide-react'
 import { listLaunches, setActiveLaunch, LaunchListItem } from '@/lib/api/starter'
+import { translateNicheName } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 interface LaunchSelectorProps {
@@ -59,7 +60,7 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
           {current.name}
         </span>
         {current.niche_name && (
-          <span className="hidden text-xs text-muted-foreground sm:inline">· {current.niche_name}</span>
+          <span className="hidden text-xs text-muted-foreground sm:inline">· {translateNicheName(current.niche_name)}</span>
         )}
       </div>
     )
@@ -82,7 +83,7 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
           <>
             <span className="max-w-[180px] truncate text-foreground">{current.name}</span>
             {current.niche_name && (
-              <span className="hidden text-muted-foreground sm:inline">· {current.niche_name}</span>
+              <span className="hidden text-muted-foreground sm:inline">· {translateNicheName(current.niche_name)}</span>
             )}
           </>
         ) : (
@@ -111,7 +112,7 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
                   <div className="min-w-0">
                     <p className="truncate leading-tight">{l.name}</p>
                     {l.niche_name && (
-                      <p className="truncate text-xs text-muted-foreground">{l.niche_name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{translateNicheName(l.niche_name)}</p>
                     )}
                   </div>
                   {l.id === currentLaunchId && (
