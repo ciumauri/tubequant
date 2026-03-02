@@ -102,7 +102,7 @@ function KeywordRow({
             type="button"
             onClick={() => onAnalyze?.(k.keyword)}
             title={t('pages.keywordAnalyzer.analyzeCompetition', 'Analisar Competição')}
-            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground opacity-0 transition-all hover:bg-muted hover:text-foreground group-hover:opacity-100"
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             {t('pages.keywordAnalyzer.analyzeBtn', 'Competição')}
             <ChevronRight className="size-3" />
@@ -490,7 +490,9 @@ export function KeywordAnalyzer() {
                 <th className="px-4 py-2.5 text-center text-xs font-medium uppercase tracking-wide text-foreground-subtle">
                   {t('pages.keywordAnalyzer.colTrend', 'Tendência')}
                 </th>
-                <th className="px-4 py-2.5" />
+                <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colActions', 'Ações')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -532,15 +534,26 @@ export function KeywordAnalyzer() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSaved(k.keyword)}
-                        title={t('pages.keywordAnalyzer.unfavorite', 'Remover favorito')}
-                        className="rounded p-1.5 text-muted-foreground transition-colors hover:text-destructive"
-                      >
-                        <X className="size-3.5" />
-                      </button>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAnalyzeCompetition(k.keyword)}
+                          title={t('pages.keywordAnalyzer.analyzeCompetition', 'Analisar Competição')}
+                          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          {t('pages.keywordAnalyzer.analyzeBtn', 'Competição')}
+                          <ChevronRight className="size-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSaved(k.keyword)}
+                          title={t('pages.keywordAnalyzer.unfavorite', 'Remover favorito')}
+                          className="rounded p-1.5 text-muted-foreground transition-colors hover:text-destructive"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )

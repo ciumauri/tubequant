@@ -860,12 +860,7 @@ export default function MyLaunchPage() {
                       </Button>
                     </div>
                   )}
-                  {[...phase.tasks].sort((a, b) => {
-                    // Escolha do Nicho (day_2_niche) deve aparecer antes de Validação de Nicho (day_1_niche)
-                    if (a.task_id === 'day_2_niche' && b.task_id === 'day_1_niche') return -1
-                    if (a.task_id === 'day_1_niche' && b.task_id === 'day_2_niche') return 1
-                    return 0
-                  }).map((task) => {
+                  {phase.tasks.map((task) => {
                     const isDay1Niche = task.task_id === 'day_1_niche'
                     const isDay2Niche = task.task_id === 'day_2_niche'
                     const isDay6Channels = task.task_id === 'day_6_optimize'
