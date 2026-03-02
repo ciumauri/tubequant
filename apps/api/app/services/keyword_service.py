@@ -204,14 +204,14 @@ def _alphabet_soup_scored(
     results: list[dict] = []
     for kl, data in kw_data.items():
         normalized = round((data["raw_score"] / max_raw) * 100)
-        # Trend baseado em frequência: aparece em 3+ queries = crescendo
         count = data["count"]
-        trend = "up" if count >= 3 else ("stable" if count >= 2 else "stable")
+        # Trend baseado em frequência de aparição
+        trend = "up" if count >= 3 else "stable"
         results.append({
             "keyword":      data["keyword"],
             "volume_score": normalized,
             "trend":        trend,
-            "_count":       count,   # interno, removido antes de retornar
+            "frequency":    count,   # quantas queries do soup retornaram esta keyword
         })
 
     results.sort(key=lambda x: x["volume_score"], reverse=True)
@@ -243,8 +243,8 @@ def _enrich_trends_async(
     batches = [top_kws[i:i + 5] for i in range(0, len(top_kws), 5)]
     live = _live_proxies(proxies) or [None]
 
-    def _fetch_batch(batch: list[str]) -> dict[str, str]:
-        """Retorna {keyword_lower: trend}"""
+    def _fetch_batch(batch: list[str]) -> dict[str, dict]:
+        """Retorna {keyword_lower: {"trend": str, "trends_score": int}}"""
         for proxy in (live[:3] + [None]):
             try:
                 from pytrends.request import TrendReq
@@ -252,18 +252,20 @@ def _enrich_trends_async(
                 if proxy:
                     kwargs["proxies"] = [proxy]
                 pt = TrendReq(**kwargs)
-                pt.build_payload(batch, cat=0, timeframe="today 3-m", geo=geo, gprop="youtube")
+                pt.build_payload(batch, cat=0, timeframe="today 12-m", geo=geo, gprop="youtube")
                 df = pt.interest_over_time()
                 if df is None or df.empty:
                     return {}
                 df = df.drop(columns=["isPartial"], errors="ignore")
-                out: dict[str, str] = {}
+                out: dict[str, dict] = {}
                 for kw in batch:
                     if kw not in df.columns:
                         continue
                     series = df[kw].dropna()
                     if series.empty:
                         continue
+                    avg = float(series.mean())
+                    trends_score = int(round(min(100.0, max(0.0, avg))))
                     n = len(series)
                     if n >= 8:
                         mid = n // 2
@@ -271,28 +273,32 @@ def _enrich_trends_async(
                         older  = float(series.iloc[:mid].mean())
                         if older > 0:
                             change = (recent - older) / older
-                            out[kw.lower()] = "up" if change > 0.1 else ("down" if change < -0.1 else "stable")
+                            trend = "up" if change > 0.1 else ("down" if change < -0.1 else "stable")
                         else:
-                            out[kw.lower()] = "stable"
+                            trend = "stable"
+                    else:
+                        trend = "stable"
+                    out[kw.lower()] = {"trend": trend, "trends_score": trends_score}
                 return out
             except Exception:
                 if proxy:
                     _mark_dead(proxy)
         return {}
 
-    all_trends: dict[str, str] = {}
+    all_enriched: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=min(4, len(batches))) as ex:
         futs = [ex.submit(_fetch_batch, b) for b in batches]
         for fut in as_completed(futs):
             try:
-                all_trends.update(fut.result())
+                all_enriched.update(fut.result())
             except Exception:
                 pass
 
-    # Atualiza trend nos resultados
-    for kl, trend in all_trends.items():
+    # Atualiza trend e trends_score nos resultados
+    for kl, data in all_enriched.items():
         if kl in kw_map:
-            kw_map[kl]["trend"] = trend
+            kw_map[kl]["trend"] = data["trend"]
+            kw_map[kl]["trends_score"] = data["trends_score"]
 
 
 # ---------------------------------------------------------------------------
@@ -326,7 +332,7 @@ def expand_keyword_alphabet_soup(
 
     # Cache separado para modo expand
     expand_tag = "full" if expand else "quick"
-    cache_key  = f"v3::{seed.lower()}::{country.upper()}::{expand_tag}"
+    cache_key  = f"v4::{seed.lower()}::{country.upper()}::{expand_tag}"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached[:max_suggestions]
@@ -334,19 +340,14 @@ def expand_keyword_alphabet_soup(
     # 1) Alphabet Soup com scoring por posição + frequência
     results = _alphabet_soup_scored(seed, hl=hl, gl=gl, country=country, expand=expand)
 
-    # Remove campo interno _count
-    for r in results:
-        r.pop("_count", None)
-
     results = results[:max_suggestions]
 
-    # 2) Enriquecimento de trend via Google Trends (em background, não bloqueante)
+    # Enriquecimento com Google Trends (trends_score + trend mais preciso)
     if use_trends and results:
         try:
-            _enrich_trends_async(results, geo=geo, hl=hl, proxies=proxies, top_n=20)
+            _enrich_trends_async(results, geo=geo, hl=hl, proxies=proxies, top_n=30)
         except Exception:
             pass
 
-    # 3) Cache e retorno
     _cache_set(cache_key, results)
     return results

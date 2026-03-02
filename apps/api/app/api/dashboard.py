@@ -165,10 +165,7 @@ def suggest_keywords(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro ao buscar sugestões: {e}")
 
-    keywords = [
-        KeywordSuggestionItem(keyword=r["keyword"], volume_score=r["volume_score"], trend=r["trend"])
-        for r in raw
-    ]
+    keywords = [KeywordSuggestionItem(**r) for r in raw]
     return SuggestKeywordsResponse(keywords=keywords)
 
 

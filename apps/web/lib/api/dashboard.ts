@@ -165,8 +165,10 @@ export interface SearchVideosLiveResponse {
 
 export interface KeywordSuggestionItem {
   keyword: string
-  volume_score: number
+  volume_score: number         // 0-100, popularidade por autocomplete (posição × frequência)
   trend: string
+  frequency?: number | null    // nº de queries Alphabet Soup que retornaram esta keyword
+  trends_score?: number | null // 0-100 interesse relativo YouTube via Google Trends
 }
 
 export interface SuggestKeywordsResponse {

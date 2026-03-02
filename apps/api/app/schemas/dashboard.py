@@ -71,8 +71,10 @@ class KeywordSuggestionItem(BaseModel):
     """Sugestão de keyword long-tail (Motor A)."""
 
     keyword: str
-    volume_score: int  # 0-100, estimativa de popularidade
-    trend: str  # "up" | "down" | "stable"
+    volume_score: int        # 0-100, popularidade relativa por autocomplete (posição × frequência)
+    trend: str               # "up" | "down" | "stable"
+    frequency: int | None = None      # nº de queries Alphabet Soup que retornaram esta keyword
+    trends_score: int | None = None   # 0-100 interesse relativo YouTube via Google Trends
 
 
 class SuggestKeywordsResponse(BaseModel):

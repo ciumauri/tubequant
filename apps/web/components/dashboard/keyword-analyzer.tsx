@@ -44,11 +44,43 @@ function KeywordRow({
     }
   }
 
+  const freq = k.frequency ?? 0
+  const ts = k.trends_score ?? null
+
+  const freqColor =
+    freq >= 5 ? 'text-green-500' :
+    freq >= 3 ? 'text-amber-500' :
+    freq >= 2 ? 'text-foreground' : 'text-muted-foreground'
+
+  const trendsColor =
+    (ts ?? 0) >= 50 ? 'text-green-500' :
+    (ts ?? 0) >= 20 ? 'text-amber-500' : 'text-foreground'
+
   return (
     <tr className="group border-b border-border transition-colors hover:bg-muted/30">
       <td className="px-4 py-3 text-sm text-foreground">{k.keyword}</td>
       <td className="px-4 py-3 text-right">
         <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>{k.volume_score}</span>
+      </td>
+      <td className="px-4 py-3 text-right">
+        <span
+          className={cn('text-sm font-semibold tabular-nums', freqColor)}
+          title="Nº de variações do Alphabet Soup que retornaram esta keyword"
+        >
+          {freq > 0 ? `${freq}x` : '—'}
+        </span>
+      </td>
+      <td className="px-4 py-3 text-right">
+        {ts != null && ts > 0 ? (
+          <span
+            className={cn('text-sm font-semibold tabular-nums', trendsColor)}
+            title="Interesse relativo no YouTube via Google Trends (0-100)"
+          >
+            {ts}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground/40">—</span>
+        )}
       </td>
       <td className="px-4 py-3 text-center">
         <span
@@ -343,7 +375,19 @@ export function KeywordAnalyzer() {
                     {t('pages.keywordAnalyzer.colKeyword', 'Keyword')}
                   </th>
                   <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
-                    {t('pages.keywordAnalyzer.colVolume', 'Score')}
+                    <span title={t('pages.keywordAnalyzer.colVolumeTooltip', 'Popularidade por autocomplete: posição × frequência (0-100)')}>
+                      {t('pages.keywordAnalyzer.colVolume', 'Score')}
+                    </span>
+                  </th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    <span title={t('pages.keywordAnalyzer.colFreqTooltip', 'Nº de variações do Alphabet Soup que retornaram esta keyword. Quanto maior, mais popular.')}>
+                      {t('pages.keywordAnalyzer.colFreq', 'Freq.')}
+                    </span>
+                  </th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    <span title={t('pages.keywordAnalyzer.colTrendsTooltip', 'Interesse relativo no YouTube via Google Trends (0-100). Top 30 resultados.')}>
+                      {t('pages.keywordAnalyzer.colTrends', 'Trends')}
+                    </span>
                   </th>
                   <th className="px-4 py-2.5 text-center text-xs font-medium uppercase tracking-wide text-foreground-subtle">
                     {t('pages.keywordAnalyzer.colTrend', 'Tendência')}
