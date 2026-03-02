@@ -208,6 +208,8 @@ class UserLaunchKeywordFavorite(Base):
     keyword = Column(String(255), nullable=False)
     volume_score = Column(Integer, nullable=True)
     trend = Column(String(20), nullable=True)
+    frequency = Column(Integer, nullable=True)
+    trends_score = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (UniqueConstraint("user_id", "launch_id", "keyword", name="uq_user_launch_keyword"),)

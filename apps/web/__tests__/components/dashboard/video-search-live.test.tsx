@@ -177,7 +177,7 @@ describe('VideoSearchLive', () => {
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
 
     await waitFor(() => {
-      expect(screen.getByText(/MS - 79/)).toBeInTheDocument()
+      expect(screen.getByText(/Magic Score - 79/)).toBeInTheDocument()
     })
   })
 
@@ -441,7 +441,7 @@ describe('VideoSearchLive', () => {
       expect(screen.getByText('Como investir com pouco dinheiro')).toBeInTheDocument()
     })
 
-    expect(screen.queryByText(/MS -/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Magic Score -/)).not.toBeInTheDocument()
   })
 
   it('displays generic error when non-Error is thrown', async () => {

@@ -37,7 +37,7 @@ function KeywordRow({
     if (!launchId || loading) return
     setLoading(true)
     try {
-      const res = await toggleKeywordFavorite(launchId, k.keyword, k.volume_score, k.trend)
+      const res = await toggleKeywordFavorite(launchId, k.keyword, k.volume_score, k.trend, k.frequency, k.trends_score)
       onToggle?.(k.keyword, res.is_favorited, k)
     } finally {
       setLoading(false)
@@ -214,11 +214,36 @@ export function KeywordAnalyzer() {
     router.push(`/dashboard/niches?${params}`)
   }
 
+  // Quando resultados chegam, enriquece favoritos salvos que ainda não têm frequency/trends_score
+  useEffect(() => {
+    if (keywords.length === 0 || savedKeywords.length === 0) return
+    const resultMap = new Map(keywords.map((k) => [k.keyword, k]))
+    setSavedKeywords((prev) =>
+      prev.map((saved) => {
+        if (saved.frequency != null && saved.trends_score != null) return saved
+        const match = resultMap.get(saved.keyword)
+        if (!match) return saved
+        return {
+          ...saved,
+          frequency: saved.frequency ?? match.frequency ?? null,
+          trends_score: saved.trends_score ?? match.trends_score ?? null,
+        }
+      })
+    )
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keywords])
+
   const handleToggleFavorite = (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => {
     setSavedKeywords((prev) => {
       if (nowFavorited && item) {
         if (prev.some((k) => k.keyword === keyword)) return prev
-        return [{ keyword, volume_score: item.volume_score, trend: item.trend ?? null }, ...prev]
+        return [{
+          keyword,
+          volume_score: item.volume_score,
+          trend: item.trend ?? null,
+          frequency: item.frequency ?? null,
+          trends_score: item.trends_score ?? null,
+        }, ...prev]
       }
       return prev.filter((k) => k.keyword !== keyword)
     })
@@ -429,13 +454,19 @@ export function KeywordAnalyzer() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-amber-500/10">
-                <th className="px-4 py-2.5 text-left font-medium text-foreground-subtle">
+                <th className="px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-foreground-subtle">
                   {t('pages.keywordAnalyzer.colKeyword', 'Keyword')}
                 </th>
-                <th className="px-4 py-2.5 text-right font-medium text-foreground-subtle">
-                  {t('pages.keywordAnalyzer.colVolume', 'Search Volume')}
+                <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colVolume', 'Magic Score')}
                 </th>
-                <th className="px-4 py-2.5 text-center font-medium text-foreground-subtle">
+                <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colFreq', 'Freq.')}
+                </th>
+                <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                  {t('pages.keywordAnalyzer.colTrends', 'Trends')}
+                </th>
+                <th className="px-4 py-2.5 text-center text-xs font-medium uppercase tracking-wide text-foreground-subtle">
                   {t('pages.keywordAnalyzer.colTrend', 'Tendência')}
                 </th>
                 <th className="px-4 py-2.5" />
@@ -446,15 +477,27 @@ export function KeywordAnalyzer() {
                 const scoreColor =
                   (k.volume_score ?? 0) >= 70 ? 'text-green-500' :
                   (k.volume_score ?? 0) >= 40 ? 'text-amber-500' : 'text-muted-foreground'
+                const freq = k.frequency ?? 0
+                const ts = k.trends_score ?? null
+                const freqColor = freq >= 5 ? 'text-green-500' : freq >= 3 ? 'text-amber-500' : freq >= 2 ? 'text-foreground' : 'text-muted-foreground'
+                const trendsColor = (ts ?? 0) >= 50 ? 'text-green-500' : (ts ?? 0) >= 20 ? 'text-amber-500' : 'text-foreground'
                 return (
                   <tr key={k.keyword} className="border-b border-amber-500/10 last:border-0 hover:bg-amber-500/5">
                     <td className="px-4 py-3 text-sm font-medium text-foreground">{k.keyword}</td>
                     <td className="px-4 py-3 text-right">
-                      {k.volume_score != null && (
-                        <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>
-                          {k.volume_score}
-                        </span>
-                      )}
+                      {k.volume_score != null
+                        ? <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>{k.volume_score}</span>
+                        : <span className="text-xs text-muted-foreground/40">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <span className={cn('text-sm font-semibold tabular-nums', freqColor)}>
+                        {freq > 0 ? `${freq}x` : '—'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {ts != null && ts > 0
+                        ? <span className={cn('text-sm font-semibold tabular-nums', trendsColor)}>{ts}</span>
+                        : <span className="text-xs text-muted-foreground/40">—</span>}
                     </td>
                     <td className="px-4 py-3 text-center">
                       {k.trend && (

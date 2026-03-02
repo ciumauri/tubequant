@@ -539,6 +539,8 @@ export interface KeywordFavoriteItem {
   keyword: string
   volume_score: number | null
   trend: string | null
+  frequency?: number | null
+  trends_score?: number | null
 }
 
 export async function getKeywordFavorites(launchId: string): Promise<KeywordFavoriteItem[]> {
@@ -556,14 +558,22 @@ export async function toggleKeywordFavorite(
   launchId: string,
   keyword: string,
   volumeScore?: number | null,
-  trend?: string | null
+  trend?: string | null,
+  frequency?: number | null,
+  trendsScore?: number | null,
 ): Promise<{ is_favorited: boolean }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/keyword-favorites`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keyword, volume_score: volumeScore ?? null, trend: trend ?? null }),
+    body: JSON.stringify({
+      keyword,
+      volume_score: volumeScore ?? null,
+      trend: trend ?? null,
+      frequency: frequency ?? null,
+      trends_score: trendsScore ?? null,
+    }),
   })
   if (!response.ok) throw new Error('Falha ao favoritar keyword')
   return response.json()

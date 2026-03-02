@@ -153,7 +153,16 @@ class KeywordFavoriteRepository:
             stmt = stmt.where(UserLaunchKeywordFavorite.user_id == uid)
         return len(self.db.scalars(stmt).all())
 
-    def toggle(self, user_id: str, launch_id: str, keyword: str, volume_score: int | None = None, trend: str | None = None) -> bool:
+    def toggle(
+        self,
+        user_id: str,
+        launch_id: str,
+        keyword: str,
+        volume_score: int | None = None,
+        trend: str | None = None,
+        frequency: int | None = None,
+        trends_score: int | None = None,
+    ) -> bool:
         """Alterna favorito. Retorna True se está favoritado após o toggle."""
         uid = UUID(user_id) if isinstance(user_id, str) else user_id
         lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
@@ -176,6 +185,8 @@ class KeywordFavoriteRepository:
             keyword=keyword,
             volume_score=volume_score,
             trend=trend,
+            frequency=frequency,
+            trends_score=trends_score,
         ))
         self.db.commit()
         return True

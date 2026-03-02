@@ -113,7 +113,7 @@ function VideoCard({
               className="rounded bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand"
               title={t('pages.videos.magicScoreHint', 'Magic Score: potencial da keyword (0-100)')}
             >
-              MS - {magicScore}
+              Magic Score - {magicScore}
             </span>
           )}
           {launchId && (

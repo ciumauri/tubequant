@@ -320,7 +320,7 @@
       "unfavorite": "Remove favorite",
       "savedTitle": "Saved Keywords",
       "colKeyword": "Keyword",
-      "colVolume": "Score",
+      "colVolume": "Magic Score",
       "colVolumeTooltip": "Autocomplete popularity: position × frequency (0-100)",
       "colFreq": "Freq.",
       "colFreqTooltip": "How many Alphabet Soup variations returned this keyword. Higher = more popular.",

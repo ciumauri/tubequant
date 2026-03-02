@@ -352,7 +352,13 @@ def list_keyword_favorites(
     favorites = fav_repo.get_favorited_keywords(str(current_user.id), launch_id)
     return {
         "keywords": [
-            {"keyword": f.keyword, "volume_score": f.volume_score, "trend": f.trend}
+            {
+                "keyword": f.keyword,
+                "volume_score": f.volume_score,
+                "trend": f.trend,
+                "frequency": f.frequency,
+                "trends_score": f.trends_score,
+            }
             for f in favorites
         ]
     }
@@ -362,6 +368,8 @@ class KeywordFavoriteRequest(BaseModel):
     keyword: str
     volume_score: int | None = None
     trend: str | None = None
+    frequency: int | None = None
+    trends_score: int | None = None
 
 
 @router.post("/launches/{launch_id}/keyword-favorites")
@@ -381,7 +389,11 @@ def toggle_keyword_favorite(
         raise HTTPException(status_code=404, detail="Lançamento não encontrado")
     fav_repo = KeywordFavoriteRepository(db)
     is_fav = fav_repo.toggle(
-        str(current_user.id), launch_id, body.keyword, body.volume_score, body.trend
+        str(current_user.id), launch_id, body.keyword,
+        volume_score=body.volume_score,
+        trend=body.trend,
+        frequency=body.frequency,
+        trends_score=body.trends_score,
     )
     return {"is_favorited": is_fav}
 
