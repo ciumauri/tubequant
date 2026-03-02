@@ -142,12 +142,12 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
     }
   }, [selectedNiche])
 
-  // Form data — sem valor inicial para obrigar conclusão de cada passo
-  const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(testState?.goal ?? undefined)
-  const [timeAvailable, setTimeAvailable] = useState<string>(testState?.timeAvailable ?? '')
-  const [country, setCountry] = useState<string>(testState?.country ?? '')
-  const [language, setLanguage] = useState<string>(testState?.language ?? '')
-  const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? '')
+  // Form data — pré-selecionado com valores padrão para o Brasil
+  const [goal, setGoal] = useState<'income' | 'growth' | 'engagement' | undefined>(testState?.goal ?? 'income')
+  const [timeAvailable, setTimeAvailable] = useState<string>(testState?.timeAvailable ?? 'medium')
+  const [country, setCountry] = useState<string>(testState?.country ?? 'BR')
+  const [language, setLanguage] = useState<string>(testState?.language ?? 'pt-BR')
+  const [experienceLevel, setExperienceLevel] = useState<string>(testState?.experienceLevel ?? 'beginner')
   const [exampleChannels, setExampleChannels] = useState<string[]>([])
   const [exampleChannelsWithName, setExampleChannelsWithName] = useState<Array<{ name?: string; url: string }>>([])
   const [rpmBenchmark, setRpmBenchmark] = useState<number | null>(null)
