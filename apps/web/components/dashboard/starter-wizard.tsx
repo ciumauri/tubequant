@@ -19,7 +19,7 @@ import {
   Search,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -110,6 +110,8 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
   const testState = props?.testInitialState
   useLocale()
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const launchId = searchParams.get('launch_id')
   const [currentStep, setCurrentStep] = useState(testState?.step ?? 1)
   const [isGenerating, setIsGenerating] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(testState?.recommendations ?? null)
@@ -443,7 +445,10 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         )
         const searchLower = subnicheSearch.trim().toLowerCase()
         const subniches = searchLower
-          ? subnichesSorted.filter((s) => (s.name || '').toLowerCase().includes(searchLower))
+          ? subnichesSorted.filter((s) =>
+              (s.name || '').toLowerCase().includes(searchLower) ||
+              translateNicheName(s.name).toLowerCase().includes(searchLower)
+            )
           : subnichesSorted
         return (
           <div className="space-y-6">
@@ -659,8 +664,10 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         <div className="flex items-center justify-between">
           <Button
             variant="outline"
-            onClick={prevStep}
-            disabled={currentStep === 1 || isGenerating}
+            onClick={currentStep === 1
+              ? () => router.push(launchId ? `/dashboard/my-launch?launch_id=${launchId}` : '/dashboard/my-launches')
+              : prevStep}
+            disabled={isGenerating}
           >
             <ChevronLeft className="h-4 w-4 mr-2" />
             {t('starterWizard.back', 'Voltar')}

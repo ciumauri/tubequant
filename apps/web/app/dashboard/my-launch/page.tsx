@@ -1280,7 +1280,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         ? `${translateNicheName(nicheStatus.selected_niche ?? '')} → ${translateNicheName(nicheStatus.selected_subniche)}`
                                         : translateNicheName(nicheStatus.selected_niche ?? '')}
                                     </p>
-                                    <Link href="/dashboard/starter-wizard">
+                                    <Link href={launchId ? `/dashboard/starter-wizard?launch_id=${launchId}` : '/dashboard/starter-wizard'}>
                                       <Button type="button" variant="outline" size="sm">
                                         {t('dashboard.myLaunch.changeNiche', 'Alterar nicho')}
                                       </Button>
@@ -1321,7 +1321,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     <p className="text-foreground-subtle">
                                       {t('myLaunchExt.rpmChannelsHint', 'Para ver RPM e canais de referência do seu nicho, escolha um no Starter AI.')}
                                     </p>
-                                    <Link href="/dashboard/starter-wizard">
+                                    <Link href={launchId ? `/dashboard/starter-wizard?launch_id=${launchId}` : '/dashboard/starter-wizard'}>
                                       <Button type="button" size="sm">
                                         {t('myLaunchExt.chooseNicheStarter', 'Escolher Nicho')}
                                       </Button>
