@@ -9,10 +9,11 @@ import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ChevronRight, Expand, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
 import { suggestKeywords, type KeywordSuggestionItem } from '@/lib/api/dashboard'
-import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem } from '@/lib/api/starter'
+import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { LaunchSelector } from '@/components/dashboard/launch-selector'
 
 function KeywordRow({
   k,
@@ -259,6 +260,17 @@ export function KeywordAnalyzer() {
     }
   }
 
+  const handleLaunchSelect = (launch: LaunchListItem) => {
+    setLaunchId(launch.id)
+    setSavedKeywords([])
+    setKeywords([])
+    setLastSeed('')
+    setSeedInput('')
+    getKeywordFavorites(launch.id)
+      .then((items) => setSavedKeywords(items))
+      .catch(() => {})
+  }
+
   const avgScore = keywords.length > 0
     ? Math.round(keywords.reduce((s, k) => s + k.volume_score, 0) / keywords.length)
     : null
@@ -266,15 +278,24 @@ export function KeywordAnalyzer() {
   return (
     <div className="min-w-0 space-y-6">
       <div className="rounded-xl border border-border bg-surface-raised p-4 sm:p-6">
-        <h2 className="mb-2 text-xl font-semibold text-foreground">
-          {t('pages.keywordAnalyzer.title', 'Keyword Analyzer')}
-        </h2>
-        <p className="mb-6 text-sm text-foreground-subtle">
-          {t(
-            'pages.keywordAnalyzer.subtitle',
-            'Mede o interesse do público. Digite um termo-semente e veja variações long-tail com Search Volume Score (0-100).'
-          )}
-        </p>
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="mb-1 text-xl font-semibold text-foreground">
+              {t('pages.keywordAnalyzer.title', 'Keyword Analyzer')}
+            </h2>
+            <p className="text-sm text-foreground-subtle">
+              {t(
+                'pages.keywordAnalyzer.subtitle',
+                'Mede o interesse do público. Digite um termo-semente e veja variações long-tail com Search Volume Score (0-100).'
+              )}
+            </p>
+          </div>
+          <LaunchSelector
+            currentLaunchId={launchId}
+            onSelect={handleLaunchSelect}
+            className="shrink-0"
+          />
+        </div>
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1.5">

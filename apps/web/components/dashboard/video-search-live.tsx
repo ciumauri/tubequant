@@ -4,8 +4,9 @@ import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ExternalLink, Loader2, Search, Star, X } from 'lucide-react'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
-import { getOutlierFavorites, incrementValidationSearch, listLaunches, toggleOutlierFavorite, type OutlierFavoriteItem } from '@/lib/api/starter'
+import { getOutlierFavorites, incrementValidationSearch, listLaunches, toggleOutlierFavorite, type OutlierFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
+import { LaunchSelector } from '@/components/dashboard/launch-selector'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 
@@ -191,6 +192,15 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
       await toggleOutlierFavorite(launchId, videoId)
       setSavedVideos((prev) => prev.filter((v) => v.video_id !== videoId))
     } catch { /* silencioso */ }
+  }
+
+  const handleLaunchSelect = (launch: LaunchListItem) => {
+    setLaunchId(launch.id)
+    setSavedVideos([])
+    setVideos([])
+    getOutlierFavorites(launch.id)
+      .then((items) => setSavedVideos(items))
+      .catch(() => {})
   }
 
   const [searchInput, setSearchInput] = useState(initialQuery)
@@ -455,9 +465,20 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         </p>
       </div>
 
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-sm font-medium text-foreground">
+          {t('pages.videos.searchVideos', 'Buscar vídeos')}
+        </p>
+        <LaunchSelector
+          currentLaunchId={launchId}
+          onSelect={handleLaunchSelect}
+          className="shrink-0"
+        />
+      </div>
+
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1 space-y-1.5">
-          <label htmlFor="live-search" className="block text-sm font-medium text-foreground">
+          <label htmlFor="live-search" className="sr-only">
             {t('pages.videos.searchVideos', 'Buscar vídeos')}
           </label>
           <div className="relative">
