@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
+import { LaunchSelector } from '@/components/dashboard/launch-selector'
 import {
   getLaunchRoadmap,
   updateLaunchRoadmapTask,
@@ -30,6 +31,7 @@ import {
   type ChannelConfigChecklistItem,
   type ChannelConfigChecklistSubItem,
   type LaunchLimitExceededError,
+  type LaunchListItem,
 } from '@/lib/api/starter'
 import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { translateNicheName, t } from '@/lib/i18n/translate'
@@ -144,7 +146,7 @@ function Day1ValidationStepper({
   onAlertViewed: () => void | Promise<void>
   explorerHref: string
   keywordHref: string
-  t: (key: string, fallback?: string) => string
+  t: (key: string, fallback: string) => string
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false
   const searchesOk = (validationProgress?.keyword_favorites_count ?? 0) >= 3
@@ -334,6 +336,12 @@ export default function MyLaunchPage() {
   }, [user, launchIdFromUrl, refreshRoadmap])
 
   const launchId = data?.launch_id ?? launchIdFromUrl
+
+  const handleLaunchSelect = (launch: LaunchListItem) => {
+    setActiveLaunch(launch.id)
+      .then(() => refreshRoadmap())
+      .catch(() => refreshRoadmap())
+  }
   useEffect(() => {
     if (!launchId) return
     getValidationProgress(launchId)
@@ -662,6 +670,10 @@ export default function MyLaunchPage() {
       <div data-slot="my-launch-page" className="space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
+            <LaunchSelector
+              currentLaunchId={launchId}
+              onSelect={handleLaunchSelect}
+            />
             {data?.can_generate_content_plan && (
               <Badge className="bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
                 {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
