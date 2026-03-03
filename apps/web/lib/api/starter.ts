@@ -1073,27 +1073,33 @@ export async function generateChannelNames(niche: string): Promise<string[]> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
 
-  const prompt = `Sugira exatamente 8 nomes criativos e memoráveis para um canal do YouTube no nicho de "${niche}".
+  const prompt = `Você é um especialista em branding para criadores de conteúdo do YouTube.
 
-Regras:
-- Nomes curtos (1 a 3 palavras)
-- Fáceis de pronunciar e escrever
-- Transmitem autoridade, curiosidade ou identidade forte
-- Sem números, símbolos ou caracteres especiais
+Crie 10 nomes de canal para o nicho: "${niche}"
 
-Responda APENAS com os 8 nomes, um por linha, sem numeração, sem explicação, sem formatação extra.`
+Critérios obrigatórios:
+- De 1 a 4 palavras no máximo
+- Fácil de falar, escrever e lembrar
+- Evite palavras genéricas como "Canal", "TV", "Vídeos", "Brasil"
+- Misture estilos: alguns mais sérios/autoridade, alguns mais curiosos/criativos
+- Pode usar palavras em português ou inglês, mas nada muito difícil
+
+Formato de resposta — liste apenas os nomes, um por linha, sem numeração, sem explicação, sem nenhum outro texto:
+NomeUm
+NomeDois
+NomeTrês`
 
   const response = await fetch(`${API_BASE_URL}/api/llm/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 200, temperature: 0.85 })
+    body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 512, temperature: 0.9 })
   })
   if (!response.ok) throw new Error('Falha ao gerar sugestões de nome')
   const data = await response.json()
   const raw: string = data.content ?? ''
   return raw
     .split('\n')
-    .map((l: string) => l.replace(/^[-•*\d.)\s]+/, '').trim())
-    .filter((l: string) => l.length > 0 && l.length <= 60)
-    .slice(0, 8)
+    .map((l: string) => l.replace(/^[-•*\d.):\s]+/, '').trim())
+    .filter((l: string) => l.length >= 2 && l.length <= 80 && !l.includes(':'))
+    .slice(0, 10)
 }
