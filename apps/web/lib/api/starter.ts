@@ -1064,3 +1064,36 @@ export async function generateVideoIdeas(
   if (!response.ok) throw new Error('Falha ao gerar ideias')
   return response.json()
 }
+
+/**
+ * Gera sugestões de nome de canal via LLM configurada do usuário.
+ * Retorna lista de nomes parseados da resposta.
+ */
+export async function generateChannelNames(niche: string): Promise<string[]> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const prompt = `Sugira exatamente 8 nomes criativos e memoráveis para um canal do YouTube no nicho de "${niche}".
+
+Regras:
+- Nomes curtos (1 a 3 palavras)
+- Fáceis de pronunciar e escrever
+- Transmitem autoridade, curiosidade ou identidade forte
+- Sem números, símbolos ou caracteres especiais
+
+Responda APENAS com os 8 nomes, um por linha, sem numeração, sem explicação, sem formatação extra.`
+
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 200, temperature: 0.85 })
+  })
+  if (!response.ok) throw new Error('Falha ao gerar sugestões de nome')
+  const data = await response.json()
+  const raw: string = data.content ?? ''
+  return raw
+    .split('\n')
+    .map((l: string) => l.replace(/^[-•*\d.)\s]+/, '').trim())
+    .filter((l: string) => l.length > 0 && l.length <= 60)
+    .slice(0, 8)
+}

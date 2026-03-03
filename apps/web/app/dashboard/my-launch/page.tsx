@@ -25,6 +25,7 @@ import {
   updateLaunch,
   getValidationProgress,
   markAlertViewed,
+  generateChannelNames,
   LaunchLimitError,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
@@ -288,6 +289,8 @@ export default function MyLaunchPage() {
   const [archivingLaunchId, setArchivingLaunchId] = useState<string | null>(null)
   /** Nome do canal definido no Dia 3 — persiste em localStorage por launch. */
   const [channelName, setChannelName] = useState<string>('')
+  const [channelNameSuggestions, setChannelNameSuggestions] = useState<string[]>([])
+  const [isGeneratingChannelNames, setIsGeneratingChannelNames] = useState(false)
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -1004,41 +1007,77 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               />
                             )}
                             {task.task_id === 'day_3_channel_name' && !isLocked && (
-                              <div className="mt-3">
-                                <label className="block text-xs font-medium text-foreground mb-1">
+                              <div className="mt-3 space-y-2">
+                                <label className="block text-xs font-medium text-foreground">
                                   {t('dashboard.myLaunch.channelNameLabel', 'Nome do canal')}
                                 </label>
-                                <div className="flex gap-2">
-                                  <input
-                                    type="text"
-                                    value={channelName}
-                                    onChange={(e) => handleChannelNameChange(e.target.value)}
-                                    placeholder={t('dashboard.myLaunch.channelNamePlaceholder', 'Ex: Finanças Simples, TechMinuto...')}
-                                    className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                                  />
-                                </div>
+                                <input
+                                  type="text"
+                                  value={channelName}
+                                  onChange={(e) => handleChannelNameChange(e.target.value)}
+                                  placeholder={t('dashboard.myLaunch.channelNamePlaceholder', 'Ex: Finanças Simples, TechMinuto...')}
+                                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                                />
                                 {channelName.trim() && (
-                                  <p className="mt-1.5 text-xs text-brand font-medium">
-                                    ✓ {channelName.trim()}
-                                  </p>
+                                  <p className="text-xs text-brand font-medium">✓ {channelName.trim()}</p>
                                 )}
-                                <a
-                                  href={`https://gemini.google.com/app?hl=pt-BR#text=${encodeURIComponent(
-                                    `Me ajude a escolher um nome criativo e memorável para um canal do YouTube no nicho de "${
-                                      nicheStatus?.selected_subniche
-                                        ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
-                                        : (nicheStatus?.selected_niche ?? 'conteúdo geral')
-                                    }". Sugira 10 opções curtas, fáceis de pronunciar e de escrever, que transmitam autoridade ou curiosidade. Para cada nome, explique em uma linha o porquê da escolha.`
-                                  )}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isGeneratingChannelNames}
+                                  onClick={async () => {
+                                    const niche = nicheStatus?.selected_subniche
+                                      ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                      : (nicheStatus?.selected_niche ?? 'conteúdo geral')
+                                    setIsGeneratingChannelNames(true)
+                                    setChannelNameSuggestions([])
+                                    try {
+                                      const names = await generateChannelNames(niche)
+                                      setChannelNameSuggestions(names)
+                                    } catch {
+                                      toast.error(t('dashboard.myLaunch.channelNameError', 'Erro ao gerar sugestões. Verifique sua chave de API nas Configurações.'))
+                                    } finally {
+                                      setIsGeneratingChannelNames(false)
+                                    }
+                                  }}
+                                  className="flex items-center gap-1.5"
                                 >
-                                  <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" aria-hidden="true" fill="currentColor">
-                                    <path d="M12 1.5C9.9 6.57 6.57 9.9 1.5 12c5.07 2.1 8.4 5.43 10.5 10.5C14.1 17.43 17.43 14.1 22.5 12 17.43 9.9 14.1 6.57 12 1.5z"/>
-                                  </svg>
-                                  {t('dashboard.myLaunch.askGemini', 'Pedir sugestões ao Gemini')}
-                                </a>
+                                  {isGeneratingChannelNames ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="currentColor" aria-hidden="true">
+                                      <path d="M12 1.5C9.9 6.57 6.57 9.9 1.5 12c5.07 2.1 8.4 5.43 10.5 10.5C14.1 17.43 17.43 14.1 22.5 12 17.43 9.9 14.1 6.57 12 1.5z"/>
+                                    </svg>
+                                  )}
+                                  {isGeneratingChannelNames
+                                    ? t('dashboard.myLaunch.generatingNames', 'Gerando...')
+                                    : t('dashboard.myLaunch.suggestWithAI', 'Sugerir nomes com IA')}
+                                </Button>
+                                {channelNameSuggestions.length > 0 && (
+                                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5">
+                                    <p className="text-xs text-muted-foreground font-medium">
+                                      {t('dashboard.myLaunch.clickToSelect', 'Clique para usar:')}
+                                    </p>
+                                    <div className="flex flex-wrap gap-2">
+                                      {channelNameSuggestions.map((name) => (
+                                        <button
+                                          key={name}
+                                          type="button"
+                                          onClick={() => handleChannelNameChange(name)}
+                                          className={cn(
+                                            'rounded-full border px-3 py-1 text-xs transition-colors',
+                                            channelName === name
+                                              ? 'border-brand bg-brand/10 text-brand font-medium'
+                                              : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
+                                          )}
+                                        >
+                                          {name}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
