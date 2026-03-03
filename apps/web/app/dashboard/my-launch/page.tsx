@@ -286,6 +286,8 @@ export default function MyLaunchPage() {
   const [upgradeLimitInfo, setUpgradeLimitInfo] = useState<LaunchLimitExceededError | null>(null)
   /** ID do lançamento sendo arquivado. */
   const [archivingLaunchId, setArchivingLaunchId] = useState<string | null>(null)
+  /** Nome do canal definido no Dia 3 — persiste em localStorage por launch. */
+  const [channelName, setChannelName] = useState<string>('')
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -336,6 +338,17 @@ export default function MyLaunchPage() {
   }, [user, launchIdFromUrl, refreshRoadmap])
 
   const launchId = data?.launch_id ?? launchIdFromUrl
+
+  // Carrega/salva o nome do canal do localStorage, chaveado por launch
+  useEffect(() => {
+    if (!launchId) return
+    const saved = localStorage.getItem(`channelName_${launchId}`)
+    if (saved !== null) setChannelName(saved)
+  }, [launchId])
+  const handleChannelNameChange = (value: string) => {
+    setChannelName(value)
+    if (launchId) localStorage.setItem(`channelName_${launchId}`, value)
+  }
 
   const handleLaunchSelect = (launch: LaunchListItem) => {
     setActiveLaunch(launch.id)
@@ -989,6 +1002,27 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
                                 t={t}
                               />
+                            )}
+                            {task.task_id === 'day_3_channel_name' && !isLocked && (
+                              <div className="mt-3">
+                                <label className="block text-xs font-medium text-foreground mb-1">
+                                  {t('dashboard.myLaunch.channelNameLabel', 'Nome do canal')}
+                                </label>
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    value={channelName}
+                                    onChange={(e) => handleChannelNameChange(e.target.value)}
+                                    placeholder={t('dashboard.myLaunch.channelNamePlaceholder', 'Ex: Finanças Simples, TechMinuto...')}
+                                    className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                                  />
+                                </div>
+                                {channelName.trim() && (
+                                  <p className="mt-1.5 text-xs text-brand font-medium">
+                                    ✓ {channelName.trim()}
+                                  </p>
+                                )}
+                              </div>
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
                               <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
