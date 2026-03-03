@@ -175,8 +175,14 @@ def _parse_video_renderer(vr: dict) -> dict | None:
         is_short = secs is not None and secs <= 60
     owner = vr.get("ownerText", {}) or {}
     channel_title = ""
+    channel_id: str | None = None
     for run in (owner.get("runs") or [])[:1]:
         channel_title = (run.get("text") or "").strip()
+        nav = run.get("navigationEndpoint") or {}
+        browse = nav.get("browseEndpoint") or {}
+        cid = (browse.get("browseId") or "").strip()
+        if cid:
+            channel_id = cid
         break
     thumbs = vr.get("thumbnails") or {}
     thumb_list = thumbs.get("thumbnails") if isinstance(thumbs.get("thumbnails"), list) else None
@@ -195,6 +201,7 @@ def _parse_video_renderer(vr: dict) -> dict | None:
         "title": title or None,
         "view_count_text": view_count_text or None,
         "channel_title": channel_title or None,
+        "channel_id": channel_id,
         "thumbnail_url": thumbnail_url,
         "is_short": is_short,
         "published_time_text": published_time_text,
@@ -497,6 +504,157 @@ def scrape_youtube_search(
 
 
 DEFAULT_COUNTRIES = ["BR", "US"]
+
+CHANNEL_URL = "https://www.youtube.com/channel/{channel_id}"
+WATCH_URL = "https://www.youtube.com/watch?v={video_id}"
+
+
+def _parse_subscriber_count_text(text: str) -> int | None:
+    """
+    Converte texto de inscritos do YouTube para inteiro.
+    Suporta PT-BR ("361 mil", "19,9 mi de", "1,2 bi de") e EN ("512K", "1.2M").
+    IMPORTANTE: "mil" = 1.000, "mi" = 1.000.000 — não confundir "m" de "mi" com "M" de million.
+    """
+    import re as _re
+
+    # Normaliza espaços: \xa0 (non-breaking space) que o YouTube usa vira espaço normal
+    text = text.replace("\xa0", " ").lower().strip()
+    for word in ("de inscritos", "inscritos", "de subscribers", "subscribers", "subscriber", "inscrito",
+                 "milhões de", "milhão de", "million"):
+        text = text.replace(word, "").strip()
+    text = text.strip()
+
+    # Sufixos PT-BR e EN, ordem importa: "mil" antes de "mi" antes de "m"
+    suffix_map = {
+        "mil": 1_000,
+        "bi":  1_000_000_000,
+        "mi":  1_000_000,
+        "k":   1_000,
+        "m":   1_000_000,
+        "b":   1_000_000_000,
+    }
+    suffix_pattern = "|".join(suffix_map.keys())
+    m = _re.match(rf"([\d,\.]+)\s*({suffix_pattern})?", text)
+    if not m:
+        return None
+
+    num_str = m.group(1)
+    suffix = (m.group(2) or "").lower()
+
+    # PT-BR usa vírgula como separador decimal (ex: "19,9") e ponto como milhar (ex: "1.200")
+    # Se tem vírgula → é decimal PT-BR: substituir por ponto
+    if "," in num_str:
+        num_str = num_str.replace(".", "").replace(",", ".")
+    else:
+        # Sem vírgula: ponto é separador de milhar BR → remover (ex: "1.200" → "1200")
+        # Exceto se for decimal EN com apenas 1 ponto e ≤2 dígitos após (ex: "1.2")
+        parts = num_str.split(".")
+        if len(parts) == 2 and len(parts[1]) <= 2:
+            pass  # decimal EN: manter como está
+        else:
+            num_str = num_str.replace(".", "")
+
+    try:
+        num = float(num_str)
+    except ValueError:
+        return None
+
+    mult = suffix_map.get(suffix, 1)
+    return round(num * mult)
+
+
+def _extract_sub_count_from_html(html: str) -> int | None:
+    """
+    Extrai subscriberCountText de qualquer página do YouTube via regex.
+    Cobre watch pages, channel pages (layout antigo e novo).
+
+    Ordem de prioridade:
+    1. subscriberCountText → simpleText (lazy — funciona com ou sem campo accessibility antes)
+    2. subscriberCountText → runs → text
+    3. subscriberCount numérico direto (string)
+    """
+    import re as _re
+
+    patterns = [
+        # Lazy: encontra o primeiro simpleText dentro do objeto subscriberCountText,
+        # independente de outros campos (accessibility, etc.) virem antes.
+        # Limita em 400 chars para não vazar para o próximo objeto.
+        r'"subscriberCountText".{0,400}?"simpleText"\s*:\s*"([^"]+)"',
+        # runs: {"text":"2,03 mi de inscritos"}
+        r'"subscriberCountText".{0,400}?"runs"\s*:\s*\[.{0,200}?"text"\s*:\s*"([^"]+)"',
+        # subscriberCount numérico direto (string) — menos preciso mas último recurso
+        r'"subscriberCount"\s*:\s*"(\d+)"',
+    ]
+    for pattern in patterns:
+        m = _re.search(pattern, html, _re.DOTALL)
+        if m:
+            result = _parse_subscriber_count_text(m.group(1))
+            if result is not None:
+                return result
+    return None
+
+
+def _scrape_subs_for_channel(channel_id: str, video_id: str | None) -> int | None:
+    """
+    Obtém inscritos do canal priorizando a watch page do vídeo (número preciso,
+    ex: "2,03 mi") com fallback na página do canal (pode ser arredondado, ex: "2 mi").
+    """
+    # 1) watch page — número exato como aparece na interface do vídeo
+    if video_id:
+        try:
+            resp = requests.get(
+                WATCH_URL.format(video_id=video_id),
+                headers={"User-Agent": USER_AGENT},
+                timeout=12,
+            )
+            resp.raise_for_status()
+            result = _extract_sub_count_from_html(resp.text)
+            if result is not None:
+                return result
+        except Exception:
+            pass
+
+    # 2) fallback: página do canal
+    try:
+        resp = requests.get(
+            CHANNEL_URL.format(channel_id=channel_id),
+            headers={"User-Agent": USER_AGENT},
+            timeout=12,
+        )
+        resp.raise_for_status()
+        return _extract_sub_count_from_html(resp.text)
+    except Exception:
+        return None
+
+
+def scrape_channel_subscriber_counts(
+    channel_video_map: dict[str, str | None],
+    max_workers: int = 8,
+) -> dict[str, int | None]:
+    """
+    Raspa inscritos de múltiplos canais em paralelo (sem API, sem cota).
+    channel_video_map: {channel_id: video_id} — video_id usado para watch page (precisa).
+    Retorna dict {channel_id: subscriber_count}.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    unique = {cid: vid for cid, vid in channel_video_map.items() if cid}
+    if not unique:
+        return {}
+
+    results: dict[str, int | None] = {}
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as executor:
+        future_to_id = {
+            executor.submit(_scrape_subs_for_channel, cid, vid): cid
+            for cid, vid in unique.items()
+        }
+        for future in as_completed(future_to_id):
+            cid = future_to_id[future]
+            try:
+                results[cid] = future.result()
+            except Exception:
+                results[cid] = None
+    return results
 
 
 def run_youtube_trending_scrape(

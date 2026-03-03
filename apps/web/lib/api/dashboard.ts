@@ -52,7 +52,9 @@ export interface ScrapedVideoItem {
   view_count?: number | null;
   /** Shorts (<=60s) vs vídeo longo. */
   is_short?: boolean;
-  /** Inscritos do canal (disponível com YouTube API Key). */
+  /** ID do canal (UCxxxx), extraído via scraping. */
+  channel_id?: string | null;
+  /** Inscritos do canal, obtido via scraping da página do canal. */
   channel_sub_count?: number | null;
   /** Texto relativo de publicação (ex: "5 days ago"). */
   published_time_text?: string | null;

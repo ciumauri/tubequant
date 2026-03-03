@@ -45,6 +45,7 @@ def _raw_to_items(
                 title=v.get("title"),
                 view_count_text=view_count_text,
                 channel_title=v.get("channel_title"),
+                channel_id=v.get("channel_id"),
                 thumbnail_url=_thumbnail_url(video_id, v.get("thumbnail_url")),
                 source=query[:64],
                 country=country,
@@ -87,7 +88,6 @@ class SearchVideosLiveUseCase:
         date_range: Optional[str] = None,
         sort_by: Optional[str] = None,
         channel_size: Optional[str] = None,
-        youtube_api_key: Optional[str] = None,
     ) -> SearchVideosLiveResponse:
         """
         Executa busca no YouTube. Filtros (search_type, min_views, max_views,
@@ -141,59 +141,43 @@ class SearchVideosLiveUseCase:
             extra_pages += 1
 
         items = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
-        items = self._enrich_with_youtube_api(items, min_views, max_views, youtube_api_key)
+        items = self._enrich_with_channel_subs(items)
         items = self._apply_filters(items, search_type, min_views, max_views, channel_size)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)
 
-    def _enrich_with_youtube_api(
+    def _enrich_with_channel_subs(
         self,
         items: list[ScrapedVideoItem],
-        min_views: Optional[int],
-        max_views: Optional[int],
-        youtube_api_key: Optional[str],
     ) -> list[ScrapedVideoItem]:
         """
-        Enriquece via YouTube Data API: view_count (para filtros) e channel_sub_count
-        (para Magic Score e selo Outlier). Ativado quando há API key.
+        Enriquece channel_sub_count via scraping (watch page → fallback canal).
+        Para cada canal único, usa o primeiro video_id encontrado para raspar a
+        watch page (número preciso), com fallback na página do canal.
         """
-        if not youtube_api_key or len(youtube_api_key.strip()) < 10:
-            return items
-        video_ids = [it.video_id for it in items]
-        if not video_ids:
+        from app.services.youtube_scraper import scrape_channel_subscriber_counts
+
+        # Monta {channel_id: video_id} com um vídeo representativo por canal
+        channel_video_map: dict[str, str | None] = {}
+        for it in items:
+            if it.channel_id and it.channel_id not in channel_video_map:
+                channel_video_map[it.channel_id] = it.video_id
+
+        if not channel_video_map:
             return items
 
-        from app.services.youtube_videos import fetch_channel_subscriber_counts, fetch_video_and_channel_data
-
-        video_data = fetch_video_and_channel_data(video_ids, api_key=youtube_api_key)
-        if not video_data:
-            return items
-
-        channel_ids = [d["channel_id"] for d in video_data.values() if d.get("channel_id")]
-        sub_counts = fetch_channel_subscriber_counts(channel_ids, api_key=youtube_api_key) if channel_ids else {}
+        sub_counts = scrape_channel_subscriber_counts(channel_video_map)
 
         out = []
         for it in items:
-            data = video_data.get(it.video_id)
-            if not data:
+            ch_subs = sub_counts.get(it.channel_id) if it.channel_id else None
+            if ch_subs is None:
                 out.append(it)
                 continue
-            vc = data.get("view_count", 0)
-            ch_id = data.get("channel_id")
-            ch_subs = sub_counts.get(ch_id) if ch_id else None
-
-            # Usar view_count da API se o scraper não retornou
-            new_vc = it.view_count if it.view_count is not None else vc
-            new_vc_text = it.view_count_text if it.view_count_text else str(new_vc) if new_vc else None
-
-            # Recalcular Magic Score e Outlier com channel_sub_count
-            magic = calculate_magic_score(new_vc, ch_subs) if new_vc else None
-            outlier = is_outlier(new_vc, ch_subs) if (new_vc and ch_subs) else False
-
+            magic = calculate_magic_score(it.view_count, ch_subs) if it.view_count else None
+            outlier = is_outlier(it.view_count, ch_subs) if (it.view_count and ch_subs) else False
             out.append(
                 it.model_copy(
                     update={
-                        "view_count": new_vc,
-                        "view_count_text": new_vc_text,
                         "magic_score": magic,
                         "is_outlier": outlier,
                         "channel_sub_count": ch_subs,
