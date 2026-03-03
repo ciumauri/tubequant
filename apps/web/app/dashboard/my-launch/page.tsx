@@ -833,27 +833,29 @@ export default function MyLaunchPage() {
                                     {item.sub_items.map((sub: ChannelConfigChecklistSubItem) => {
                                       const isSubCompleted = sub.status === 'completed'
                                       return (
-                                        <li key={sub.task_id} className="flex items-center gap-2">
-                                          <button
-                                            type="button"
-                                            onClick={() => !isGoogleLocked && !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
-                                            disabled={isGoogleLocked || updating === sub.task_id}
-                                            className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                            aria-label={isSubCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsDone', 'Marcar como concluído')}
-                                          >
-                                            {updating === sub.task_id ? (
-                                              <Loader2 className="size-5 animate-spin text-brand" />
-                                            ) : isSubCompleted ? (
-                                              <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
-                                                <Check className="size-3" />
-                                              </span>
-                                            ) : (
-                                              <Circle className="size-5 text-muted-foreground hover:text-foreground" />
-                                            )}
-                                          </button>
-                                          <span className={cn('text-sm', isSubCompleted && 'text-foreground-subtle line-through')}>
-                                            {sub.title}
-                                          </span>
+                                        <li key={sub.task_id} className="rounded-lg border border-border bg-surface p-3">
+                                          <div className="flex items-center gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={() => !isGoogleLocked && !(updating === sub.task_id) && handleChannelConfigToggle(sub.task_id, sub.status)}
+                                              disabled={isGoogleLocked || updating === sub.task_id}
+                                              className="shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                              aria-label={isSubCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashboard.myLaunch.markAsDone', 'Marcar como concluído')}
+                                            >
+                                              {updating === sub.task_id ? (
+                                                <Loader2 className="size-5 animate-spin text-brand" />
+                                              ) : isSubCompleted ? (
+                                                <span className="flex size-5 items-center justify-center rounded-full bg-green-600 text-white">
+                                                  <Check className="size-3" />
+                                                </span>
+                                              ) : (
+                                                <Circle className="size-5 text-muted-foreground hover:text-foreground" />
+                                              )}
+                                            </button>
+                                            <span className={cn('text-sm font-medium', isSubCompleted && 'text-foreground-subtle line-through')}>
+                                              {sub.title}
+                                            </span>
+                                          </div>
                                         </li>
                                       )
                                     })}
