@@ -508,6 +508,11 @@ DEFAULT_COUNTRIES = ["BR", "US"]
 CHANNEL_URL = "https://www.youtube.com/channel/{channel_id}"
 WATCH_URL = "https://www.youtube.com/watch?v={video_id}"
 
+# Cache TTL para inscritos: evita re-raspar o mesmo canal a cada busca.
+# Inscritos raramente mudam em minutos — 2 horas é seguro e elimina ~95% das requests.
+_SUB_CACHE_TTL_SEC = 7_200  # 2 horas
+_sub_cache: dict[str, tuple[int | None, float]] = {}  # {channel_id: (count, expires_at)}
+
 
 def _parse_subscriber_count_text(text: str) -> int | None:
     """
@@ -597,45 +602,63 @@ def _extract_sub_count_from_html(html: str) -> int | None:
 def _scrape_subs_for_channel(channel_id: str, video_id: str | None) -> int | None:
     """
     Obtém inscritos do canal priorizando a watch page do vídeo (número preciso,
-    ex: "2,03 mi") com fallback na página do canal (pode ser arredondado, ex: "2 mi").
+    ex: "2,03 mi") com fallback na página do canal.
+    Usa cache TTL de 2 horas — canais já vistos não geram request.
     """
+    import time as _time
+
+    # Cache hit: retorna imediatamente sem request HTTP
+    cached = _sub_cache.get(channel_id)
+    if cached is not None:
+        count, expires_at = cached
+        if _time.monotonic() < expires_at:
+            return count
+
+    result: int | None = None
+
     # 1) watch page — número exato como aparece na interface do vídeo
     if video_id:
         try:
             resp = requests.get(
                 WATCH_URL.format(video_id=video_id),
                 headers={"User-Agent": USER_AGENT},
-                timeout=12,
+                timeout=8,
             )
             resp.raise_for_status()
             result = _extract_sub_count_from_html(resp.text)
-            if result is not None:
-                return result
         except Exception:
             pass
 
     # 2) fallback: página do canal
-    try:
-        resp = requests.get(
-            CHANNEL_URL.format(channel_id=channel_id),
-            headers={"User-Agent": USER_AGENT},
-            timeout=12,
-        )
-        resp.raise_for_status()
-        return _extract_sub_count_from_html(resp.text)
-    except Exception:
-        return None
+    if result is None:
+        try:
+            resp = requests.get(
+                CHANNEL_URL.format(channel_id=channel_id),
+                headers={"User-Agent": USER_AGENT},
+                timeout=8,
+            )
+            resp.raise_for_status()
+            result = _extract_sub_count_from_html(resp.text)
+        except Exception:
+            pass
+
+    # Armazena no cache independente do resultado (None também é cacheado
+    # para evitar re-tentar canais que falharam repetidamente)
+    _sub_cache[channel_id] = (result, _time.monotonic() + _SUB_CACHE_TTL_SEC)
+    return result
 
 
 def scrape_channel_subscriber_counts(
     channel_video_map: dict[str, str | None],
-    max_workers: int = 8,
+    max_workers: int = 16,
 ) -> dict[str, int | None]:
     """
     Raspa inscritos de múltiplos canais em paralelo (sem API, sem cota).
     channel_video_map: {channel_id: video_id} — video_id usado para watch page (precisa).
+    Canais já no cache retornam instantaneamente sem request HTTP.
     Retorna dict {channel_id: subscriber_count}.
     """
+    import time as _time
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     unique = {cid: vid for cid, vid in channel_video_map.items() if cid}
@@ -643,10 +666,25 @@ def scrape_channel_subscriber_counts(
         return {}
 
     results: dict[str, int | None] = {}
-    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as executor:
+
+    # Separa canais já em cache (resposta imediata) dos que precisam de request
+    now = _time.monotonic()
+    to_fetch: dict[str, str | None] = {}
+    for cid, vid in unique.items():
+        cached = _sub_cache.get(cid)
+        if cached is not None and now < cached[1]:
+            results[cid] = cached[0]
+        else:
+            to_fetch[cid] = vid
+
+    if not to_fetch:
+        return results
+
+    # Raspa apenas os canais sem cache, em paralelo
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(to_fetch))) as executor:
         future_to_id = {
             executor.submit(_scrape_subs_for_channel, cid, vid): cid
-            for cid, vid in unique.items()
+            for cid, vid in to_fetch.items()
         }
         for future in as_completed(future_to_id):
             cid = future_to_id[future]
