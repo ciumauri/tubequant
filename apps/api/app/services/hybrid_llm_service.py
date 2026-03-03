@@ -411,12 +411,18 @@ class HybridLLMService:
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
 
+            # Gemini 2.5+ usa "thinking tokens" que consomem parte do orçamento de output.
+            # Desativamos thinking para tarefas simples de geração de texto.
+            is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
+            thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
+
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(
-                    max_output_tokens=max_tokens or 1024,
+                    max_output_tokens=max(max_tokens or 2048, 2048),
                     temperature=temperature,
+                    thinking_config=thinking_cfg,
                 ),
             )
 

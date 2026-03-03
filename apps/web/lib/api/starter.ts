@@ -1091,7 +1091,7 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
   const response = await fetch(`${API_BASE_URL}/api/llm/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 600, temperature: 0.9 })
+    body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 2048, temperature: 0.9 })
   })
   if (!response.ok) throw new Error('Falha ao gerar sugestões de nome')
   const data = await response.json()
