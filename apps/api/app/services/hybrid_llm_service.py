@@ -61,11 +61,12 @@ class HybridLLMService:
             self.providers_cache[LLMProvider.GEMINI.value] = {
                 "display_name": "Google Gemini",
                 "models": [
-                    {"name": "gemini-2.5-flash", "free": False},   # Melhor custo-benefício
-                    {"name": "gemini-2.5-pro", "free": False},     # Mais avançado
-                    {"name": "gemini-2.0-flash", "free": False},   # 2ª geração estável
+                    {"name": "gemini-3-flash-preview", "free": False},  # Mais recente / frontier
+                    {"name": "gemini-2.5-flash", "free": False},        # Melhor custo-benefício
+                    {"name": "gemini-2.5-pro", "free": False},          # Mais avançado
+                    {"name": "gemini-2.0-flash", "free": False},        # 2ª geração estável
                 ],
-                "max_tokens": 1048576,  # Gemini 2.5 suporta até 1M tokens
+                "max_tokens": 1048576,
                 "supports_streaming": True,
                 "supports_functions": False,
                 "base_url": "https://generativelanguage.googleapis.com"
@@ -402,34 +403,37 @@ class HybridLLMService:
 
     def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                                temperature: float) -> Dict[str, Any]:
-        """Gera conteúdo usando Google Gemini."""
+        """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
-            import google.generativeai as genai
+            from google import genai
+            from google.genai import types
 
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
-            genai.configure(api_key=config["api_key"])
-            model = genai.GenerativeModel(model_name)
-            
-            response = model.generate_content(
-                prompt,
-                generation_config={
-                    "max_output_tokens": max_tokens or 1000,
-                    "temperature": temperature
-                }
+            client = genai.Client(api_key=config["api_key"])
+
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    max_output_tokens=max_tokens or 1024,
+                    temperature=temperature,
+                ),
             )
-            
-            content = response.text
-            tokens_used = len(content.split()) * 1.3  # Estimativa aproximada
-            
+
+            content = response.text or ""
+            tokens_used = (response.usage_metadata.total_token_count
+                           if response.usage_metadata else int(len(content.split()) * 1.3))
+
             return {
                 "content": content,
                 "tokens_used": int(tokens_used),
                 "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
                 "metadata": {
-                    "finish_reason": response.candidates[0].finish_reason if response.candidates else "unknown"
+                    "finish_reason": (response.candidates[0].finish_reason
+                                      if response.candidates else "unknown")
                 }
             }
-            
+
         except Exception as e:
             logger.error(f"Gemini generation error: {e}")
             raise
@@ -517,9 +521,10 @@ class HybridLLMService:
         """Calcula custo Gemini baseado no modelo e tokens."""
         # Preços aproximados por 1K tokens (USD)
         pricing = {
-            "gemini-2.5-flash": 0.0003,
-            "gemini-2.5-pro":   0.0025,
-            "gemini-2.0-flash": 0.0001,
+            "gemini-3-flash-preview": 0.0003,
+            "gemini-2.5-flash":       0.0003,
+            "gemini-2.5-pro":         0.0025,
+            "gemini-2.0-flash":       0.0001,
         }
         
         price_per_1k = pricing.get(model, 0.001)
