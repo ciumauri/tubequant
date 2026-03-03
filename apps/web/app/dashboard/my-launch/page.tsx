@@ -1022,6 +1022,23 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     ✓ {channelName.trim()}
                                   </p>
                                 )}
+                                <a
+                                  href={`https://gemini.google.com/app?hl=pt-BR#text=${encodeURIComponent(
+                                    `Me ajude a escolher um nome criativo e memorável para um canal do YouTube no nicho de "${
+                                      nicheStatus?.selected_subniche
+                                        ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                        : (nicheStatus?.selected_niche ?? 'conteúdo geral')
+                                    }". Sugira 10 opções curtas, fáceis de pronunciar e de escrever, que transmitam autoridade ou curiosidade. Para cada nome, explique em uma linha o porquê da escolha.`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                                >
+                                  <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" aria-hidden="true" fill="currentColor">
+                                    <path d="M12 1.5C9.9 6.57 6.57 9.9 1.5 12c5.07 2.1 8.4 5.43 10.5 10.5C14.1 17.43 17.43 14.1 22.5 12 17.43 9.9 14.1 6.57 12 1.5z"/>
+                                  </svg>
+                                  {t('dashboard.myLaunch.askGemini', 'Pedir sugestões ao Gemini')}
+                                </a>
                               </div>
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
