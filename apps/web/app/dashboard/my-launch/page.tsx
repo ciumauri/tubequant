@@ -342,11 +342,15 @@ export default function MyLaunchPage() {
 
   const launchId = data?.launch_id ?? launchIdFromUrl
 
-  // Carrega/salva o nome do canal do localStorage, chaveado por launch
+  // Carrega/salva nome do canal e sugestões da IA do localStorage, chaveado por launch
   useEffect(() => {
     if (!launchId) return
-    const saved = localStorage.getItem(`channelName_${launchId}`)
-    if (saved !== null) setChannelName(saved)
+    const savedName = localStorage.getItem(`channelName_${launchId}`)
+    if (savedName !== null) setChannelName(savedName)
+    const savedSuggestions = localStorage.getItem(`channelNameSuggestions_${launchId}`)
+    if (savedSuggestions) {
+      try { setChannelNameSuggestions(JSON.parse(savedSuggestions)) } catch { /* ignore */ }
+    }
   }, [launchId])
   const handleChannelNameChange = (value: string) => {
     setChannelName(value)
@@ -1035,6 +1039,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     try {
                                       const names = await generateChannelNames(niche)
                                       setChannelNameSuggestions(names)
+                                      if (launchId) localStorage.setItem(`channelNameSuggestions_${launchId}`, JSON.stringify(names))
                                     } catch {
                                       toast.error(t('dashboard.myLaunch.channelNameError', 'Erro ao gerar sugestões. Verifique sua chave de API nas Configurações.'))
                                     } finally {
