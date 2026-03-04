@@ -454,16 +454,21 @@ class HybridLLMService:
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
 
-            # Gemini 2.5+ usa "thinking tokens" que consomem parte do orçamento de output.
-            # Desativamos thinking para tarefas simples de geração de texto.
+            # Gemini 2.5+ usa "thinking tokens" internos que consomem parte do max_output_tokens.
+            # O SDK atual (google-genai) não permite desativar thinking via thinking_budget.
+            # Compensamos reservando tokens extras para o pensamento além do output desejado.
             is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
             thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
+            # Modelos thinking consomem ~4000-6000 tokens internos de pensamento.
+            # Definimos o orçamento total = tokens desejados + margem para thinking.
+            desired_output = max(max_tokens or 2048, 2048)
+            output_budget = (desired_output + 6000) if is_thinking_model else desired_output
 
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(
-                    max_output_tokens=max(max_tokens or 2048, 2048),
+                    max_output_tokens=output_budget,
                     temperature=temperature,
                     thinking_config=thinking_cfg,
                     system_instruction=(

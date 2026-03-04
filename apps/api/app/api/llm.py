@@ -387,29 +387,27 @@ def generate_video_ideas_impl(
             f"\nMantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho ou Contra-intuição),"
             f" mas adapte os {count} temas ao nicho {niche}. NÃO copie o assunto original."
         )
-    prompt = f"""
-    {language_instruction}
-
-    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.{day_context}{avoid_context}{modeling_context}
-
-    Regras:
-    - Cada ideia deve ser ÚNICA e DIFERENTE (ângulos, temas ou formatos distintos).
-    - Escreva o título DIRETAMENTE, sem prefixos como "Título:" ou "Título atraente:".
-    - Sem texto introdutório. Comece direto pela primeira ideia.
-    - Sem markdown: sem **, sem ##, sem *.
-
-    Use EXATAMENTE este formato para cada ideia (repita {count} vezes):
-
-    IDEIA 1:
-    TITULO: (escreva aqui o título do vídeo)
-    DESCRICAO: (descrição detalhada do conteúdo — 2 a 4 frases)
-    VIRAL: (número de 1 a 100)
-    VIEWS: (ex: 50K-200K)
-    DIFICULDADE: (easy, medium ou hard)
-
-    IDEIA 2:
-    TITULO: ...
-    """
+    prompt = (
+        f"{language_instruction}\n\n"
+        f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
+        f"{day_context}{avoid_context}{modeling_context}\n\n"
+        f"Regras:\n"
+        f"- Cada ideia deve ser UNICA e DIFERENTE (angulos, temas ou formatos distintos).\n"
+        f"- Escreva o titulo DIRETAMENTE, sem prefixos.\n"
+        f"- Sem texto introdutorio. Comece direto pela primeira ideia.\n"
+        f"- Sem markdown: sem **, sem ##, sem *.\n\n"
+        f"Use EXATAMENTE este formato para cada ideia ({count} vezes no total):\n\n"
+        f"IDEIA 1:\n"
+        f"TITULO: (titulo do video)\n"
+        f"DESCRICAO: (descricao de 2 a 4 frases)\n"
+        f"VIRAL: (numero de 1 a 100)\n"
+        f"VIEWS: (ex: 50K-200K)\n"
+        f"DIFICULDADE: (easy, medium ou hard)\n\n"
+        + "".join(
+            f"IDEIA {i}:\nTITULO: ...\nDESCRICAO: ...\nVIRAL: ...\nVIEWS: ...\nDIFICULDADE: ...\n\n"
+            for i in range(2, count + 1)
+        )
+    )
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
