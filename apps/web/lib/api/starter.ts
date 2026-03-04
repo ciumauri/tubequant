@@ -889,16 +889,27 @@ export async function updatePlanDay(
   return response.json()
 }
 
+export interface GenerateDayModelingContext {
+  reference_video_id?: string
+  reference_video_title?: string
+  hook_style?: import('@/lib/hook-templates').HookStyle
+}
+
 /** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
 export async function generatePlanDayIdeas(
   planId: string,
-  dayNumber: number
+  dayNumber: number,
+  modeling?: GenerateDayModelingContext
 ): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(
     `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
-    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: modeling ? JSON.stringify(modeling) : undefined,
+    }
   )
   if (!response.ok) throw new Error('Falha ao gerar ideias do dia')
   return response.json()
@@ -907,13 +918,18 @@ export async function generatePlanDayIdeas(
 /** Meu Lançamento: gera 3 roteiros para o dia (9-18) a partir das 3 ideias via IA. */
 export async function generatePlanDayScripts(
   planId: string,
-  dayNumber: number
-): Promise<{ videos: Array<{ title?: string; hook?: string; script?: string }> }> {
+  dayNumber: number,
+  modeling?: GenerateDayModelingContext
+): Promise<{ videos: Array<{ title?: string; hook?: string; script?: string; reference_video_title?: string; hook_style?: string; modeled?: boolean }> }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(
     `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
-    { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: modeling ? JSON.stringify(modeling) : undefined,
+    }
   )
   if (!response.ok) {
     const msg = await response.json().catch(() => ({}))
@@ -929,10 +945,16 @@ export interface ScriptGenerationRequest {
   duration_minutes: number
   style: string
   language?: string
+  topic?: string
+  idea_description?: string
   provider?: string
   model?: string
   max_tokens?: number
   temperature?: number
+  // Modelagem de sucesso
+  reference_video_title?: string
+  reference_video_id?: string
+  hook_style?: import('@/lib/hook-templates').HookStyle
 }
 
 export interface ScriptGenerationResponse {
@@ -946,6 +968,9 @@ export interface ScriptGenerationResponse {
     model: string
     tokens_used: number
     cost_usd: string
+    reference_video_title?: string
+    hook_style?: string
+    modeled?: boolean
   }
 }
 
@@ -961,6 +986,30 @@ export interface TitleGenerationRequest {
   model?: string
   max_tokens?: number
   temperature?: number
+  // Modelagem de sucesso
+  reference_video_title?: string
+  hook_style?: import('@/lib/hook-templates').HookStyle
+}
+
+export interface CTRAdvisorRequest {
+  title: string
+  niche: string
+  subniche?: string
+  hook_style?: import('@/lib/hook-templates').HookStyle
+  reference_video_title?: string
+  provider?: string
+  model?: string
+}
+
+export interface CTRAdvisorResponse {
+  score: number
+  clarity: number
+  curiosity: number
+  emotion: number
+  improved_title: string
+  thumbnail_concept: string
+  thumbnail_text: string
+  feedback: string
 }
 
 export interface TitleGenerationResponse {
@@ -1101,4 +1150,20 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
     .map((l: string) => l.replace(/^\d+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim())
     .filter((l: string) => l.length >= 2 && l.length <= 60 && !/^[0-9]/.test(l) && !l.toLowerCase().startsWith('nome'))
     .slice(0, 10)
+}
+
+/**
+ * Analisa o potencial de clique (CTR) de um título de YouTube.
+ * Retorna pontuação, título melhorado e conceito de thumbnail.
+ */
+export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisorResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/ctr-advisor`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) throw new Error('Falha ao analisar CTR do título')
+  return response.json()
 }

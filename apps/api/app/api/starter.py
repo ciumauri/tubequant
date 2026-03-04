@@ -277,6 +277,13 @@ class OutlierFavoriteMetadata(BaseModel):
     published_time_text: str | None = None
 
 
+class GenerateDayModelingContext(BaseModel):
+    """Contexto de modelagem opcional para geração de ideias e roteiros por dia."""
+    reference_video_id: str | None = None
+    reference_video_title: str | None = None
+    hook_style: str | None = None
+
+
 @router.get("/launches/{launch_id}/outlier-favorites")
 def list_outlier_favorites(
     launch_id: str,
@@ -1118,11 +1125,13 @@ def update_plan_day(
 def generate_plan_day_ideas(
     plan_id: str,
     day_number: int,
+    modeling: GenerateDayModelingContext | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Gera 3 ideias de vídeo para o dia (9-18) via IA e persiste no plano. Meu Lançamento.
+    Aceita contexto opcional de modelagem (vídeo Outlier de referência).
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -1150,22 +1159,29 @@ def generate_plan_day_ideas(
         language="pt-br",
         day_number=day_number,
         existing_titles=existing_titles if existing_titles else None,
+        reference_video_title=modeling.reference_video_title if modeling else None,
     )
     ideas = result["ideas"]
     update_uc = UpdatePlanDayContentUseCase(db)
     update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, ideas=ideas)
-    return {"ideas": ideas, "metadata": result.get("metadata", {})}
+    metadata = result.get("metadata", {})
+    if modeling and modeling.reference_video_title:
+        metadata["reference_video_title"] = modeling.reference_video_title
+        metadata["modeled"] = True
+    return {"ideas": ideas, "metadata": metadata}
 
 
 @router.post("/content-plan/{plan_id}/days/{day_number}/generate-scripts")
 def generate_plan_day_scripts(
     plan_id: str,
     day_number: int,
+    modeling: GenerateDayModelingContext | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Gera 3 roteiros (título, hook, script) para o dia (9-18) a partir das 3 ideias do dia via IA. Meu Lançamento.
+    Quando modeling é fornecido, usa vídeo Outlier como molde estrutural e aplica gancho viral.
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -1200,14 +1216,21 @@ def generate_plan_day_scripts(
             duration_minutes=8,
             style="educational",
             language="pt-br",
+            reference_video_title=modeling.reference_video_title if modeling else None,
+            hook_style=modeling.hook_style if modeling else None,
         )
         raw = script_result.get("script") or ""
         hook, script = _parse_hook_and_script(raw)
-        videos.append({
+        video_entry: dict = {
             "title": idea_title,
             "hook": hook,
             "script": script,
-        })
+        }
+        if modeling and modeling.reference_video_title:
+            video_entry["reference_video_title"] = modeling.reference_video_title
+            video_entry["hook_style"] = modeling.hook_style
+            video_entry["modeled"] = True
+        videos.append(video_entry)
     update_uc = UpdatePlanDayContentUseCase(db)
     update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=videos)
     return {"videos": videos}

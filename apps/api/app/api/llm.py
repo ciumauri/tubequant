@@ -1,10 +1,12 @@
 """API endpoints para gerenciamento de LLMs com BYOK."""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
-from datetime import datetime
-from sqlalchemy.orm import Session
+import json
 import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -12,6 +14,19 @@ from app.services.hybrid_llm_service import HybridLLMService
 from app.core.database import get_db
 
 router = APIRouter(prefix="/api/llm")
+
+# ---------------------------------------------------------------------------
+# Templates de gancho viral — usados nos prompts de modelagem
+# ---------------------------------------------------------------------------
+HOOK_TEMPLATES: dict[str, str] = {
+    "negativo":          "Pare de [Ação Comum] se não quiser destruir o seu [Resultado].",
+    "descoberta":        "Eu testei [X] por [Tempo] e o que eu descobri vai mudar a forma como você vê [Nicho].",
+    "contra_intuitivo":  "Todo mundo diz para fazer [A], mas é exatamente por isso que você está falhando. O segredo é [B].",
+    "beneficio":         "Neste vídeo, vou mostrar exatamente como saí de [A] para [B] com uma técnica simples.",
+    "pergunta":          "Você já se perguntou por que [Resultado Grande] acontece enquanto o seu canal está travado?",
+}
+
+VALID_HOOK_STYLES = list(HOOK_TEMPLATES.keys())
 
 
 def _sanitize_text(text: str) -> str:
@@ -95,6 +110,10 @@ class ScriptGenerationRequest(BaseModel):
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
     temperature: Optional[float] = Field(default=0.7, description="Temperature")
+    # Modelagem de sucesso
+    reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier usado como molde estrutural")
+    reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
+    hook_style: Optional[str] = Field(None, description="Estilo de gancho viral: negativo|descoberta|contra_intuitivo|beneficio|pergunta")
 
 
 class TitleGenerationRequest(BaseModel):
@@ -109,6 +128,30 @@ class TitleGenerationRequest(BaseModel):
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=1000, description="Max tokens")
     temperature: Optional[float] = Field(default=0.8, description="Temperature")
+    # Modelagem de sucesso
+    reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier para modelagem do gatilho mental")
+    hook_style: Optional[str] = Field(None, description="Estilo de gancho viral")
+
+
+class CTRAdvisorRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=200, description="Título do vídeo a analisar")
+    niche: str = Field(..., description="Nicho do canal")
+    subniche: Optional[str] = Field(None, description="Sub-nicho")
+    hook_style: Optional[str] = Field(None, description="Estilo de gancho escolhido")
+    reference_video_title: Optional[str] = Field(None, description="Título do vídeo de referência")
+    provider: Optional[str] = Field(None)
+    model: Optional[str] = Field(None)
+
+
+class CTRAdvisorResponse(BaseModel):
+    score: int = Field(..., ge=0, le=100, description="Nota geral de potencial viral (0-100)")
+    clarity: int = Field(..., ge=0, le=10, description="Clareza: o espectador entende o que vai ganhar?")
+    curiosity: int = Field(..., ge=0, le=10, description="Curiosidade: o título esconde a entrega principal?")
+    emotion: int = Field(..., ge=0, le=10, description="Emoção: uso de palavras de poder")
+    improved_title: str = Field(..., description="Versão melhorada do título")
+    thumbnail_concept: str = Field(..., description="Elemento visual central sugerido para a thumbnail")
+    thumbnail_text: str = Field(..., description="Máximo 3 palavras para escrever na thumbnail")
+    feedback: str = Field(..., description="Explicação dos pontos fortes e fracos")
 
 
 class IdeaGenerationRequest(BaseModel):
@@ -580,9 +623,15 @@ def generate_video_script(
             Use natural language terms and expressions.
             """
         
+        modeling_block = _build_modeling_block(
+            reference_video_title=request_data.reference_video_title,
+            hook_style=request_data.hook_style,
+        )
+
         prompt = f"""
         {language_instruction}
-        
+        {modeling_block}
+
         Gere um script para vídeo do YouTube de {request_data.duration_minutes} minutos sobre {request_data.subniche} no nicho de {request_data.niche}.
         Estilo: {request_data.style or 'educational'}
         """
@@ -592,17 +641,36 @@ def generate_video_script(
         Título/tema: {request_data.topic or 'Não especificado'}
         Descrição: {request_data.idea_description or 'Não especificada'}
         """
-        prompt += """
-        
+        if modeling_block:
+            prompt += """
+
+        ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:
+
+        [GANCHO]
+        (primeiros 45 segundos — aplique o estilo de gancho escolhido)
+
+        [DESENVOLVIMENTO]
+        (contexto e credibilidade — ~60 segundos)
+
+        [CONTEÚDO PRINCIPAL]
+        (3 pontos principais; insira uma quebra de padrão ou curiosidade a cada ~30s)
+
+        [FECHAMENTO]
+        (CTA conectando ao próximo vídeo — loop infinito)
+
+        Use apenas texto puro: sem HTML, sem markdown.
+        """
+        else:
+            prompt += """
+
         Por favor, inclua:
         1. Hook (primeiros 30 segundos)
         2. Estrutura do conteúdo principal
         3. Pontos-chave a abordar
         4. Call to action
-        5. Ideias de títulos sugeridos
-        
-        Formate o script claramente com timestamps e notas do apresentador.
-        Se possível, use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
+
+        Use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
+        Use apenas texto puro: sem HTML, sem markdown.
         """
         
         result = llm_service.generate_content(
@@ -624,10 +692,13 @@ def generate_video_script(
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"]
+                "cost_usd": result["cost_usd"],
+                "reference_video_title": request_data.reference_video_title,
+                "hook_style": request_data.hook_style,
+                "modeled": bool(request_data.reference_video_title),
             }
         }
-        
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -674,19 +745,31 @@ def generate_video_titles(
             """
         
         niche_context = f"{request_data.niche}" + (f" / {request_data.subniche}" if request_data.subniche else "")
+
+        title_modeling_block = ""
+        if request_data.reference_video_title:
+            title_modeling_block = f"""
+        MODELAGEM DE TÍTULO ATIVADA:
+        - Analise o gatilho mental do título original: "{request_data.reference_video_title}"
+        - Identifique o tipo de gatilho (Curiosidade / Medo / Ganho / Autoridade / Contra-intuição)
+        - Mantenha EXATAMENTE o mesmo tipo de gatilho, adaptado ao nicho "{request_data.niche}"
+        - NÃO copie palavras do original; copie a estrutura psicológica
+        """
+
         prompt = f"""
         {language_instruction}
-        
+        {title_modeling_block}
+
         Gere {request_data.count or 5} títulos atraentes para vídeo do YouTube sobre "{request_data.topic}" no nicho de {niche_context}.
-        
+
         Siga estas melhores práticas:
-        1. Mantenha títulos com menos de 60 caracteres quando possível
+        1. Menos de 60 caracteres quando possível
         2. Use números e gatilhos emocionais
         3. Inclua palavras-chave relevantes
-        4. Crie curiosidade
-        5. Seja específico e orientado a valor
-        
-        Formate como uma lista numerada.
+        4. Crie curiosidade ou promessa clara de valor
+        5. Seja específico e orientado a resultado
+
+        Formate como uma lista numerada simples, sem explicações adicionais.
         """
         
         result = llm_service.generate_content(
@@ -726,7 +809,9 @@ def generate_video_titles(
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"]
+                "cost_usd": result["cost_usd"],
+                "reference_video_title": request_data.reference_video_title,
+                "modeled": bool(request_data.reference_video_title),
             }
         }
         
@@ -767,6 +852,29 @@ def generate_video_ideas(
         )
 
 
+def _build_modeling_block(
+    reference_video_title: Optional[str],
+    hook_style: Optional[str],
+) -> str:
+    """Monta o bloco de instrução de modelagem para injetar no prompt quando há vídeo de referência."""
+    if not reference_video_title:
+        return ""
+    hook_template = HOOK_TEMPLATES.get(hook_style or "", "")
+    hook_instruction = (
+        f"\nEstilo de Gancho obrigatório: '{hook_style}'\nTemplate de referência: {hook_template}"
+        if hook_template else ""
+    )
+    return f"""
+MODO DE MODELAGEM ATIVADO:
+Você é um Roteirista Sênior com foco em retenção extrema.
+Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
+- NÃO copie o conteúdo; copie a ESPINHA DORSAL (como o criador organiza as informações).
+- Mantenha o Gatilho Mental do título original (Curiosidade, Medo, Ganho, Autoridade).{hook_instruction}
+- Use PUNCHLINE (quebra de padrão ou curiosidade) a cada ~30 segundos.
+- O CTA final deve criar loop para o próximo vídeo.
+"""
+
+
 def generate_script_impl(
     db: Session,
     user_id: str,
@@ -779,10 +887,13 @@ def generate_script_impl(
     language: str = "pt-br",
     provider: Optional[str] = None,
     model: Optional[str] = None,
+    reference_video_title: Optional[str] = None,
+    hook_style: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
-    Retorna {"script": str, "metadata": {...}}. O texto pode conter "HOOK: ... ROTEIRO: ..." para parsing.
+    Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
+    Retorna {"script": str, "metadata": {...}}.
     """
     llm_service = get_llm_service(db)
     language_map = {
@@ -798,8 +909,12 @@ def generate_script_impl(
         language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
     else:
         language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+
+    modeling_block = _build_modeling_block(reference_video_title, hook_style)
+
     prompt = f"""
     {language_instruction}
+    {modeling_block}
 
     Gere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.
     Estilo: {style}
@@ -810,7 +925,28 @@ def generate_script_impl(
     Título/tema: {topic or 'Não especificado'}
     Descrição: {idea_description or 'Não especificada'}
     """
-    prompt += """
+
+    if modeling_block:
+        prompt += """
+
+    ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:
+
+    [GANCHO]
+    (primeiros 45 segundos — aplique o estilo de gancho escolhido)
+
+    [DESENVOLVIMENTO]
+    (contexto e credibilidade — ~60 segundos)
+
+    [CONTEÚDO PRINCIPAL]
+    (3 pontos principais; insira uma quebra de padrão a cada ~30s)
+
+    [FECHAMENTO]
+    (CTA conectando ao próximo vídeo — loop infinito)
+
+    Use apenas texto puro: sem HTML, sem markdown.
+    """
+    else:
+        prompt += """
 
     Por favor, inclua:
     1. Hook (primeiros 30 segundos)
@@ -838,7 +974,10 @@ def generate_script_impl(
             "provider": result["provider"],
             "model": result["model"],
             "tokens_used": result["tokens_used"],
-            "cost_usd": result["cost_usd"]
+            "cost_usd": result["cost_usd"],
+            "reference_video_title": reference_video_title,
+            "hook_style": hook_style,
+            "modeled": bool(reference_video_title),
         }
     }
 
@@ -869,3 +1008,87 @@ def _parse_hook_and_script(raw_script: str) -> tuple:
         hook = first_para[:300].strip() if len(first_para) > 300 else first_para
         script = raw
     return _sanitize_text(hook or script[:200]), _sanitize_text(script)
+
+
+# ---------------------------------------------------------------------------
+# CTR Advisor
+# ---------------------------------------------------------------------------
+
+def _parse_ctr_json(content: str) -> dict:
+    """Extrai JSON da resposta da LLM, removendo possíveis marcadores markdown."""
+    text = content.strip()
+    # Remove blocos ```json ... ``` ou ``` ... ```
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
+    text = re.sub(r"\s*```$", "", text)
+    return json.loads(text.strip())  # noqa: S506
+
+
+@router.post("/ctr-advisor", response_model=CTRAdvisorResponse)
+def analyze_ctr(
+    request_data: CTRAdvisorRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Analisa o potencial de clique (CTR) de um título de YouTube.
+    Retorna pontuação, título melhorado e conceito de thumbnail.
+    """
+    try:
+        llm_service = get_llm_service(db)
+
+        reference_context = (
+            f'\nVídeo de referência (molde): "{request_data.reference_video_title}"'
+            if request_data.reference_video_title else ""
+        )
+        niche_ctx = request_data.niche + (f" / {request_data.subniche}" if request_data.subniche else "")
+
+        prompt = f"""Você é um especialista em CTR (taxa de cliques) do YouTube.
+Analise este título para o nicho "{niche_ctx}": "{request_data.title}"{reference_context}
+
+Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto antes ou depois):
+{{
+  "score": <inteiro 0-100, nota geral de potencial viral>,
+  "clarity": <inteiro 0-10, o espectador entende o que vai ganhar?>,
+  "curiosity": <inteiro 0-10, o título esconde a entrega principal criando lacuna de curiosidade?>,
+  "emotion": <inteiro 0-10, uso de palavras de poder: Poderoso, Erro, Segredo, Finalmente, Nunca, Grátis>,
+  "improved_title": "<versão melhorada do título, máximo 65 caracteres>",
+  "thumbnail_concept": "<elemento visual central sugerido, ex: seta vermelha apontando para gráfico caindo>",
+  "thumbnail_text": "<máximo 3 palavras em maiúsculas para escrever na thumbnail>",
+  "feedback": "<1 parágrafo explicando pontos fortes e o que melhorar>"
+}}"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="ctr_advisor",
+            max_tokens=512,
+            temperature=0.4,
+            provider=request_data.provider,
+            model=request_data.model,
+        )
+
+        try:
+            data = _parse_ctr_json(result["content"])
+        except Exception:
+            # Fallback: retorna valores neutros se a LLM não retornou JSON válido
+            data = {
+                "score": 50, "clarity": 5, "curiosity": 5, "emotion": 5,
+                "improved_title": request_data.title,
+                "thumbnail_concept": "Elemento visual relacionado ao tema",
+                "thumbnail_text": "ASSISTA AGORA",
+                "feedback": result["content"][:400],
+            }
+
+        # Clamp valores para os limites do schema
+        data["score"]     = max(0, min(100, int(data.get("score", 50))))
+        data["clarity"]   = max(0, min(10,  int(data.get("clarity", 5))))
+        data["curiosity"] = max(0, min(10,  int(data.get("curiosity", 5))))
+        data["emotion"]   = max(0, min(10,  int(data.get("emotion", 5))))
+
+        return CTRAdvisorResponse(**data)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error analyzing CTR: {str(e)}"
+        )
