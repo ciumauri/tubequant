@@ -175,29 +175,33 @@ class HybridLLMService:
             raise
     
     def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
-        """Retorna configurações LLM do usuário."""
+        """Retorna todas as configurações LLM do usuário (ativas e desativadas)."""
         try:
             configs = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
-                UserLLMConfig.is_active == True
+                UserLLMConfig.is_active == True  # is_active=False = excluído
             ).all()
-            
+
             result = []
             for config in configs:
                 provider_info = self.providers_cache.get(config.provider_id, {})
+                settings = config.custom_settings or {}
+                # is_enabled é armazenado em custom_settings["_enabled"] para evitar migração
+                is_enabled = settings.get("_enabled", True)
                 result.append({
                     "id": str(config.id),
                     "provider": config.provider_id,
                     "display_name": provider_info.get("display_name", config.provider_id),
                     "model": config.model_name,
                     "available_models": [model["name"] for model in provider_info.get("models", [])],
-                    "custom_settings": config.custom_settings,
+                    "custom_settings": {k: v for k, v in settings.items() if k != "_enabled"},
                     "last_used_at": config.last_used_at,
-                    "created_at": config.created_at
+                    "created_at": config.created_at,
+                    "is_enabled": is_enabled,
                 })
-            
+
             return result
-            
+
         except Exception as e:
             logger.error(f"Error getting user LLM configs: {e}")
             return []
@@ -220,6 +224,27 @@ class HybridLLMService:
             logger.error(f"Error getting user API key: {e}")
             raise
     
+    def toggle_user_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
+        """Ativa ou desativa um provider LLM sem excluí-lo. Retorna o estado novo."""
+        try:
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.id == config_id,
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True,
+            ).first()
+            if not config:
+                raise ValueError("Config not found")
+            settings = dict(config.custom_settings or {})
+            current = settings.get("_enabled", True)
+            settings["_enabled"] = not current
+            config.custom_settings = settings
+            self.db.commit()
+            self.db.refresh(config)
+            return {"id": config_id, "is_enabled": settings["_enabled"]}
+        except Exception as e:
+            logger.error(f"Error toggling LLM config: {e}")
+            raise
+
     def delete_user_llm_config(self, user_id: str, config_id: str) -> bool:
         """Remove configuração LLM do usuário."""
         try:
@@ -240,21 +265,29 @@ class HybridLLMService:
             logger.error(f"Error deleting user LLM config: {e}")
             return False
     
+    def _config_is_enabled(self, config: "UserLLMConfig") -> bool:
+        """Verifica se o provider está habilitado (não desativado pelo usuário)."""
+        settings = config.custom_settings or {}
+        return settings.get("_enabled", True)
+
     def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
-        """Retorna configuração LLM primária do usuário."""
+        """Retorna configuração LLM primária do usuário (apenas providers habilitados)."""
         try:
-            # Buscar configuração mais recentemente usada
-            config = self.db.query(UserLLMConfig).filter(
+            # Buscar configuração mais recentemente usada que esteja habilitada
+            candidates = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
-            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).first()
-            
+            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+
+            config = next((c for c in candidates if self._config_is_enabled(c)), None)
+
             if not config:
-                # Fallback para primeira configuração ativa
-                config = self.db.query(UserLLMConfig).filter(
+                # Fallback: qualquer config habilitada
+                all_configs = self.db.query(UserLLMConfig).filter(
                     UserLLMConfig.user_id == user_id,
                     UserLLMConfig.is_active == True
-                ).first()
+                ).all()
+                config = next((c for c in all_configs if self._config_is_enabled(c)), None)
             
             if not config:
                 return None
@@ -588,7 +621,7 @@ class HybridLLMService:
         return f"{cost:.6f}"
     
     def _get_specific_config(self, user_id: str, provider: str, model: str) -> Optional[Dict]:
-        """Obtém configuração específica de provedor/modelo."""
+        """Obtém configuração específica de provedor/modelo (somente se habilitado)."""
         try:
             config = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
@@ -596,8 +629,8 @@ class HybridLLMService:
                 UserLLMConfig.model_name == model,
                 UserLLMConfig.is_active == True
             ).first()
-            
-            if not config:
+
+            if not config or not self._config_is_enabled(config):
                 return None
             
             provider_info = self.providers_cache.get(config.provider_id, {})

@@ -21,6 +21,7 @@ import {
   DollarSign,
   Eye,
   EyeOff,
+  Power,
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -46,6 +47,7 @@ interface LLMConfig {
   custom_settings?: Record<string, any>
   last_used_at?: string
   created_at: string
+  is_enabled: boolean
 }
 
 interface UsageStats {
@@ -87,6 +89,7 @@ export function LLMConfigs() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [configToDelete, setConfigToDelete] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [togglingConfig, setTogglingConfig] = useState<string | null>(null)
   const [editingConfig, setEditingConfig] = useState<LLMConfig | null>(null)
   const [showEditForm, setShowEditForm] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
@@ -248,6 +251,27 @@ export function LLMConfigs() {
       setMessage({ type: 'error', text: error.message })
     } finally {
       setDeleteLoading(false)
+    }
+  }
+
+  const handleToggleConfig = async (configId: string) => {
+    if (togglingConfig) return
+    setTogglingConfig(configId)
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}/toggle`, {
+        method: 'PATCH',
+        headers,
+      })
+      if (!response.ok) throw new Error(t('llmGen.toggleFail', 'Falha ao alterar status do provider'))
+      const { is_enabled } = await response.json()
+      setConfigs(prev => prev.map(c => c.id === configId ? { ...c, is_enabled } : c))
+    } catch (error: any) {
+      setMessage({ type: 'error', text: error.message })
+    } finally {
+      setTogglingConfig(null)
     }
   }
 
@@ -593,7 +617,11 @@ export function LLMConfigs() {
                 {configs.map((config) => (
                   <div
                     key={config.id}
-                    className="flex flex-col gap-3 rounded-xl border border-border bg-surface/50 p-4"
+                    className={`flex flex-col gap-3 rounded-xl border p-4 transition-colors ${
+                      config.is_enabled !== false
+                        ? 'border-border bg-surface/50'
+                        : 'border-border/50 bg-surface/20 opacity-60'
+                    }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -608,6 +636,26 @@ export function LLMConfigs() {
                         </p>
                       </div>
                       <div className="flex gap-2">
+                        {/* Toggle ativo/inativo */}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleToggleConfig(config.id)}
+                          disabled={togglingConfig === config.id}
+                          title={config.is_enabled !== false
+                            ? t('llmGen.deactivateProvider', 'Desativar provider')
+                            : t('llmGen.activateProvider', 'Ativar provider')}
+                          data-testid="toggle-config-btn"
+                          className={config.is_enabled !== false
+                            ? 'text-green-500 hover:text-green-600 border-green-500/30'
+                            : 'text-muted-foreground hover:text-foreground'}
+                        >
+                          {togglingConfig === config.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Power className="h-4 w-4" />
+                          )}
+                        </Button>
                         <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title={t('llmGen.edit', 'Editar')}>
                           <Edit className="h-4 w-4" />
                         </Button>
@@ -621,7 +669,7 @@ export function LLMConfigs() {
                               api_key: '***',
                             })
                           }
-                          disabled={testing === config.provider}
+                          disabled={testing === config.provider || config.is_enabled === false}
                           title={t('llmGen.testConnection', 'Testar conexão')}
                         >
                           {testing === config.provider ? (
@@ -643,11 +691,16 @@ export function LLMConfigs() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="secondary">{config.provider}</Badge>
-                      {config.last_used_at && (
-                        <Badge variant="outline" className="text-foreground-subtle">
-                          {t('llmGen.activeBadge', 'Ativo')}
-                        </Badge>
-                      )}
+                      <Badge
+                        variant="outline"
+                        className={config.is_enabled !== false
+                          ? 'border-green-500/40 text-green-500'
+                          : 'border-border text-muted-foreground'}
+                      >
+                        {config.is_enabled !== false
+                          ? t('llmGen.activeBadge', 'Ativo')
+                          : t('llmGen.inactiveBadge', 'Inativo')}
+                      </Badge>
                     </div>
                     <div className="flex flex-col gap-1.5">
                       <Label className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</Label>

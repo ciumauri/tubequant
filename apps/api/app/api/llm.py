@@ -72,6 +72,7 @@ class LLMConfigResponse(BaseModel):
     custom_settings: Optional[Dict[str, Any]]
     last_used_at: Optional[datetime]
     created_at: datetime
+    is_enabled: bool = True
 
 
 class LLMConfigWithKeyResponse(LLMConfigResponse):
@@ -492,6 +493,29 @@ def delete_llm_config(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error deleting LLM config: {str(e)}"
+        )
+
+
+@router.patch("/configs/{config_id}/toggle", response_model=Dict[str, Any])
+def toggle_llm_config(
+    config_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Ativa ou desativa um provider LLM sem excluí-lo.
+    Retorna {"id": str, "is_enabled": bool}.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.toggle_user_llm_config(str(current_user.id), config_id)
+        return result
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="LLM config not found")
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error toggling LLM config: {str(e)}",
         )
 
 
