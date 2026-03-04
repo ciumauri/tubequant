@@ -325,60 +325,95 @@ class HybridLLMService:
             Dict com conteúdo gerado e metadados
         """
         start_time = time.time()
-        
+
+        def _is_rate_limit_error(exc: Exception) -> bool:
+            msg = str(exc).lower()
+            return "429" in msg or "rate_limit" in msg or "resource_exhausted" in msg or "quota" in msg
+
+        def _run_with_config(cfg: Dict) -> Dict[str, Any]:
+            prov = cfg["provider"]
+            if prov == LLMProvider.OPENAI.value:
+                return self._generate_openai_content(cfg, prompt, max_tokens, temperature)
+            elif prov == LLMProvider.GEMINI.value:
+                return self._generate_gemini_content(cfg, prompt, max_tokens, temperature)
+            elif prov == LLMProvider.GROQ.value:
+                return self._generate_groq_content(cfg, prompt, max_tokens, temperature)
+            elif prov == LLMProvider.ANTHROPIC.value:
+                return self._generate_anthropic_content(cfg, prompt, max_tokens, temperature)
+            else:
+                raise ValueError(f"Unsupported provider: {prov}")
+
         try:
             # Obter configuração LLM
             if provider and model:
-                # Usar provedor/modelo específico
                 config = self._get_specific_config(user_id, provider, model)
             else:
-                # Usar configuração primária
                 config = self.get_primary_llm_config(user_id)
-            
+
             if not config:
                 raise ValueError("No LLM configuration found for user")
-            
-            # Gerar conteúdo baseado no provedor
-            if config["provider"] == LLMProvider.OPENAI.value:
-                result = self._generate_openai_content(config, prompt, max_tokens, temperature)
-            elif config["provider"] == LLMProvider.GEMINI.value:
-                result = self._generate_gemini_content(config, prompt, max_tokens, temperature)
-            elif config["provider"] == LLMProvider.GROQ.value:
-                result = self._generate_groq_content(config, prompt, max_tokens, temperature)
-            elif config["provider"] == LLMProvider.ANTHROPIC.value:
-                result = self._generate_anthropic_content(config, prompt, max_tokens, temperature)
-            else:
-                raise ValueError(f"Unsupported provider: {config['provider']}")
-            
+
+            # Tenta gerar com o provedor primário; em caso de rate-limit faz fallback
+            try:
+                result = _run_with_config(config)
+                used_config = config
+            except Exception as primary_exc:
+                if not _is_rate_limit_error(primary_exc):
+                    raise
+                # Rate-limit: tenta os demais provedores habilitados do usuário
+                logger.warning(
+                    f"Provider {config['provider']} rate-limited (429). "
+                    f"Tentando fallback automático..."
+                )
+                fallback_used = False
+                for fb_cfg in self._get_all_full_configs(user_id):
+                    if fb_cfg.get("config_id") == config.get("config_id"):
+                        continue  # pula o que já falhou
+                    if not fb_cfg.get("api_key"):
+                        continue
+                    try:
+                        result = _run_with_config(fb_cfg)
+                        used_config = fb_cfg
+                        fallback_used = True
+                        logger.info(
+                            f"Fallback bem-sucedido: {config['provider']} → {fb_cfg['provider']}"
+                        )
+                        break
+                    except Exception as fb_exc:
+                        logger.warning(f"Fallback {fb_cfg['provider']} também falhou: {fb_exc}")
+                        continue
+                if not fallback_used:
+                    raise primary_exc  # re-lança o erro original se não há fallback
+
             # Calcular métricas
             response_time = int((time.time() - start_time) * 1000)
-            
+
             # Log de uso
             self._log_usage(
                 user_id=user_id,
-                provider=config["provider"],
-                model=config["model"],
+                provider=used_config["provider"],
+                model=used_config["model"],
                 request_type=request_type,
                 response_time=response_time,
                 success=True,
                 metadata=result.get("metadata", {})
             )
-            
+
             # Atualizar last_used_at
-            self._update_last_used(config["config_id"])
-            
+            self._update_last_used(used_config["config_id"])
+
             return {
                 "content": result["content"],
-                "provider": config["provider"],
-                "model": config["model"],
+                "provider": used_config["provider"],
+                "model": used_config["model"],
                 "tokens_used": result.get("tokens_used", 0),
                 "response_time_ms": response_time,
                 "cost_usd": result.get("cost_usd", "0.00")
             }
-            
+
         except Exception as e:
             response_time = int((time.time() - start_time) * 1000)
-            
+
             # Log de erro
             self._log_usage(
                 user_id=user_id,
@@ -389,7 +424,7 @@ class HybridLLMService:
                 success=False,
                 error_message=str(e)
             )
-            
+
             logger.error(f"Error generating content: {e}")
             raise
     
@@ -652,6 +687,35 @@ class HybridLLMService:
             logger.error(f"Error getting specific config: {e}")
             return None
     
+    def _get_all_full_configs(self, user_id: str) -> List[Dict[str, Any]]:
+        """Retorna todas as configs habilitadas do usuário no formato completo (com api_key)."""
+        try:
+            configs = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True
+            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+            result = []
+            for c in configs:
+                if not self._config_is_enabled(c):
+                    continue
+                provider_info = self.providers_cache.get(c.provider_id, {})
+                try:
+                    api_key = self.decrypt_api_key(c.api_key)
+                except Exception:
+                    continue
+                result.append({
+                    "config_id": str(c.id),
+                    "provider": c.provider_id,
+                    "api_key": api_key,
+                    "model": c.model_name,
+                    "base_url": provider_info.get("base_url"),
+                    "custom_settings": c.custom_settings or {},
+                })
+            return result
+        except Exception as e:
+            logger.error(f"Error listing full configs: {e}")
+            return []
+
     def _log_usage(self, user_id: str, provider: str, model: str, request_type: str,
                   response_time: int, success: bool, error_message: Optional[str] = None,
                   metadata: Optional[Dict] = None):
