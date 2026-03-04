@@ -66,8 +66,7 @@ export function UpgradeModal({ open, onClose, limitInfo, onArchive }: UpgradeMod
           <p className="mt-2 text-center text-sm text-muted-foreground">
             {t(
               'upgradeModal.desc',
-              `Tu já tens ${limitInfo.current} lançamento${limitInfo.current > 1 ? 's' : ''} em curso (limite do plano ${currentPlanLabel}: ${limitInfo.limit} slot${limitInfo.limit > 1 ? 's' : ''}).`,
-              { current: limitInfo.current, plan: currentPlanLabel, limit: limitInfo.limit }
+              `Tu já tens ${limitInfo.current} lançamento${limitInfo.current > 1 ? 's' : ''} em curso (limite do plano ${currentPlanLabel}: ${limitInfo.limit} slot${limitInfo.limit > 1 ? 's' : ''}).`
             )}
           </p>
 
@@ -78,8 +77,7 @@ export function UpgradeModal({ open, onClose, limitInfo, onArchive }: UpgradeMod
               <p className="text-sm font-medium text-foreground">
                 {t(
                   'upgradeModal.upgradeCta',
-                  `Faz o upgrade para o plano ${upgradePlanLabel} e gere até ${upgradeSlots} canais simultaneamente.`,
-                  { plan: upgradePlanLabel, slots: upgradeSlots }
+                  `Faz o upgrade para o plano ${upgradePlanLabel} e gere até ${upgradeSlots} canais simultaneamente.`
                 )}
               </p>
             </div>
@@ -94,7 +92,7 @@ export function UpgradeModal({ open, onClose, limitInfo, onArchive }: UpgradeMod
                 window.location.href = '/dashboard/billing'
               }}
             >
-              {t('upgradeModal.upgradeBtn', `Fazer upgrade para ${upgradePlanLabel}`, { plan: upgradePlanLabel })}
+              {t('upgradeModal.upgradeBtn', `Fazer upgrade para ${upgradePlanLabel}`)}
               <ChevronRight className="size-4" />
             </Button>
 

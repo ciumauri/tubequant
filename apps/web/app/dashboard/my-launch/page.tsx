@@ -1,5 +1,6 @@
 'use client'
 
+import { Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
@@ -251,7 +252,7 @@ function Day1ValidationStepper({
   )
 }
 
-export default function MyLaunchPage() {
+function MyLaunchPageContent() {
   const { user, isLoading } = useAuth()
   useLocale() // subscreve ao locale para re-render ao trocar idioma
   const router = useRouter()
@@ -428,7 +429,7 @@ export default function MyLaunchPage() {
         niche: nicheStatus?.selected_niche ?? '',
         subniche: nicheStatus?.selected_subniche ?? undefined,
         hook_style: selectedHookStyle[dayNumber],
-        reference_video_title: outlierFavorites.find(f => f.video_id === selectedOutlierRef[dayNumber])?.title,
+        reference_video_title: outlierFavorites.find(f => f.video_id === selectedOutlierRef[dayNumber])?.title ?? undefined,
       })
       setCtrResults(prev => ({ ...prev, [dayNumber]: result }))
     } catch {
@@ -1923,5 +1924,19 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
         }}
       />
     </DashboardShell>
+  )
+}
+
+export default function MyLaunchPage() {
+  return (
+    <Suspense fallback={
+      <DashboardShell>
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <Loader2 className="size-8 animate-spin text-muted-foreground" />
+        </div>
+      </DashboardShell>
+    }>
+      <MyLaunchPageContent />
+    </Suspense>
   )
 }

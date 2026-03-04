@@ -1,12 +1,13 @@
 'use client'
 
+import { Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 
 /** Redireciona para /dashboard/videos (rota unificada). Preserva launch_id e q da URL. */
-export default function NichesPage() {
+function NichesPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { user, isLoading } = useAuth()
@@ -33,5 +34,19 @@ export default function NichesPage() {
         <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
       </div>
     </DashboardShell>
+  )
+}
+
+export default function NichesPage() {
+  return (
+    <Suspense fallback={
+      <DashboardShell>
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        </div>
+      </DashboardShell>
+    }>
+      <NichesPageContent />
+    </Suspense>
   )
 }
