@@ -1122,31 +1122,31 @@ describe('CTR Advisor', () => {
 
 | # | Fase | Item | Arquivo(s) | Status |
 |---|---|---|---|---|
-| 1 | 1.1 | Campos `reference_video_title`, `reference_video_id`, `hook_style` em `ScriptGenerationRequest` | `api/llm.py` | ⬜ |
-| 2 | 1.1 | Campos `reference_video_title`, `hook_style` em `TitleGenerationRequest` | `api/llm.py` | ⬜ |
-| 3 | 1.1 | Constante `HOOK_TEMPLATES` | `api/llm.py` | ⬜ |
-| 4 | 1.2 | Schemas `CTRAdvisorRequest` / `CTRAdvisorResponse` | `api/llm.py` | ⬜ |
-| 5 | 2.1 | Prompt de modelagem em `generate_video_script` | `api/llm.py` | ⬜ |
-| 6 | 2.2 | Prompt de modelagem em `generate_video_titles` | `api/llm.py` | ⬜ |
-| 7 | 2.3 | Endpoint `POST /api/llm/ctr-advisor` | `api/llm.py` | ⬜ |
-| 8 | 3.1 | Schema `GenerateDayIdeasRequest` + passar contexto | `api/starter.py` | ⬜ |
-| 9 | 3.2 | Schema `GenerateDayScriptsRequest` + passar contexto | `api/starter.py` | ⬜ |
-| 10 | 3.3 | Use case `GenerateModeledScriptUseCase` | `starter/application/use_cases/generate_modeled_script.py` | ⬜ |
-| 11 | 4.1 | Interfaces `HookStyle`, `CTRAdvisorRequest/Response`, `GenerateDayModelingContext` | `web/lib/api/starter.ts` | ⬜ |
-| 12 | 4.2 | Constante `HOOK_LABELS` | `web/lib/hook-templates.ts` | ⬜ |
-| 13 | 4.2 | Função `analyzeCTR()` | `web/lib/api/starter.ts` | ⬜ |
-| 14 | 4.2 | Atualizar `generatePlanDayIdeas` / `generatePlanDayScripts` para aceitar contexto | `web/lib/api/starter.ts` | ⬜ |
-| 15 | 5.1 | Estados de modelagem por dia + `useEffect` de carga | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 16 | 5.2 | Seletor de vídeo de referência (chips com thumbnail) | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 17 | 5.3 | Seletor de estilo de gancho (5 chips) | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 18 | 5.4 | Passar contexto nas chamadas de geração | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 19 | 5.5 | Exibição de roteiro em blocos coloridos + badge de referência | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 20 | 5.5 | Botão "Remodelar com outro Gancho" | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 21 | 5.6 | CTR Advisor: input, score gauge, thumbnail concept | `web/app/dashboard/my-launch/page.tsx` | ⬜ |
-| 22 | 6.1 | Testes backend: `test_api_llm_modeling.py` | `api/tests/` | ⬜ |
-| 23 | 6.2 | Testes backend: `test_use_case_generate_modeled_script.py` | `api/tests/` | ⬜ |
-| 24 | 7.1 | Testes frontend: `starter-modeling.test.ts` | `web/__tests__/lib/api/` | ⬜ |
-| 25 | 7.2 | Testes frontend: `my-launch-modeling.test.tsx` | `web/__tests__/components/dashboard/` | ⬜ |
+| 1 | 1.1 | Campos `reference_video_title`, `reference_video_id`, `hook_style` em `ScriptGenerationRequest` | `api/llm.py` | ✅ |
+| 2 | 1.1 | Campos `reference_video_title`, `hook_style` em `TitleGenerationRequest` | `api/llm.py` | ✅ |
+| 3 | 1.1 | Constante `HOOK_TEMPLATES` | `api/llm.py` | ✅ |
+| 4 | 1.2 | Schemas `CTRAdvisorRequest` / `CTRAdvisorResponse` | `api/llm.py` | ✅ |
+| 5 | 2.1 | Prompt de modelagem em `generate_video_script` | `api/llm.py` | ✅ |
+| 6 | 2.2 | Prompt de modelagem em `generate_video_titles` | `api/llm.py` | ✅ |
+| 7 | 2.3 | Endpoint `POST /api/llm/ctr-advisor` | `api/llm.py` | ✅ |
+| 8 | 3.1 | Schema `GenerateDayModelingContext` + passar contexto nas ideias | `api/starter.py` | ✅ |
+| 9 | 3.2 | Schema `GenerateDayModelingContext` + passar contexto nos roteiros | `api/starter.py` | ✅ |
+| 10 | 3.3 | Use case `GenerateModeledScriptUseCase` | `starter/application/use_cases/generate_modeled_script.py` | ✅ |
+| 11 | 4.1 | Interfaces `HookStyle`, `CTRAdvisorRequest/Response`, `GenerateDayModelingContext` | `web/lib/api/starter.ts` | ✅ |
+| 12 | 4.2 | Constante `HOOK_LABELS` e utilitários | `web/lib/hook-templates.ts` | ✅ |
+| 13 | 4.2 | Função `analyzeCTR()` | `web/lib/api/starter.ts` | ✅ |
+| 14 | 4.2 | Atualizar `generatePlanDayIdeas` / `generatePlanDayScripts` para aceitar contexto | `web/lib/api/starter.ts` | ✅ |
+| 15 | 5.1 | Estados de modelagem por dia + `useEffect` de carga | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 16 | 5.2 | Seletor de vídeo de referência (chips com thumbnail) | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 17 | 5.3 | Seletor de estilo de gancho (5 chips) | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 18 | 5.4 | Passar contexto nas chamadas de geração | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 19 | 5.5 | Exibição de roteiro em blocos coloridos + badge de referência | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 20 | 5.5 | Botão "Remodelar com outro Gancho" | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 21 | 5.6 | CTR Advisor: input, score gauge, thumbnail concept | `web/app/dashboard/my-launch/page.tsx` | ✅ |
+| 22 | 6.1 | Testes backend: `test_api_llm_modeling.py` | `api/tests/` | ✅ |
+| 23 | 6.2 | Testes backend: `test_use_case_generate_modeled_script.py` | `api/tests/` | ✅ |
+| 24 | 7.1 | Testes frontend: `starter-modeling.test.ts` | `web/__tests__/lib/api/` | ✅ |
+| 25 | 7.2 | Testes frontend: `my-launch-modeling.test.tsx` | `web/__tests__/components/dashboard/` | ✅ |
 
 ---
 
