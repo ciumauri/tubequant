@@ -809,6 +809,7 @@ function MyLaunchPageContent() {
             <LaunchSelector
               currentLaunchId={launchId}
               onSelect={handleLaunchSelect}
+              currentLaunchDisplay={data ? { name: data.launch_name ?? '', target_market: data.target_market ?? 'BR' } : undefined}
             />
             {data?.can_generate_content_plan && (
               <Badge className="bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
