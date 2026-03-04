@@ -1038,56 +1038,60 @@ def generate_script_impl(
 
     modeling_block = _build_modeling_block(reference_video_title, hook_style)
 
-    prompt = f"""
-    {language_instruction}
-    {modeling_block}
+    # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
+    list_count = 0
+    if topic:
+        _m = re.search(r'\b(?:top|os?|as?)\s*(\d+)\b', topic, re.I)
+        if _m:
+            list_count = int(_m.group(1))
 
-    Gere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.
-    Estilo: {style}
-    """
+    content_instruction = (
+        f"Desenvolva TODOS os {list_count} itens prometidos no título, numerados de 1 a {list_count}, "
+        f"cada um com descrição detalhada e uma frase de impacto (punchline)."
+        if list_count >= 4
+        else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
+    )
+
+    prompt = (
+        f"{language_instruction}\n"
+        + (f"{modeling_block}\n" if modeling_block else "")
+        + f"\nGere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.\n"
+        f"Estilo: {style}\n"
+    )
     if topic or idea_description:
-        prompt += f"""
-    Baseie o conteúdo nesta ideia:
-    Título/tema: {topic or 'Não especificado'}
-    Descrição: {idea_description or 'Não especificada'}
-    """
+        prompt += (
+            f"\nBaseie o conteúdo nesta ideia:\n"
+            f"Título/tema: {topic or 'Não especificado'}\n"
+            f"Descrição: {idea_description or 'Não especificada'}\n"
+        )
 
     if modeling_block:
-        prompt += """
-
-    ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:
-
-    [GANCHO]
-    (primeiros 45 segundos — aplique o estilo de gancho escolhido)
-
-    [DESENVOLVIMENTO]
-    (contexto e credibilidade — ~60 segundos)
-
-    [CONTEÚDO PRINCIPAL]
-    (3 pontos principais; insira uma quebra de padrão a cada ~30s)
-
-    [FECHAMENTO]
-    (CTA conectando ao próximo vídeo — loop infinito)
-
-    Use apenas texto puro: sem HTML, sem markdown.
-    """
+        prompt += (
+            f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
+            f"[GANCHO]\n(primeiros 45 segundos — aplique o estilo de gancho escolhido)\n\n"
+            f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60 segundos)\n\n"
+            f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
+            f"[FECHAMENTO]\n(CTA conectando ao próximo vídeo — loop infinito)\n\n"
+            f"Use apenas texto puro: sem HTML, sem markdown.\n"
+        )
     else:
-        prompt += """
+        prompt += (
+            f"\nPor favor, inclua:\n"
+            f"1. Hook (primeiros 30 segundos)\n"
+            f"2. {content_instruction}\n"
+            f"3. Call to action\n\n"
+            f"Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)\n"
+            f"Use apenas texto puro: sem HTML, sem markdown.\n"
+        )
 
-    Por favor, inclua:
-    1. Hook (primeiros 30 segundos)
-    2. Estrutura do conteúdo principal
-    3. Pontos-chave a abordar
-    4. Call to action
+    # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens
+    script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
 
-    Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)
-    Use apenas texto puro: sem HTML (ex.: sem <br>), sem markdown (ex.: sem ** em volta de palavras).
-    """
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
         request_type="script_generation",
-        max_tokens=2000,
+        max_tokens=script_max_tokens,
         temperature=0.7,
         provider=provider,
         model=model,
