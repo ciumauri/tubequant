@@ -36,7 +36,7 @@ export default function MyLaunchesPage() {
   const [isCreating, setIsCreating] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
-  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'national' | 'global'>('national')
+  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR')
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editingLaunch, setEditingLaunch] = useState<LaunchListItem | null>(null)
   const [editName, setEditName] = useState('')
@@ -82,7 +82,7 @@ export default function MyLaunchesPage() {
       const launch = await createLaunch({
         name: newLaunchName.trim() || undefined,
         target_market: newLaunchTargetMarket,
-        script_locale: newLaunchTargetMarket === 'global' ? 'en-US' : 'pt-BR',
+        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
       })
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
@@ -366,12 +366,12 @@ export default function MyLaunchesPage() {
             </label>
             <select
               value={newLaunchTargetMarket}
-              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'national' | 'global')}
+              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'BR' | 'GLOBAL')}
               disabled={isCreating}
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <option value="national">{t('myLaunchExt.marketNational', 'Nacional — volume BR, roteiros em PT-BR')}</option>
-              <option value="global">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK/CA), roteiros em EN-US')}</option>
+              <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
+              <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
             </select>
             <p className="mt-1 text-xs text-muted-foreground">
               {newLaunchTargetMarket === 'global'

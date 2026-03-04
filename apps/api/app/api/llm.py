@@ -1096,7 +1096,15 @@ def generate_script_impl(
     elif language == "es":
         language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
     else:
-        language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+        # Modo Global / Inglês: Ghostwriter Nativo EUA (CPM arbitrage, voz IA ElevenLabs/Play.ht)
+        language_instruction = (
+            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
+            "RULES:\n"
+            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
+            "2. Adapt cultural references for an American audience.\n"
+            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
+            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
+        )
 
     modeling_block = _build_modeling_block(reference_video_title, hook_style)
 

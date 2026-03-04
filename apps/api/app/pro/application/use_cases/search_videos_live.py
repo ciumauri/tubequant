@@ -104,15 +104,24 @@ class SearchVideosLiveUseCase:
         has_filters = search_type in ("videos", "shorts") or (min_views and min_views > 0) or (max_views and max_views > 0)
         sp = build_search_sp(sort_by=sort_by, date_range=date_range)
 
+        # Modo GLOBAL: forçar US para encontrar outliers internacionais (alto CPM)
+        effective_country = country
+        if launch_id and user_id:
+            from app.repositories.niche_repository import UserLaunchRepository
+            launch_repo = UserLaunchRepository(self._db)
+            launch = launch_repo.get_by_id(launch_id, user_id)
+            if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
+                effective_country = effective_country or "US"
+
         if continuation:
             raw, next_token = scrape_youtube_search_continuation(
-                continuation, api_key=None, max_videos=limit, country=country
+                continuation, api_key=None, max_videos=limit, country=effective_country
             )
         else:
             if not query or not query.strip():
                 return SearchVideosLiveResponse(videos=[], next_token=None)
             raw, next_token, _ = scrape_youtube_search_first_page(
-                query.strip(), max_videos=limit, country=country, sp=sp
+                query.strip(), max_videos=limit, country=effective_country, sp=sp
             )
 
         all_raw = list(raw)
@@ -121,13 +130,13 @@ class SearchVideosLiveUseCase:
         max_extra = 6  # Busca até 6 páginas extras quando filtros retornam vazio
 
         while has_filters and cont_token and extra_pages < max_extra:
-            items_so_far = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
+            items_so_far = _raw_to_items(all_raw, query.strip() if query else "", effective_country, favorited_ids)
             filtered = self._apply_filters(items_so_far, search_type, min_views, max_views)
             if filtered:
                 break
             time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
             more, cont_token = scrape_youtube_search_continuation(
-                cont_token, api_key=None, max_videos=limit, country=country
+                cont_token, api_key=None, max_videos=limit, country=effective_country
             )
             if not more:
                 break
@@ -140,7 +149,7 @@ class SearchVideosLiveUseCase:
             next_token = cont_token
             extra_pages += 1
 
-        items = _raw_to_items(all_raw, query.strip() if query else "", country, favorited_ids)
+        items = _raw_to_items(all_raw, query.strip() if query else "", effective_country, favorited_ids)
         items = self._enrich_with_channel_subs(items)
         items = self._apply_filters(items, search_type, min_views, max_views, channel_size)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)

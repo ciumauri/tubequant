@@ -277,11 +277,11 @@ function MyLaunchPageContent() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
-  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'national' | 'global'>('national')
+  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR')
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editLaunchName, setEditLaunchName] = useState('')
-  const [editTargetMarket, setEditTargetMarket] = useState<'national' | 'global'>('national')
+  const [editTargetMarket, setEditTargetMarket] = useState<'BR' | 'GLOBAL'>('BR')
   const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false)
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
@@ -491,7 +491,7 @@ function MyLaunchPageContent() {
 
   const handleEditLaunch = () => {
     setEditLaunchName(data?.launch_name || '')
-    setEditTargetMarket((data?.target_market === 'global' ? 'global' : 'national') as 'national' | 'global')
+    setEditTargetMarket((data?.target_market === 'GLOBAL' ? 'GLOBAL' : 'BR') as 'BR' | 'GLOBAL')
     setEditModalOpen(true)
   }
 
@@ -499,7 +499,7 @@ function MyLaunchPageContent() {
     if (!data?.launch_id) return
     setIsUpdatingLaunch(true)
     try {
-      const scriptLocale = editTargetMarket === 'global' ? 'en-US' : 'pt-BR'
+      const scriptLocale = editTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR'
       await updateLaunch(data.launch_id, {
         name: editLaunchName.trim() || undefined,
         target_market: editTargetMarket,
@@ -524,7 +524,7 @@ function MyLaunchPageContent() {
       const newLaunch = await createLaunch({
         name: newLaunchName.trim() || undefined,
         target_market: newLaunchTargetMarket,
-        script_locale: newLaunchTargetMarket === 'global' ? 'en-US' : 'pt-BR',
+        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
       })
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
@@ -1837,15 +1837,15 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
             </label>
             <select
               value={editTargetMarket}
-              onChange={(e) => setEditTargetMarket(e.target.value as 'national' | 'global')}
+              onChange={(e) => setEditTargetMarket(e.target.value as 'BR' | 'GLOBAL')}
               disabled={isUpdatingLaunch}
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <option value="national">{t('myLaunchExt.marketNational', 'Nacional — volume BR, roteiros em PT-BR')}</option>
-              <option value="global">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK/CA), roteiros em EN-US')}</option>
+              <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
+              <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
             </select>
             <p className="mt-1 text-xs text-muted-foreground">
-              {editTargetMarket === 'global'
+              {editTargetMarket === 'GLOBAL'
                 ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
                 : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>
@@ -1903,15 +1903,15 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
             </label>
             <select
               value={newLaunchTargetMarket}
-              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'national' | 'global')}
+              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'BR' | 'GLOBAL')}
               disabled={isResettingLaunch}
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <option value="national">{t('myLaunchExt.marketNational', 'Nacional — volume BR, roteiros em PT-BR')}</option>
-              <option value="global">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK/CA), roteiros em EN-US')}</option>
+              <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
+              <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
             </select>
             <p className="mt-1 text-xs text-muted-foreground">
-              {newLaunchTargetMarket === 'global'
+              {newLaunchTargetMarket === 'GLOBAL'
                 ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
                 : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>

@@ -353,12 +353,12 @@ class UserLaunchRepository:
         self,
         user_id: str,
         name: str = "Meu lançamento",
-        target_market: str = "national",
+        target_market: str = "BR",
         script_locale: str | None = None,
     ) -> UserLaunch:
         from uuid import UUID
         uid = UUID(user_id) if isinstance(user_id, str) else user_id
-        locale = script_locale if script_locale else ("en-US" if target_market == "global" else "pt-BR")
+        locale = script_locale if script_locale else ("en-US" if (target_market or "").upper() == "GLOBAL" else "pt-BR")
         launch = UserLaunch(user_id=uid, name=name, target_market=target_market, script_locale=locale)
         self.db.add(launch)
         self.db.commit()

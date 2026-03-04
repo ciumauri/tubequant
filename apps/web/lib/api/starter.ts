@@ -360,10 +360,12 @@ export interface LaunchRoadmapResponse {
   launch_id?: string | null
   /** Nome do lançamento ativo */
   launch_name?: string | null
-  /** Mercado alvo: national (PT-BR) | global (EN-US) */
+  /** Mercado alvo: BR (PT-BR) | GLOBAL (EN-US) */
   target_market?: string
   /** Idioma dos roteiros gerados */
   script_locale?: string
+  /** Seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking) */
+  suggested_global_seed_keywords?: string[]
 }
 
 export interface LaunchRoadmapUpdateRequest {
@@ -457,10 +459,12 @@ export interface LaunchListItem {
   niche_name?: string | null
   subniche_id?: number | null
   subniche_name?: string | null
-  /** national (PT-BR) | global (EN-US) */
+  /** BR (PT-BR) | GLOBAL (EN-US) */
   target_market?: string
   /** pt-BR | en-US */
   script_locale?: string
+  /** Seeds alto CPM quando target_market=GLOBAL */
+  suggested_global_seed_keywords?: string[]
   created_at: string
   is_active: boolean
   is_archived: boolean
@@ -505,7 +509,7 @@ export async function listLaunches(): Promise<LaunchesListResponse> {
  *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido.
  *  Aceita nome (string) ou objeto { name?, target_market?, script_locale? }. */
 export async function createLaunch(
-  nameOrParams?: string | { name?: string; target_market?: 'national' | 'global'; script_locale?: 'pt-BR' | 'en-US' }
+  nameOrParams?: string | { name?: string; target_market?: 'BR' | 'GLOBAL'; script_locale?: 'pt-BR' | 'en-US' }
 ): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -684,7 +688,7 @@ export async function updateLaunch(
     name?: string
     niche_id?: number
     subniche_id?: number
-    target_market?: 'national' | 'global'
+    target_market?: 'BR' | 'GLOBAL'
     script_locale?: 'pt-BR' | 'en-US'
   }
 ): Promise<LaunchListItem> {

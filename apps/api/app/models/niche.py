@@ -162,8 +162,8 @@ class UserLaunch(Base):
     content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
     # is_archived: True = slot liberado (não conta no limite do plano)
     is_archived = Column(Boolean, nullable=False, default=False, server_default="false")
-    # Mercado alvo: national = BR/PT-BR, global = CPM alto (USA/UK/CA), roteiros em EN-US
-    target_market = Column(String(20), nullable=False, default="national", server_default="national")
+    # Mercado alvo: BR = Brasil (volume), GLOBAL = CPM alto (USA/UK)
+    target_market = Column(String(20), nullable=False, default="BR", server_default="BR")
     script_locale = Column(String(10), nullable=False, default="pt-BR", server_default="pt-BR")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

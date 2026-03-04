@@ -177,15 +177,16 @@ export interface SuggestKeywordsResponse {
   keywords: KeywordSuggestionItem[]
 }
 
-/** Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup. */
+/** Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup. Com launch_id e mercado GLOBAL, a seed é traduzida para EN e busca em US. */
 export async function suggestKeywords(
   query: string,
-  opts?: { country?: string; max_suggestions?: number; expand?: boolean }
+  opts?: { country?: string; max_suggestions?: number; expand?: boolean; launch_id?: string }
 ): Promise<SuggestKeywordsResponse> {
   const params = new URLSearchParams({ q: query.trim() })
   if (opts?.country) params.append('country', opts.country)
   if (opts?.max_suggestions != null) params.append('max_suggestions', String(opts.max_suggestions))
   if (opts?.expand) params.append('expand', 'true')
+  if (opts?.launch_id) params.append('launch_id', opts.launch_id)
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/suggest-keywords?${params}`, {
     headers: getAuthHeaders(),
   })

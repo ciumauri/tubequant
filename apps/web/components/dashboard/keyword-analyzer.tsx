@@ -141,6 +141,7 @@ export function KeywordAnalyzer() {
   const launchIdFromUrl = searchParams.get('launch_id') ?? ''
 
   const [launchId, setLaunchId] = useState(launchIdFromUrl)
+  const [launches, setLaunches] = useState<LaunchListItem[]>([])
   const [seedInput, setSeedInput] = useState('')
   const [lastSeed, setLastSeed] = useState('')
   const [keywords, setKeywords] = useState<KeywordSuggestionItem[]>([])
@@ -151,17 +152,23 @@ export function KeywordAnalyzer() {
   const [savedKeywords, setSavedKeywords] = useState<KeywordFavoriteItem[]>([])
   const [isExpanded, setIsExpanded] = useState(false)
 
+  const currentLaunch = launches.find((l) => l.id === launchId)
+  const suggestedGlobalSeeds = (currentLaunch?.target_market === 'GLOBAL' && currentLaunch?.suggested_global_seed_keywords?.length)
+    ? currentLaunch.suggested_global_seed_keywords
+    : []
+
   const favoritedSet = new Set(savedKeywords.map((k) => k.keyword))
 
-  // Se não veio launch_id pela URL, busca o lançamento ativo do usuário
+  // Carrega lista de lançamentos (para target_market e suggested_global_seed_keywords)
   useEffect(() => {
-    if (launchIdFromUrl) {
-      setLaunchId(launchIdFromUrl)
-      return
-    }
     listLaunches()
       .then((res) => {
-        if (res.active_launch_id) setLaunchId(res.active_launch_id)
+        setLaunches(res.launches.filter((l) => !l.is_archived))
+        if (launchIdFromUrl) {
+          setLaunchId(launchIdFromUrl)
+        } else if (res.active_launch_id) {
+          setLaunchId(res.active_launch_id)
+        }
       })
       .catch(() => {})
   }, [launchIdFromUrl])
@@ -181,7 +188,7 @@ export function KeywordAnalyzer() {
     setKeywords([])
     setIsExpanded(false)
     try {
-      const res = await suggestKeywords(seed, { country, max_suggestions: 30 })
+      const res = await suggestKeywords(seed, { country, max_suggestions: 30, launch_id: launchId || undefined })
       setKeywords(res.keywords)
       setLastSeed(seed)
       if (launchId) {
@@ -199,7 +206,7 @@ export function KeywordAnalyzer() {
     if (!seed || expanding) return
     setExpanding(true)
     try {
-      const res = await suggestKeywords(seed, { country, max_suggestions: 100, expand: true })
+      const res = await suggestKeywords(seed, { country, max_suggestions: 100, expand: true, launch_id: launchId || undefined })
       setKeywords(res.keywords)
       setIsExpanded(true)
     } catch {
@@ -296,6 +303,26 @@ export function KeywordAnalyzer() {
             className="shrink-0"
           />
         </div>
+
+        {suggestedGlobalSeeds.length > 0 && (
+          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+            <p className="mb-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+              {t('pages.keywordAnalyzer.suggestedGlobalSeeds', 'Mercado Global — seeds alto CPM sugeridos')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {suggestedGlobalSeeds.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSeedInput(s)}
+                  className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-sm font-medium text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-100 dark:hover:bg-amber-800/50"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1.5">

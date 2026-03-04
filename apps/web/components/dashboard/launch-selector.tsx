@@ -51,11 +51,11 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
     }
   }
 
-  const marketLabel = (current?.target_market || 'national') === 'global' ? 'Global' : 'Nacional'
+  const marketLabel = (current?.target_market || 'BR') === 'GLOBAL' ? 'Global' : 'BR'
   const marketBadge = (
     <span className={cn(
       'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
-      (current?.target_market || 'national') === 'global'
+      (current?.target_market || 'BR') === 'GLOBAL'
         ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
         : 'bg-muted text-muted-foreground'
     )}>
@@ -128,9 +128,9 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
                     <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
                       <span className={cn(
                         'rounded px-1 py-0.5 text-[10px] font-medium',
-                        (l.target_market || 'national') === 'global' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-muted'
+                        (l.target_market || 'BR') === 'GLOBAL' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-muted'
                       )}>
-                        {(l.target_market || 'national') === 'global' ? 'Global' : 'Nacional'}
+                        {(l.target_market || 'BR') === 'GLOBAL' ? 'Global' : 'BR'}
                       </span>
                       {l.niche_name && <>{translateNicheName(l.niche_name)}</>}
                     </p>

@@ -339,7 +339,7 @@ def toggle_outlier_favorite(
     title_translated = meta.title_translated
     existing = fav_repo.list_by_launch(str(current_user.id), launch_id)
     is_currently_fav = any(f.video_id == video_id[:16] for f in existing)
-    if not is_currently_fav and (getattr(launch, "script_locale", None) or "pt-BR") == "pt-BR":
+    if not is_currently_fav and (getattr(launch, "script_locale", None) or "pt-BR").upper().startswith("PT"):
         if meta.title and not title_translated:
             title_translated = translate_text_for_user(db, str(current_user.id), meta.title, "pt-BR")
     is_fav = fav_repo.toggle(
@@ -530,6 +530,7 @@ def list_launches(
         else:
             status = "not_started"
 
+        tm = (getattr(launch, "target_market", "BR") or "BR").upper()
         items.append(LaunchListItem(
             id=str(launch.id),
             name=launch.name or "Meu lançamento",
@@ -537,8 +538,9 @@ def list_launches(
             niche_name=niche_name,
             subniche_id=launch.subniche_id,
             subniche_name=subniche_name,
-            target_market=getattr(launch, "target_market", "national") or "national",
+            target_market=tm,
             script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+            suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
             is_archived=bool(launch.is_archived),
@@ -596,12 +598,11 @@ def create_launch(
         )
 
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
-    target_market = (body.target_market or "national").lower()
-    if target_market not in ("national", "global"):
-        target_market = "national"
+    raw = (body.target_market or "BR").upper()
+    target_market = raw if raw in ("BR", "GLOBAL") else "BR"
     script_locale = body.script_locale
     if not script_locale:
-        script_locale = "en-US" if target_market == "global" else "pt-BR"
+        script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
     launch = launch_repo.create(str(current_user.id), name[:200], target_market=target_market, script_locale=script_locale)
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
 
@@ -618,6 +619,7 @@ def create_launch(
         if subniche:
             subniche_name = subniche.name
 
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -625,8 +627,9 @@ def create_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
-        target_market=getattr(launch, "target_market", "national") or "national",
+        target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,
@@ -658,6 +661,7 @@ def archive_launch(
         state.active_launch_id = None
         db.commit()
 
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -665,8 +669,9 @@ def archive_launch(
         niche_name=None,
         subniche_id=launch.subniche_id,
         subniche_name=None,
-        target_market=getattr(launch, "target_market", "national") or "national",
+        target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
         created_at=launch.created_at,
         is_active=False,
         is_archived=True,
@@ -719,9 +724,9 @@ def update_launch(
     if body.subniche_id is not None:
         launch.subniche_id = body.subniche_id
     if body.target_market is not None:
-        launch.target_market = body.target_market
+        launch.target_market = body.target_market.upper() if body.target_market.upper() in ("BR", "GLOBAL") else launch.target_market
         if body.script_locale is None:
-            launch.script_locale = "en-US" if body.target_market == "global" else "pt-BR"
+            launch.script_locale = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
     if body.script_locale is not None:
         launch.script_locale = body.script_locale
 
@@ -765,6 +770,7 @@ def update_launch(
     pct = round((completed / total_tasks) * 100) if total_tasks else 0
     status = "completed" if pct >= 100 else ("in_progress" if pct > 0 else "not_started")
 
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -772,8 +778,9 @@ def update_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
-        target_market=getattr(launch, "target_market", "national") or "national",
+        target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
         created_at=launch.created_at,
         is_active=(str(launch.id) == active_id),
         status=status,
@@ -1179,7 +1186,7 @@ def generate_plan_day_ideas(
                 t = (idea.get("title") or "").strip()
                 if t:
                     existing_titles.append(t)
-    # Idioma do roteiro conforme mercado alvo do launch (national=pt-br, global=en)
+    # Idioma do roteiro conforme mercado alvo do launch (BR=pt-br, GLOBAL=en)
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"

@@ -136,25 +136,39 @@ def suggest_keywords(
     country: str = "BR",
     max_suggestions: int = 30,
     expand: bool = False,
+    launch_id: str | None = None,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup.
     Score baseado em posição no ranking × frequência entre queries (0-100).
     expand=false → rápido (seed + intenção) | expand=true → completo (a-z + intenção)
+    Se launch_id for informado e o lançamento for GLOBAL, a seed é traduzida para EN e a busca usa country=US.
     """
     from app.services.keyword_service import expand_keyword_alphabet_soup
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.api.llm import translate_text_for_user
     from fastapi import HTTPException
 
     seed = (q or "").strip()
     if not seed:
         return SuggestKeywordsResponse(keywords=[])
 
+    effective_country = country or "BR"
+    effective_seed = seed
+    if launch_id:
+        launch_repo = UserLaunchRepository(db)
+        launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+        if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
+            effective_country = "US"
+            effective_seed = translate_text_for_user(db, str(current_user.id), seed, "en-US")
+
     try:
         raw = expand_keyword_alphabet_soup(
-            seed,
+            effective_seed,
             max_suggestions=min(max_suggestions, 100),
-            country=country,
+            country=effective_country,
             expand=expand,
         )
     except Exception as e:

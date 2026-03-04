@@ -299,8 +299,9 @@ class LaunchRoadmapResponse(BaseModel):
     content_plan_id: Optional[str] = None  # plano vinculado ao roadmap (Fase 3 = Dias 12-21)
     launch_id: Optional[str] = None  # id do lançamento ativo (para edição)
     launch_name: Optional[str] = None  # nome do lançamento ativo (para exibição/edição)
-    target_market: str = "national"  # national (PT-BR) | global (EN-US)
+    target_market: str = "BR"  # BR (PT-BR) | GLOBAL (EN-US)
     script_locale: str = "pt-BR"  # idioma dos roteiros gerados
+    suggested_global_seed_keywords: List[str] = []  # seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking)
 
 
 class LaunchRoadmapUpdateRequest(BaseModel):
@@ -345,7 +346,7 @@ class LaunchUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento")
     niche_id: Optional[int] = Field(None, description="ID do nicho")
     subniche_id: Optional[int] = Field(None, description="ID do subnicho")
-    target_market: Optional[str] = Field(None, pattern="^(national|global)$", description="Mercado alvo: national ou global")
+    target_market: Optional[str] = Field(None, pattern="^(BR|GLOBAL)$", description="Mercado alvo: BR ou GLOBAL")
     script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro (pt-BR ou en-US)")
 
 
@@ -357,8 +358,9 @@ class LaunchListItem(BaseModel):
     niche_name: Optional[str] = None
     subniche_id: Optional[int] = None
     subniche_name: Optional[str] = None
-    target_market: str = "national"
+    target_market: str = "BR"
     script_locale: str = "pt-BR"
+    suggested_global_seed_keywords: List[str] = []  # quando target_market=GLOBAL (ex: finance, SaaS, biohacking)
     created_at: datetime
     is_active: bool = False
     is_archived: bool = False
