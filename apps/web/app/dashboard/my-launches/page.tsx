@@ -361,7 +361,7 @@ export default function MyLaunchesPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1">
+            <label className="block text-sm font-medium text-foreground mb-1" title={t('myLaunchExt.tooltipKeyword', 'Ative para pesquisar tendências diretamente no mercado americano e encontrar nichos de alto CPM.')}>
               {t('myLaunchExt.targetMarket', 'Mercado alvo')}
             </label>
             <select
@@ -373,8 +373,8 @@ export default function MyLaunchesPage() {
               <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
               <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
             </select>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {newLaunchTargetMarket === 'global'
+            <p className="mt-1 text-xs text-muted-foreground" title={t('myLaunchExt.tooltipScript', "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA.")}>
+              {newLaunchTargetMarket === 'GLOBAL'
                 ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
                 : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>

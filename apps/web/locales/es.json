@@ -1158,13 +1158,15 @@
     "createError": "Error al crear",
     "updateError": "Error al actualizar",
     "createNewLaunchDesc": "Dale un nombre a tu lanzamiento para identificarlo después.",
-    "createAndContinue": "Crear y continuar"
+    "createAndContinue": "Crear y continuar",
+    "tooltipKeyword": "Activa para buscar tendencias directamente en el mercado americano y encontrar nichos de alto CPM.",
+    "tooltipScript": "Selecciona 'Inglés (US)' para que la IA genere un guion con jerga y ganchos nativos de EE. UU."
   },
   "upgradeModal": {
-    "title": "Límite de lanzamientos alcanzado",
-    "desc": "Ya tienes {{current}} lanzamiento activo (límite del plan {{plan}}: {{limit}} slot).",
-    "upgradeCta": "Actualiza al plan {{plan}} y gestiona hasta {{slots}} canales simultáneamente.",
-    "upgradeBtn": "Actualizar a {{plan}}",
+    "title": "Límite de slots alcanzado",
+    "desc": "Tu plan actual permite gestionar 1 canal a la vez. Para dominar nuevos nichos y facturar en dólares con varios proyectos, haz upgrade al plan Creator.",
+    "upgradeCta": "Haz upgrade y gestiona varios canales a la vez.",
+    "upgradeBtn": "Liberar más slots",
     "archiveBtn": "Archivar un lanzamiento existente",
     "cancelBtn": "Cancelar"
   },

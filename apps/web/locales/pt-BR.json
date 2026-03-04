@@ -1182,13 +1182,15 @@
     "day1Task4Desc": "Escolha o nicho para gerar os planos de conteúdo.",
     "goToExplorer": "Ir para Explorador",
     "selectNiche": "Selecione um nicho",
-    "refreshProgress": "Atualizar"
+    "refreshProgress": "Atualizar",
+    "tooltipKeyword": "Ative para pesquisar tendências diretamente no mercado americano e encontrar nichos de alto CPM.",
+    "tooltipScript": "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA."
   },
   "upgradeModal": {
-    "title": "Limite de lançamentos atingido",
-    "desc": "Já tens {{current}} lançamento em curso (limite do plano {{plan}}: {{limit}} slot).",
-    "upgradeCta": "Faz o upgrade para o plano {{plan}} e gere até {{slots}} canais simultaneamente.",
-    "upgradeBtn": "Fazer upgrade para {{plan}}",
+    "title": "Limite de Slots Atingido",
+    "desc": "Seu plano atual permite gerenciar 1 canal por vez. Para dominar novos nichos e faturar em dólar com múltiplos projetos, faça o upgrade para o plano Creator.",
+    "upgradeCta": "Faça o upgrade e gerencie vários canais ao mesmo tempo.",
+    "upgradeBtn": "Liberar Novos Slots",
     "archiveBtn": "Arquivar um lançamento existente",
     "cancelBtn": "Cancelar"
   },

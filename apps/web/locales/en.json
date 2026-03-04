@@ -1158,13 +1158,15 @@
     "createError": "Error creating",
     "updateError": "Error updating",
     "createNewLaunchDesc": "Give your launch a name to identify it later.",
-    "createAndContinue": "Create and continue"
+    "createAndContinue": "Create and continue",
+    "tooltipKeyword": "Enable to search trends directly in the American market and find high-CPM niches.",
+    "tooltipScript": "Select 'English (US)' so the AI generates a script with native US slang and hooks."
   },
   "upgradeModal": {
-    "title": "Launch limit reached",
-    "desc": "You already have {{current}} active launch ({{plan}} plan limit: {{limit}} slot).",
-    "upgradeCta": "Upgrade to the {{plan}} plan and manage up to {{slots}} channels simultaneously.",
-    "upgradeBtn": "Upgrade to {{plan}}",
+    "title": "Slot Limit Reached",
+    "desc": "Your current plan allows you to manage 1 channel at a time. To dominate new niches and earn in dollars with multiple projects, upgrade to the Creator plan.",
+    "upgradeCta": "Upgrade to manage multiple channels at once.",
+    "upgradeBtn": "Unlock More Slots",
     "archiveBtn": "Archive an existing launch",
     "cancelBtn": "Cancel"
   },
