@@ -55,3 +55,6 @@ openai>=1.0.0
 
 # Google Trends (Motor A: Keyword Analyzer - Search_Volume_Score)
 pytrends>=4.9.0
+
+# Stripe (checkout e webhooks)
+stripe>=8.0.0

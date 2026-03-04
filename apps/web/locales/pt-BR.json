@@ -136,6 +136,14 @@
     "faq10Q": "Para que serve o ranking de canais?",
     "faq10A": "O ranking mostra os melhores canais por categoria, ajudando você a descobrir quem está se destacando no seu nicho e aprender com os melhores."
   },
+  "billing": {
+    "title": "Planos e preços",
+    "subtitle": "Escolha o plano ideal e libere mais slots para faturar em dólar.",
+    "mostPopular": "O MAIS VENDIDO",
+    "choosePlan": "Assinar",
+    "securePayment": "Pagamento seguro processado pelo Stripe.",
+    "checkoutError": "Erro ao criar checkout"
+  },
   "settings": {
     "tabProfile": "Perfil",
     "tabNotifications": "Notificações",

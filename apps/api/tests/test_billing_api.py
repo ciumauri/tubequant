@@ -1,0 +1,195 @@
+"""Testes dos endpoints de billing (Stripe checkout e webhook)."""
+from __future__ import annotations
+
+from unittest.mock import patch, MagicMock
+from uuid import uuid4
+
+import pytest
+from fastapi import status
+
+from app.core.auth import get_password_hash
+from app.models.user import User, UserRole
+
+
+# ---------------------------------------------------------------------------
+# Create Checkout Session
+# ---------------------------------------------------------------------------
+
+def test_create_checkout_session_sem_auth(client):
+    """POST /api/billing/create-checkout-session sem token retorna 401."""
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_name": "creator"},
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@patch("app.services.stripe_service._get_stripe_key")
+@patch("app.services.stripe_service.stripe.checkout.Session.create")
+def test_create_checkout_session_retorna_url(
+    mock_session_create,
+    mock_get_key,
+    client,
+    auth_headers,
+):
+    """Com auth e plano válido, retorna URL do checkout."""
+    mock_get_key.return_value = "sk_test_fake"
+    mock_session_create.return_value = MagicMock(url="https://checkout.stripe.com/c/pay/cs_test_123")
+
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        headers=auth_headers,
+        json={"plan_name": "creator"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "url" in data
+    assert data["url"] == "https://checkout.stripe.com/c/pay/cs_test_123"
+    mock_session_create.assert_called_once()
+    call_kw = mock_session_create.call_args.kwargs
+    assert call_kw["mode"] == "subscription"
+    assert call_kw["metadata"]["plan_name"] == "creator"
+    assert "user_id" in call_kw["metadata"]
+    assert "success_url" in call_kw and "CHECKOUT_SESSION_ID" in call_kw["success_url"]
+    assert "cancel_url" in call_kw and "billing" in call_kw["cancel_url"]
+
+
+@patch("app.services.stripe_service._get_stripe_key")
+def test_create_checkout_session_plano_invalido_400(mock_get_key, client, auth_headers):
+    """Plano inválido retorna 400."""
+    mock_get_key.return_value = "sk_test_fake"
+
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        headers=auth_headers,
+        json={"plan_name": "invalid_plan"},
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "Plano inválido" in response.json().get("detail", "")
+
+
+@patch("app.services.stripe_service._get_stripe_key")
+def test_create_checkout_session_sem_stripe_key_400(mock_get_key, client, auth_headers):
+    """Sem STRIPE_SECRET_KEY o serviço levanta ValueError e a API retorna 400."""
+    mock_get_key.return_value = None
+
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        headers=auth_headers,
+        json={"plan_name": "creator"},
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.parametrize("plan_name", ["starter", "creator", "pro"])
+@patch("app.services.stripe_service._get_stripe_key")
+@patch("app.services.stripe_service.stripe.checkout.Session.create")
+def test_create_checkout_session_aceita_todos_os_planos(
+    mock_session_create,
+    mock_get_key,
+    plan_name,
+    client,
+    auth_headers,
+):
+    """Aceita starter, creator e pro."""
+    mock_get_key.return_value = "sk_test_fake"
+    mock_session_create.return_value = MagicMock(url="https://checkout.stripe.com/ok")
+
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        headers=auth_headers,
+        json={"plan_name": plan_name},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert mock_session_create.call_args.kwargs["metadata"]["plan_name"] == plan_name
+
+
+# ---------------------------------------------------------------------------
+# Webhook
+# ---------------------------------------------------------------------------
+
+@patch("app.api.billing.settings")
+def test_webhook_sem_secret_retorna_200_ignorando(mock_settings, client):
+    """Se STRIPE_WEBHOOK_SECRET não está configurado, retorna 200 e não processa."""
+    mock_settings.stripe_webhook_secret = ""
+
+    response = client.post(
+        "/api/billing/webhook",
+        content=b'{"type":"checkout.session.completed"}',
+        headers={"stripe-signature": "v0,xxx"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"received": True}
+
+
+@patch("app.api.billing.settings")
+def test_webhook_assinatura_invalida_400(mock_settings, client):
+    """Payload ou assinatura inválidos retornam 400."""
+    mock_settings.stripe_webhook_secret = "whsec_test"
+
+    with patch("stripe.Webhook.construct_event") as mock_construct:
+        mock_construct.side_effect = ValueError("Invalid payload")
+
+        response = client.post(
+            "/api/billing/webhook",
+            content=b'{"type":"checkout.session.completed"}',
+            headers={"stripe-signature": "v0,bad"},
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@patch("app.api.billing.settings")
+def test_webhook_evento_outro_tipo_200(mock_settings, client):
+    """Evento que não é checkout.session.completed retorna 200 sem atualizar user."""
+    mock_settings.stripe_webhook_secret = "whsec_test"
+
+    mock_event = MagicMock()
+    mock_event.type = "customer.subscription.updated"
+    mock_event.data.object = {}
+
+    with patch("stripe.Webhook.construct_event", return_value=mock_event):
+        response = client.post(
+            "/api/billing/webhook",
+            content=b'{"type":"customer.subscription.updated"}',
+            headers={"stripe-signature": "v0,sig"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {"received": True}
+
+
+@patch("app.api.billing.settings")
+def test_webhook_checkout_completed_atualiza_plan(mock_settings, client, db_session):
+    """checkout.session.completed com metadata válido atualiza subscription_plan do user."""
+    mock_settings.stripe_webhook_secret = "whsec_test"
+
+    user = User(
+        email="webhook_user@example.com",
+        password_hash=get_password_hash("x"),
+        role=UserRole.USER,
+        subscription_plan="starter",
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    user_id_str = str(user.id)
+
+    mock_event = MagicMock()
+    mock_event.type = "checkout.session.completed"
+    mock_event.data.object = {
+        "metadata": {"user_id": user_id_str, "plan_name": "creator"},
+        "client_reference_id": user_id_str,
+    }
+
+    with patch("stripe.Webhook.construct_event", return_value=mock_event):
+        response = client.post(
+            "/api/billing/webhook",
+            content=b'{"type":"checkout.session.completed"}',
+            headers={"stripe-signature": "v0,sig"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+    db_session.expire_all()
+    from app.models.user import User as UserModel
+    updated = db_session.query(UserModel).filter(UserModel.id == user.id).first()
+    assert updated is not None
+    assert updated.subscription_plan == "creator"

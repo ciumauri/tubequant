@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # Deixar vazio para rodar sem proxy (sujeito a 429 em uso intenso)
     trends_proxies: str = ""
 
+    # Stripe (checkout e webhooks)
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

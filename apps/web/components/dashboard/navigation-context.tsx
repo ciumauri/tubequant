@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'keyword-analyzer' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'keyword-analyzer' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs' | 'billing'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
@@ -28,6 +28,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/ajuda': 'ajuda',
   '/dashboard/configuracoes': 'configuracoes',
   '/dashboard/llm-configs': 'llm-configs',
+  '/dashboard/billing': 'billing',
 }
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
@@ -53,6 +54,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   ajuda: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
   configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
   'llm-configs': { title: 'Configurações LLM', subtitle: 'Gerencie seus provedores de IA e chaves API' },
+  billing: { title: 'Planos e faturamento', subtitle: 'Escolha seu plano e libere mais slots' },
 }
 
 interface NavigationContextValue {

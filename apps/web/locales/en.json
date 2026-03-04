@@ -136,6 +136,14 @@
     "faq10Q": "What is the channel ranking for?",
     "faq10A": "The ranking shows the best channels by category, helping you discover who is standing out in your niche and learn from the best."
   },
+  "billing": {
+    "title": "Plans and pricing",
+    "subtitle": "Choose the right plan and unlock more slots to earn in dollars.",
+    "mostPopular": "MOST POPULAR",
+    "choosePlan": "Subscribe",
+    "securePayment": "Secure payment processed by Stripe.",
+    "checkoutError": "Error creating checkout"
+  },
   "settings": {
     "tabProfile": "Profile",
     "tabNotifications": "Notifications",

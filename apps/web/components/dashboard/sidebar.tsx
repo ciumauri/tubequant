@@ -25,6 +25,7 @@ import {
   Shield,
   Sparkles,
   Rocket,
+  CreditCard,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -62,7 +63,7 @@ const navGroupsBase: NavGroupBase[] = [
       { icon: DollarSign,      page: 'earnings-estimator' }, // estimativas de receita
     ],
   },
-  { groupKey: 'config',  items: [{ icon: Settings,   page: 'configuracoes' }] },
+  { groupKey: 'config',  items: [{ icon: CreditCard, page: 'billing' }, { icon: Settings, page: 'configuracoes' }] },
   { groupKey: 'support', items: [{ icon: HelpCircle, page: 'ajuda' }] },
 ]
 
@@ -94,6 +95,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'admin-users': '/dashboard/admin-users',
   configuracoes: '/dashboard/configuracoes',
   'llm-configs': '/dashboard/configuracoes',
+  billing: '/dashboard/billing',
 }
 
 export function Sidebar() {
