@@ -14,6 +14,9 @@ from app.schemas.dashboard import (
     ScrapedVideosFilters,
     ScrapedNicheItem,
     ScrapedSubnicheItem,
+    SearchVideosLiveResponse,
+    SuggestKeywordsResponse,
+    KeywordSuggestionItem,
 )
 from app.pro.application.use_cases import (
     GetScrapedVideosUseCase,
@@ -26,7 +29,7 @@ from app.core.database import get_db
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
-@router.get("/scraped-videos", response_model=list[ScrapedVideoItem])
+@router.get("/scraped-videos", response_model=list[ScrapedVideoItem], deprecated=True)
 def get_scraped_videos(
     limit: int = 80,
     niche: str | None = None,
@@ -34,15 +37,26 @@ def get_scraped_videos(
     country: str | None = None,
     search: str | None = None,
     sort: str = "recent",
+    launch_id: str | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Vídeos raspados do YouTube. Filtros: country, niche, subniche, search (título/canal).
     sort: recent (mais recentes) | title (título A-Z).
+    launch_id: opcional, para contexto de validação Dia 1 (retorna is_favorited).
     """
     use_case = GetScrapedVideosUseCase(db)
-    return use_case.execute(limit=limit, niche=niche, subniche=subniche, country=country, search=search, sort=sort)
+    return use_case.execute(
+        limit=limit,
+        niche=niche,
+        subniche=subniche,
+        country=country,
+        search=search,
+        sort=sort,
+        launch_id=launch_id,
+        user_id=str(current_user.id),
+    )
 
 
 @router.get("/scraped-videos/filters", response_model=ScrapedVideosFilters)
@@ -55,7 +69,7 @@ def get_scraped_videos_filters(
     return use_case.execute()
 
 
-@router.get("/scraped-videos/niches", response_model=list[ScrapedNicheItem])
+@router.get("/scraped-videos/niches", response_model=list[ScrapedNicheItem], deprecated=True)
 def get_scraped_niches(
     db: Session = Depends(get_db),
 ):
@@ -64,13 +78,90 @@ def get_scraped_niches(
     return use_case.execute()
 
 
-@router.get("/scraped-videos/subniches", response_model=list[ScrapedSubnicheItem])
+@router.get("/scraped-videos/subniches", response_model=list[ScrapedSubnicheItem], deprecated=True)
 def get_scraped_subniches(
     db: Session = Depends(get_db),
 ):
     """Apenas subnichos extraídos do scraper (com "›")."""
     use_case = GetScrapedSubnichesUseCase(db)
     return use_case.execute()
+
+
+@router.get("/search-videos-live", response_model=SearchVideosLiveResponse)
+def search_videos_live(
+    q: str,
+    country: str | None = None,
+    limit: int = 50,
+    continuation: str | None = None,
+    search_type: str | None = None,
+    min_views: int | None = None,
+    max_views: int | None = None,
+    date_range: str | None = None,
+    sort_by: str | None = None,
+    channel_size: str | None = None,
+    launch_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Busca vídeos no YouTube em tempo real (scraper).
+    Filtros: search_type, min_views, max_views, date_range, sort_by, channel_size.
+    date_range: last_hour | today | this_week | this_month | this_year
+    sort_by: relevance | upload_date | views | rating
+    channel_size: 0-10k | 10k-100k | 100k-1m | 1m+
+    Paginação: use continuation (next_token) para carregar mais.
+    """
+    from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
+
+    use_case = SearchVideosLiveUseCase(db)
+    return use_case.execute(
+        query=q or "",
+        country=country,
+        limit=min(limit, 50),
+        continuation=continuation,
+        search_type=search_type,
+        min_views=min_views,
+        max_views=max_views,
+        date_range=date_range,
+        sort_by=sort_by,
+        channel_size=channel_size,
+        launch_id=launch_id,
+        user_id=str(current_user.id),
+    )
+
+
+@router.get("/suggest-keywords", response_model=SuggestKeywordsResponse)
+def suggest_keywords(
+    q: str,
+    country: str = "BR",
+    max_suggestions: int = 30,
+    expand: bool = False,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup.
+    Score baseado em posição no ranking × frequência entre queries (0-100).
+    expand=false → rápido (seed + intenção) | expand=true → completo (a-z + intenção)
+    """
+    from app.services.keyword_service import expand_keyword_alphabet_soup
+    from fastapi import HTTPException
+
+    seed = (q or "").strip()
+    if not seed:
+        return SuggestKeywordsResponse(keywords=[])
+
+    try:
+        raw = expand_keyword_alphabet_soup(
+            seed,
+            max_suggestions=min(max_suggestions, 100),
+            country=country,
+            expand=expand,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar sugestões: {e}")
+
+    keywords = [KeywordSuggestionItem(**r) for r in raw]
+    return SuggestKeywordsResponse(keywords=keywords)
 
 
 @router.get("/summary", response_model=DashboardSummary)

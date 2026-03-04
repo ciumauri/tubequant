@@ -2,8 +2,9 @@
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
+from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ from app.schemas.starter import (
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
+    LaunchCreateRequest, LaunchListItem, LaunchesListResponse,
     ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
@@ -62,7 +64,8 @@ from app.starter.application.use_cases import (
     SetVideoIdeaSelectionUseCase,
 )
 from app.core.database import get_db
-from app.repositories.niche_repository import UserLaunchStateRepository
+from app.repositories.niche_repository import UserLaunchStateRepository, UserLaunchRepository, UserLaunchProgressRepository
+from app.schemas.starter import LaunchCreateRequest, LaunchUpdateRequest, LaunchesListResponse, LaunchListItem
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
@@ -239,16 +242,512 @@ def update_launch_state_niche(
     state = state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
     if state and state.content_plan_id:
         try:
-            use_case = UpdatePlanNicheUseCase(db)
-            use_case.execute(
-                plan_id=str(state.content_plan_id),
-                user_id=current_user.id,
-                niche_id=body.niche_id,
-                subniche_id=body.subniche_id,
-            )
+            from app.repositories.niche_repository import ContentPlanRepository
+            plan_repo = ContentPlanRepository(db)
+            plan = plan_repo.get_by_id(str(state.content_plan_id))
+            if plan and str(plan.user_id) == str(current_user.id):
+                plan.niche_id = body.niche_id
+                plan.subniche_id = body.subniche_id
+                plan_repo.update(plan)
         except Exception:
             pass
     return {"ok": True}
+
+
+@router.post("/launch-state/reset")
+def reset_launch_state(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Reseta o lançamento atual: limpa nicho, plano e todo o progresso das etapas.
+    Permite recomeçar do zero. O frontend deve confirmar antes de chamar.
+    """
+    state_repo = UserLaunchStateRepository(db)
+    state_repo.reset_niche_and_plan(str(current_user.id))
+    return {"ok": True}
+
+
+# --- Validação Dia 1 (Magic Score, Outliers, Favoritos) ---
+class OutlierFavoriteMetadata(BaseModel):
+    title: str | None = None
+    thumbnail_url: str | None = None
+    channel_title: str | None = None
+    view_count_text: str | None = None
+    published_time_text: str | None = None
+
+
+class GenerateDayModelingContext(BaseModel):
+    """Contexto de modelagem opcional para geração de ideias e roteiros por dia."""
+    reference_video_id: str | None = None
+    reference_video_title: str | None = None
+    hook_style: str | None = None
+
+
+@router.get("/launches/{launch_id}/outlier-favorites")
+def list_outlier_favorites(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista vídeos favoritos do usuário para o lançamento."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = OutlierFavoriteRepository(db)
+    items = fav_repo.list_by_launch(str(current_user.id), launch_id)
+    return {
+        "videos": [
+            {
+                "video_id": f.video_id,
+                "title": f.title,
+                "thumbnail_url": f.thumbnail_url,
+                "channel_title": f.channel_title,
+                "view_count_text": f.view_count_text,
+                "published_time_text": f.published_time_text,
+            }
+            for f in items
+        ]
+    }
+
+
+@router.post("/launches/{launch_id}/outlier-favorites/{video_id}")
+def toggle_outlier_favorite(
+    launch_id: str,
+    video_id: str,
+    meta: OutlierFavoriteMetadata = OutlierFavoriteMetadata(),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Alterna favorito de vídeo outlier. Aceita metadados opcionais no body. Retorna { is_favorited: bool }."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = OutlierFavoriteRepository(db)
+    is_fav = fav_repo.toggle(
+        str(current_user.id), launch_id, video_id[:16],
+        title=meta.title, thumbnail_url=meta.thumbnail_url,
+        channel_title=meta.channel_title, view_count_text=meta.view_count_text,
+        published_time_text=meta.published_time_text,
+    )
+    return {"is_favorited": is_fav}
+
+
+@router.get("/launches/{launch_id}/keyword-favorites")
+def list_keyword_favorites(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista keywords favoritadas para o lançamento."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import KeywordFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = KeywordFavoriteRepository(db)
+    favorites = fav_repo.get_favorited_keywords(str(current_user.id), launch_id)
+    return {
+        "keywords": [
+            {
+                "keyword": f.keyword,
+                "volume_score": f.volume_score,
+                "trend": f.trend,
+                "frequency": f.frequency,
+                "trends_score": f.trends_score,
+            }
+            for f in favorites
+        ]
+    }
+
+
+class KeywordFavoriteRequest(BaseModel):
+    keyword: str
+    volume_score: int | None = None
+    trend: str | None = None
+    frequency: int | None = None
+    trends_score: int | None = None
+
+
+@router.post("/launches/{launch_id}/keyword-favorites")
+def toggle_keyword_favorite(
+    launch_id: str,
+    body: KeywordFavoriteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Alterna favorito de keyword. Retorna { is_favorited: bool }."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import KeywordFavoriteRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    fav_repo = KeywordFavoriteRepository(db)
+    is_fav = fav_repo.toggle(
+        str(current_user.id), launch_id, body.keyword,
+        volume_score=body.volume_score,
+        trend=body.trend,
+        frequency=body.frequency,
+        trends_score=body.trends_score,
+    )
+    return {"is_favorited": is_fav}
+
+
+@router.get("/launches/{launch_id}/validation-progress")
+def get_validation_progress(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna progresso da validação Dia 1: alert_viewed, keyword_favorites_count, favorites_count (outliers)."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import KeywordFavoriteRepository, OutlierFavoriteRepository, ValidationProgressRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    val_repo = ValidationProgressRepository(db)
+    fav_repo = OutlierFavoriteRepository(db)
+    kw_fav_repo = KeywordFavoriteRepository(db)
+    progress = val_repo.get_or_create(launch_id)
+    favorites_count = fav_repo.count_by_launch(launch_id, str(current_user.id))
+    keyword_favorites_count = kw_fav_repo.count_by_launch(launch_id, str(current_user.id))
+    return {
+        "alert_viewed": progress.alert_viewed,
+        "searches_count": progress.searches_count,
+        "favorites_count": favorites_count,
+        "keyword_favorites_count": keyword_favorites_count,
+    }
+
+
+@router.post("/launches/{launch_id}/validation-progress/alert-viewed")
+def mark_alert_viewed(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Marca o alerta de nichos proibidos como visualizado (Tarefa 1.1)."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import ValidationProgressRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    val_repo = ValidationProgressRepository(db)
+    val_repo.mark_alert_viewed(launch_id)
+    return {"ok": True}
+
+
+@router.post("/launches/{launch_id}/validation-progress/increment-search")
+def increment_validation_search(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Incrementa contador de buscas no Explorador (Tarefa 1.2). Chamar ao aplicar busca."""
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.outlier_favorite_repository import ValidationProgressRepository
+
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado")
+    val_repo = ValidationProgressRepository(db)
+    count = val_repo.increment_searches(launch_id)
+    return {"searches_count": count}
+
+
+# --- Múltiplos lançamentos ---
+@router.get("/launches", response_model=LaunchesListResponse)
+def list_launches(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista todos os lançamentos do usuário com id, nome, nicho e data.
+    Inclui qual é o lançamento ativo.
+    """
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+    progress_repo = UserLaunchProgressRepository(db)
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+    from app.starter.application.launch_roadmap_structure import ROADMAP_TASKS_FLAT
+
+    launches = launch_repo.list_by_user(str(current_user.id))
+    state = state_repo.get_by_user_id(str(current_user.id))
+    active_id = str(state.active_launch_id) if state and state.active_launch_id else None
+
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    total_tasks = len(ROADMAP_TASKS_FLAT)
+    task_ids = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
+
+    items = []
+    for launch in launches:
+        niche_name = None
+        subniche_name = None
+        if launch.niche_id:
+            niche = niche_repo.get_by_id(launch.niche_id)
+            if niche:
+                niche_name = niche.name
+        if launch.subniche_id:
+            subniche = subniche_repo.get_by_id(launch.subniche_id)
+            if subniche:
+                subniche_name = subniche.name
+
+        progress_rows = progress_repo.get_by_launch_id(str(launch.id))
+        completed = sum(1 for r in progress_rows if r.status == "completed" and r.task_id in task_ids)
+        pct = round((completed / total_tasks) * 100) if total_tasks else 0
+        if pct >= 100:
+            status = "completed"
+        elif pct > 0:
+            status = "in_progress"
+        else:
+            status = "not_started"
+
+        items.append(LaunchListItem(
+            id=str(launch.id),
+            name=launch.name or "Meu lançamento",
+            niche_id=launch.niche_id,
+            niche_name=niche_name,
+            subniche_id=launch.subniche_id,
+            subniche_name=subniche_name,
+            created_at=launch.created_at,
+            is_active=(str(launch.id) == active_id),
+            is_archived=bool(launch.is_archived),
+            status=status,
+            progress_percentage=min(100, pct),
+        ))
+
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    plan = (current_user.subscription_plan or "starter").lower()
+    plan_limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    active_count = launch_repo.count_active(str(current_user.id))
+
+    return LaunchesListResponse(
+        launches=items,
+        active_launch_id=active_id,
+        plan_limit=plan_limit,
+        active_count=active_count,
+    )
+
+
+@router.post("/launches", response_model=LaunchListItem)
+def create_launch(
+    body: LaunchCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cria um novo lançamento com nome opcional.
+    Verifica limite de slots do plano antes de criar.
+    Retorna HTTP 402 com error_code LAUNCH_LIMIT_EXCEEDED se o limite for atingido.
+    """
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    from app.schemas.starter import LaunchLimitExceededError
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+
+    # Verificar limite de slots
+    plan = (current_user.subscription_plan or "starter").lower()
+    limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    current_count = launch_repo.count_active(str(current_user.id))
+
+    if current_count >= limit:
+        upgrade_map = {"starter": "creator", "creator": "pro", "pro": "enterprise"}
+        upgrade_to = upgrade_map.get(plan, "pro")
+        raise HTTPException(
+            status_code=402,
+            detail=LaunchLimitExceededError(
+                plan=plan,
+                limit=limit,
+                current=current_count,
+                upgrade_to=upgrade_to,
+            ).model_dump(),
+        )
+
+    name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
+    launch = launch_repo.create(str(current_user.id), name[:200])
+    state_repo.set_active_launch(str(current_user.id), str(launch.id))
+
+    niche_name = None
+    subniche_name = None
+    if launch.niche_id:
+        niche_repo = NicheRepository(db)
+        niche = niche_repo.get_by_id(launch.niche_id)
+        if niche:
+            niche_name = niche.name
+    if launch.subniche_id:
+        subniche_repo = SubnicheRepository(db)
+        subniche = subniche_repo.get_by_id(launch.subniche_id)
+        if subniche:
+            subniche_name = subniche.name
+
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=niche_name,
+        subniche_id=launch.subniche_id,
+        subniche_name=subniche_name,
+        created_at=launch.created_at,
+        is_active=True,
+        is_archived=False,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.patch("/launches/{launch_id}/archive", response_model=LaunchListItem)
+def archive_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Arquiva um lançamento, liberando o slot do plano.
+    Um lançamento arquivado não conta no limite de slots.
+    """
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+
+    launch = launch_repo.archive(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+
+    # Se era o ativo, remove referência
+    state = state_repo.get_by_user_id(str(current_user.id))
+    if state and state.active_launch_id and str(state.active_launch_id) == launch_id:
+        state.active_launch_id = None
+        db.commit()
+
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=None,
+        subniche_id=launch.subniche_id,
+        subniche_name=None,
+        created_at=launch.created_at,
+        is_active=False,
+        is_archived=True,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.patch("/launches/{launch_id}/active")
+def set_active_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Define o lançamento ativo do usuário.
+    O launch_id deve pertencer ao usuário.
+    """
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lançamento não encontrado")
+    state_repo = UserLaunchStateRepository(db)
+    state_repo.set_active_launch(str(current_user.id), launch_id)
+    return {"ok": True, "active_launch_id": launch_id}
+
+
+@router.patch("/launches/{launch_id}", response_model=LaunchListItem)
+def update_launch(
+    launch_id: str,
+    body: LaunchUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Atualiza dados do lançamento (nome, nicho, subnicho).
+    O launch_id deve pertencer ao usuário.
+    """
+    launch_repo = UserLaunchRepository(db)
+    from app.repositories.niche_repository import NicheRepository
+
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lançamento não encontrado")
+
+    if body.name is not None:
+        launch.name = (body.name or "Meu lançamento").strip()[:200] or "Meu lançamento"
+    if body.niche_id is not None:
+        launch.niche_id = body.niche_id
+    if body.subniche_id is not None:
+        launch.subniche_id = body.subniche_id
+
+    launch_repo.update(launch)
+
+    # Sincronizar state se este for o launch ativo
+    state_repo = UserLaunchStateRepository(db)
+    state = state_repo.get_by_user_id(str(current_user.id))
+    if state and state.active_launch_id and str(state.active_launch_id) == launch_id:
+        if body.niche_id is not None:
+            state.niche_id = body.niche_id
+        if body.subniche_id is not None:
+            state.subniche_id = body.subniche_id
+        if body.niche_id is not None or body.subniche_id is not None:
+            state.updated_at = datetime.now(timezone.utc)
+            db.commit()
+
+    niche_name = None
+    subniche_name = None
+    if launch.niche_id:
+        niche_repo = NicheRepository(db)
+        niche = niche_repo.get_by_id(launch.niche_id)
+        if niche:
+            niche_name = niche.name
+    if launch.subniche_id:
+        from app.repositories.niche_repository import SubnicheRepository
+        subniche_repo = SubnicheRepository(db)
+        subniche = subniche_repo.get_by_id(launch.subniche_id)
+        if subniche:
+            subniche_name = subniche.name
+
+    state = UserLaunchStateRepository(db).get_by_user_id(str(current_user.id))
+    active_id = str(state.active_launch_id) if state and state.active_launch_id else None
+
+    from app.starter.application.launch_roadmap_structure import ROADMAP_TASKS_FLAT
+    progress_repo = UserLaunchProgressRepository(db)
+    progress_rows = progress_repo.get_by_launch_id(launch_id)
+    task_ids = {t["task_id"] for t in ROADMAP_TASKS_FLAT}
+    total_tasks = len(ROADMAP_TASKS_FLAT)
+    completed = sum(1 for r in progress_rows if r.status == "completed" and r.task_id in task_ids)
+    pct = round((completed / total_tasks) * 100) if total_tasks else 0
+    status = "completed" if pct >= 100 else ("in_progress" if pct > 0 else "not_started")
+
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=niche_name,
+        subniche_id=launch.subniche_id,
+        subniche_name=subniche_name,
+        created_at=launch.created_at,
+        is_active=(str(launch.id) == active_id),
+        status=status,
+        progress_percentage=min(100, pct),
+    )
 
 
 # --- Ideias de vídeo (geradas uma a uma por IA, como concorrente) ---
@@ -626,11 +1125,13 @@ def update_plan_day(
 def generate_plan_day_ideas(
     plan_id: str,
     day_number: int,
+    modeling: GenerateDayModelingContext | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Gera 3 ideias de vídeo para o dia (9-18) via IA e persiste no plano. Meu Lançamento.
+    Aceita contexto opcional de modelagem (vídeo Outlier de referência).
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -658,22 +1159,29 @@ def generate_plan_day_ideas(
         language="pt-br",
         day_number=day_number,
         existing_titles=existing_titles if existing_titles else None,
+        reference_video_title=modeling.reference_video_title if modeling else None,
     )
     ideas = result["ideas"]
     update_uc = UpdatePlanDayContentUseCase(db)
     update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, ideas=ideas)
-    return {"ideas": ideas, "metadata": result.get("metadata", {})}
+    metadata = result.get("metadata", {})
+    if modeling and modeling.reference_video_title:
+        metadata["reference_video_title"] = modeling.reference_video_title
+        metadata["modeled"] = True
+    return {"ideas": ideas, "metadata": metadata}
 
 
 @router.post("/content-plan/{plan_id}/days/{day_number}/generate-scripts")
 def generate_plan_day_scripts(
     plan_id: str,
     day_number: int,
+    modeling: GenerateDayModelingContext | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Gera 3 roteiros (título, hook, script) para o dia (9-18) a partir das 3 ideias do dia via IA. Meu Lançamento.
+    Quando modeling é fornecido, usa vídeo Outlier como molde estrutural e aplica gancho viral.
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -708,14 +1216,21 @@ def generate_plan_day_scripts(
             duration_minutes=8,
             style="educational",
             language="pt-br",
+            reference_video_title=modeling.reference_video_title if modeling else None,
+            hook_style=modeling.hook_style if modeling else None,
         )
         raw = script_result.get("script") or ""
         hook, script = _parse_hook_and_script(raw)
-        videos.append({
+        video_entry: dict = {
             "title": idea_title,
             "hook": hook,
             "script": script,
-        })
+        }
+        if modeling and modeling.reference_video_title:
+            video_entry["reference_video_title"] = modeling.reference_video_title
+            video_entry["hook_style"] = modeling.hook_style
+            video_entry["modeled"] = True
+        videos.append(video_entry)
     update_uc = UpdatePlanDayContentUseCase(db)
     update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=videos)
     return {"videos": videos}

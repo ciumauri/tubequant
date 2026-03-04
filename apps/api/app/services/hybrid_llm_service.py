@@ -61,12 +61,12 @@ class HybridLLMService:
             self.providers_cache[LLMProvider.GEMINI.value] = {
                 "display_name": "Google Gemini",
                 "models": [
-                    {"name": "gemini-2.0-flash-exp", "free": False},
-                    {"name": "gemini-1.5-pro", "free": False},
-                    {"name": "gemini-1.5-flash", "free": True},
-                    {"name": "gemini-1.0-pro", "free": False}
+                    {"name": "gemini-3-flash-preview", "free": False},  # Mais recente / frontier
+                    {"name": "gemini-2.5-flash", "free": False},        # Melhor custo-benefício
+                    {"name": "gemini-2.5-pro", "free": False},          # Mais avançado
+                    {"name": "gemini-2.0-flash", "free": False},        # 2ª geração estável
                 ],
-                "max_tokens": 2097152,  # Gemini 2.0 suporta até 2M tokens
+                "max_tokens": 1048576,
                 "supports_streaming": True,
                 "supports_functions": False,
                 "base_url": "https://generativelanguage.googleapis.com"
@@ -175,29 +175,35 @@ class HybridLLMService:
             raise
     
     def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
-        """Retorna configurações LLM do usuário."""
+        """Retorna todas as configurações LLM do usuário (ativas e desativadas)."""
         try:
             configs = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
-                UserLLMConfig.is_active == True
+                UserLLMConfig.is_active == True  # is_active=False = excluído
             ).all()
-            
+
             result = []
             for config in configs:
                 provider_info = self.providers_cache.get(config.provider_id, {})
+                settings = config.custom_settings or {}
+                # is_enabled e is_primary são armazenados em custom_settings para evitar migração
+                is_enabled = settings.get("_enabled", True)
+                is_primary = settings.get("_primary", False)
                 result.append({
                     "id": str(config.id),
                     "provider": config.provider_id,
                     "display_name": provider_info.get("display_name", config.provider_id),
                     "model": config.model_name,
                     "available_models": [model["name"] for model in provider_info.get("models", [])],
-                    "custom_settings": config.custom_settings,
+                    "custom_settings": {k: v for k, v in settings.items() if not k.startswith("_")},
                     "last_used_at": config.last_used_at,
-                    "created_at": config.created_at
+                    "created_at": config.created_at,
+                    "is_enabled": is_enabled,
+                    "is_primary": is_primary,
                 })
-            
+
             return result
-            
+
         except Exception as e:
             logger.error(f"Error getting user LLM configs: {e}")
             return []
@@ -220,6 +226,27 @@ class HybridLLMService:
             logger.error(f"Error getting user API key: {e}")
             raise
     
+    def toggle_user_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
+        """Ativa ou desativa um provider LLM sem excluí-lo. Retorna o estado novo."""
+        try:
+            config = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.id == config_id,
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True,
+            ).first()
+            if not config:
+                raise ValueError("Config not found")
+            settings = dict(config.custom_settings or {})
+            current = settings.get("_enabled", True)
+            settings["_enabled"] = not current
+            config.custom_settings = settings
+            self.db.commit()
+            self.db.refresh(config)
+            return {"id": config_id, "is_enabled": settings["_enabled"]}
+        except Exception as e:
+            logger.error(f"Error toggling LLM config: {e}")
+            raise
+
     def delete_user_llm_config(self, user_id: str, config_id: str) -> bool:
         """Remove configuração LLM do usuário."""
         try:
@@ -240,25 +267,62 @@ class HybridLLMService:
             logger.error(f"Error deleting user LLM config: {e}")
             return False
     
-    def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
-        """Retorna configuração LLM primária do usuário."""
+    def _config_is_enabled(self, config: "UserLLMConfig") -> bool:
+        """Verifica se o provider está habilitado (não desativado pelo usuário)."""
+        settings = config.custom_settings or {}
+        return settings.get("_enabled", True)
+
+    def _config_is_primary(self, config: "UserLLMConfig") -> bool:
+        """Verifica se o provider foi definido como padrão pelo usuário."""
+        settings = config.custom_settings or {}
+        return bool(settings.get("_primary", False))
+
+    def set_primary_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
+        """Define um provider como padrão, removendo a flag dos demais."""
         try:
-            # Buscar configuração mais recentemente usada
-            config = self.db.query(UserLLMConfig).filter(
+            all_configs = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True,
+            ).all()
+            target = None
+            for c in all_configs:
+                settings = dict(c.custom_settings or {})
+                if str(c.id) == config_id:
+                    settings["_primary"] = True
+                    target = c
+                else:
+                    settings.pop("_primary", None)
+                c.custom_settings = settings
+            if not target:
+                raise ValueError("Config not found")
+            self.db.commit()
+            self.db.refresh(target)
+            return {"id": config_id, "is_primary": True}
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error setting primary LLM config: {e}")
+            raise
+
+    def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Retorna configuração LLM primária do usuário.
+        Prioridade: 1) _primary=True habilitado  2) mais recentemente usado habilitado.
+        """
+        try:
+            candidates = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
-            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).first()
-            
+            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+
+            enabled = [c for c in candidates if self._config_is_enabled(c)]
+
+            # Preferência explícita do usuário
+            config = next((c for c in enabled if self._config_is_primary(c)), None)
+            # Fallback: mais recentemente usado
             if not config:
-                # Fallback para primeira configuração ativa
-                config = self.db.query(UserLLMConfig).filter(
-                    UserLLMConfig.user_id == user_id,
-                    UserLLMConfig.is_active == True
-                ).first()
-            
+                config = enabled[0] if enabled else None
             if not config:
                 return None
-            
+
             provider_info = self.providers_cache.get(config.provider_id, {})
             return {
                 "config_id": str(config.id),
@@ -292,60 +356,95 @@ class HybridLLMService:
             Dict com conteúdo gerado e metadados
         """
         start_time = time.time()
-        
+
+        def _is_rate_limit_error(exc: Exception) -> bool:
+            msg = str(exc).lower()
+            return "429" in msg or "rate_limit" in msg or "resource_exhausted" in msg or "quota" in msg
+
+        def _run_with_config(cfg: Dict) -> Dict[str, Any]:
+            prov = cfg["provider"]
+            if prov == LLMProvider.OPENAI.value:
+                return self._generate_openai_content(cfg, prompt, max_tokens, temperature)
+            elif prov == LLMProvider.GEMINI.value:
+                return self._generate_gemini_content(cfg, prompt, max_tokens, temperature)
+            elif prov == LLMProvider.GROQ.value:
+                return self._generate_groq_content(cfg, prompt, max_tokens, temperature)
+            elif prov == LLMProvider.ANTHROPIC.value:
+                return self._generate_anthropic_content(cfg, prompt, max_tokens, temperature)
+            else:
+                raise ValueError(f"Unsupported provider: {prov}")
+
         try:
             # Obter configuração LLM
             if provider and model:
-                # Usar provedor/modelo específico
                 config = self._get_specific_config(user_id, provider, model)
             else:
-                # Usar configuração primária
                 config = self.get_primary_llm_config(user_id)
-            
+
             if not config:
                 raise ValueError("No LLM configuration found for user")
-            
-            # Gerar conteúdo baseado no provedor
-            if config["provider"] == LLMProvider.OPENAI.value:
-                result = self._generate_openai_content(config, prompt, max_tokens, temperature)
-            elif config["provider"] == LLMProvider.GEMINI.value:
-                result = self._generate_gemini_content(config, prompt, max_tokens, temperature)
-            elif config["provider"] == LLMProvider.GROQ.value:
-                result = self._generate_groq_content(config, prompt, max_tokens, temperature)
-            elif config["provider"] == LLMProvider.ANTHROPIC.value:
-                result = self._generate_anthropic_content(config, prompt, max_tokens, temperature)
-            else:
-                raise ValueError(f"Unsupported provider: {config['provider']}")
-            
+
+            # Tenta gerar com o provedor primário; em caso de rate-limit faz fallback
+            try:
+                result = _run_with_config(config)
+                used_config = config
+            except Exception as primary_exc:
+                if not _is_rate_limit_error(primary_exc):
+                    raise
+                # Rate-limit: tenta os demais provedores habilitados do usuário
+                logger.warning(
+                    f"Provider {config['provider']} rate-limited (429). "
+                    f"Tentando fallback automático..."
+                )
+                fallback_used = False
+                for fb_cfg in self._get_all_full_configs(user_id):
+                    if fb_cfg.get("config_id") == config.get("config_id"):
+                        continue  # pula o que já falhou
+                    if not fb_cfg.get("api_key"):
+                        continue
+                    try:
+                        result = _run_with_config(fb_cfg)
+                        used_config = fb_cfg
+                        fallback_used = True
+                        logger.info(
+                            f"Fallback bem-sucedido: {config['provider']} → {fb_cfg['provider']}"
+                        )
+                        break
+                    except Exception as fb_exc:
+                        logger.warning(f"Fallback {fb_cfg['provider']} também falhou: {fb_exc}")
+                        continue
+                if not fallback_used:
+                    raise primary_exc  # re-lança o erro original se não há fallback
+
             # Calcular métricas
             response_time = int((time.time() - start_time) * 1000)
-            
+
             # Log de uso
             self._log_usage(
                 user_id=user_id,
-                provider=config["provider"],
-                model=config["model"],
+                provider=used_config["provider"],
+                model=used_config["model"],
                 request_type=request_type,
                 response_time=response_time,
                 success=True,
                 metadata=result.get("metadata", {})
             )
-            
+
             # Atualizar last_used_at
-            self._update_last_used(config["config_id"])
-            
+            self._update_last_used(used_config["config_id"])
+
             return {
                 "content": result["content"],
-                "provider": config["provider"],
-                "model": config["model"],
+                "provider": used_config["provider"],
+                "model": used_config["model"],
                 "tokens_used": result.get("tokens_used", 0),
                 "response_time_ms": response_time,
                 "cost_usd": result.get("cost_usd", "0.00")
             }
-            
+
         except Exception as e:
             response_time = int((time.time() - start_time) * 1000)
-            
+
             # Log de erro
             self._log_usage(
                 user_id=user_id,
@@ -356,7 +455,7 @@ class HybridLLMService:
                 success=False,
                 error_message=str(e)
             )
-            
+
             logger.error(f"Error generating content: {e}")
             raise
     
@@ -370,14 +469,24 @@ class HybridLLMService:
             
             response = client.chat.completions.create(
                 model=config["model"],
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens or 1000,
-                temperature=temperature
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Você é um assistente especialista em conteúdo para YouTube. "
+                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+                            "Siga rigorosamente o formato solicitado pelo usuário."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=max_tokens or 2000,
+                temperature=temperature,
             )
-            
+
             content = response.choices[0].message.content
             tokens_used = response.usage.total_tokens if response.usage else 0
-            
+
             return {
                 "content": content,
                 "tokens_used": tokens_used,
@@ -391,56 +500,95 @@ class HybridLLMService:
             logger.error(f"OpenAI generation error: {e}")
             raise
     
+    # Mapeamento de modelos Gemini descontinuados para equivalentes atuais
+    _GEMINI_MODEL_ALIASES: dict = {
+        "gemini-1.5-flash":     "gemini-2.5-flash",
+        "gemini-1.5-pro":       "gemini-2.5-pro",
+        "gemini-1.0-pro":       "gemini-2.0-flash",
+        "gemini-pro":           "gemini-2.0-flash",
+        "gemini-2.0-flash-exp": "gemini-2.0-flash",
+        "gemini-pro-vision":    "gemini-2.5-flash",
+    }
+
     def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                                temperature: float) -> Dict[str, Any]:
-        """Gera conteúdo usando Google Gemini."""
+        """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
-            import google.generativeai as genai
-            
-            genai.configure(api_key=config["api_key"])
-            model = genai.GenerativeModel(config["model"])
-            
-            response = model.generate_content(
-                prompt,
-                generation_config={
-                    "max_output_tokens": max_tokens or 1000,
-                    "temperature": temperature
-                }
+            from google import genai
+            from google.genai import types
+
+            model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
+            client = genai.Client(api_key=config["api_key"])
+
+            # Gemini 2.5+ usa "thinking tokens" internos que consomem parte do max_output_tokens.
+            # O SDK atual (google-genai) não permite desativar thinking via thinking_budget.
+            # Compensamos reservando tokens extras para o pensamento além do output desejado.
+            is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
+            thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
+            # Modelos thinking consomem ~4000-6000 tokens internos de pensamento.
+            # Definimos o orçamento total = tokens desejados + margem para thinking.
+            desired_output = max(max_tokens or 2048, 2048)
+            output_budget = (desired_output + 6000) if is_thinking_model else desired_output
+
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    max_output_tokens=output_budget,
+                    temperature=temperature,
+                    thinking_config=thinking_cfg,
+                    system_instruction=(
+                        "Você é um assistente especialista em conteúdo para YouTube. "
+                        "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+                        "Siga rigorosamente o formato solicitado pelo usuário."
+                    ),
+                ),
             )
-            
-            content = response.text
-            tokens_used = len(content.split()) * 1.3  # Estimativa aproximada
-            
+
+            content = response.text or ""
+            tokens_used = (response.usage_metadata.total_token_count
+                           if response.usage_metadata else int(len(content.split()) * 1.3))
+
             return {
                 "content": content,
                 "tokens_used": int(tokens_used),
                 "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
                 "metadata": {
-                    "finish_reason": response.candidates[0].finish_reason if response.candidates else "unknown"
+                    "finish_reason": (response.candidates[0].finish_reason
+                                      if response.candidates else "unknown")
                 }
             }
-            
+
         except Exception as e:
             logger.error(f"Gemini generation error: {e}")
             raise
     
     def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                              temperature: float) -> Dict[str, Any]:
-        """Gera conteúdo usando Groq."""
+        """Gera conteúdo usando Groq (API compatível com OpenAI)."""
         try:
             from openai import OpenAI
-            
-            # Groq usa API compatível com OpenAI
+
             client = OpenAI(
                 api_key=config["api_key"],
                 base_url=config["base_url"]
             )
-            
+
             response = client.chat.completions.create(
                 model=config["model"],
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens or 1000,
-                temperature=temperature
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Você é um assistente especialista em conteúdo para YouTube. "
+                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+                            "Siga rigorosamente o formato solicitado no prompt do usuário."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=max_tokens or 2000,
+                temperature=temperature,
             )
             
             content = response.choices[0].message.content
@@ -505,11 +653,12 @@ class HybridLLMService:
     
     def _calculate_gemini_cost(self, model: str, tokens: int) -> str:
         """Calcula custo Gemini baseado no modelo e tokens."""
-        # Preços aproximados por 1K tokens
+        # Preços aproximados por 1K tokens (USD)
         pricing = {
-            "gemini-1.5-pro": 0.0035,
-            "gemini-1.0-pro": 0.0005,
-            "gemini-pro-vision": 0.0025
+            "gemini-3-flash-preview": 0.0003,
+            "gemini-2.5-flash":       0.0003,
+            "gemini-2.5-pro":         0.0025,
+            "gemini-2.0-flash":       0.0001,
         }
         
         price_per_1k = pricing.get(model, 0.001)
@@ -543,7 +692,7 @@ class HybridLLMService:
         return f"{cost:.6f}"
     
     def _get_specific_config(self, user_id: str, provider: str, model: str) -> Optional[Dict]:
-        """Obtém configuração específica de provedor/modelo."""
+        """Obtém configuração específica de provedor/modelo (somente se habilitado)."""
         try:
             config = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
@@ -551,8 +700,8 @@ class HybridLLMService:
                 UserLLMConfig.model_name == model,
                 UserLLMConfig.is_active == True
             ).first()
-            
-            if not config:
+
+            if not config or not self._config_is_enabled(config):
                 return None
             
             provider_info = self.providers_cache.get(config.provider_id, {})
@@ -569,6 +718,35 @@ class HybridLLMService:
             logger.error(f"Error getting specific config: {e}")
             return None
     
+    def _get_all_full_configs(self, user_id: str) -> List[Dict[str, Any]]:
+        """Retorna todas as configs habilitadas do usuário no formato completo (com api_key)."""
+        try:
+            configs = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True
+            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+            result = []
+            for c in configs:
+                if not self._config_is_enabled(c):
+                    continue
+                provider_info = self.providers_cache.get(c.provider_id, {})
+                try:
+                    api_key = self.decrypt_api_key(c.api_key)
+                except Exception:
+                    continue
+                result.append({
+                    "config_id": str(c.id),
+                    "provider": c.provider_id,
+                    "api_key": api_key,
+                    "model": c.model_name,
+                    "base_url": provider_info.get("base_url"),
+                    "custom_settings": c.custom_settings or {},
+                })
+            return result
+        except Exception as e:
+            logger.error(f"Error listing full configs: {e}")
+            return []
+
     def _log_usage(self, user_id: str, provider: str, model: str, request_type: str,
                   response_time: int, success: bool, error_message: Optional[str] = None,
                   metadata: Optional[Dict] = None):

@@ -32,11 +32,11 @@ import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
+import { KeywordAnalyzer } from '@/components/dashboard/keyword-analyzer'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
 import Link from 'next/link'
-import { Flame } from 'lucide-react'
 
 function PageContent() {
   useLocale()
@@ -94,9 +94,12 @@ function PageContent() {
     case 'starter-wizard':
       return <StarterWizard />
     case 'niches':
+    case 'videos':
       return <NicheExplorer />
     case 'content-plans':
       return <ContentPlans />
+    case 'keyword-analyzer':
+      return <KeywordAnalyzer />
     case 'gerador-conteudo':
       return (
         <div className="space-y-6">

@@ -21,6 +21,8 @@ import {
   DollarSign,
   Eye,
   EyeOff,
+  Power,
+  Star,
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -46,6 +48,8 @@ interface LLMConfig {
   custom_settings?: Record<string, any>
   last_used_at?: string
   created_at: string
+  is_enabled: boolean
+  is_primary: boolean
 }
 
 interface UsageStats {
@@ -87,6 +91,8 @@ export function LLMConfigs() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [configToDelete, setConfigToDelete] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [togglingConfig, setTogglingConfig] = useState<string | null>(null)
+  const [settingPrimary, setSettingPrimary] = useState<string | null>(null)
   const [editingConfig, setEditingConfig] = useState<LLMConfig | null>(null)
   const [showEditForm, setShowEditForm] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
@@ -248,6 +254,47 @@ export function LLMConfigs() {
       setMessage({ type: 'error', text: error.message })
     } finally {
       setDeleteLoading(false)
+    }
+  }
+
+  const handleSetPrimary = async (configId: string) => {
+    if (settingPrimary) return
+    setSettingPrimary(configId)
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}/set-primary`, {
+        method: 'PATCH',
+        headers,
+      })
+      if (!response.ok) throw new Error(t('llmGen.setPrimaryFail', 'Falha ao definir provider padrão'))
+      setConfigs(prev => prev.map(c => ({ ...c, is_primary: c.id === configId })))
+    } catch (error: any) {
+      setMessage({ type: 'error', text: error.message })
+    } finally {
+      setSettingPrimary(null)
+    }
+  }
+
+  const handleToggleConfig = async (configId: string) => {
+    if (togglingConfig) return
+    setTogglingConfig(configId)
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}/toggle`, {
+        method: 'PATCH',
+        headers,
+      })
+      if (!response.ok) throw new Error(t('llmGen.toggleFail', 'Falha ao alterar status do provider'))
+      const { is_enabled } = await response.json()
+      setConfigs(prev => prev.map(c => c.id === configId ? { ...c, is_enabled } : c))
+    } catch (error: any) {
+      setMessage({ type: 'error', text: error.message })
+    } finally {
+      setTogglingConfig(null)
     }
   }
 
@@ -593,13 +640,22 @@ export function LLMConfigs() {
                 {configs.map((config) => (
                   <div
                     key={config.id}
-                    className="flex flex-col gap-3 rounded-xl border border-border bg-surface/50 p-4"
+                    className={`flex flex-col gap-3 rounded-xl border p-4 transition-colors ${
+                      config.is_enabled !== false
+                        ? 'border-border bg-surface/50'
+                        : 'border-border/50 bg-surface/20 opacity-60'
+                    }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
                           <Settings className="size-4 text-foreground-subtle" />
                           <span className="font-medium text-foreground">{config.display_name}</span>
+                          {config.is_primary && (
+                            <Badge className="bg-yellow-500/15 text-yellow-500 border-yellow-500/30 text-xs px-1.5 py-0">
+                              {t('llmGen.primaryBadge', 'Padrão')}
+                            </Badge>
+                          )}
                         </div>
                         <p className="mt-0.5 text-xs text-foreground-subtle">
                           {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
@@ -608,6 +664,45 @@ export function LLMConfigs() {
                         </p>
                       </div>
                       <div className="flex gap-2">
+                        {/* Definir como padrão */}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleSetPrimary(config.id)}
+                          disabled={settingPrimary === config.id || config.is_primary}
+                          title={config.is_primary
+                            ? t('llmGen.alreadyPrimary', 'Já é o provider padrão')
+                            : t('llmGen.setAsPrimary', 'Definir como padrão')}
+                          className={config.is_primary
+                            ? 'text-yellow-500 border-yellow-500/40 cursor-default'
+                            : 'text-muted-foreground hover:text-yellow-500 hover:border-yellow-500/40'}
+                        >
+                          {settingPrimary === config.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Star className={`h-4 w-4 ${config.is_primary ? 'fill-yellow-500' : ''}`} />
+                          )}
+                        </Button>
+                        {/* Toggle ativo/inativo */}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleToggleConfig(config.id)}
+                          disabled={togglingConfig === config.id}
+                          title={config.is_enabled !== false
+                            ? t('llmGen.deactivateProvider', 'Desativar provider')
+                            : t('llmGen.activateProvider', 'Ativar provider')}
+                          data-testid="toggle-config-btn"
+                          className={config.is_enabled !== false
+                            ? 'text-green-500 hover:text-green-600 border-green-500/30'
+                            : 'text-muted-foreground hover:text-foreground'}
+                        >
+                          {togglingConfig === config.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Power className="h-4 w-4" />
+                          )}
+                        </Button>
                         <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title={t('llmGen.edit', 'Editar')}>
                           <Edit className="h-4 w-4" />
                         </Button>
@@ -621,7 +716,7 @@ export function LLMConfigs() {
                               api_key: '***',
                             })
                           }
-                          disabled={testing === config.provider}
+                          disabled={testing === config.provider || config.is_enabled === false}
                           title={t('llmGen.testConnection', 'Testar conexão')}
                         >
                           {testing === config.provider ? (
@@ -643,10 +738,24 @@ export function LLMConfigs() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="secondary">{config.provider}</Badge>
-                      {config.last_used_at && (
-                        <Badge variant="outline" className="text-foreground-subtle">
-                          {t('llmGen.activeBadge', 'Ativo')}
-                        </Badge>
+                      <Badge
+                        variant="outline"
+                        className={config.is_enabled !== false
+                          ? 'border-green-500/40 text-green-500'
+                          : 'border-border text-muted-foreground'}
+                      >
+                        {config.is_enabled !== false
+                          ? t('llmGen.activeBadge', 'Ativo')
+                          : t('llmGen.inactiveBadge', 'Inativo')}
+                      </Badge>
+                      {!config.is_primary && config.is_enabled !== false && (
+                        <button
+                          onClick={() => handleSetPrimary(config.id)}
+                          className="text-xs text-muted-foreground hover:text-yellow-500 underline-offset-2 hover:underline transition-colors"
+                          disabled={!!settingPrimary}
+                        >
+                          {t('llmGen.setAsPrimaryLink', 'Definir como padrão')}
+                        </button>
                       )}
                     </div>
                     <div className="flex flex-col gap-1.5">

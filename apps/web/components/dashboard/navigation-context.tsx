@@ -2,17 +2,19 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'keyword-analyzer' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard': 'dashboard',
-  '/dashboard/videos': 'videos',
+  '/dashboard/videos': 'niches',
   '/dashboard/starter-wizard': 'starter-wizard',
   '/dashboard/my-launch': 'my-launch',
-  '/dashboard/niches': 'niches',
+  '/dashboard/my-launches': 'my-launches',
+  '/dashboard/niches': 'niches', // redireciona para /dashboard/videos
   '/dashboard/content-plans': 'content-plans',
   '/dashboard/gerador-conteudo': 'gerador-conteudo',
+  '/dashboard/keyword-analyzer': 'keyword-analyzer',
   '/dashboard/explorar-nichos': 'explorar-nichos',
   '/dashboard/rastreador-canais': 'rastreador-canais',
   '/dashboard/banco-titulos': 'banco-titulos',
@@ -30,12 +32,14 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
-  videos: { title: 'Vídeos em alta', subtitle: 'Por país e nicho — raspados do YouTube' },
+  videos: { title: 'Explorador de Vídeos', subtitle: 'Busca em tempo real no YouTube' },
   'starter-wizard': { title: 'Starter AI', subtitle: 'Encontre o nicho perfeito para você' },
   'my-launch': { title: 'Meu Lançamento', subtitle: 'Plano de ação de 21 dias: 10 dias com 3 vídeos por dia para lançar seu canal' },
-  niches: { title: 'Explorador de Nichos', subtitle: 'Descubra oportunidades com scores em tempo real' },
+  'my-launches': { title: 'Meus Lançamentos', subtitle: 'Gerencie seus lançamentos de canais' },
+  niches: { title: 'Explorador de Vídeos', subtitle: 'Busca em tempo real no YouTube' },
   'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
   'gerador-conteudo': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },
+  'keyword-analyzer': { title: 'Keyword Analyzer', subtitle: 'Mede a demanda de busca — o que o público está digitando' },
   'explorar-nichos': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
   'rastreador-canais': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
   'banco-titulos': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },

@@ -395,3 +395,61 @@ def test_dashboard_export_outlier_titles_csv_channel_id_invalido(client, user_wi
     assert response.status_code == status.HTTP_200_OK
     assert "text/csv" in response.headers.get("Content-Type", "")
     assert "titulos_outliers_empty" in response.headers.get("Content-Disposition", "")
+
+
+# --- Search videos live (Explorador) ---
+
+
+def test_search_videos_live_com_filtros(client, auth_headers):
+    """GET /api/dashboard/search-videos-live com filtros: Investimentos com pouco dinheiro, 10000 views, só longos."""
+    response = client.get(
+        "/api/dashboard/search-videos-live",
+        params={
+            "q": "Investimentos com pouco dinheiro",
+            "country": "BR",
+            "limit": 50,
+            "min_views": 10000,
+            "search_type": "videos",
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "videos" in data
+    assert "next_token" in data
+    videos = data["videos"]
+    # Todos os vídeos devem ter view_count >= 10000 e não ser Shorts
+    for v in videos:
+        vc = v.get("view_count")
+        if vc is not None:
+            assert vc >= 10000, f"Vídeo {v.get('video_id')} tem {vc} views (mín 10000)"
+        assert not (v.get("is_short") or False), f"Vídeo {v.get('video_id')} é Short (esperado só longos)"
+
+
+def test_suggest_keywords(client, auth_headers):
+    """GET /api/dashboard/suggest-keywords - Motor A: sugestões long-tail via Alphabet Soup."""
+    response = client.get(
+        "/api/dashboard/suggest-keywords",
+        params={"q": "investimentos", "country": "BR", "max_suggestions": 10},
+        headers=auth_headers,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "keywords" in data
+    keywords = data["keywords"]
+    assert isinstance(keywords, list)
+    for k in keywords:
+        assert "keyword" in k
+        assert "volume_score" in k
+        assert "trend" in k
+
+
+def test_suggest_keywords_empty_query(client, auth_headers):
+    """GET /api/dashboard/suggest-keywords com q vazio retorna keywords vazia."""
+    response = client.get(
+        "/api/dashboard/suggest-keywords",
+        params={"q": ""},
+        headers=auth_headers,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["keywords"] == []

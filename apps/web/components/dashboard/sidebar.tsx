@@ -15,14 +15,13 @@ import {
   X,
   Search,
   BookOpen,
+  BarChart2,
   BarChart3,
   Trophy,
   TrendingUp,
   DollarSign,
-  Database,
   HelpCircle,
   RefreshCw,
-  Flame,
   Shield,
   Sparkles,
   Rocket,
@@ -40,15 +39,61 @@ type NavItem = { icon: typeof Rocket; page: PageId }
 type NavGroupBase = { groupKey: string; items: NavItem[] }
 
 const navGroupsBase: NavGroupBase[] = [
-  { groupKey: 'starter', items: [{ icon: Rocket, page: 'my-launch' }, { icon: Compass, page: 'niches' }, { icon: Flame, page: 'videos' }] },
-  { groupKey: 'pro', items: [{ icon: LayoutDashboard, page: 'dashboard' }, { icon: Search, page: 'channel-discovery' }, { icon: Radio, page: 'rastreador-canais' }, { icon: Trophy, page: 'ranking' }, { icon: Compass, page: 'explorar-nichos' }, { icon: BookOpen, page: 'banco-titulos' }, { icon: TrendingUp, page: 'channel-stats' }, { icon: BarChart3, page: 'insights' }, { icon: DollarSign, page: 'earnings-estimator' }, { icon: Sparkles, page: 'gerador-conteudo' }] },
-  { groupKey: 'config', items: [{ icon: Settings, page: 'configuracoes' }] },
+  {
+    groupKey: 'starter',
+    items: [
+      { icon: Rocket,    page: 'my-launches' },
+      { icon: BarChart2, page: 'keyword-analyzer' },
+      { icon: Compass,   page: 'niches' },
+    ],
+  },
+  {
+    groupKey: 'creator',
+    items: [
+      { icon: LayoutDashboard, page: 'dashboard' },         // visão geral
+      { icon: Sparkles,        page: 'gerador-conteudo' },  // criação de conteúdo (uso diário)
+      { icon: BookOpen,        page: 'banco-titulos' },     // inspiração de títulos
+      { icon: Compass,         page: 'explorar-nichos' },   // pesquisa de nichos
+      { icon: Search,          page: 'channel-discovery' }, // descoberta de canais
+      { icon: Radio,           page: 'rastreador-canais' }, // monitorar canais
+      { icon: TrendingUp,      page: 'channel-stats' },     // estatísticas
+      { icon: BarChart3,       page: 'insights' },          // análise avançada
+      { icon: Trophy,          page: 'ranking' },           // panorama do mercado
+      { icon: DollarSign,      page: 'earnings-estimator' }, // estimativas de receita
+    ],
+  },
+  { groupKey: 'config',  items: [{ icon: Settings,   page: 'configuracoes' }] },
   { groupKey: 'support', items: [{ icon: HelpCircle, page: 'ajuda' }] },
 ]
 
 const adminNavGroupBase: NavGroupBase = {
   groupKey: 'admin',
-  items: [{ icon: Shield, page: 'admin-users' }, { icon: RefreshCw, page: 'admin-scrapers' }],
+  items: [{ icon: Shield, page: 'admin-users' }],
+}
+
+const PAGE_ROUTES: Record<PageId, string> = {
+  dashboard: '/dashboard',
+  videos: '/dashboard/videos',
+  'starter-wizard': '/dashboard/starter-wizard',
+  'my-launch': '/dashboard/my-launch',
+  'my-launches': '/dashboard/my-launches',
+  niches: '/dashboard/videos',
+  'content-plans': '/dashboard/content-plans',
+  'gerador-conteudo': '/dashboard/gerador-conteudo',
+  'keyword-analyzer': '/dashboard/keyword-analyzer',
+  'explorar-nichos': '/dashboard/explorar-nichos',
+  'rastreador-canais': '/dashboard/rastreador-canais',
+  'banco-titulos': '/dashboard/banco-titulos',
+  'channel-discovery': '/dashboard/channel-discovery',
+  ranking: '/dashboard/ranking',
+  'channel-stats': '/dashboard/estatisticas',
+  insights: '/dashboard/insights',
+  'earnings-estimator': '/dashboard/earnings-estimator',
+  ajuda: '/dashboard/ajuda',
+  'admin-scrapers': '/dashboard/admin-scrapers',
+  'admin-users': '/dashboard/admin-users',
+  configuracoes: '/dashboard/configuracoes',
+  'llm-configs': '/dashboard/configuracoes',
 }
 
 export function Sidebar() {
@@ -91,29 +136,6 @@ export function Sidebar() {
       </aside>
     </>
   )
-}
-
-const PAGE_ROUTES: Record<PageId, string> = {
-  dashboard: '/dashboard',
-  videos: '/dashboard/videos',
-  'starter-wizard': '/dashboard/starter-wizard',
-  'my-launch': '/dashboard/my-launch',
-  niches: '/dashboard/niches',
-  'content-plans': '/dashboard/content-plans',
-  'gerador-conteudo': '/dashboard/gerador-conteudo',
-  'explorar-nichos': '/dashboard/explorar-nichos',
-  'rastreador-canais': '/dashboard/rastreador-canais',
-  'banco-titulos': '/dashboard/banco-titulos',
-  'channel-discovery': '/dashboard/channel-discovery',
-  ranking: '/dashboard/ranking',
-  'channel-stats': '/dashboard/estatisticas',
-  insights: '/dashboard/insights',
-  'earnings-estimator': '/dashboard/earnings-estimator',
-  ajuda: '/dashboard/ajuda',
-  'admin-scrapers': '/dashboard/admin-scrapers',
-  'admin-users': '/dashboard/admin-users',
-  configuracoes: '/dashboard/configuracoes',
-  'llm-configs': '/dashboard/configuracoes',
 }
 
 function SidebarContent({
@@ -194,8 +216,7 @@ function SidebarContent({
                   )}
                 </button>
               )}
-              
-              {/* Items do grupo */}
+
               <div className={cn(
                 'space-y-1',
                 !collapsed && isExpanded && 'px-2'

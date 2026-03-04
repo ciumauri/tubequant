@@ -14,7 +14,10 @@ class ScrapedYouTubeVideo(Base):
     video_id = Column(String(16), nullable=False, index=True)
     title = Column(Text(), nullable=True)
     view_count_text = Column(String(64), nullable=True)  # ex.: "1,2 mi de visualizações"
+    view_count = Column(BigInteger, nullable=True)  # parseado para Magic Score
     channel_title = Column(String(256), nullable=True)
+    channel_id = Column(String(64), nullable=True, index=True)
+    channel_sub_count = Column(BigInteger, nullable=True)  # para Magic Score e Outlier
     thumbnail_url = Column(String(512), nullable=True)
     source = Column(String(64), nullable=False, default="search")  # rótulo: nicho, subnicho ou "trending"
     country = Column(String(8), nullable=True, index=True)  # código país: BR, US, etc.

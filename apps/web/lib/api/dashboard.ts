@@ -42,12 +42,34 @@ export interface ScrapedVideoItem {
   source: string;
   country: string | null;
   scraped_at: string | null;
+  /** Magic Score 0-100 (viabilidade da keyword/nicho). */
+  magic_score?: number | null;
+  /** Vídeo outlier: views > subs*6 (furou a bolha). */
+  is_outlier?: boolean;
+  /** Usuário favoritou este outlier (Dia 1 validação). */
+  is_favorited?: boolean;
+  /** Número de views parseado (para filtros). */
+  view_count?: number | null;
+  /** Shorts (<=60s) vs vídeo longo. */
+  is_short?: boolean;
+  /** ID do canal (UCxxxx), extraído via scraping. */
+  channel_id?: string | null;
+  /** Inscritos do canal, obtido via scraping da página do canal. */
+  channel_sub_count?: number | null;
+  /** Texto relativo de publicação (ex: "5 days ago"). */
+  published_time_text?: string | null;
 }
 
 /** Filtros disponíveis para vídeos raspados. */
 export interface ScrapedVideosFilters {
   countries: string[];
   sources: string[];
+}
+
+/** Resposta da busca live com paginação. */
+export interface SearchVideosLiveResponse {
+  videos: ScrapedVideoItem[];
+  next_token: string | null;
 }
 
 /** Nicho extraído do scraper (source + contagem de vídeos). */
@@ -116,6 +138,8 @@ export interface ScrapedVideosOptions {
   country?: string;
   search?: string;
   sort?: 'recent' | 'title';
+  /** launch_id para contexto de validação Dia 1 (retorna is_favorited). */
+  launch_id?: string;
 }
 
 export async function getScrapedVideos(
@@ -128,11 +152,79 @@ export async function getScrapedVideos(
   if (opts?.country) params.append('country', opts.country);
   if (opts?.search?.trim()) params.append('search', opts.search.trim());
   if (opts?.sort && (opts.sort === 'recent' || opts.sort === 'title')) params.append('sort', opts.sort);
+  if (opts?.launch_id) params.append('launch_id', opts.launch_id);
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos?${params}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error('Erro ao carregar vídeos em alta');
   return res.json();
+}
+
+export interface SearchVideosLiveResponse {
+  videos: ScrapedVideoItem[]
+  next_token: string | null
+}
+
+export interface KeywordSuggestionItem {
+  keyword: string
+  volume_score: number         // 0-100, popularidade por autocomplete (posição × frequência)
+  trend: string
+  frequency?: number | null    // nº de queries Alphabet Soup que retornaram esta keyword
+  trends_score?: number | null // 0-100 interesse relativo YouTube via Google Trends
+}
+
+export interface SuggestKeywordsResponse {
+  keywords: KeywordSuggestionItem[]
+}
+
+/** Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup. */
+export async function suggestKeywords(
+  query: string,
+  opts?: { country?: string; max_suggestions?: number; expand?: boolean }
+): Promise<SuggestKeywordsResponse> {
+  const params = new URLSearchParams({ q: query.trim() })
+  if (opts?.country) params.append('country', opts.country)
+  if (opts?.max_suggestions != null) params.append('max_suggestions', String(opts.max_suggestions))
+  if (opts?.expand) params.append('expand', 'true')
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/suggest-keywords?${params}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao sugerir keywords')
+  return res.json()
+}
+
+/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Filtros aplicados na busca. */
+export async function searchVideosLive(
+  query: string,
+  opts?: {
+    country?: string
+    limit?: number
+    launch_id?: string
+    continuation?: string
+    search_type?: 'all' | 'videos' | 'shorts'
+    min_views?: number
+    max_views?: number
+    date_range?: string
+    sort_by?: string
+    channel_size?: string
+  }
+): Promise<SearchVideosLiveResponse> {
+  const params = new URLSearchParams({ q: query.trim() })
+  if (opts?.country) params.append('country', opts.country)
+  params.append('limit', String(opts?.limit ?? 50))
+  if (opts?.launch_id) params.append('launch_id', opts.launch_id)
+  if (opts?.continuation) params.append('continuation', opts.continuation)
+  if (opts?.search_type && opts.search_type !== 'all') params.append('search_type', opts.search_type)
+  if (opts?.min_views != null && opts.min_views > 0) params.append('min_views', String(opts.min_views))
+  if (opts?.max_views != null && opts.max_views > 0) params.append('max_views', String(opts.max_views))
+  if (opts?.date_range) params.append('date_range', opts.date_range)
+  if (opts?.sort_by && opts.sort_by !== 'relevance') params.append('sort_by', opts.sort_by)
+  if (opts?.channel_size) params.append('channel_size', opts.channel_size)
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao buscar vídeos')
+  return res.json()
 }
 
 export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {

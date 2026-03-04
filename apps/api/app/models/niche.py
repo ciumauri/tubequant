@@ -149,23 +149,90 @@ class UserProgress(Base):
     __table_args__ = (UniqueConstraint("user_id", "plan_id", "step", name="uq_user_plan_step"),)
 
 
+class UserLaunch(Base):
+    """Lançamento de canal do usuário (múltiplos por usuário)."""
+
+    __tablename__ = "user_launches"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False, server_default="Meu lançamento")
+    niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
+    subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)
+    content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
+    # is_archived: True = slot liberado (não conta no limite do plano)
+    is_archived = Column(Boolean, nullable=False, default=False, server_default="false")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    niche = relationship("Niche")
+    subniche = relationship("Subniche")
+
+
 class UserLaunchProgress(Base):
-    """Progresso do usuário no roadmap de 21 dias (Meu Lançamento)."""
+    """Progresso no roadmap de 21 dias, por launch."""
 
     __tablename__ = "user_launch_progress"
 
-    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), primary_key=True)
     task_id = Column(String(64), primary_key=True)
     status = Column(String(20), nullable=False, default="pending", server_default="pending")
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
+class UserLaunchOutlierFavorite(Base):
+    """Vídeo outlier favoritado pelo usuário (Dia 1 - Tarefa 1.3)."""
+
+    __tablename__ = "user_launch_outlier_favorites"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), nullable=False, index=True)
+    video_id = Column(String(16), nullable=False)
+    title = Column(String(500), nullable=True)
+    thumbnail_url = Column(String(500), nullable=True)
+    channel_title = Column(String(255), nullable=True)
+    view_count_text = Column(String(100), nullable=True)
+    published_time_text = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class UserLaunchKeywordFavorite(Base):
+    """Keyword favoritada pelo usuário no Keyword Analyzer (Dia 1 - Tarefa 1.2)."""
+
+    __tablename__ = "user_launch_keyword_favorites"
+
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), nullable=False, index=True)
+    keyword = Column(String(255), nullable=False)
+    volume_score = Column(Integer, nullable=True)
+    trend = Column(String(20), nullable=True)
+    frequency = Column(Integer, nullable=True)
+    trends_score = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("user_id", "launch_id", "keyword", name="uq_user_launch_keyword"),)
+
+
+class UserLaunchValidationProgress(Base):
+    """Progresso da validação Dia 1 (alert viewed, searches count)."""
+
+    __tablename__ = "user_launch_validation_progress"
+
+    launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="CASCADE"), primary_key=True)
+    alert_viewed = Column(Boolean, nullable=False, default=False, server_default="false")
+    searches_count = Column(Integer, nullable=False, default=0, server_default="0")
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
 class UserLaunchState(Base):
-    """Estado do lançamento: plano de conteúdo vinculado ao roadmap (Fase 3 = Dias 12-21). niche_id/subniche_id = escolha do usuário no wizard (sem plano ainda)."""
+    """Estado do lançamento: active_launch_id aponta para o lançamento ativo. Legado: niche_id/content_plan_id."""
 
     __tablename__ = "user_launch_state"
 
     user_id = Column(CompatUUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    active_launch_id = Column(CompatUUID(), ForeignKey("user_launches.id", ondelete="SET NULL"), nullable=True, index=True)
     content_plan_id = Column(CompatUUID(), ForeignKey("content_plans.id", ondelete="SET NULL"), nullable=True, index=True)
     niche_id = Column(BigInteger, ForeignKey("niches.id", ondelete="SET NULL"), nullable=True, index=True)
     subniche_id = Column(BigInteger, ForeignKey("subniches.id", ondelete="SET NULL"), nullable=True, index=True)

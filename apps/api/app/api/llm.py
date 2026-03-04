@@ -1,10 +1,12 @@
 """API endpoints para gerenciamento de LLMs com BYOK."""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
-from datetime import datetime
-from sqlalchemy.orm import Session
+import json
 import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -12,6 +14,19 @@ from app.services.hybrid_llm_service import HybridLLMService
 from app.core.database import get_db
 
 router = APIRouter(prefix="/api/llm")
+
+# ---------------------------------------------------------------------------
+# Templates de gancho viral — usados nos prompts de modelagem
+# ---------------------------------------------------------------------------
+HOOK_TEMPLATES: dict[str, str] = {
+    "negativo":          "Pare de [Ação Comum] se não quiser destruir o seu [Resultado].",
+    "descoberta":        "Eu testei [X] por [Tempo] e o que eu descobri vai mudar a forma como você vê [Nicho].",
+    "contra_intuitivo":  "Todo mundo diz para fazer [A], mas é exatamente por isso que você está falhando. O segredo é [B].",
+    "beneficio":         "Neste vídeo, vou mostrar exatamente como saí de [A] para [B] com uma técnica simples.",
+    "pergunta":          "Você já se perguntou por que [Resultado Grande] acontece enquanto o seu canal está travado?",
+}
+
+VALID_HOOK_STYLES = list(HOOK_TEMPLATES.keys())
 
 
 def _sanitize_text(text: str) -> str:
@@ -57,6 +72,8 @@ class LLMConfigResponse(BaseModel):
     custom_settings: Optional[Dict[str, Any]]
     last_used_at: Optional[datetime]
     created_at: datetime
+    is_enabled: bool = True
+    is_primary: bool = False
 
 
 class LLMConfigWithKeyResponse(LLMConfigResponse):
@@ -95,6 +112,10 @@ class ScriptGenerationRequest(BaseModel):
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
     temperature: Optional[float] = Field(default=0.7, description="Temperature")
+    # Modelagem de sucesso
+    reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier usado como molde estrutural")
+    reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
+    hook_style: Optional[str] = Field(None, description="Estilo de gancho viral: negativo|descoberta|contra_intuitivo|beneficio|pergunta")
 
 
 class TitleGenerationRequest(BaseModel):
@@ -109,6 +130,30 @@ class TitleGenerationRequest(BaseModel):
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=1000, description="Max tokens")
     temperature: Optional[float] = Field(default=0.8, description="Temperature")
+    # Modelagem de sucesso
+    reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier para modelagem do gatilho mental")
+    hook_style: Optional[str] = Field(None, description="Estilo de gancho viral")
+
+
+class CTRAdvisorRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=200, description="Título do vídeo a analisar")
+    niche: str = Field(..., description="Nicho do canal")
+    subniche: Optional[str] = Field(None, description="Sub-nicho")
+    hook_style: Optional[str] = Field(None, description="Estilo de gancho escolhido")
+    reference_video_title: Optional[str] = Field(None, description="Título do vídeo de referência")
+    provider: Optional[str] = Field(None)
+    model: Optional[str] = Field(None)
+
+
+class CTRAdvisorResponse(BaseModel):
+    score: int = Field(..., ge=0, le=100, description="Nota geral de potencial viral (0-100)")
+    clarity: int = Field(..., ge=0, le=10, description="Clareza: o espectador entende o que vai ganhar?")
+    curiosity: int = Field(..., ge=0, le=10, description="Curiosidade: o título esconde a entrega principal?")
+    emotion: int = Field(..., ge=0, le=10, description="Emoção: uso de palavras de poder")
+    improved_title: str = Field(..., description="Versão melhorada do título")
+    thumbnail_concept: str = Field(..., description="Elemento visual central sugerido para a thumbnail")
+    thumbnail_text: str = Field(..., description="Máximo 3 palavras para escrever na thumbnail")
+    feedback: str = Field(..., description="Explicação dos pontos fortes e fracos")
 
 
 class IdeaGenerationRequest(BaseModel):
@@ -131,50 +176,83 @@ def get_llm_service(db, encryption_key: str = None):
     return HybridLLMService(db, key)
 
 
+_IDEA_LABEL_PREFIXES = re.compile(
+    r'^(título\s*atraente|título|title|titulo|titulo atraente)\s*:?\s*',
+    re.I,
+)
+_SKIP_TITLES = frozenset(['título atraente', 'titulo atraente', 'título', 'titulo', 'title', ''])
+
+
+def _clean_idea_title(raw: str) -> str:
+    """Remove prefixos como 'TITULO:', '**Título atraente:**', '1.' de um título."""
+    s = raw.strip().strip('*').strip()
+    # Remove marcadores de markdown "**Label:**"
+    s = re.sub(r'^\*{0,2}[^:]{0,40}:\*{0,2}\s*', '', s).strip()
+    # Remove numeração "1." ou "1)"
+    s = re.sub(r'^\d+[.)]\s*', '', s).strip('*').strip()
+    return s
+
+
 def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count: int) -> List[Dict[str, Any]]:
-    """Extrai lista de ideias do texto gerado pela LLM (usado por generate_video_ideas e pelo starter)."""
-    ideas = []
+    """
+    Extrai lista de ideias do texto gerado pela LLM.
+    Suporta dois formatos:
+      Formato A (novo — sem ambiguidade):
+        IDEIA N:
+        TITULO: ...
+        DESCRICAO: ...
+        VIRAL: ...
+        VIEWS: ...
+        DIFICULDADE: ...
+      Formato B (legado — lista numerada com sub-itens):
+        1. Título do vídeo
+           Descrição: ...
+    """
+    ideas: List[Dict[str, Any]] = []
     lines = content.strip().split('\n')
-    current_idea = {}
+    current_idea: Dict[str, Any] = {}
+
+    def _new_idea() -> Dict[str, Any]:
+        return {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
 
     def flush_idea():
-        if current_idea and current_idea.get('title') and current_idea['title'] not in ('Título atraente', 'Título', 'Title'):
+        title = (current_idea.get('title') or '').strip()
+        if current_idea and title and title.lower() not in _SKIP_TITLES and len(title) > 3:
             ideas.append(current_idea.copy())
 
-    for line in lines:
-        raw = line
-        line = line.strip().strip('*').strip()
-        if not line:
+    for raw_line in lines:
+        line = raw_line.strip()
+        clean = line.strip('*').strip()
+
+        if not clean:
             continue
-        if re.match(r'^#+\s*\d+\.', raw) or re.match(r'^\d+\.\s+', line) or re.match(r'^\d+\.\s*$', line):
+
+        # ── Formato A: início de bloco "IDEIA N:" ──────────────────────────
+        if re.match(r'^IDEIA\s+\d+\s*:', clean, re.I):
             flush_idea()
-            current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-            title_part = re.sub(r'^#+\s*', '', raw).strip()
-            title_match = re.match(r'^\d+\.\s*(.+)', title_part)
-            if title_match:
-                current_idea['title'] = title_match.group(1).strip('*').strip()
+            current_idea = _new_idea()
             continue
-        if re.match(r'^(Título|Title|Titulo)\s*:?\s*', line, re.I):
-            flush_idea()
-            if not current_idea:
-                current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-            t = re.sub(r'^(Título|Title|Titulo)\s*:?\s*', '', line, flags=re.I).strip()
-            if t and t not in ('atraente', 'atractivo'):
-                current_idea['title'] = t
+
+        # ── Formato A: campos TITULO / DESCRICAO / VIRAL / VIEWS / DIFICULDADE ─
+        if re.match(r'^TITULO\s*:', clean, re.I):
+            val = re.sub(r'^TITULO\s*:\s*', '', clean, flags=re.I).strip('*').strip()
+            if val:
+                current_idea['title'] = val
             continue
-        if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', line, re.I):
-            current_idea['description'] = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', line, flags=re.I).strip()
+        if re.match(r'^DESCRICAO\s*:', clean, re.I):
+            val = re.sub(r'^DESCRICAO\s*:\s*', '', clean, flags=re.I).strip()
+            current_idea['description'] = val
             continue
-        if re.search(r'Potencial viral|Viral potential', line, re.I):
-            m = re.search(r'(\d+)\s*%?', line)
+        if re.match(r'^VIRAL\s*:', clean, re.I):
+            m = re.search(r'(\d+)', clean)
             if m:
                 current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
             continue
-        if re.search(r'Visualizações|Views|estimad', line, re.I):
-            current_idea['estimated_views'] = line.split(':', 1)[-1].strip() if ':' in line else line
+        if re.match(r'^VIEWS\s*:', clean, re.I):
+            current_idea['estimated_views'] = re.sub(r'^VIEWS\s*:\s*', '', clean, flags=re.I).strip()
             continue
-        if re.search(r'Dificuldade|Difficulty|Nivel', line, re.I):
-            low = line.lower()
+        if re.match(r'^DIFICULDADE\s*:', clean, re.I):
+            low = clean.lower()
             if 'easy' in low or 'fácil' in low or 'facil' in low:
                 current_idea['difficulty'] = 'easy'
             elif 'hard' in low or 'difícil' in low or 'dificil' in low:
@@ -182,14 +260,69 @@ def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count
             else:
                 current_idea['difficulty'] = 'medium'
             continue
+
+        # ── Formato B legado: "1. Título" ou "## 1. Título" ────────────────
+        if re.match(r'^#+\s*\d+\.', raw_line) or re.match(r'^\d+\.\s+', clean) or re.match(r'^\d+\.\s*$', clean):
+            flush_idea()
+            current_idea = _new_idea()
+            title_raw = re.sub(r'^#+\s*', '', raw_line).strip()
+            m = re.match(r'^\d+[.)]\s*(.+)', title_raw)
+            if m:
+                candidate = _clean_idea_title(m.group(1))
+                if candidate.lower() not in _SKIP_TITLES:
+                    current_idea['title'] = candidate
+            continue
+
+        # ── Formato B legado: "Título: ..." ou "**Título atraente:** ..." ───
+        if _IDEA_LABEL_PREFIXES.match(clean):
+            flush_idea()
+            if not current_idea:
+                current_idea = _new_idea()
+            val = _IDEA_LABEL_PREFIXES.sub('', clean).strip('*').strip()
+            if val and val.lower() not in _SKIP_TITLES:
+                current_idea['title'] = val
+            continue
+
+        # ── Formato B legado: campo Descrição ───────────────────────────────
+        if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', clean, re.I):
+            val = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', clean, flags=re.I).strip()
+            current_idea['description'] = val
+            continue
+
+        # ── Formato B legado: potencial viral ──────────────────────────────
+        if re.search(r'Potencial\s*viral|Viral\s*potential', clean, re.I):
+            m = re.search(r'(\d+)', clean)
+            if m:
+                current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
+            continue
+
+        # ── Formato B legado: views ─────────────────────────────────────────
+        if re.search(r'Visuali[zs]ações|Estimated\s*views|Views\s*estimad', clean, re.I):
+            current_idea['estimated_views'] = clean.split(':', 1)[-1].strip() if ':' in clean else clean
+            continue
+
+        # ── Formato B legado: dificuldade ───────────────────────────────────
+        if re.search(r'Dificuldade|Difficulty|N[ií]vel', clean, re.I):
+            low = clean.lower()
+            if 'easy' in low or 'fácil' in low or 'facil' in low:
+                current_idea['difficulty'] = 'easy'
+            elif 'hard' in low or 'difícil' in low or 'dificil' in low:
+                current_idea['difficulty'] = 'hard'
+            else:
+                current_idea['difficulty'] = 'medium'
+            continue
+
+        # ── Linha genérica — preencher campos em falta ──────────────────────
         if current_idea:
-            if not current_idea.get('title') and len(line) > 2:
-                current_idea['title'] = line[:500]
+            if not current_idea.get('title') and len(clean) > 4:
+                current_idea['title'] = clean[:500]
+            elif current_idea.get('title') and not current_idea.get('description') and len(clean) > 10:
+                current_idea['description'] = clean
             elif current_idea.get('description'):
-                current_idea['description'] += ' ' + line
-            elif current_idea.get('title'):
-                current_idea['description'] = line
+                current_idea['description'] += ' ' + clean
+
     flush_idea()
+
     if not ideas:
         ideas = [{
             'title': f'Ideia sobre {subniche}',
@@ -198,11 +331,13 @@ def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count
             'estimated_views': '10K-50K',
             'difficulty': 'medium'
         }]
+
     for idea in ideas:
         if idea.get("title"):
             idea["title"] = _sanitize_text(idea["title"])
         if idea.get("description"):
             idea["description"] = _sanitize_text(idea["description"])
+
     return ideas[:max_count]
 
 
@@ -218,11 +353,13 @@ def generate_video_ideas_impl(
     model: Optional[str] = None,
     day_number: Optional[int] = None,
     existing_titles: Optional[List[str]] = None,
+    reference_video_title: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Gera ideias de vídeo via LLM. Usado pelo endpoint /generate-ideas e pelo starter (Meu Lançamento).
     Retorna {"ideas": [...], "metadata": {...}}.
     existing_titles: títulos já usados em outros dias para evitar repetição.
+    reference_video_title: título do vídeo Outlier para modelagem estrutural das ideias.
     """
     llm_service = get_llm_service(db)
     language_map = {
@@ -244,24 +381,34 @@ def generate_video_ideas_impl(
     avoid_context = ""
     if existing_titles:
         avoid_context = "\nNÃO repita temas ou títulos já usados nestes dias anteriores:\n" + "\n".join(f"- {t}" for t in existing_titles[:30])
-    prompt = f"""
-    {language_instruction}
-
-    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.{day_context}{avoid_context}
-
-    Regras importantes:
-    - Cada ideia deve ser ÚNICA e DIFERENTE das outras (ângulos, temas ou formatos distintos).
-    - Evite repetir o mesmo tipo de título ou abordagem.
-
-    Para cada ideia, inclua:
-    1. Título atraente
-    2. Descrição detalhada do conteúdo
-    3. Potencial viral (1-100)
-    4. Visualizações estimadas
-    5. Nível de dificuldade (easy/medium/hard)
-
-    Formate como uma lista numerada com cada seção claramente marcada. Use apenas texto puro (sem HTML como <br>, sem **).
-    """
+    modeling_context = ""
+    if reference_video_title:
+        modeling_context = (
+            f"\nMODELAGEM ATIVADA: Use '{reference_video_title}' como referência de estrutura."
+            f"\nMantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho ou Contra-intuição),"
+            f" mas adapte os {count} temas ao nicho {niche}. NÃO copie o assunto original."
+        )
+    prompt = (
+        f"{language_instruction}\n\n"
+        f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
+        f"{day_context}{avoid_context}{modeling_context}\n\n"
+        f"Regras:\n"
+        f"- Cada ideia deve ser UNICA e DIFERENTE (angulos, temas ou formatos distintos).\n"
+        f"- Escreva o titulo DIRETAMENTE, sem prefixos.\n"
+        f"- Sem texto introdutorio. Comece direto pela primeira ideia.\n"
+        f"- Sem markdown: sem **, sem ##, sem *.\n\n"
+        f"Use EXATAMENTE este formato para cada ideia ({count} vezes no total):\n\n"
+        f"IDEIA 1:\n"
+        f"TITULO: (titulo do video)\n"
+        f"DESCRICAO: (descricao de 2 a 4 frases)\n"
+        f"VIRAL: (numero de 1 a 100)\n"
+        f"VIEWS: (ex: 50K-200K)\n"
+        f"DIFICULDADE: (easy, medium ou hard)\n\n"
+        + "".join(
+            f"IDEIA {i}:\nTITULO: ...\nDESCRICAO: ...\nVIRAL: ...\nVIEWS: ...\nDIFICULDADE: ...\n\n"
+            for i in range(2, count + 1)
+        )
+    )
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
@@ -443,6 +590,53 @@ def delete_llm_config(
         )
 
 
+@router.patch("/configs/{config_id}/toggle", response_model=Dict[str, Any])
+def toggle_llm_config(
+    config_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Ativa ou desativa um provider LLM sem excluí-lo.
+    Retorna {"id": str, "is_enabled": bool}.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.toggle_user_llm_config(str(current_user.id), config_id)
+        return result
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="LLM config not found")
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error toggling LLM config: {str(e)}",
+        )
+
+
+@router.patch("/configs/{config_id}/set-primary", response_model=Dict[str, Any])
+def set_primary_llm_config(
+    config_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Define um provider LLM como padrão para geração de conteúdo.
+    Remove a flag de padrão dos demais providers do usuário.
+    Retorna {"id": str, "is_primary": bool}.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.set_primary_llm_config(str(current_user.id), config_id)
+        return result
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="LLM config not found")
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error setting primary LLM config: {str(e)}",
+        )
+
+
 @router.post("/generate", response_model=ContentGenerationResponse)
 def generate_content(
     request_data: ContentGenerationRequest,
@@ -580,9 +774,15 @@ def generate_video_script(
             Use natural language terms and expressions.
             """
         
+        modeling_block = _build_modeling_block(
+            reference_video_title=request_data.reference_video_title,
+            hook_style=request_data.hook_style,
+        )
+
         prompt = f"""
         {language_instruction}
-        
+        {modeling_block}
+
         Gere um script para vídeo do YouTube de {request_data.duration_minutes} minutos sobre {request_data.subniche} no nicho de {request_data.niche}.
         Estilo: {request_data.style or 'educational'}
         """
@@ -592,17 +792,36 @@ def generate_video_script(
         Título/tema: {request_data.topic or 'Não especificado'}
         Descrição: {request_data.idea_description or 'Não especificada'}
         """
-        prompt += """
-        
+        if modeling_block:
+            prompt += """
+
+        ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:
+
+        [GANCHO]
+        (primeiros 45 segundos — aplique o estilo de gancho escolhido)
+
+        [DESENVOLVIMENTO]
+        (contexto e credibilidade — ~60 segundos)
+
+        [CONTEÚDO PRINCIPAL]
+        (3 pontos principais; insira uma quebra de padrão ou curiosidade a cada ~30s)
+
+        [FECHAMENTO]
+        (CTA conectando ao próximo vídeo — loop infinito)
+
+        Use apenas texto puro: sem HTML, sem markdown.
+        """
+        else:
+            prompt += """
+
         Por favor, inclua:
         1. Hook (primeiros 30 segundos)
         2. Estrutura do conteúdo principal
         3. Pontos-chave a abordar
         4. Call to action
-        5. Ideias de títulos sugeridos
-        
-        Formate o script claramente com timestamps e notas do apresentador.
-        Se possível, use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
+
+        Use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
+        Use apenas texto puro: sem HTML, sem markdown.
         """
         
         result = llm_service.generate_content(
@@ -624,10 +843,13 @@ def generate_video_script(
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"]
+                "cost_usd": result["cost_usd"],
+                "reference_video_title": request_data.reference_video_title,
+                "hook_style": request_data.hook_style,
+                "modeled": bool(request_data.reference_video_title),
             }
         }
-        
+
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -674,19 +896,31 @@ def generate_video_titles(
             """
         
         niche_context = f"{request_data.niche}" + (f" / {request_data.subniche}" if request_data.subniche else "")
+
+        title_modeling_block = ""
+        if request_data.reference_video_title:
+            title_modeling_block = f"""
+        MODELAGEM DE TÍTULO ATIVADA:
+        - Analise o gatilho mental do título original: "{request_data.reference_video_title}"
+        - Identifique o tipo de gatilho (Curiosidade / Medo / Ganho / Autoridade / Contra-intuição)
+        - Mantenha EXATAMENTE o mesmo tipo de gatilho, adaptado ao nicho "{request_data.niche}"
+        - NÃO copie palavras do original; copie a estrutura psicológica
+        """
+
         prompt = f"""
         {language_instruction}
-        
+        {title_modeling_block}
+
         Gere {request_data.count or 5} títulos atraentes para vídeo do YouTube sobre "{request_data.topic}" no nicho de {niche_context}.
-        
+
         Siga estas melhores práticas:
-        1. Mantenha títulos com menos de 60 caracteres quando possível
+        1. Menos de 60 caracteres quando possível
         2. Use números e gatilhos emocionais
         3. Inclua palavras-chave relevantes
-        4. Crie curiosidade
-        5. Seja específico e orientado a valor
-        
-        Formate como uma lista numerada.
+        4. Crie curiosidade ou promessa clara de valor
+        5. Seja específico e orientado a resultado
+
+        Formate como uma lista numerada simples, sem explicações adicionais.
         """
         
         result = llm_service.generate_content(
@@ -726,7 +960,9 @@ def generate_video_titles(
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"]
+                "cost_usd": result["cost_usd"],
+                "reference_video_title": request_data.reference_video_title,
+                "modeled": bool(request_data.reference_video_title),
             }
         }
         
@@ -767,6 +1003,29 @@ def generate_video_ideas(
         )
 
 
+def _build_modeling_block(
+    reference_video_title: Optional[str],
+    hook_style: Optional[str],
+) -> str:
+    """Monta o bloco de instrução de modelagem para injetar no prompt quando há vídeo de referência."""
+    if not reference_video_title:
+        return ""
+    hook_template = HOOK_TEMPLATES.get(hook_style or "", "")
+    hook_instruction = (
+        f"\nEstilo de Gancho obrigatório: '{hook_style}'\nTemplate de referência: {hook_template}"
+        if hook_template else ""
+    )
+    return f"""
+MODO DE MODELAGEM ATIVADO:
+Você é um Roteirista Sênior com foco em retenção extrema.
+Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
+- NÃO copie o conteúdo; copie a ESPINHA DORSAL (como o criador organiza as informações).
+- Mantenha o Gatilho Mental do título original (Curiosidade, Medo, Ganho, Autoridade).{hook_instruction}
+- Use PUNCHLINE (quebra de padrão ou curiosidade) a cada ~30 segundos.
+- O CTA final deve criar loop para o próximo vídeo.
+"""
+
+
 def generate_script_impl(
     db: Session,
     user_id: str,
@@ -779,10 +1038,13 @@ def generate_script_impl(
     language: str = "pt-br",
     provider: Optional[str] = None,
     model: Optional[str] = None,
+    reference_video_title: Optional[str] = None,
+    hook_style: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
-    Retorna {"script": str, "metadata": {...}}. O texto pode conter "HOOK: ... ROTEIRO: ..." para parsing.
+    Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
+    Retorna {"script": str, "metadata": {...}}.
     """
     llm_service = get_llm_service(db)
     language_map = {
@@ -798,34 +1060,63 @@ def generate_script_impl(
         language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
     else:
         language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
-    prompt = f"""
-    {language_instruction}
 
-    Gere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.
-    Estilo: {style}
-    """
+    modeling_block = _build_modeling_block(reference_video_title, hook_style)
+
+    # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
+    list_count = 0
+    if topic:
+        _m = re.search(r'\b(?:top|os?|as?)\s*(\d+)\b', topic, re.I)
+        if _m:
+            list_count = int(_m.group(1))
+
+    content_instruction = (
+        f"Desenvolva TODOS os {list_count} itens prometidos no título, numerados de 1 a {list_count}, "
+        f"cada um com descrição detalhada e uma frase de impacto (punchline)."
+        if list_count >= 4
+        else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
+    )
+
+    prompt = (
+        f"{language_instruction}\n"
+        + (f"{modeling_block}\n" if modeling_block else "")
+        + f"\nGere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.\n"
+        f"Estilo: {style}\n"
+    )
     if topic or idea_description:
-        prompt += f"""
-    Baseie o conteúdo nesta ideia:
-    Título/tema: {topic or 'Não especificado'}
-    Descrição: {idea_description or 'Não especificada'}
-    """
-    prompt += """
+        prompt += (
+            f"\nBaseie o conteúdo nesta ideia:\n"
+            f"Título/tema: {topic or 'Não especificado'}\n"
+            f"Descrição: {idea_description or 'Não especificada'}\n"
+        )
 
-    Por favor, inclua:
-    1. Hook (primeiros 30 segundos)
-    2. Estrutura do conteúdo principal
-    3. Pontos-chave a abordar
-    4. Call to action
+    if modeling_block:
+        prompt += (
+            f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
+            f"[GANCHO]\n(primeiros 45 segundos — aplique o estilo de gancho escolhido)\n\n"
+            f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60 segundos)\n\n"
+            f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
+            f"[FECHAMENTO]\n(CTA conectando ao próximo vídeo — loop infinito)\n\n"
+            f"Use apenas texto puro: sem HTML, sem markdown.\n"
+        )
+    else:
+        prompt += (
+            f"\nPor favor, inclua:\n"
+            f"1. Hook (primeiros 30 segundos)\n"
+            f"2. {content_instruction}\n"
+            f"3. Call to action\n\n"
+            f"Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)\n"
+            f"Use apenas texto puro: sem HTML, sem markdown.\n"
+        )
 
-    Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)
-    Use apenas texto puro: sem HTML (ex.: sem <br>), sem markdown (ex.: sem ** em volta de palavras).
-    """
+    # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens
+    script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
+
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
         request_type="script_generation",
-        max_tokens=2000,
+        max_tokens=script_max_tokens,
         temperature=0.7,
         provider=provider,
         model=model,
@@ -838,7 +1129,10 @@ def generate_script_impl(
             "provider": result["provider"],
             "model": result["model"],
             "tokens_used": result["tokens_used"],
-            "cost_usd": result["cost_usd"]
+            "cost_usd": result["cost_usd"],
+            "reference_video_title": reference_video_title,
+            "hook_style": hook_style,
+            "modeled": bool(reference_video_title),
         }
     }
 
@@ -869,3 +1163,87 @@ def _parse_hook_and_script(raw_script: str) -> tuple:
         hook = first_para[:300].strip() if len(first_para) > 300 else first_para
         script = raw
     return _sanitize_text(hook or script[:200]), _sanitize_text(script)
+
+
+# ---------------------------------------------------------------------------
+# CTR Advisor
+# ---------------------------------------------------------------------------
+
+def _parse_ctr_json(content: str) -> dict:
+    """Extrai JSON da resposta da LLM, removendo possíveis marcadores markdown."""
+    text = content.strip()
+    # Remove blocos ```json ... ``` ou ``` ... ```
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
+    text = re.sub(r"\s*```$", "", text)
+    return json.loads(text.strip())  # noqa: S506
+
+
+@router.post("/ctr-advisor", response_model=CTRAdvisorResponse)
+def analyze_ctr(
+    request_data: CTRAdvisorRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Analisa o potencial de clique (CTR) de um título de YouTube.
+    Retorna pontuação, título melhorado e conceito de thumbnail.
+    """
+    try:
+        llm_service = get_llm_service(db)
+
+        reference_context = (
+            f'\nVídeo de referência (molde): "{request_data.reference_video_title}"'
+            if request_data.reference_video_title else ""
+        )
+        niche_ctx = request_data.niche + (f" / {request_data.subniche}" if request_data.subniche else "")
+
+        prompt = f"""Você é um especialista em CTR (taxa de cliques) do YouTube.
+Analise este título para o nicho "{niche_ctx}": "{request_data.title}"{reference_context}
+
+Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto antes ou depois):
+{{
+  "score": <inteiro 0-100, nota geral de potencial viral>,
+  "clarity": <inteiro 0-10, o espectador entende o que vai ganhar?>,
+  "curiosity": <inteiro 0-10, o título esconde a entrega principal criando lacuna de curiosidade?>,
+  "emotion": <inteiro 0-10, uso de palavras de poder: Poderoso, Erro, Segredo, Finalmente, Nunca, Grátis>,
+  "improved_title": "<versão melhorada do título, máximo 65 caracteres>",
+  "thumbnail_concept": "<elemento visual central sugerido, ex: seta vermelha apontando para gráfico caindo>",
+  "thumbnail_text": "<máximo 3 palavras em maiúsculas para escrever na thumbnail>",
+  "feedback": "<1 parágrafo explicando pontos fortes e o que melhorar>"
+}}"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="ctr_advisor",
+            max_tokens=512,
+            temperature=0.4,
+            provider=request_data.provider,
+            model=request_data.model,
+        )
+
+        try:
+            data = _parse_ctr_json(result["content"])
+        except Exception:
+            # Fallback: retorna valores neutros se a LLM não retornou JSON válido
+            data = {
+                "score": 50, "clarity": 5, "curiosity": 5, "emotion": 5,
+                "improved_title": request_data.title,
+                "thumbnail_concept": "Elemento visual relacionado ao tema",
+                "thumbnail_text": "ASSISTA AGORA",
+                "feedback": result["content"][:400],
+            }
+
+        # Clamp valores para os limites do schema
+        data["score"]     = max(0, min(100, int(data.get("score", 50))))
+        data["clarity"]   = max(0, min(10,  int(data.get("clarity", 5))))
+        data["curiosity"] = max(0, min(10,  int(data.get("curiosity", 5))))
+        data["emotion"]   = max(0, min(10,  int(data.get("emotion", 5))))
+
+        return CTRAdvisorResponse(**data)
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error analyzing CTR: {str(e)}"
+        )

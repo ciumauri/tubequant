@@ -1,36 +1,52 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
-import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 
-export default function NichesPage() {
-  const { user, isLoading } = useAuth()
+/** Redireciona para /dashboard/videos (rota unificada). Preserva launch_id e q da URL. */
+function NichesPageContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const { user, isLoading } = useAuth()
 
   useEffect(() => {
     if (!isLoading && !user) {
       router.replace('/login')
+      return
     }
-  }, [user, isLoading, router])
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-surface">
-        <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-      </div>
-    )
-  }
-
-  if (!user) {
-    return null
-  }
+    if (!isLoading) {
+      const params = new URLSearchParams()
+      const launchId = searchParams.get('launch_id')
+      const q = searchParams.get('q')
+      if (launchId) params.set('launch_id', launchId)
+      if (q) params.set('q', q)
+      const qs = params.toString()
+      router.replace(`/dashboard/videos${qs ? `?${qs}` : ''}`)
+    }
+  }, [user, isLoading, router, searchParams])
 
   return (
     <DashboardShell>
-      <NicheExplorer />
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+      </div>
     </DashboardShell>
+  )
+}
+
+export default function NichesPage() {
+  return (
+    <Suspense fallback={
+      <DashboardShell>
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        </div>
+      </DashboardShell>
+    }>
+      <NichesPageContent />
+    </Suspense>
   )
 }

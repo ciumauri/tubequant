@@ -46,11 +46,42 @@ class ScrapedVideoItem(BaseModel):
     video_id: str
     title: str | None
     view_count_text: str | None
+    view_count: int | None = None  # Número parseado para filtros
     channel_title: str | None
     thumbnail_url: str | None
     source: str
     country: str | None
     scraped_at: datetime | None
+    magic_score: int | None = None  # 0-100, calculado a partir de VPH e autoridade do canal
+    is_outlier: bool = False  # Video_Views > (Channel_Subscribers * 10)
+    is_favorited: bool = False  # Usuário favoritou este outlier (Dia 1)
+    is_short: bool = False  # YouTube Shorts (≤60s)
+    channel_id: str | None = None  # ID do canal (UCxxxx), extraído via scraping
+    channel_sub_count: int | None = None  # Inscritos do canal, obtido via scraping da página do canal
+    published_time_text: str | None = None  # Texto relativo de publicação (ex: "5 days ago")
+
+
+class SearchVideosLiveResponse(BaseModel):
+    """Resposta da busca live com paginação."""
+
+    videos: list[ScrapedVideoItem]
+    next_token: str | None = None
+
+
+class KeywordSuggestionItem(BaseModel):
+    """Sugestão de keyword long-tail (Motor A)."""
+
+    keyword: str
+    volume_score: int        # 0-100, popularidade relativa por autocomplete (posição × frequência)
+    trend: str               # "up" | "down" | "stable"
+    frequency: int | None = None      # nº de queries Alphabet Soup que retornaram esta keyword
+    trends_score: int | None = None   # 0-100 interesse relativo YouTube via Google Trends
+
+
+class SuggestKeywordsResponse(BaseModel):
+    """Resposta da sugestão de keywords (Alphabet Soup)."""
+
+    keywords: list[KeywordSuggestionItem]
 
 
 class ScrapedVideosFilters(BaseModel):

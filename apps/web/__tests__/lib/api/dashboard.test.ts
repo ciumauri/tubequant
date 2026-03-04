@@ -11,6 +11,7 @@ import {
   getInsights,
   getGrowthTimeline,
   getChannelComparison,
+  searchVideosLive,
   DashboardSummary,
   OutlierVideoItem,
   OutlierTitleItem,
@@ -442,6 +443,84 @@ describe('dashboard API', () => {
       })
 
       await expect(getChannelComparison()).rejects.toThrow('Comparison error')
+    })
+  })
+
+  describe('searchVideosLive', () => {
+    const mockSearchResponse = {
+      videos: [
+        {
+          video_id: 'abc123',
+          title: 'Test Video',
+          view_count_text: '1K views',
+          channel_title: 'Channel',
+          thumbnail_url: null,
+          source: 'test',
+          country: 'BR',
+          scraped_at: null,
+          magic_score: 75,
+          is_outlier: false,
+          is_favorited: false,
+          view_count: 1000,
+          is_short: false,
+        },
+      ],
+      next_token: null,
+    }
+
+    it('successfully searches videos', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      })
+
+      const result = await searchVideosLive('investir')
+
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/dashboard/search-videos-live'),
+        expect.objectContaining({
+          headers: expect.any(Object),
+        })
+      )
+      const url = (fetch as jest.Mock).mock.calls[0][0]
+      expect(url).toContain('q=investir')
+      expect(url).toContain('limit=50')
+      expect(result).toEqual(mockSearchResponse)
+    })
+
+    it('passes filters as query params', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      })
+
+      await searchVideosLive('keyword', {
+        country: 'US',
+        limit: 20,
+        launch_id: 'launch-1',
+        continuation: 'token123',
+        search_type: 'videos',
+        min_views: 10000,
+        max_views: 1000000,
+      })
+
+      const url = (fetch as jest.Mock).mock.calls[0][0]
+      expect(url).toContain('q=keyword')
+      expect(url).toContain('country=US')
+      expect(url).toContain('limit=20')
+      expect(url).toContain('launch_id=launch-1')
+      expect(url).toContain('continuation=token123')
+      expect(url).toContain('search_type=videos')
+      expect(url).toContain('min_views=10000')
+      expect(url).toContain('max_views=1000000')
+    })
+
+    it('throws on not ok response', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+      })
+
+      await expect(searchVideosLive('test')).rejects.toThrow('Erro ao buscar vídeos')
     })
   })
 
