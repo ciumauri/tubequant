@@ -360,6 +360,10 @@ export interface LaunchRoadmapResponse {
   launch_id?: string | null
   /** Nome do lançamento ativo */
   launch_name?: string | null
+  /** Mercado alvo: national (PT-BR) | global (EN-US) */
+  target_market?: string
+  /** Idioma dos roteiros gerados */
+  script_locale?: string
 }
 
 export interface LaunchRoadmapUpdateRequest {
@@ -453,6 +457,10 @@ export interface LaunchListItem {
   niche_name?: string | null
   subniche_id?: number | null
   subniche_name?: string | null
+  /** national (PT-BR) | global (EN-US) */
+  target_market?: string
+  /** pt-BR | en-US */
+  script_locale?: string
   created_at: string
   is_active: boolean
   is_archived: boolean
@@ -494,14 +502,21 @@ export async function listLaunches(): Promise<LaunchesListResponse> {
 }
 
 /** Cria um novo lançamento e define como ativo.
- *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido. */
-export async function createLaunch(name?: string): Promise<LaunchListItem> {
+ *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido.
+ *  Aceita nome (string) ou objeto { name?, target_market?, script_locale? }. */
+export async function createLaunch(
+  nameOrParams?: string | { name?: string; target_market?: 'national' | 'global'; script_locale?: 'pt-BR' | 'en-US' }
+): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
+  const params = typeof nameOrParams === 'string' ? { name: nameOrParams } : nameOrParams
+  const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' }
+  if (params?.target_market) body.target_market = params.target_market
+  if (params?.script_locale) body.script_locale = params.script_locale
   const response = await fetch(`${API_BASE_URL}/api/starter/launches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ name: name || 'Meu lançamento' })
+    body: JSON.stringify(body)
   })
   if (response.status === 402) {
     const body = await response.json()
@@ -582,6 +597,8 @@ export async function toggleKeywordFavorite(
 export interface OutlierFavoriteItem {
   video_id: string
   title: string | null
+  /** Tradução do título (ex: EN → PT-BR para exibição) */
+  title_translated?: string | null
   thumbnail_url: string | null
   channel_title: string | null
   view_count_text: string | null
@@ -596,7 +613,7 @@ export async function getOutlierFavorites(launchId: string): Promise<OutlierFavo
   })
   if (!response.ok) throw new Error('Falha ao carregar favoritos')
   const data = await response.json()
-  return data.videos
+  return (data.videos ?? []) as OutlierFavoriteItem[]
 }
 
 export async function toggleOutlierFavorite(
@@ -604,6 +621,7 @@ export async function toggleOutlierFavorite(
   videoId: string,
   meta?: {
     title?: string | null
+    title_translated?: string | null
     thumbnail_url?: string | null
     channel_title?: string | null
     view_count_text?: string | null
@@ -659,10 +677,16 @@ export async function incrementValidationSearch(launchId: string): Promise<{ sea
   return response.json()
 }
 
-/** Atualiza dados do lançamento (nome, nicho, subnicho) */
+/** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo) */
 export async function updateLaunch(
   launchId: string,
-  data: { name?: string; niche_id?: number; subniche_id?: number }
+  data: {
+    name?: string
+    niche_id?: number
+    subniche_id?: number
+    target_market?: 'national' | 'global'
+    script_locale?: 'pt-BR' | 'en-US'
+  }
 ): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -670,6 +694,8 @@ export async function updateLaunch(
   if (data.name !== undefined) body.name = data.name
   if (data.niche_id !== undefined) body.niche_id = data.niche_id
   if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
+  if (data.target_market !== undefined) body.target_market = data.target_market
+  if (data.script_locale !== undefined) body.script_locale = data.script_locale
   const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

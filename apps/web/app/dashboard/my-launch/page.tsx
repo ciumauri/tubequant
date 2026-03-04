@@ -277,9 +277,11 @@ function MyLaunchPageContent() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
+  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'national' | 'global'>('national')
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editLaunchName, setEditLaunchName] = useState('')
+  const [editTargetMarket, setEditTargetMarket] = useState<'national' | 'global'>('national')
   const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false)
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
@@ -489,6 +491,7 @@ function MyLaunchPageContent() {
 
   const handleEditLaunch = () => {
     setEditLaunchName(data?.launch_name || '')
+    setEditTargetMarket((data?.target_market === 'global' ? 'global' : 'national') as 'national' | 'global')
     setEditModalOpen(true)
   }
 
@@ -496,7 +499,12 @@ function MyLaunchPageContent() {
     if (!data?.launch_id) return
     setIsUpdatingLaunch(true)
     try {
-      await updateLaunch(data.launch_id, { name: editLaunchName.trim() || undefined })
+      const scriptLocale = editTargetMarket === 'global' ? 'en-US' : 'pt-BR'
+      await updateLaunch(data.launch_id, {
+        name: editLaunchName.trim() || undefined,
+        target_market: editTargetMarket,
+        script_locale: scriptLocale,
+      })
       const fresh = await getLaunchRoadmap()
       setData(fresh)
       toast.success(t('myLaunchExt.launchUpdated', 'Lançamento atualizado!'))
@@ -513,7 +521,11 @@ function MyLaunchPageContent() {
   const handleConfirmCreateNewLaunch = async () => {
     setIsResettingLaunch(true)
     try {
-      const newLaunch = await createLaunch(newLaunchName.trim() || undefined)
+      const newLaunch = await createLaunch({
+        name: newLaunchName.trim() || undefined,
+        target_market: newLaunchTargetMarket,
+        script_locale: newLaunchTargetMarket === 'global' ? 'en-US' : 'pt-BR',
+      })
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
       router.push(`/dashboard/my-launch?launch_id=${newLaunch.id}`)
@@ -1305,25 +1317,31 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                       </p>
                                     ) : (
                                       <div className="flex flex-wrap gap-2">
-                                        {outlierFavorites.map(fav => (
-                                          <button
-                                            key={fav.video_id}
-                                            type="button"
-                                            onClick={() => handleSelectOutlierRef(task.day_number, fav)}
-                                            title={fav.title ?? fav.video_id}
-                                            className={cn(
-                                              'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors max-w-[200px]',
-                                              selectedOutlierRef[task.day_number] === fav.video_id
-                                                ? 'border-brand bg-brand/10 text-brand'
-                                                : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
-                                            )}
-                                          >
-                                            {fav.thumbnail_url && (
-                                              <img src={fav.thumbnail_url} alt="" className="size-7 rounded shrink-0 object-cover" />
-                                            )}
-                                            <span className="truncate">{fav.title ?? fav.video_id}</span>
-                                          </button>
-                                        ))}
+                                        {outlierFavorites.map(fav => {
+                                          const displayTitle = fav.title_translated ?? fav.title ?? fav.video_id
+                                          const titleTooltip = fav.title_translated && fav.title
+                                            ? `${fav.title_translated} (Original: ${fav.title})`
+                                            : (fav.title ?? fav.video_id)
+                                          return (
+                                            <button
+                                              key={fav.video_id}
+                                              type="button"
+                                              onClick={() => handleSelectOutlierRef(task.day_number, fav)}
+                                              title={titleTooltip}
+                                              className={cn(
+                                                'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors max-w-[200px]',
+                                                selectedOutlierRef[task.day_number] === fav.video_id
+                                                  ? 'border-brand bg-brand/10 text-brand'
+                                                  : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
+                                              )}
+                                            >
+                                              {fav.thumbnail_url && (
+                                                <img src={fav.thumbnail_url} alt="" className="size-7 rounded shrink-0 object-cover" />
+                                              )}
+                                              <span className="truncate">{displayTitle}</span>
+                                            </button>
+                                          )
+                                        })}
                                       </div>
                                     )}
 
@@ -1813,6 +1831,25 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
               className="w-full"
             />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">
+              {t('myLaunchExt.targetMarket', 'Mercado alvo')}
+            </label>
+            <select
+              value={editTargetMarket}
+              onChange={(e) => setEditTargetMarket(e.target.value as 'national' | 'global')}
+              disabled={isUpdatingLaunch}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="national">{t('myLaunchExt.marketNational', 'Nacional — volume BR, roteiros em PT-BR')}</option>
+              <option value="global">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK/CA), roteiros em EN-US')}</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {editTargetMarket === 'global'
+                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
+                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
+            </p>
+          </div>
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -1859,6 +1896,25 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
               maxLength={200}
               className="w-full"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">
+              {t('myLaunchExt.targetMarket', 'Mercado alvo')}
+            </label>
+            <select
+              value={newLaunchTargetMarket}
+              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'national' | 'global')}
+              disabled={isResettingLaunch}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="national">{t('myLaunchExt.marketNational', 'Nacional — volume BR, roteiros em PT-BR')}</option>
+              <option value="global">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK/CA), roteiros em EN-US')}</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {newLaunchTargetMarket === 'global'
+                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
+                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button

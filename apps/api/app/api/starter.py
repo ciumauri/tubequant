@@ -271,6 +271,7 @@ def reset_launch_state(
 # --- Validação Dia 1 (Magic Score, Outliers, Favoritos) ---
 class OutlierFavoriteMetadata(BaseModel):
     title: str | None = None
+    title_translated: str | None = None  # Tradução do título (ex: EN -> PT-BR para exibição)
     thumbnail_url: str | None = None
     channel_title: str | None = None
     view_count_text: str | None = None
@@ -305,6 +306,7 @@ def list_outlier_favorites(
             {
                 "video_id": f.video_id,
                 "title": f.title,
+                "title_translated": getattr(f, "title_translated", None),
                 "thumbnail_url": f.thumbnail_url,
                 "channel_title": f.channel_title,
                 "view_count_text": f.view_count_text,
@@ -326,15 +328,24 @@ def toggle_outlier_favorite(
     """Alterna favorito de vídeo outlier. Aceita metadados opcionais no body. Retorna { is_favorited: bool }."""
     from app.repositories.niche_repository import UserLaunchRepository
     from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
+    from app.api.llm import translate_text_for_user
 
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_id(launch_id, str(current_user.id))
     if not launch:
         raise HTTPException(status_code=404, detail="Lançamento não encontrado")
     fav_repo = OutlierFavoriteRepository(db)
+    # Ao adicionar: se mercado nacional e título em outro idioma, traduzir para exibição
+    title_translated = meta.title_translated
+    existing = fav_repo.list_by_launch(str(current_user.id), launch_id)
+    is_currently_fav = any(f.video_id == video_id[:16] for f in existing)
+    if not is_currently_fav and (getattr(launch, "script_locale", None) or "pt-BR") == "pt-BR":
+        if meta.title and not title_translated:
+            title_translated = translate_text_for_user(db, str(current_user.id), meta.title, "pt-BR")
     is_fav = fav_repo.toggle(
         str(current_user.id), launch_id, video_id[:16],
-        title=meta.title, thumbnail_url=meta.thumbnail_url,
+        title=meta.title, title_translated=title_translated,
+        thumbnail_url=meta.thumbnail_url,
         channel_title=meta.channel_title, view_count_text=meta.view_count_text,
         published_time_text=meta.published_time_text,
     )
@@ -526,6 +537,8 @@ def list_launches(
             niche_name=niche_name,
             subniche_id=launch.subniche_id,
             subniche_name=subniche_name,
+            target_market=getattr(launch, "target_market", "national") or "national",
+            script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
             is_archived=bool(launch.is_archived),
@@ -583,7 +596,13 @@ def create_launch(
         )
 
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
-    launch = launch_repo.create(str(current_user.id), name[:200])
+    target_market = (body.target_market or "national").lower()
+    if target_market not in ("national", "global"):
+        target_market = "national"
+    script_locale = body.script_locale
+    if not script_locale:
+        script_locale = "en-US" if target_market == "global" else "pt-BR"
+    launch = launch_repo.create(str(current_user.id), name[:200], target_market=target_market, script_locale=script_locale)
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
 
     niche_name = None
@@ -606,6 +625,8 @@ def create_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
+        target_market=getattr(launch, "target_market", "national") or "national",
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,
@@ -644,6 +665,8 @@ def archive_launch(
         niche_name=None,
         subniche_id=launch.subniche_id,
         subniche_name=None,
+        target_market=getattr(launch, "target_market", "national") or "national",
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
         created_at=launch.created_at,
         is_active=False,
         is_archived=True,
@@ -695,6 +718,12 @@ def update_launch(
         launch.niche_id = body.niche_id
     if body.subniche_id is not None:
         launch.subniche_id = body.subniche_id
+    if body.target_market is not None:
+        launch.target_market = body.target_market
+        if body.script_locale is None:
+            launch.script_locale = "en-US" if body.target_market == "global" else "pt-BR"
+    if body.script_locale is not None:
+        launch.script_locale = body.script_locale
 
     launch_repo.update(launch)
 
@@ -743,6 +772,8 @@ def update_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
+        target_market=getattr(launch, "target_market", "national") or "national",
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
         created_at=launch.created_at,
         is_active=(str(launch.id) == active_id),
         status=status,
@@ -1148,6 +1179,11 @@ def generate_plan_day_ideas(
                 t = (idea.get("title") or "").strip()
                 if t:
                     existing_titles.append(t)
+    # Idioma do roteiro conforme mercado alvo do launch (national=pt-br, global=en)
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
+    script_locale = getattr(launch, "script_locale", None) or "pt-BR"
+    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
     from app.api.llm import generate_video_ideas_impl
     result = generate_video_ideas_impl(
         db=db,
@@ -1156,7 +1192,7 @@ def generate_plan_day_ideas(
         subniche=subniche,
         count=3,
         content_type="video",
-        language="pt-br",
+        language=llm_language,
         day_number=day_number,
         existing_titles=existing_titles if existing_titles else None,
         reference_video_title=modeling.reference_video_title if modeling else None,
@@ -1201,6 +1237,10 @@ def generate_plan_day_scripts(
         )
     niche = plan_data.get("niche") or "Nicho"
     subniche = plan_data.get("subniche") or niche
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
+    script_locale = getattr(launch, "script_locale", None) or "pt-BR"
+    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
     from app.api.llm import generate_script_impl, _parse_hook_and_script
     videos = []
     for i, idea in enumerate(ideas[:3]):
@@ -1215,7 +1255,7 @@ def generate_plan_day_scripts(
             idea_description=idea_desc,
             duration_minutes=8,
             style="educational",
-            language="pt-br",
+            language=llm_language,
             reference_video_title=modeling.reference_video_title if modeling else None,
             hook_style=modeling.hook_style if modeling else None,
         )

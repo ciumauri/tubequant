@@ -67,10 +67,12 @@ class GetLaunchRoadmapUseCase:
                 tasks=tasks,
             ))
 
-        # content_plan_id, launch_id, launch_name: prioridade do launch ativo, depois state
+        # content_plan_id, launch_id, launch_name, target_market, script_locale
         content_plan_id = None
         launch_id = None
         launch_name = None
+        target_market = "national"
+        script_locale = "pt-BR"
         state = self._state_repo.get_by_user_id(uid)
         if state and state.active_launch_id:
             launch_id = str(state.active_launch_id)
@@ -79,6 +81,8 @@ class GetLaunchRoadmapUseCase:
                 launch_name = launch.name or "Meu lançamento"
                 if launch.content_plan_id:
                     content_plan_id = str(launch.content_plan_id)
+                target_market = getattr(launch, "target_market", None) or "national"
+                script_locale = getattr(launch, "script_locale", None) or "pt-BR"
         if content_plan_id is None and state and state.content_plan_id:
             content_plan_id = str(state.content_plan_id)
 
@@ -88,4 +92,6 @@ class GetLaunchRoadmapUseCase:
             content_plan_id=content_plan_id,
             launch_id=launch_id,
             launch_name=launch_name,
+            target_market=target_market,
+            script_locale=script_locale,
         )

@@ -51,6 +51,18 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
     }
   }
 
+  const marketLabel = (current?.target_market || 'national') === 'global' ? 'Global' : 'Nacional'
+  const marketBadge = (
+    <span className={cn(
+      'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
+      (current?.target_market || 'national') === 'global'
+        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+        : 'bg-muted text-muted-foreground'
+    )}>
+      {marketLabel}
+    </span>
+  )
+
   if (launches.length <= 1 && current) {
     // Apenas um lançamento — exibe como badge simples, sem dropdown
     return (
@@ -59,6 +71,7 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
         <span className="max-w-[200px] truncate text-xs font-medium text-foreground">
           {current.name}
         </span>
+        {marketBadge}
         {current.niche_name && (
           <span className="hidden text-xs text-muted-foreground sm:inline">· {translateNicheName(current.niche_name)}</span>
         )}
@@ -82,6 +95,7 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
         {current ? (
           <>
             <span className="max-w-[180px] truncate text-foreground">{current.name}</span>
+            {marketBadge}
             {current.niche_name && (
               <span className="hidden text-muted-foreground sm:inline">· {translateNicheName(current.niche_name)}</span>
             )}
@@ -111,9 +125,15 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
                   <Rocket className={cn('size-3.5 shrink-0', l.id === currentLaunchId ? 'text-primary' : 'text-muted-foreground')} />
                   <div className="min-w-0">
                     <p className="truncate leading-tight">{l.name}</p>
-                    {l.niche_name && (
-                      <p className="truncate text-xs text-muted-foreground">{translateNicheName(l.niche_name)}</p>
-                    )}
+                    <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                      <span className={cn(
+                        'rounded px-1 py-0.5 text-[10px] font-medium',
+                        (l.target_market || 'national') === 'global' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-muted'
+                      )}>
+                        {(l.target_market || 'national') === 'global' ? 'Global' : 'Nacional'}
+                      </span>
+                      {l.niche_name && <>{translateNicheName(l.niche_name)}</>}
+                    </p>
                   </div>
                   {l.id === currentLaunchId && (
                     <span className="ml-auto shrink-0 rounded-full bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary">

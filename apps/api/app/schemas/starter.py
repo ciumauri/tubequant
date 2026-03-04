@@ -299,6 +299,8 @@ class LaunchRoadmapResponse(BaseModel):
     content_plan_id: Optional[str] = None  # plano vinculado ao roadmap (Fase 3 = Dias 12-21)
     launch_id: Optional[str] = None  # id do lançamento ativo (para edição)
     launch_name: Optional[str] = None  # nome do lançamento ativo (para exibição/edição)
+    target_market: str = "national"  # national (PT-BR) | global (EN-US)
+    script_locale: str = "pt-BR"  # idioma dos roteiros gerados
 
 
 class LaunchRoadmapUpdateRequest(BaseModel):
@@ -334,6 +336,8 @@ class LaunchStateNicheRequest(BaseModel):
 class LaunchCreateRequest(BaseModel):
     """Cria um novo lançamento."""
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
+    target_market: Optional[str] = Field("national", pattern="^(national|global)$", description="Mercado alvo: national (PT-BR) ou global (EN-US)")
+    script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro; derivado do mercado se omitido")
 
 
 class LaunchUpdateRequest(BaseModel):
@@ -341,6 +345,8 @@ class LaunchUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento")
     niche_id: Optional[int] = Field(None, description="ID do nicho")
     subniche_id: Optional[int] = Field(None, description="ID do subnicho")
+    target_market: Optional[str] = Field(None, pattern="^(national|global)$", description="Mercado alvo: national ou global")
+    script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro (pt-BR ou en-US)")
 
 
 class LaunchListItem(BaseModel):
@@ -351,6 +357,8 @@ class LaunchListItem(BaseModel):
     niche_name: Optional[str] = None
     subniche_id: Optional[int] = None
     subniche_name: Optional[str] = None
+    target_market: str = "national"
+    script_locale: str = "pt-BR"
     created_at: datetime
     is_active: bool = False
     is_archived: bool = False

@@ -176,6 +176,43 @@ def get_llm_service(db, encryption_key: str = None):
     return HybridLLMService(db, key)
 
 
+def translate_text_for_user(
+    db: Session,
+    user_id: str,
+    text: str,
+    target_lang: str,
+) -> str:
+    """
+    Traduz texto para o idioma alvo usando o LLM do usuário.
+    target_lang: 'pt-BR' (português) ou 'en-US' (inglês).
+    Retorna o texto traduzido ou o original em caso de falha.
+    """
+    if not (text or text.strip()):
+        return text or ""
+    lang_instruction = (
+        "português do Brasil (PT-BR)" if (target_lang or "").upper().startswith("PT")
+        else "English (US)"
+    )
+    prompt = (
+        f"Translate the following text to {lang_instruction}. "
+        "Output ONLY the translation, no quotes, no explanation.\n\n"
+        f"{text.strip()}"
+    )
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="title_translation",
+            max_tokens=300,
+            temperature=0.3,
+        )
+        out = (result.get("content") or "").strip().strip('"')
+        return out[:500] if out else text.strip()
+    except Exception:
+        return text.strip()
+
+
 _IDEA_LABEL_PREFIXES = re.compile(
     r'^(título\s*atraente|título|title|titulo|titulo atraente)\s*:?\s*',
     re.I,
@@ -1247,3 +1284,24 @@ Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto 
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error analyzing CTR: {str(e)}"
         )
+
+
+class TranslateRequest(BaseModel):
+    """Tradução de texto para exibição (ex: título de vídeo EN -> PT-BR)."""
+    text: str = Field(..., min_length=1, max_length=2000)
+    target_lang: str = Field("pt-BR", pattern="^(pt-BR|en-US)$")
+
+
+class TranslateResponse(BaseModel):
+    translated: str
+
+
+@router.post("/translate", response_model=TranslateResponse)
+def translate_text_endpoint(
+    body: TranslateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Traduz texto para o idioma alvo (pt-BR ou en-US). Usado para títulos de vídeos na gringa."""
+    translated = translate_text_for_user(db, str(current_user.id), body.text, body.target_lang)
+    return TranslateResponse(translated=translated)

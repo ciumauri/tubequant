@@ -53,6 +53,7 @@ class OutlierFavoriteRepository:
         launch_id: str,
         video_id: str,
         title: str | None = None,
+        title_translated: str | None = None,
         thumbnail_url: str | None = None,
         channel_title: str | None = None,
         view_count_text: str | None = None,
@@ -74,7 +75,8 @@ class OutlierFavoriteRepository:
             return False
         self.db.add(UserLaunchOutlierFavorite(
             user_id=uid, launch_id=lid, video_id=video_id,
-            title=title, thumbnail_url=thumbnail_url,
+            title=title, title_translated=title_translated,
+            thumbnail_url=thumbnail_url,
             channel_title=channel_title, view_count_text=view_count_text,
             published_time_text=published_time_text,
         ))
@@ -106,6 +108,7 @@ class OutlierFavoriteRepository:
         launch_id: str,
         video_id: str,
         title: str | None = None,
+        title_translated: str | None = None,
         thumbnail_url: str | None = None,
         channel_title: str | None = None,
         view_count_text: str | None = None,
@@ -114,7 +117,13 @@ class OutlierFavoriteRepository:
         """Alterna favorito. Retorna True se está favoritado após o toggle."""
         if self.remove(user_id, launch_id, video_id):
             return False
-        self.add(user_id, launch_id, video_id, title, thumbnail_url, channel_title, view_count_text, published_time_text)
+        self.add(
+            user_id, launch_id, video_id,
+            title=title, title_translated=title_translated,
+            thumbnail_url=thumbnail_url,
+            channel_title=channel_title, view_count_text=view_count_text,
+            published_time_text=published_time_text,
+        )
         return True
 
     def delete_all_by_launch_id(self, launch_id: str) -> None:
