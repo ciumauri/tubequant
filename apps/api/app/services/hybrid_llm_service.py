@@ -370,14 +370,24 @@ class HybridLLMService:
             
             response = client.chat.completions.create(
                 model=config["model"],
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens or 1000,
-                temperature=temperature
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Você é um assistente especialista em conteúdo para YouTube. "
+                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+                            "Siga rigorosamente o formato solicitado pelo usuário."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=max_tokens or 2000,
+                temperature=temperature,
             )
-            
+
             content = response.choices[0].message.content
             tokens_used = response.usage.total_tokens if response.usage else 0
-            
+
             return {
                 "content": content,
                 "tokens_used": tokens_used,
@@ -423,6 +433,11 @@ class HybridLLMService:
                     max_output_tokens=max(max_tokens or 2048, 2048),
                     temperature=temperature,
                     thinking_config=thinking_cfg,
+                    system_instruction=(
+                        "Você é um assistente especialista em conteúdo para YouTube. "
+                        "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+                        "Siga rigorosamente o formato solicitado pelo usuário."
+                    ),
                 ),
             )
 
@@ -446,21 +461,30 @@ class HybridLLMService:
     
     def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                              temperature: float) -> Dict[str, Any]:
-        """Gera conteúdo usando Groq."""
+        """Gera conteúdo usando Groq (API compatível com OpenAI)."""
         try:
             from openai import OpenAI
-            
-            # Groq usa API compatível com OpenAI
+
             client = OpenAI(
                 api_key=config["api_key"],
                 base_url=config["base_url"]
             )
-            
+
             response = client.chat.completions.create(
                 model=config["model"],
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens or 1000,
-                temperature=temperature
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Você é um assistente especialista em conteúdo para YouTube. "
+                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+                            "Siga rigorosamente o formato solicitado no prompt do usuário."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=max_tokens or 2000,
+                temperature=temperature,
             )
             
             content = response.choices[0].message.content
