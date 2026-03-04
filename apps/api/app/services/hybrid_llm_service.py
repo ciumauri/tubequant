@@ -186,18 +186,20 @@ class HybridLLMService:
             for config in configs:
                 provider_info = self.providers_cache.get(config.provider_id, {})
                 settings = config.custom_settings or {}
-                # is_enabled é armazenado em custom_settings["_enabled"] para evitar migração
+                # is_enabled e is_primary são armazenados em custom_settings para evitar migração
                 is_enabled = settings.get("_enabled", True)
+                is_primary = settings.get("_primary", False)
                 result.append({
                     "id": str(config.id),
                     "provider": config.provider_id,
                     "display_name": provider_info.get("display_name", config.provider_id),
                     "model": config.model_name,
                     "available_models": [model["name"] for model in provider_info.get("models", [])],
-                    "custom_settings": {k: v for k, v in settings.items() if k != "_enabled"},
+                    "custom_settings": {k: v for k, v in settings.items() if not k.startswith("_")},
                     "last_used_at": config.last_used_at,
                     "created_at": config.created_at,
                     "is_enabled": is_enabled,
+                    "is_primary": is_primary,
                 })
 
             return result
@@ -270,28 +272,57 @@ class HybridLLMService:
         settings = config.custom_settings or {}
         return settings.get("_enabled", True)
 
-    def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
-        """Retorna configuração LLM primária do usuário (apenas providers habilitados)."""
+    def _config_is_primary(self, config: "UserLLMConfig") -> bool:
+        """Verifica se o provider foi definido como padrão pelo usuário."""
+        settings = config.custom_settings or {}
+        return bool(settings.get("_primary", False))
+
+    def set_primary_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
+        """Define um provider como padrão, removendo a flag dos demais."""
         try:
-            # Buscar configuração mais recentemente usada que esteja habilitada
+            all_configs = self.db.query(UserLLMConfig).filter(
+                UserLLMConfig.user_id == user_id,
+                UserLLMConfig.is_active == True,
+            ).all()
+            target = None
+            for c in all_configs:
+                settings = dict(c.custom_settings or {})
+                if str(c.id) == config_id:
+                    settings["_primary"] = True
+                    target = c
+                else:
+                    settings.pop("_primary", None)
+                c.custom_settings = settings
+            if not target:
+                raise ValueError("Config not found")
+            self.db.commit()
+            self.db.refresh(target)
+            return {"id": config_id, "is_primary": True}
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error setting primary LLM config: {e}")
+            raise
+
+    def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Retorna configuração LLM primária do usuário.
+        Prioridade: 1) _primary=True habilitado  2) mais recentemente usado habilitado.
+        """
+        try:
             candidates = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
             ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
 
-            config = next((c for c in candidates if self._config_is_enabled(c)), None)
+            enabled = [c for c in candidates if self._config_is_enabled(c)]
 
+            # Preferência explícita do usuário
+            config = next((c for c in enabled if self._config_is_primary(c)), None)
+            # Fallback: mais recentemente usado
             if not config:
-                # Fallback: qualquer config habilitada
-                all_configs = self.db.query(UserLLMConfig).filter(
-                    UserLLMConfig.user_id == user_id,
-                    UserLLMConfig.is_active == True
-                ).all()
-                config = next((c for c in all_configs if self._config_is_enabled(c)), None)
-            
+                config = enabled[0] if enabled else None
             if not config:
                 return None
-            
+
             provider_info = self.providers_cache.get(config.provider_id, {})
             return {
                 "config_id": str(config.id),

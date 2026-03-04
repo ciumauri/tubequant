@@ -22,6 +22,7 @@ import {
   Eye,
   EyeOff,
   Power,
+  Star,
 } from 'lucide-react'
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -48,6 +49,7 @@ interface LLMConfig {
   last_used_at?: string
   created_at: string
   is_enabled: boolean
+  is_primary: boolean
 }
 
 interface UsageStats {
@@ -90,6 +92,7 @@ export function LLMConfigs() {
   const [configToDelete, setConfigToDelete] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [togglingConfig, setTogglingConfig] = useState<string | null>(null)
+  const [settingPrimary, setSettingPrimary] = useState<string | null>(null)
   const [editingConfig, setEditingConfig] = useState<LLMConfig | null>(null)
   const [showEditForm, setShowEditForm] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
@@ -251,6 +254,26 @@ export function LLMConfigs() {
       setMessage({ type: 'error', text: error.message })
     } finally {
       setDeleteLoading(false)
+    }
+  }
+
+  const handleSetPrimary = async (configId: string) => {
+    if (settingPrimary) return
+    setSettingPrimary(configId)
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = {}
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      const response = await fetch(`${API_BASE_URL}/api/llm/configs/${configId}/set-primary`, {
+        method: 'PATCH',
+        headers,
+      })
+      if (!response.ok) throw new Error(t('llmGen.setPrimaryFail', 'Falha ao definir provider padrão'))
+      setConfigs(prev => prev.map(c => ({ ...c, is_primary: c.id === configId })))
+    } catch (error: any) {
+      setMessage({ type: 'error', text: error.message })
+    } finally {
+      setSettingPrimary(null)
     }
   }
 
@@ -628,6 +651,11 @@ export function LLMConfigs() {
                         <div className="flex items-center gap-2">
                           <Settings className="size-4 text-foreground-subtle" />
                           <span className="font-medium text-foreground">{config.display_name}</span>
+                          {config.is_primary && (
+                            <Badge className="bg-yellow-500/15 text-yellow-500 border-yellow-500/30 text-xs px-1.5 py-0">
+                              {t('llmGen.primaryBadge', 'Padrão')}
+                            </Badge>
+                          )}
                         </div>
                         <p className="mt-0.5 text-xs text-foreground-subtle">
                           {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
@@ -636,6 +664,25 @@ export function LLMConfigs() {
                         </p>
                       </div>
                       <div className="flex gap-2">
+                        {/* Definir como padrão */}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleSetPrimary(config.id)}
+                          disabled={settingPrimary === config.id || config.is_primary}
+                          title={config.is_primary
+                            ? t('llmGen.alreadyPrimary', 'Já é o provider padrão')
+                            : t('llmGen.setAsPrimary', 'Definir como padrão')}
+                          className={config.is_primary
+                            ? 'text-yellow-500 border-yellow-500/40 cursor-default'
+                            : 'text-muted-foreground hover:text-yellow-500 hover:border-yellow-500/40'}
+                        >
+                          {settingPrimary === config.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Star className={`h-4 w-4 ${config.is_primary ? 'fill-yellow-500' : ''}`} />
+                          )}
+                        </Button>
                         {/* Toggle ativo/inativo */}
                         <Button
                           variant="outline"
@@ -701,6 +748,15 @@ export function LLMConfigs() {
                           ? t('llmGen.activeBadge', 'Ativo')
                           : t('llmGen.inactiveBadge', 'Inativo')}
                       </Badge>
+                      {!config.is_primary && config.is_enabled !== false && (
+                        <button
+                          onClick={() => handleSetPrimary(config.id)}
+                          className="text-xs text-muted-foreground hover:text-yellow-500 underline-offset-2 hover:underline transition-colors"
+                          disabled={!!settingPrimary}
+                        >
+                          {t('llmGen.setAsPrimaryLink', 'Definir como padrão')}
+                        </button>
+                      )}
                     </div>
                     <div className="flex flex-col gap-1.5">
                       <Label className="text-xs font-medium text-foreground-subtle">{t('pages.llm.apiKeyLabel', 'Chave API')}</Label>

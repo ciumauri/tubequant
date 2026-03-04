@@ -73,6 +73,7 @@ class LLMConfigResponse(BaseModel):
     last_used_at: Optional[datetime]
     created_at: datetime
     is_enabled: bool = True
+    is_primary: bool = False
 
 
 class LLMConfigWithKeyResponse(LLMConfigResponse):
@@ -609,6 +610,30 @@ def toggle_llm_config(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error toggling LLM config: {str(e)}",
+        )
+
+
+@router.patch("/configs/{config_id}/set-primary", response_model=Dict[str, Any])
+def set_primary_llm_config(
+    config_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Define um provider LLM como padrão para geração de conteúdo.
+    Remove a flag de padrão dos demais providers do usuário.
+    Retorna {"id": str, "is_primary": bool}.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.set_primary_llm_config(str(current_user.id), config_id)
+        return result
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="LLM config not found")
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error setting primary LLM config: {str(e)}",
         )
 
 
