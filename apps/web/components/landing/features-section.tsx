@@ -108,7 +108,7 @@ export function FeaturesSection() {
               para potencializar seu crescimento no YouTube
             </p>
             <Link
-              href="/dashboard/starter-wizard"
+              href="/dashboard/billing"
               className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
             >
               Testar 7 dias grátis

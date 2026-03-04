@@ -140,9 +140,9 @@ export function PricingSection() {
                 ))}
               </div>
 
-              {/* CTA Button - sempre no bottom; leva ao Starter Wizard */}
+              {/* CTA Button - leva à página de planos e checkout (billing) */}
               <Link
-                href="/dashboard/starter-wizard"
+                href="/dashboard/billing"
                 className={`block w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors shrink-0 text-center ${plan.buttonColor}`}
               >
                 {plan.cta}

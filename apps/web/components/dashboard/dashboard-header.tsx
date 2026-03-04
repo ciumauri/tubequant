@@ -20,6 +20,7 @@ import {
   Shield,
   RefreshCw,
   Rocket,
+  CreditCard,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
@@ -50,6 +51,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   ajuda: HelpCircle,
   configuracoes: Settings,
   'llm-configs': Settings,
+  billing: CreditCard,
 }
 
 export function DashboardHeader() {
@@ -60,9 +62,9 @@ export function DashboardHeader() {
       ? 'channel-stats'
       : (pathname && PATH_TO_PAGE[pathname]) || 'dashboard'
   const pageInfo = PAGE_TITLES[effectivePage]
-  const title = t(`nav.pages.${effectivePage}.title`, pageInfo.title)
-  const subtitle = t(`nav.pages.${effectivePage}.subtitle`, pageInfo.subtitle)
-  const Icon = PAGE_ICONS[effectivePage]
+  const title = t(`nav.pages.${effectivePage}.title`, pageInfo?.title ?? '')
+  const subtitle = t(`nav.pages.${effectivePage}.subtitle`, pageInfo?.subtitle ?? '')
+  const Icon = PAGE_ICONS[effectivePage] ?? LayoutDashboard
 
   return (
     <header
