@@ -175,50 +175,83 @@ def get_llm_service(db, encryption_key: str = None):
     return HybridLLMService(db, key)
 
 
+_IDEA_LABEL_PREFIXES = re.compile(
+    r'^(título\s*atraente|título|title|titulo|titulo atraente)\s*:?\s*',
+    re.I,
+)
+_SKIP_TITLES = frozenset(['título atraente', 'titulo atraente', 'título', 'titulo', 'title', ''])
+
+
+def _clean_idea_title(raw: str) -> str:
+    """Remove prefixos como 'TITULO:', '**Título atraente:**', '1.' de um título."""
+    s = raw.strip().strip('*').strip()
+    # Remove marcadores de markdown "**Label:**"
+    s = re.sub(r'^\*{0,2}[^:]{0,40}:\*{0,2}\s*', '', s).strip()
+    # Remove numeração "1." ou "1)"
+    s = re.sub(r'^\d+[.)]\s*', '', s).strip('*').strip()
+    return s
+
+
 def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count: int) -> List[Dict[str, Any]]:
-    """Extrai lista de ideias do texto gerado pela LLM (usado por generate_video_ideas e pelo starter)."""
-    ideas = []
+    """
+    Extrai lista de ideias do texto gerado pela LLM.
+    Suporta dois formatos:
+      Formato A (novo — sem ambiguidade):
+        IDEIA N:
+        TITULO: ...
+        DESCRICAO: ...
+        VIRAL: ...
+        VIEWS: ...
+        DIFICULDADE: ...
+      Formato B (legado — lista numerada com sub-itens):
+        1. Título do vídeo
+           Descrição: ...
+    """
+    ideas: List[Dict[str, Any]] = []
     lines = content.strip().split('\n')
-    current_idea = {}
+    current_idea: Dict[str, Any] = {}
+
+    def _new_idea() -> Dict[str, Any]:
+        return {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
 
     def flush_idea():
-        if current_idea and current_idea.get('title') and current_idea['title'] not in ('Título atraente', 'Título', 'Title'):
+        title = (current_idea.get('title') or '').strip()
+        if current_idea and title and title.lower() not in _SKIP_TITLES and len(title) > 3:
             ideas.append(current_idea.copy())
 
-    for line in lines:
-        raw = line
-        line = line.strip().strip('*').strip()
-        if not line:
+    for raw_line in lines:
+        line = raw_line.strip()
+        clean = line.strip('*').strip()
+
+        if not clean:
             continue
-        if re.match(r'^#+\s*\d+\.', raw) or re.match(r'^\d+\.\s+', line) or re.match(r'^\d+\.\s*$', line):
+
+        # ── Formato A: início de bloco "IDEIA N:" ──────────────────────────
+        if re.match(r'^IDEIA\s+\d+\s*:', clean, re.I):
             flush_idea()
-            current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-            title_part = re.sub(r'^#+\s*', '', raw).strip()
-            title_match = re.match(r'^\d+\.\s*(.+)', title_part)
-            if title_match:
-                current_idea['title'] = title_match.group(1).strip('*').strip()
+            current_idea = _new_idea()
             continue
-        if re.match(r'^(Título|Title|Titulo)\s*:?\s*', line, re.I):
-            flush_idea()
-            if not current_idea:
-                current_idea = {'title': '', 'description': '', 'viral_potential': 50, 'estimated_views': '1K-10K', 'difficulty': 'medium'}
-            t = re.sub(r'^(Título|Title|Titulo)\s*:?\s*', '', line, flags=re.I).strip()
-            if t and t not in ('atraente', 'atractivo'):
-                current_idea['title'] = t
+
+        # ── Formato A: campos TITULO / DESCRICAO / VIRAL / VIEWS / DIFICULDADE ─
+        if re.match(r'^TITULO\s*:', clean, re.I):
+            val = re.sub(r'^TITULO\s*:\s*', '', clean, flags=re.I).strip('*').strip()
+            if val:
+                current_idea['title'] = val
             continue
-        if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', line, re.I):
-            current_idea['description'] = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', line, flags=re.I).strip()
+        if re.match(r'^DESCRICAO\s*:', clean, re.I):
+            val = re.sub(r'^DESCRICAO\s*:\s*', '', clean, flags=re.I).strip()
+            current_idea['description'] = val
             continue
-        if re.search(r'Potencial viral|Viral potential', line, re.I):
-            m = re.search(r'(\d+)\s*%?', line)
+        if re.match(r'^VIRAL\s*:', clean, re.I):
+            m = re.search(r'(\d+)', clean)
             if m:
                 current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
             continue
-        if re.search(r'Visualizações|Views|estimad', line, re.I):
-            current_idea['estimated_views'] = line.split(':', 1)[-1].strip() if ':' in line else line
+        if re.match(r'^VIEWS\s*:', clean, re.I):
+            current_idea['estimated_views'] = re.sub(r'^VIEWS\s*:\s*', '', clean, flags=re.I).strip()
             continue
-        if re.search(r'Dificuldade|Difficulty|Nivel', line, re.I):
-            low = line.lower()
+        if re.match(r'^DIFICULDADE\s*:', clean, re.I):
+            low = clean.lower()
             if 'easy' in low or 'fácil' in low or 'facil' in low:
                 current_idea['difficulty'] = 'easy'
             elif 'hard' in low or 'difícil' in low or 'dificil' in low:
@@ -226,14 +259,69 @@ def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count
             else:
                 current_idea['difficulty'] = 'medium'
             continue
+
+        # ── Formato B legado: "1. Título" ou "## 1. Título" ────────────────
+        if re.match(r'^#+\s*\d+\.', raw_line) or re.match(r'^\d+\.\s+', clean) or re.match(r'^\d+\.\s*$', clean):
+            flush_idea()
+            current_idea = _new_idea()
+            title_raw = re.sub(r'^#+\s*', '', raw_line).strip()
+            m = re.match(r'^\d+[.)]\s*(.+)', title_raw)
+            if m:
+                candidate = _clean_idea_title(m.group(1))
+                if candidate.lower() not in _SKIP_TITLES:
+                    current_idea['title'] = candidate
+            continue
+
+        # ── Formato B legado: "Título: ..." ou "**Título atraente:** ..." ───
+        if _IDEA_LABEL_PREFIXES.match(clean):
+            flush_idea()
+            if not current_idea:
+                current_idea = _new_idea()
+            val = _IDEA_LABEL_PREFIXES.sub('', clean).strip('*').strip()
+            if val and val.lower() not in _SKIP_TITLES:
+                current_idea['title'] = val
+            continue
+
+        # ── Formato B legado: campo Descrição ───────────────────────────────
+        if re.match(r'^(Descrição|Description|Descricao)\s*:?\s*', clean, re.I):
+            val = re.sub(r'^(Descrição|Description|Descricao)\s*:?\s*', '', clean, flags=re.I).strip()
+            current_idea['description'] = val
+            continue
+
+        # ── Formato B legado: potencial viral ──────────────────────────────
+        if re.search(r'Potencial\s*viral|Viral\s*potential', clean, re.I):
+            m = re.search(r'(\d+)', clean)
+            if m:
+                current_idea['viral_potential'] = min(100, max(0, int(m.group(1))))
+            continue
+
+        # ── Formato B legado: views ─────────────────────────────────────────
+        if re.search(r'Visuali[zs]ações|Estimated\s*views|Views\s*estimad', clean, re.I):
+            current_idea['estimated_views'] = clean.split(':', 1)[-1].strip() if ':' in clean else clean
+            continue
+
+        # ── Formato B legado: dificuldade ───────────────────────────────────
+        if re.search(r'Dificuldade|Difficulty|N[ií]vel', clean, re.I):
+            low = clean.lower()
+            if 'easy' in low or 'fácil' in low or 'facil' in low:
+                current_idea['difficulty'] = 'easy'
+            elif 'hard' in low or 'difícil' in low or 'dificil' in low:
+                current_idea['difficulty'] = 'hard'
+            else:
+                current_idea['difficulty'] = 'medium'
+            continue
+
+        # ── Linha genérica — preencher campos em falta ──────────────────────
         if current_idea:
-            if not current_idea.get('title') and len(line) > 2:
-                current_idea['title'] = line[:500]
+            if not current_idea.get('title') and len(clean) > 4:
+                current_idea['title'] = clean[:500]
+            elif current_idea.get('title') and not current_idea.get('description') and len(clean) > 10:
+                current_idea['description'] = clean
             elif current_idea.get('description'):
-                current_idea['description'] += ' ' + line
-            elif current_idea.get('title'):
-                current_idea['description'] = line
+                current_idea['description'] += ' ' + clean
+
     flush_idea()
+
     if not ideas:
         ideas = [{
             'title': f'Ideia sobre {subniche}',
@@ -242,11 +330,13 @@ def _parse_ideas_from_content(content: str, niche: str, subniche: str, max_count
             'estimated_views': '10K-50K',
             'difficulty': 'medium'
         }]
+
     for idea in ideas:
         if idea.get("title"):
             idea["title"] = _sanitize_text(idea["title"])
         if idea.get("description"):
             idea["description"] = _sanitize_text(idea["description"])
+
     return ideas[:max_count]
 
 
@@ -302,18 +392,23 @@ def generate_video_ideas_impl(
 
     Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.{day_context}{avoid_context}{modeling_context}
 
-    Regras importantes:
-    - Cada ideia deve ser ÚNICA e DIFERENTE das outras (ângulos, temas ou formatos distintos).
-    - Evite repetir o mesmo tipo de título ou abordagem.
+    Regras:
+    - Cada ideia deve ser ÚNICA e DIFERENTE (ângulos, temas ou formatos distintos).
+    - Escreva o título DIRETAMENTE, sem prefixos como "Título:" ou "Título atraente:".
+    - Sem texto introdutório. Comece direto pela primeira ideia.
+    - Sem markdown: sem **, sem ##, sem *.
 
-    Para cada ideia, inclua:
-    1. Título atraente
-    2. Descrição detalhada do conteúdo
-    3. Potencial viral (1-100)
-    4. Visualizações estimadas
-    5. Nível de dificuldade (easy/medium/hard)
+    Use EXATAMENTE este formato para cada ideia (repita {count} vezes):
 
-    Formate como uma lista numerada com cada seção claramente marcada. Use apenas texto puro (sem HTML como <br>, sem **).
+    IDEIA 1:
+    TITULO: (escreva aqui o título do vídeo)
+    DESCRICAO: (descrição detalhada do conteúdo — 2 a 4 frases)
+    VIRAL: (número de 1 a 100)
+    VIEWS: (ex: 50K-200K)
+    DIFICULDADE: (easy, medium ou hard)
+
+    IDEIA 2:
+    TITULO: ...
     """
     result = llm_service.generate_content(
         user_id=user_id,
