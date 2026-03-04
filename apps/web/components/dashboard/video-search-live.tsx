@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ExternalLink, Loader2, Search, Star, X } from 'lucide-react'
+import { ExternalLink, Globe, Loader2, Search, Star, X } from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { getOutlierFavorites, incrementValidationSearch, listLaunches, toggleOutlierFavorite, type OutlierFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
@@ -209,6 +210,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState('BR')
+  const [globalMode, setGlobalMode] = useState(false)
 
   useEffect(() => {
     if (initialQuery) setSearchInput(initialQuery)
@@ -253,9 +255,10 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     setNextToken(null)
     try {
       const res = await searchVideosLive(q, {
-        country: country || undefined,
+        country: globalMode ? 'US' : (country || undefined),
         limit: 50,
         launch_id: launchId || undefined,
+        global_mode: globalMode,
         ...getFilterOpts(overrides),
       })
       setVideos(res.videos)
@@ -277,9 +280,10 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     setError(null)
     setNextToken(null)
     searchVideosLive(initialQuery.trim(), {
-      country: country || undefined,
+      country: globalMode ? 'US' : (country || undefined),
       limit: 50,
       launch_id: launchId || undefined,
+      global_mode: globalMode,
       ...getFilterOpts(),
     })
       .then((res) => {
@@ -293,7 +297,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         setNextToken(null)
       })
       .finally(() => setLoading(false))
-  }, [initialQuery, country, launchId])
+  }, [initialQuery, country, launchId, globalMode])
 
   const handleSearch = async () => {
     const q = searchInput.trim()
@@ -304,9 +308,10 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     setNextToken(null)
     try {
       const res = await searchVideosLive(q, {
-        country: country || undefined,
+        country: globalMode ? 'US' : (country || undefined),
         limit: 50,
         launch_id: launchId || undefined,
+        global_mode: globalMode,
         ...getFilterOpts(),
       })
       setVideos(res.videos)
@@ -332,9 +337,10 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     setLoadingMore(true)
     try {
       const res = await searchVideosLive(appliedQuery, {
-        country: country || undefined,
+        country: globalMode ? 'US' : (country || undefined),
         limit: 50,
         launch_id: launchId || undefined,
+        global_mode: globalMode,
         continuation: nextToken,
         ...getFilterOpts(),
       })
@@ -465,6 +471,24 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         </p>
       </div>
 
+      {/* Toggle Modo Global: OFF = Brasil, ON = EUA/UK, CPM em dólar */}
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+        <Globe className="size-4 text-muted-foreground" />
+        <span className="text-sm font-medium text-foreground">
+          {t('pages.keywordAnalyzer.globalMode', 'Modo Global')}
+        </span>
+        <Switch
+          checked={globalMode}
+          onCheckedChange={setGlobalMode}
+          aria-label={t('pages.keywordAnalyzer.globalModeAria', 'Modo Global: pesquisa EUA/UK e CPM em dólar')}
+        />
+        <span className="text-xs text-muted-foreground">
+          {globalMode
+            ? t('pages.keywordAnalyzer.globalModeOn', 'ON — Busca em inglês, EUA/UK · CPM estimado em dólar')
+            : t('pages.keywordAnalyzer.globalModeOff', 'OFF — Pesquisa normal YouTube Brasil')}
+        </span>
+      </div>
+
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm font-medium text-foreground">
           {t('pages.videos.searchVideos', 'Buscar vídeos')}
@@ -543,9 +567,16 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
         </p>
       ) : videos.length > 0 ? (
         <>
-          <p className="text-sm text-foreground-subtle">
-            {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-foreground-subtle">
+              {t('pages.videos.scrapedCount', '{{count}} vídeo(s) raspado(s)').replace('{{count}}', String(videos.length))}
+            </p>
+            {globalMode && (
+              <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/40 dark:text-green-200" title={t('pages.keywordAnalyzer.cpmUsdTooltip', 'CPM estimado mercado US/UK')}>
+                {t('pages.videos.estimatedCpmUsd', 'CPM estimado (US/UK): ~$5–$30')}
+              </span>
+            )}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {videos.map((v) => (
                 <VideoCard

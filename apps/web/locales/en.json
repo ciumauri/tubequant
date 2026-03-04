@@ -277,7 +277,8 @@
       "searchVideos": "Search videos",
       "suggestKeywords": "Suggest keywords",
       "suggestKeywordsHint": "Motor A: expands the word into long-tail variations",
-      "keywordSuggestionsTitle": "Suggested keywords (click to search videos)"
+      "keywordSuggestionsTitle": "Suggested keywords (click to search videos)",
+      "estimatedCpmUsd": "Estimated CPM (US/UK): ~$5–$30"
     },
     "niches": {
       "filters": "Filters",
@@ -337,7 +338,15 @@
       "colTrend": "Trend",
       "colActions": "Actions",
       "analyzeCompetition": "Analyze Competition",
-      "analyzeBtn": "Competition"
+      "analyzeBtn": "Competition",
+      "globalMode": "Global Mode",
+      "globalModeAria": "Global mode: US/UK search and CPM in USD",
+      "globalModeOn": "ON — English search, US/UK · Estimated CPM in USD",
+      "globalModeOff": "OFF — Normal YouTube Brazil search",
+      "colCpmUsd": "Est. CPM (USD)",
+      "cpmUsdTooltip": "Estimated CPM US/UK market",
+      "trendingBrasil": "Brazil — real trends",
+      "trendingGlobal": "Global (US/UK) — real trends"
     },
     "rastreador": {
       "loadError": "Error loading channels",

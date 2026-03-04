@@ -88,9 +88,8 @@ class GetLaunchRoadmapUseCase:
         if content_plan_id is None and state and state.content_plan_id:
             content_plan_id = str(state.content_plan_id)
 
+        # suggested_global_seed_keywords: preencher apenas com fonte real (ex.: tendências BR vs Global). Nada mocado.
         suggested_global_seeds = []
-        if target_market == "GLOBAL":
-            suggested_global_seeds = ["finance", "SaaS", "biohacking"]
 
         return LaunchRoadmapResponse(
             phases=phases,

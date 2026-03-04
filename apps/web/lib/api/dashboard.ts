@@ -171,22 +171,39 @@ export interface KeywordSuggestionItem {
   trend: string
   frequency?: number | null    // nº de queries Alphabet Soup que retornaram esta keyword
   trends_score?: number | null // 0-100 interesse relativo YouTube via Google Trends
+  /** Modo global (US/UK): CPM estimado em dólar, ex. "~$5–$30" */
+  estimated_cpm_usd?: string | null
 }
 
 export interface SuggestKeywordsResponse {
   keywords: KeywordSuggestionItem[]
 }
 
-/** Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup. Com launch_id e mercado GLOBAL, a seed é traduzida para EN e busca em US. */
+/** Tendências reais por região (YouTube Autocomplete). Brasil e Global (US). Nada mocado. */
+export interface TrendingSeedsResponse {
+  brasil: string[]
+  global: string[]
+}
+
+export async function getTrendingSeeds(): Promise<TrendingSeedsResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/trending-seeds`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao carregar tendências')
+  return res.json()
+}
+
+/** Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup. global_mode: traduz para EN, busca US e retorna CPM est. USD. */
 export async function suggestKeywords(
   query: string,
-  opts?: { country?: string; max_suggestions?: number; expand?: boolean; launch_id?: string }
+  opts?: { country?: string; max_suggestions?: number; expand?: boolean; launch_id?: string; global_mode?: boolean }
 ): Promise<SuggestKeywordsResponse> {
   const params = new URLSearchParams({ q: query.trim() })
   if (opts?.country) params.append('country', opts.country)
   if (opts?.max_suggestions != null) params.append('max_suggestions', String(opts.max_suggestions))
   if (opts?.expand) params.append('expand', 'true')
   if (opts?.launch_id) params.append('launch_id', opts.launch_id)
+  if (opts?.global_mode) params.append('global_mode', 'true')
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/suggest-keywords?${params}`, {
     headers: getAuthHeaders(),
   })
@@ -194,13 +211,14 @@ export async function suggestKeywords(
   return res.json()
 }
 
-/** Busca vídeos no YouTube em tempo real (sem salvar no banco). Filtros aplicados na busca. */
+/** Busca vídeos no YouTube em tempo real (sem salvar no banco). global_mode: foca EUA/UK, CPM em dólar. */
 export async function searchVideosLive(
   query: string,
   opts?: {
     country?: string
     limit?: number
     launch_id?: string
+    global_mode?: boolean
     continuation?: string
     search_type?: 'all' | 'videos' | 'shorts'
     min_views?: number
@@ -214,6 +232,7 @@ export async function searchVideosLive(
   if (opts?.country) params.append('country', opts.country)
   params.append('limit', String(opts?.limit ?? 50))
   if (opts?.launch_id) params.append('launch_id', opts.launch_id)
+  if (opts?.global_mode) params.append('global_mode', 'true')
   if (opts?.continuation) params.append('continuation', opts.continuation)
   if (opts?.search_type && opts.search_type !== 'all') params.append('search_type', opts.search_type)
   if (opts?.min_views != null && opts.min_views > 0) params.append('min_views', String(opts.min_views))

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DashboardSummary(BaseModel):
@@ -76,12 +76,22 @@ class KeywordSuggestionItem(BaseModel):
     trend: str               # "up" | "down" | "stable"
     frequency: int | None = None      # nº de queries Alphabet Soup que retornaram esta keyword
     trends_score: int | None = None   # 0-100 interesse relativo YouTube via Google Trends
+    estimated_cpm_usd: str | None = None  # ex: "~$5–$30" quando modo global (US/UK)
 
 
 class SuggestKeywordsResponse(BaseModel):
     """Resposta da sugestão de keywords (Alphabet Soup)."""
 
     keywords: list[KeywordSuggestionItem]
+
+
+class TrendingSeedsResponse(BaseModel):
+    """Tendências reais por região (YouTube Autocomplete). Brasil e Global (US)."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    brasil: list[str] = []
+    global_: list[str] = Field(default_factory=list, alias="global")
 
 
 class ScrapedVideosFilters(BaseModel):

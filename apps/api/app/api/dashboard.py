@@ -17,6 +17,7 @@ from app.schemas.dashboard import (
     SearchVideosLiveResponse,
     SuggestKeywordsResponse,
     KeywordSuggestionItem,
+    TrendingSeedsResponse,
 )
 from app.pro.application.use_cases import (
     GetScrapedVideosUseCase,
@@ -100,23 +101,22 @@ def search_videos_live(
     sort_by: str | None = None,
     channel_size: str | None = None,
     launch_id: str | None = None,
+    global_mode: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Busca vídeos no YouTube em tempo real (scraper).
+    global_mode=True: foca EUA/UK (country=US), resultados alto CPM.
     Filtros: search_type, min_views, max_views, date_range, sort_by, channel_size.
-    date_range: last_hour | today | this_week | this_month | this_year
-    sort_by: relevance | upload_date | views | rating
-    channel_size: 0-10k | 10k-100k | 100k-1m | 1m+
-    Paginação: use continuation (next_token) para carregar mais.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
 
+    effective_country = "US" if global_mode else country
     use_case = SearchVideosLiveUseCase(db)
     return use_case.execute(
         query=q or "",
-        country=country,
+        country=effective_country,
         limit=min(limit, 50),
         continuation=continuation,
         search_type=search_type,
@@ -130,6 +130,24 @@ def search_videos_live(
     )
 
 
+@router.get("/trending-seeds", response_model=TrendingSeedsResponse)
+def get_trending_seeds(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Tendências reais por região: Brasil e Global (US).
+    Fonte: YouTube Autocomplete (mesma do Alphabet Soup). Nada mocado.
+    Cache ~2h. Retorna termos mais buscados no YouTube em cada região.
+    """
+    from app.services.keyword_service import get_trending_seeds_by_region
+
+    data = get_trending_seeds_by_region(countries=["BR", "US"], max_per_country=12)
+    return TrendingSeedsResponse(
+        brasil=data.get("BR", []),
+        global_=data.get("US", []),
+    )
+
+
 @router.get("/suggest-keywords", response_model=SuggestKeywordsResponse)
 def suggest_keywords(
     q: str,
@@ -137,14 +155,14 @@ def suggest_keywords(
     max_suggestions: int = 30,
     expand: bool = False,
     launch_id: str | None = None,
+    global_mode: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup.
-    Score baseado em posição no ranking × frequência entre queries (0-100).
-    expand=false → rápido (seed + intenção) | expand=true → completo (a-z + intenção)
-    Se launch_id for informado e o lançamento for GLOBAL, a seed é traduzida para EN e a busca usa country=US.
+    global_mode=True: traduz a seed para EN e busca em US (EUA/UK), CPM em dólar.
+    Se launch_id for informado e o lançamento for GLOBAL, mesmo comportamento.
     """
     from app.services.keyword_service import expand_keyword_alphabet_soup
     from app.repositories.niche_repository import UserLaunchRepository
@@ -157,7 +175,10 @@ def suggest_keywords(
 
     effective_country = country or "BR"
     effective_seed = seed
-    if launch_id:
+    if global_mode:
+        effective_country = "US"
+        effective_seed = translate_text_for_user(db, str(current_user.id), seed, "en-US")
+    elif launch_id:
         launch_repo = UserLaunchRepository(db)
         launch = launch_repo.get_by_id(launch_id, str(current_user.id))
         if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
@@ -174,7 +195,14 @@ def suggest_keywords(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro ao buscar sugestões: {e}")
 
-    keywords = [KeywordSuggestionItem(**r) for r in raw]
+    # Modo global: enriquecer com CPM estimado USD (range genérico por nicho US)
+    cpm_label = "~$5–$30" if effective_country == "US" else None
+    keywords = []
+    for r in raw:
+        item = dict(r)
+        if cpm_label and "estimated_cpm_usd" not in item:
+            item["estimated_cpm_usd"] = cpm_label
+        keywords.append(KeywordSuggestionItem(**item))
     return SuggestKeywordsResponse(keywords=keywords)
 
 

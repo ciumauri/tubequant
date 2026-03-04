@@ -301,7 +301,7 @@ class LaunchRoadmapResponse(BaseModel):
     launch_name: Optional[str] = None  # nome do lançamento ativo (para exibição/edição)
     target_market: str = "BR"  # BR (PT-BR) | GLOBAL (EN-US)
     script_locale: str = "pt-BR"  # idioma dos roteiros gerados
-    suggested_global_seed_keywords: List[str] = []  # seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking)
+    suggested_global_seed_keywords: List[str] = []  # preencher apenas com fonte real (tendências BR vs Global). Nada mocado.
 
 
 class LaunchRoadmapUpdateRequest(BaseModel):

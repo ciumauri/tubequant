@@ -277,7 +277,8 @@
       "searchVideos": "Buscar vídeos",
       "suggestKeywords": "Sugerir keywords",
       "suggestKeywordsHint": "Motor A: expande la palabra en variaciones long-tail",
-      "keywordSuggestionsTitle": "Keywords sugeridas (clic para buscar vídeos)"
+      "keywordSuggestionsTitle": "Keywords sugeridas (clic para buscar vídeos)",
+      "estimatedCpmUsd": "CPM estimado (US/UK): ~$5–$30"
     },
     "niches": {
       "filters": "Filtros",
@@ -337,7 +338,15 @@
       "colTrend": "Tendencia",
       "colActions": "Acciones",
       "analyzeCompetition": "Analizar Competencia",
-      "analyzeBtn": "Competencia"
+      "analyzeBtn": "Competencia",
+      "globalMode": "Modo Global",
+      "globalModeAria": "Modo Global: búsqueda EE.UU./UK y CPM en dólares",
+      "globalModeOn": "ON — Búsqueda en inglés, EE.UU./UK · CPM estimado en dólar",
+      "globalModeOff": "OFF — Búsqueda normal YouTube Brasil",
+      "colCpmUsd": "CPM est. (USD)",
+      "cpmUsdTooltip": "CPM estimado mercado US/UK",
+      "trendingBrasil": "Brasil — tendencias reales",
+      "trendingGlobal": "Global (EE.UU./UK) — tendencias reales"
     },
     "rastreador": {
       "loadError": "Error al cargar canales",

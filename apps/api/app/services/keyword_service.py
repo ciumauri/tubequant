@@ -351,3 +351,101 @@ def expand_keyword_alphabet_soup(
 
     _cache_set(cache_key, results)
     return results
+
+
+# ---------------------------------------------------------------------------
+# Tendências reais por região (YouTube Autocomplete)
+# ---------------------------------------------------------------------------
+# BR: sugestões por letra (a-n) em pt-BR. US: sugestões por prefixos em inglês (hl=en-US, gl=us).
+_TRENDING_LETTERS_BR = list("abcdefghijklmnopqrstuvwxyz")[:14]
+# Prefixos de intenção em inglês — o que pessoas nos EUA buscam no YouTube (resultado em tendências US reais)
+_TRENDING_SEEDS_US = [
+    "how to", "best", "what is", "top", "review", "why", "when", "vs",
+    "2025", "free", "tutorial", "for beginners", "explained", "tips",
+]
+_TRENDING_CACHE_KEY = "trending_seeds_v3"  # v3: US = prefixos EN (tendências EUA reais)
+TRENDING_CACHE_TTL = 2 * 3600  # 2 horas
+
+
+def get_trending_seeds_by_region(
+    countries: list[str] | None = None,
+    max_per_country: int = 12,
+) -> dict[str, list[str]]:
+    """
+    Tendências reais por região via YouTube Autocomplete.
+    - Brasil: sugestões por letra (a-n) em pt-BR/gl=br.
+    - Global (US): sugestões por prefixos em inglês (how to, best, etc.) em en-US/gl=us —
+      o que está sendo buscado no YouTube nos EUA. Nada mocado.
+    """
+    if countries is None:
+        countries = ["BR", "US"]
+    countries = [c.upper() for c in countries if c]
+    if not countries:
+        return {}
+
+    cache_key = f"{_TRENDING_CACHE_KEY}::{','.join(sorted(countries))}::{max_per_country}"
+    with _CACHE_LOCK:
+        entry = _CACHE.get(cache_key)
+        if entry is not None:
+            ts, data = entry
+            if time.time() - ts <= TRENDING_CACHE_TTL:
+                return data
+            del _CACHE[cache_key]
+
+    out: dict[str, list[str]] = {c: [] for c in countries}
+
+    # Brasil: letras a-n, hl=pt-BR, gl=br
+    if "BR" in countries:
+        hl_br = HL_MAP.get("BR", "pt-BR")
+        gl_br = GL_MAP.get("BR", "br")
+        scores_br: dict[str, float] = {}
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_yt_autocomplete, q, hl_br, gl_br) for q in _TRENDING_LETTERS_BR]
+            for fut in as_completed(futs):
+                try:
+                    for pos, kw in enumerate(fut.result()[:10]):
+                        kl = (kw or "").strip().lower()
+                        if not kl or len(kl) < 2:
+                            continue
+                        pos_score = max(1, 10 - pos)
+                        scores_br[kl] = scores_br.get(kl, 0) + pos_score
+                except Exception:
+                    pass
+        sorted_br = sorted(scores_br.items(), key=lambda x: -x[1])
+        seen_br: set[str] = set()
+        for kl, _ in sorted_br:
+            if len(out["BR"]) >= max_per_country:
+                break
+            if kl not in seen_br:
+                seen_br.add(kl)
+                out["BR"].append(kl)
+
+    # Global (US): prefixos em inglês, hl=en-US, gl=us — tendências reais dos EUA
+    if "US" in countries:
+        hl_us = HL_MAP.get("US", "en-US")
+        gl_us = GL_MAP.get("US", "us")
+        scores_us: dict[str, float] = {}
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_yt_autocomplete, q, hl_us, gl_us) for q in _TRENDING_SEEDS_US]
+            for fut in as_completed(futs):
+                try:
+                    for pos, kw in enumerate(fut.result()[:10]):
+                        kl = (kw or "").strip().lower()
+                        if not kl or len(kl) < 2:
+                            continue
+                        pos_score = max(1, 10 - pos)
+                        scores_us[kl] = scores_us.get(kl, 0) + pos_score
+                except Exception:
+                    pass
+        sorted_us = sorted(scores_us.items(), key=lambda x: -x[1])
+        seen_us: set[str] = set()
+        for kl, _ in sorted_us:
+            if len(out["US"]) >= max_per_country:
+                break
+            if kl not in seen_us:
+                seen_us.add(kl)
+                out["US"].append(kl)
+
+    with _CACHE_LOCK:
+        _CACHE[cache_key] = (time.time(), out)
+    return out

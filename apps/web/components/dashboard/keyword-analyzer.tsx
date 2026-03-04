@@ -7,8 +7,9 @@
  */
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ChevronRight, Expand, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
-import { suggestKeywords, type KeywordSuggestionItem } from '@/lib/api/dashboard'
+import { ChevronRight, Expand, Globe, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
+import { suggestKeywords, getTrendingSeeds, type KeywordSuggestionItem } from '@/lib/api/dashboard'
 import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
@@ -19,12 +20,14 @@ function KeywordRow({
   k,
   launchId,
   isFavorited,
+  showCpmColumn,
   onToggle,
   onAnalyze,
 }: {
   k: KeywordSuggestionItem
   launchId?: string
   isFavorited?: boolean
+  showCpmColumn?: boolean
   onToggle?: (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => void
   onAnalyze?: (keyword: string) => void
 }) {
@@ -71,6 +74,11 @@ function KeywordRow({
           {freq > 0 ? `${freq}x` : '—'}
         </span>
       </td>
+      {showCpmColumn && (
+        <td className="px-4 py-3 text-right text-sm font-medium text-green-600 dark:text-green-400" title={t('pages.keywordAnalyzer.cpmUsdTooltip', 'CPM estimado mercado US/UK')}>
+          {k.estimated_cpm_usd ?? '—'}
+        </td>
+      )}
       <td className="px-4 py-3 text-right">
         {ts != null && ts > 0 ? (
           <span
@@ -149,17 +157,15 @@ export function KeywordAnalyzer() {
   const [expanding, setExpanding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [country, setCountry] = useState('BR')
+  const [globalMode, setGlobalMode] = useState(false)
   const [savedKeywords, setSavedKeywords] = useState<KeywordFavoriteItem[]>([])
   const [isExpanded, setIsExpanded] = useState(false)
+  const [trendingSeeds, setTrendingSeeds] = useState<{ brasil: string[]; global: string[] }>({ brasil: [], global: [] })
 
   const currentLaunch = launches.find((l) => l.id === launchId)
-  const suggestedGlobalSeeds = (currentLaunch?.target_market === 'GLOBAL' && currentLaunch?.suggested_global_seed_keywords?.length)
-    ? currentLaunch.suggested_global_seed_keywords
-    : []
-
   const favoritedSet = new Set(savedKeywords.map((k) => k.keyword))
 
-  // Carrega lista de lançamentos (para target_market e suggested_global_seed_keywords)
+  // Carrega lista de lançamentos
   useEffect(() => {
     listLaunches()
       .then((res) => {
@@ -172,6 +178,13 @@ export function KeywordAnalyzer() {
       })
       .catch(() => {})
   }, [launchIdFromUrl])
+
+  // Tendências reais: Brasil e Global (YouTube Autocomplete). Nada mocado.
+  useEffect(() => {
+    getTrendingSeeds()
+      .then((data) => setTrendingSeeds({ brasil: data.brasil || [], global: data.global || [] }))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (!launchId) return
@@ -188,7 +201,12 @@ export function KeywordAnalyzer() {
     setKeywords([])
     setIsExpanded(false)
     try {
-      const res = await suggestKeywords(seed, { country, max_suggestions: 30, launch_id: launchId || undefined })
+      const res = await suggestKeywords(seed, {
+        country: globalMode ? 'US' : country,
+        max_suggestions: 30,
+        launch_id: launchId || undefined,
+        global_mode: globalMode,
+      })
       setKeywords(res.keywords)
       setLastSeed(seed)
       if (launchId) {
@@ -206,7 +224,13 @@ export function KeywordAnalyzer() {
     if (!seed || expanding) return
     setExpanding(true)
     try {
-      const res = await suggestKeywords(seed, { country, max_suggestions: 100, expand: true, launch_id: launchId || undefined })
+      const res = await suggestKeywords(seed, {
+        country: globalMode ? 'US' : country,
+        max_suggestions: 100,
+        expand: true,
+        launch_id: launchId || undefined,
+        global_mode: globalMode,
+      })
       setKeywords(res.keywords)
       setIsExpanded(true)
     } catch {
@@ -304,15 +328,35 @@ export function KeywordAnalyzer() {
           />
         </div>
 
-        {suggestedGlobalSeeds.length > 0 && (
-          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-amber-900/20">
-            <p className="mb-2 text-xs font-medium text-amber-800 dark:text-amber-200">
-              {t('pages.keywordAnalyzer.suggestedGlobalSeeds', 'Mercado Global — seeds alto CPM sugeridos')}
+        {/* Tendências reais: OFF = só Brasil, ON = só Global */}
+        {!globalMode && trendingSeeds.brasil.length > 0 && (
+          <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3 dark:bg-muted/20">
+            <p className="mb-2 text-xs font-medium text-foreground-subtle">
+              {t('pages.keywordAnalyzer.trendingBrasil', 'Brasil — tendências reais')}
             </p>
             <div className="flex flex-wrap gap-2">
-              {suggestedGlobalSeeds.map((s) => (
+              {trendingSeeds.brasil.map((s) => (
                 <button
-                  key={s}
+                  key={`br-${s}`}
+                  type="button"
+                  onClick={() => setSeedInput(s)}
+                  className="rounded-md border border-border bg-surface px-2.5 py-1 text-sm font-medium text-foreground transition hover:bg-muted"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {globalMode && trendingSeeds.global.length > 0 && (
+          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+            <p className="mb-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+              {t('pages.keywordAnalyzer.trendingGlobal', 'Global (EUA/UK) — tendências reais')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {trendingSeeds.global.map((s) => (
+                <button
+                  key={`us-${s}`}
                   type="button"
                   onClick={() => setSeedInput(s)}
                   className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-sm font-medium text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-100 dark:hover:bg-amber-800/50"
@@ -323,6 +367,24 @@ export function KeywordAnalyzer() {
             </div>
           </div>
         )}
+
+        {/* Toggle Modo Global: OFF = Brasil, ON = traduz para EN, EUA/UK, CPM em dólar */}
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+          <Globe className="size-4 text-muted-foreground" />
+          <span className="text-sm font-medium text-foreground">
+            {t('pages.keywordAnalyzer.globalMode', 'Modo Global')}
+          </span>
+          <Switch
+            checked={globalMode}
+            onCheckedChange={setGlobalMode}
+            aria-label={t('pages.keywordAnalyzer.globalModeAria', 'Modo Global: pesquisa EUA/UK e CPM em dólar')}
+          />
+          <span className="text-xs text-muted-foreground">
+            {globalMode
+              ? t('pages.keywordAnalyzer.globalModeOn', 'ON — Busca em inglês, EUA/UK · CPM estimado em dólar')
+              : t('pages.keywordAnalyzer.globalModeOff', 'OFF — Pesquisa normal YouTube Brasil')}
+          </span>
+        </div>
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -457,6 +519,11 @@ export function KeywordAnalyzer() {
                       {t('pages.keywordAnalyzer.colFreq', 'Freq.')}
                     </span>
                   </th>
+                  {keywords.some((k) => k.estimated_cpm_usd) && (
+                    <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                      {t('pages.keywordAnalyzer.colCpmUsd', 'CPM est. (USD)')}
+                    </th>
+                  )}
                   <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
                     <span title={t('pages.keywordAnalyzer.colTrendsTooltip', 'Interesse relativo no YouTube via Google Trends (0-100). Top 30 resultados.')}>
                       {t('pages.keywordAnalyzer.colTrends', 'Trends')}
@@ -477,6 +544,7 @@ export function KeywordAnalyzer() {
                     k={k}
                     launchId={launchId || undefined}
                     isFavorited={favoritedSet.has(k.keyword)}
+                    showCpmColumn={keywords.some((x) => x.estimated_cpm_usd)}
                     onToggle={handleToggleFavorite}
                     onAnalyze={handleAnalyzeCompetition}
                   />

@@ -540,7 +540,7 @@ def list_launches(
             subniche_name=subniche_name,
             target_market=tm,
             script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-            suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
+            suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
             is_archived=bool(launch.is_archived),
@@ -629,7 +629,7 @@ def create_launch(
         subniche_name=subniche_name,
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-        suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
+        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,
@@ -671,7 +671,7 @@ def archive_launch(
         subniche_name=None,
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-        suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
+        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
         created_at=launch.created_at,
         is_active=False,
         is_archived=True,
@@ -780,7 +780,7 @@ def update_launch(
         subniche_name=subniche_name,
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-        suggested_global_seed_keywords=["finance", "SaaS", "biohacking"] if tm == "GLOBAL" else [],
+        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
         created_at=launch.created_at,
         is_active=(str(launch.id) == active_id),
         status=status,
