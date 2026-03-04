@@ -261,11 +261,13 @@ def generate_video_ideas_impl(
     model: Optional[str] = None,
     day_number: Optional[int] = None,
     existing_titles: Optional[List[str]] = None,
+    reference_video_title: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Gera ideias de vídeo via LLM. Usado pelo endpoint /generate-ideas e pelo starter (Meu Lançamento).
     Retorna {"ideas": [...], "metadata": {...}}.
     existing_titles: títulos já usados em outros dias para evitar repetição.
+    reference_video_title: título do vídeo Outlier para modelagem estrutural das ideias.
     """
     llm_service = get_llm_service(db)
     language_map = {
@@ -287,10 +289,17 @@ def generate_video_ideas_impl(
     avoid_context = ""
     if existing_titles:
         avoid_context = "\nNÃO repita temas ou títulos já usados nestes dias anteriores:\n" + "\n".join(f"- {t}" for t in existing_titles[:30])
+    modeling_context = ""
+    if reference_video_title:
+        modeling_context = (
+            f"\nMODELAGEM ATIVADA: Use '{reference_video_title}' como referência de estrutura."
+            f"\nMantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho ou Contra-intuição),"
+            f" mas adapte os {count} temas ao nicho {niche}. NÃO copie o assunto original."
+        )
     prompt = f"""
     {language_instruction}
 
-    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.{day_context}{avoid_context}
+    Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}.{day_context}{avoid_context}{modeling_context}
 
     Regras importantes:
     - Cada ideia deve ser ÚNICA e DIFERENTE das outras (ângulos, temas ou formatos distintos).
