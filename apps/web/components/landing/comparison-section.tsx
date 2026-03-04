@@ -175,7 +175,7 @@ export function ComparisonSection() {
                     </button>
                   ) : (
                     <Link
-                      href="/dashboard/billing"
+                      href="/cadastro"
                       className={`block w-full px-4 py-2 rounded-lg text-white font-medium transition-colors text-center ${plan.buttonColor}`}
                     >
                       Começar Agora

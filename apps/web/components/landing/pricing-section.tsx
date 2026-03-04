@@ -140,9 +140,9 @@ export function PricingSection() {
                 ))}
               </div>
 
-              {/* CTA Button - leva à página de planos e checkout (billing) */}
+              {/* CTA Button - leva ao cadastro; novo usuário é Starter com 7 dias grátis */}
               <Link
-                href="/dashboard/billing"
+                href="/cadastro"
                 className={`block w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors shrink-0 text-center ${plan.buttonColor}`}
               >
                 {plan.cta}
