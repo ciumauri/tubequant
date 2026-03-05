@@ -83,7 +83,7 @@ describe('ChannelDiscovery', () => {
 
     fireEvent.click(screen.getByText(/Nichos|Niches/));
 
-    expect(screen.getByText('Gaming')).toBeInTheDocument();
+    expect(screen.getByText(/Games|Gaming/)).toBeInTheDocument();
     expect(screen.getByText('Música')).toBeInTheDocument();
     expect(screen.getByText('Tecnologia')).toBeInTheDocument();
   });

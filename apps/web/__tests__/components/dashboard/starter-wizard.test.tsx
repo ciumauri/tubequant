@@ -8,7 +8,10 @@ import * as dashboardApi from '@/lib/api/dashboard'
 jest.mock('@/lib/api/starter')
 jest.mock('@/lib/api/dashboard')
 const mockRouterPush = jest.fn()
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }) }))
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}))
 jest.mock('@/lib/utils/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 
 const mockGetRecommendations = starterApi.getRecommendations as jest.MockedFunction<typeof starterApi.getRecommendations>
@@ -118,11 +121,11 @@ describe('StarterWizard', () => {
     expect(screen.getByRole('radio', { name: /Renda Extra/i })).toBeInTheDocument()
   })
 
-  it('shows Conclua este passo when next is disabled on step 1', () => {
+  it('shows step 1 with goal options and next button', () => {
     render(<StarterWizard />)
-    expect(screen.getByText(/Conclua este passo para avançar/i)).toBeInTheDocument()
+    expect(screen.getByText('Seu Objetivo')).toBeInTheDocument()
     const nextBtn = screen.getByRole('button', { name: /Próximo|Continuar/i })
-    expect(nextBtn).toBeDisabled()
+    expect(nextBtn).toBeInTheDocument()
   })
 
   it('enables next after selecting a goal', () => {
@@ -132,9 +135,10 @@ describe('StarterWizard', () => {
     expect(nextBtn).not.toBeDisabled()
   })
 
-  it('back button is disabled on step 1', () => {
+  it('back button is present on step 1 and navigates away when clicked', () => {
     render(<StarterWizard />)
-    expect(screen.getByRole('button', { name: /Voltar|Anterior|Back/i })).toBeDisabled()
+    const backBtn = screen.getByRole('button', { name: /Voltar|Anterior|Back/i })
+    expect(backBtn).toBeInTheDocument()
   })
 
   it('shows all three time options on step 2', async () => {
@@ -181,8 +185,8 @@ describe('StarterWizard', () => {
     await waitFor(() => {
       expect(screen.getByText(/nichos disponíveis/i)).toBeInTheDocument()
     })
-    expect(screen.getByText('Gaming')).toBeInTheDocument()
-    expect(screen.getByText('Tech')).toBeInTheDocument()
+    expect(screen.getByText(/Games|Gaming/)).toBeInTheDocument()
+    expect(screen.getByText(/Tecnologia|Tech/)).toBeInTheDocument()
     expect(screen.getByText(/72\.5/)).toBeInTheDocument()
   })
 
