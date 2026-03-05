@@ -1,6 +1,9 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
 from typing import Optional
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -46,7 +49,7 @@ from app.services.channel_model_service import (
     build_strategy_titles_prompt,
     parse_suggested_strategy_titles,
 )
-from app.services.hybrid_llm_service import HybridLLMService
+from app.api.llm import get_llm_service
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
 
@@ -242,7 +245,7 @@ async def model_channel(
     top_titles = [v.get("title") or "" for v in videos[:10]]
     suggested_titles: list[str] = []
     try:
-        llm = HybridLLMService(db)
+        llm = get_llm_service(db)
         prompt = build_channel_titles_prompt(top_titles, channel_info.get("title") or "Canal")
         result = llm.generate_content(
             user_id=str(current_user.id),
@@ -292,9 +295,8 @@ def model_channel_strategy(
             },
         )
 
-    suggested: list[str] = []
     try:
-        llm = HybridLLMService(db)
+        llm = get_llm_service(db)
         prompt = build_strategy_titles_prompt(body.pillar_labels, body.channel_title or "")
         result = llm.generate_content(
             user_id=str(current_user.id),
@@ -303,10 +305,47 @@ def model_channel_strategy(
             max_tokens=400,
             temperature=0.7,
         )
-        content = (result or {}).get("content") or ""
+        raw = result or {}
+        content = raw.get("content") or raw.get("text") or ""
+        if not isinstance(content, str):
+            content = ""
         suggested = parse_suggested_strategy_titles(content)
-    except Exception:
-        suggested = []
+        if not suggested and content:
+            logger.warning(
+                "channel_model_strategy: LLM returned content but parser got no titles. "
+                "content_len=%s preview=%s",
+                len(content),
+                content[:200],
+            )
+            # Último fallback: pegar as 3 primeiras linhas não vazias como títulos
+            lines = [ln.strip() for ln in content.strip().splitlines() if ln.strip()]
+            for ln in lines[:3]:
+                cleaned = ln.lstrip("0123456789.-)* ")
+                if len(cleaned) > 2:
+                    suggested.append(cleaned)
+    except ValueError as e:
+        msg = str(e)
+        if "LLM" in msg or "config" in msg.lower() or "configuration" in msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "LLM_NOT_CONFIGURED",
+                    "message": "Configure uma LLM em Configurações (API key) para usar esta função.",
+                },
+            ) from e
+        logger.warning("channel_model_strategy failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"message": msg or "Erro ao gerar estratégia. Tente novamente."},
+        ) from e
+    except Exception as e:
+        logger.warning("channel_model_strategy failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "message": "Erro ao gerar estratégia. Verifique se há uma LLM configurada em Configurações.",
+            },
+        ) from e
 
     return ChannelStrategyResponse(suggested_strategy_titles=suggested)
 

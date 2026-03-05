@@ -291,14 +291,32 @@ def build_strategy_titles_prompt(pillar_labels: List[str], channel_title: str = 
 
 
 def parse_suggested_strategy_titles(llm_content: str) -> List[str]:
-    """Extrai até 3 títulos da resposta da IA (lista numerada)."""
+    """Extrai até 3 títulos da resposta da IA (lista numerada). Tolera markdown e vários formatos."""
     if not llm_content or not isinstance(llm_content, str):
         return []
-    lines = [ln.strip() for ln in llm_content.strip().splitlines() if ln.strip()]
-    titles = []
+    text = llm_content.strip()
+    # Remove blocos de código markdown (``` ... ```)
+    text = re.sub(r"^```\w*\s*\n?", "", text)
+    text = re.sub(r"\n?```\s*$", "", text)
+    text = text.strip()
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    titles: List[str] = []
     for ln in lines:
+        # Remove prefixos comuns: "1.", "2)", "1)", "- ", "* ", etc.
         cleaned = re.sub(r"^\s*\d+[.)]\s*", "", ln).strip()
-        cleaned = re.sub(r"^-\s*", "", cleaned).strip()
-        if cleaned and len(titles) < 3:
-            titles.append(cleaned)
-    return titles[:3]
+        cleaned = re.sub(r"^[-\*]\s+", "", cleaned).strip()
+        cleaned = re.sub(r"^[\d.]+\s+", "", cleaned).strip()
+        if cleaned and len(cleaned) > 3 and len(titles) < 3:
+            # Ignora linhas que parecem explicação (muito curtas ou só pontuação)
+            if not re.match(r"^[\s\W]+$", cleaned):
+                titles.append(cleaned)
+    if len(titles) >= 3:
+        return titles[:3]
+    # Fallback: pega as primeiras 3 linhas não vazias como títulos
+    fallback = []
+    for ln in lines:
+        s = re.sub(r"^\s*\d+[.)]\s*", "", ln).strip()
+        s = re.sub(r"^[-\*]\s+", "", s).strip()
+        if s and len(s) > 2 and len(fallback) < 3:
+            fallback.append(s)
+    return (titles or fallback)[:3]

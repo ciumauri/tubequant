@@ -505,3 +505,84 @@ class TestChannelCompareEndpoints:
         data = response.json()
         assert "channel1" in data
         assert "channel2" in data
+
+
+class TestChannelModelStrategy:
+    """Testes para POST /api/channels/model/strategy — gera 3 títulos que misturam os pilares."""
+
+    @pytest.fixture
+    def client_creator(self):
+        """Cliente com usuário plano Creator (pode usar model/strategy)."""
+        from app.models.user import UserRole
+        u = User(
+            id=uuid.uuid4(),
+            email="creator@example.com",
+            role=UserRole.USER,
+            subscription_plan="creator",
+        )
+        app.dependency_overrides[get_current_user] = lambda: u
+        mock_db = Mock()
+        app.dependency_overrides[get_db] = lambda: mock_db
+        yield TestClient(app)
+        app.dependency_overrides.clear()
+
+    def test_model_strategy_402_without_creator_plan(self, client):
+        """Sem plano Creator/Pro retorna 402."""
+        response = client.post(
+            "/api/channels/model/strategy",
+            json={
+                "channel_title": "Erick Wendel",
+                "pillar_labels": ["Opentelemetry", "Prática", "Monitore"],
+            },
+        )
+        assert response.status_code == 402
+        data = response.json()
+        assert "detail" in data
+
+    @patch("app.api.channels.get_llm_service")
+    def test_model_strategy_200_returns_parsed_titles(self, mock_get_llm, client_creator):
+        """Com plano Creator e LLM retornando lista numerada, retorna 3 títulos parseados."""
+        mock_llm = MagicMock()
+        mock_llm.generate_content.return_value = {
+            "content": "1. Como usar Opentelemetry na prática: tutorial completo\n"
+            "2. Monitoramento e prática em produção\n"
+            "3. Monitore sua stack com Opentelemetry",
+        }
+        mock_get_llm.return_value = mock_llm
+
+        response = client_creator.post(
+            "/api/channels/model/strategy",
+            json={
+                "channel_title": "Erick Wendel",
+                "pillar_labels": ["Opentelemetry", "Prática", "Monitore"],
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert "suggested_strategy_titles" in data
+        titles = data["suggested_strategy_titles"]
+        assert len(titles) == 3
+        assert "Opentelemetry" in titles[0] or "prática" in titles[0].lower()
+        assert isinstance(titles[1], str)
+        assert isinstance(titles[2], str)
+
+    @patch("app.api.channels.get_llm_service")
+    def test_model_strategy_503_when_llm_not_configured(self, mock_get_llm, client_creator):
+        """Se o LLM não estiver configurado, retorna 503 com mensagem clara."""
+        mock_llm = MagicMock()
+        mock_llm.generate_content.side_effect = ValueError("No LLM configuration found for user")
+        mock_get_llm.return_value = mock_llm
+
+        response = client_creator.post(
+            "/api/channels/model/strategy",
+            json={
+                "channel_title": "Erick Wendel",
+                "pillar_labels": ["Opentelemetry", "Prática"],
+            },
+        )
+
+        assert response.status_code == 503
+        data = response.json()
+        assert "detail" in data
+        assert "LLM" in str(data["detail"]).lower() or "config" in str(data["detail"]).lower()

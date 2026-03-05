@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap } from 'lucide-react';
+import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap, ExternalLink } from 'lucide-react';
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v=';
+const YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/';
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
 
 const CHANNEL_MODEL_STORAGE_KEY = 'tubequant_channel_discovery_model_state';
@@ -660,9 +661,31 @@ export function ChannelDiscovery() {
 
                   {modelResult.pillars.length > 0 && (
                     <div className="rounded-xl border border-border bg-surface-raised p-5">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        {t('pages.channelDiscovery.pillarsTitle', 'Top 3 assuntos (por views)')}
-                      </h3>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <h3 className="text-sm font-semibold text-foreground">
+                          {t('pages.channelDiscovery.pillarsTitle', 'Top 3 assuntos (por views)')}
+                        </h3>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleModelChannelStrategy}
+                          disabled={strategyLoading}
+                          className="shrink-0 border-amber-500/30 bg-amber-500/5 text-foreground hover:bg-amber-500/10"
+                        >
+                          {strategyLoading ? (
+                            <>
+                              <span className="mr-2 size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                              {t('pages.channelDiscovery.strategyGenerating', 'Gerando...')}
+                            </>
+                          ) : (
+                            <>
+                              <span className="mr-2" aria-hidden>🤖</span>
+                              {t('pages.channelDiscovery.strategyCtaShort', 'gerar estratégias')}
+                            </>
+                          )}
+                        </Button>
+                      </div>
                       <ul className="mt-3 space-y-2">
                         {modelResult.pillars.map((p, i) => (
                           <li key={i} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2">
@@ -673,27 +696,6 @@ export function ChannelDiscovery() {
                           </li>
                         ))}
                       </ul>
-                      <div className="mt-4">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={handleModelChannelStrategy}
-                          disabled={strategyLoading}
-                          className="border-amber-500/30 bg-amber-500/5 text-foreground hover:bg-amber-500/10"
-                        >
-                          {strategyLoading ? (
-                            <>
-                              <span className="mr-2 size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                              {t('pages.channelDiscovery.strategyGenerating', 'Gerando...')}
-                            </>
-                          ) : (
-                            <>
-                              <span className="mr-2" aria-hidden>🤖</span>
-                              {t('pages.channelDiscovery.strategyCta', 'Gerar Estratégia Baseada nestes Dados')}
-                            </>
-                          )}
-                        </Button>
-                      </div>
                       {strategyTitles.length > 0 && (
                         <div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
                           <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-subtle">
@@ -1040,7 +1042,17 @@ export function ChannelDiscovery() {
                       </div>
                     </div>
 
-                    <div className="mt-4 flex gap-2">
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <a
+                        href={`${YOUTUBE_CHANNEL}${channel.channel_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-foreground hover:bg-muted hover:border-brand/30 transition-colors"
+                        title={t('pages.channelDiscovery.openChannel', 'Abrir canal no YouTube')}
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                        {t('pages.channelDiscovery.openChannelButton', 'Abrir canal')}
+                      </a>
                       <Button
                         size="sm"
                         variant="outline"
