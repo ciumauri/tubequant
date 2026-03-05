@@ -213,6 +213,39 @@ def translate_text_for_user(
         return text.strip()
 
 
+def translate_seed_to_viral_us(
+    db: Session,
+    user_id: str,
+    seed: str,
+) -> str:
+    """
+    Traduz a seed do usuário para o termo de busca viral equivalente nos EUA.
+    Não é tradução literal: entrega o ângulo de curiosidade/mistério que mais busca no YouTube USA.
+    Ex: "Egito" -> "Ancient Egypt secrets revealed" em vez de "Egypt".
+    """
+    if not (seed or seed.strip()):
+        return seed or ""
+    prompt = (
+        "Convert this topic into the single most viral YouTube search phrase in US English "
+        "for curiosity, mystery, or documentary-style content. "
+        "Output ONLY the search phrase (2-6 words), no quotes, no explanation.\n\n"
+        f"Topic: {seed.strip()}"
+    )
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="seed_viral_us",
+            max_tokens=80,
+            temperature=0.4,
+        )
+        out = (result.get("content") or "").strip().strip('"\'')
+        return out[:200] if out else seed.strip()
+    except Exception:
+        return seed.strip()
+
+
 _IDEA_LABEL_PREFIXES = re.compile(
     r'^(título\s*atraente|título|title|titulo|titulo atraente)\s*:?\s*',
     re.I,

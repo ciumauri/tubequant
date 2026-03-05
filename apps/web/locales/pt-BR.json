@@ -346,8 +346,16 @@
       "globalModeOff": "OFF — Pesquisa normal YouTube Brasil",
       "colCpmUsd": "CPM est. (USD)",
       "cpmUsdTooltip": "CPM estimado mercado US/UK",
+      "colOpportunity": "Oportun.",
+      "colOpportunityTooltip": "Bônus quando contém palavra de retenção (curiosidade/mistério)",
       "trendingBrasil": "Brasil — tendências reais",
-      "trendingGlobal": "Global (EUA/UK) — tendências reais"
+      "trendingBrasilCta": "🔥 Termos em destaque detectados no Brasil",
+      "trendingBrasilCtaText": "Termos em destaque detectados no Brasil",
+      "trendingBrasilLegend": "Verde = termos de alto CPM/destaque",
+      "trendingGlobal": "Global (EUA/UK) — tendências reais",
+      "trendingGlobalCta": "🔥 Termos de Alto CPM detectados nos EUA",
+      "trendingGlobalCtaText": "Termos de Alto CPM detectados nos EUA",
+      "trendingGlobalLegend": "Verde = termos de alto CPM (EUA)"
     },
     "rastreador": {
       "loadError": "Erro ao carregar canais",

@@ -7,7 +7,7 @@
  */
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ChevronRight, Expand, Globe, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
+import { ChevronRight, Expand, Flame, Globe, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { suggestKeywords, getTrendingSeeds, type KeywordSuggestionItem } from '@/lib/api/dashboard'
 import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
@@ -15,6 +15,21 @@ import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { LaunchSelector } from '@/components/dashboard/launch-selector'
+
+// Termos que consideramos alto CPM / destaque — só estes ganham destaque verde
+const HIGH_CPM_TERMS_GLOBAL = [
+  'passive income', 'make money online', 'side hustle', 'investing for beginners',
+  'how to invest', 'make money from home',
+]
+const HIGH_CPM_TERMS_BR = [
+  'finanças', 'investimentos', 'dinheiro', 'marketing', 'receita', 'negócios',
+  'economia', 'carreira', 'empreendedorismo', 'renda', 'trabalho', 'curso',
+]
+
+function isAltoCpmTerm(term: string, list: readonly string[]): boolean {
+  const lower = term.toLowerCase()
+  return list.some((t) => lower.includes(t))
+}
 
 function KeywordRow({
   k,
@@ -65,6 +80,15 @@ function KeywordRow({
       <td className="px-4 py-3 text-sm text-foreground">{k.keyword}</td>
       <td className="px-4 py-3 text-right">
         <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>{k.volume_score}</span>
+      </td>
+      <td className="px-4 py-3 text-right">
+        {k.opportunity_score != null && k.opportunity_score !== k.volume_score ? (
+          <span className="text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400" title={t('pages.keywordAnalyzer.colOpportunityTooltip', 'Bônus quando contém palavra de retenção (curiosidade/mistério)')}>
+            {k.opportunity_score}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground/60">—</span>
+        )}
       </td>
       <td className="px-4 py-3 text-right">
         <span
@@ -335,36 +359,60 @@ export function KeywordAnalyzer() {
               {t('pages.keywordAnalyzer.trendingBrasil', 'Brasil — tendências reais')}
             </p>
             <div className="flex flex-wrap gap-2">
-              {trendingSeeds.brasil.map((s) => (
-                <button
-                  key={`br-${s}`}
-                  type="button"
-                  onClick={() => setSeedInput(s)}
-                  className="rounded-md border border-border bg-surface px-2.5 py-1 text-sm font-medium text-foreground transition hover:bg-muted"
-                >
-                  {s}
-                </button>
-              ))}
+              {trendingSeeds.brasil.map((s) => {
+                const destaque = isAltoCpmTerm(s, HIGH_CPM_TERMS_BR)
+                return (
+                  <button
+                    key={`br-${s}`}
+                    type="button"
+                    onClick={() => setSeedInput(s)}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-sm font-medium transition',
+                      destaque
+                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:border-emerald-400/50 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        : 'border-border bg-surface text-foreground hover:bg-muted'
+                    )}
+                  >
+                    {s}
+                  </button>
+                )
+              })}
             </div>
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Flame className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden />
+              {t('pages.keywordAnalyzer.trendingBrasilLegend', 'Verde = termos de alto CPM/destaque')}
+            </p>
           </div>
         )}
         {globalMode && trendingSeeds.global.length > 0 && (
-          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-amber-900/20">
-            <p className="mb-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+          <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3 dark:bg-muted/20">
+            <p className="mb-2 text-xs font-medium text-foreground-subtle">
               {t('pages.keywordAnalyzer.trendingGlobal', 'Global (EUA/UK) — tendências reais')}
             </p>
             <div className="flex flex-wrap gap-2">
-              {trendingSeeds.global.map((s) => (
-                <button
-                  key={`us-${s}`}
-                  type="button"
-                  onClick={() => setSeedInput(s)}
-                  className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-sm font-medium text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-100 dark:hover:bg-amber-800/50"
-                >
-                  {s}
-                </button>
-              ))}
+              {trendingSeeds.global.map((s) => {
+                const altoCpm = isAltoCpmTerm(s, HIGH_CPM_TERMS_GLOBAL)
+                return (
+                  <button
+                    key={`us-${s}`}
+                    type="button"
+                    onClick={() => setSeedInput(s)}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-sm font-medium transition',
+                      altoCpm
+                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:border-emerald-400/50 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        : 'border-border bg-surface text-foreground hover:bg-muted'
+                    )}
+                  >
+                    {s}
+                  </button>
+                )
+              })}
             </div>
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Flame className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden />
+              {t('pages.keywordAnalyzer.trendingGlobalLegend', 'Verde = termos de alto CPM (EUA)')}
+            </p>
           </div>
         )}
 
@@ -512,6 +560,11 @@ export function KeywordAnalyzer() {
                   <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
                     <span title={t('pages.keywordAnalyzer.colVolumeTooltip', 'Popularidade por autocomplete: posição × frequência (0-100)')}>
                       {t('pages.keywordAnalyzer.colVolume', 'Score')}
+                    </span>
+                  </th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">
+                    <span title={t('pages.keywordAnalyzer.colOpportunityTooltip', 'Bônus quando contém palavra de retenção (curiosidade/mistério)')}>
+                      {t('pages.keywordAnalyzer.colOpportunity', 'Oportun.')}
                     </span>
                   </th>
                   <th className="px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide text-foreground-subtle">

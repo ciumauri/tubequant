@@ -166,7 +166,9 @@ def suggest_keywords(
     """
     from app.services.keyword_service import expand_keyword_alphabet_soup
     from app.repositories.niche_repository import UserLaunchRepository
-    from app.api.llm import translate_text_for_user
+    from app.repositories.cpm_repository import CPMRepository
+    from app.services.cpm_estimate_service import get_estimated_cpm_label
+    from app.api.llm import translate_seed_to_viral_us
     from fastapi import HTTPException
 
     seed = (q or "").strip()
@@ -177,13 +179,14 @@ def suggest_keywords(
     effective_seed = seed
     if global_mode:
         effective_country = "US"
-        effective_seed = translate_text_for_user(db, str(current_user.id), seed, "en-US")
+        # Tradução de intenção: termo viral EUA (curiosidade/mistério), não literal
+        effective_seed = translate_seed_to_viral_us(db, str(current_user.id), seed)
     elif launch_id:
         launch_repo = UserLaunchRepository(db)
         launch = launch_repo.get_by_id(launch_id, str(current_user.id))
         if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
             effective_country = "US"
-            effective_seed = translate_text_for_user(db, str(current_user.id), seed, "en-US")
+            effective_seed = translate_seed_to_viral_us(db, str(current_user.id), seed)
 
     try:
         raw = expand_keyword_alphabet_soup(
@@ -195,13 +198,14 @@ def suggest_keywords(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro ao buscar sugestões: {e}")
 
-    # Modo global: enriquecer com CPM estimado USD (range genérico por nicho US)
-    cpm_label = "~$5–$30" if effective_country == "US" else None
+    # CPM estimado: tabela cpm_configs (niche+país). Inferência de nicho pelo texto da keyword.
+    cpm_repo = CPMRepository(db)
     keywords = []
     for r in raw:
         item = dict(r)
-        if cpm_label and "estimated_cpm_usd" not in item:
-            item["estimated_cpm_usd"] = cpm_label
+        if "estimated_cpm_usd" not in item:
+            kw_text = item.get("keyword") or ""
+            item["estimated_cpm_usd"] = get_estimated_cpm_label(kw_text, effective_country, cpm_repo)
         keywords.append(KeywordSuggestionItem(**item))
     return SuggestKeywordsResponse(keywords=keywords)
 

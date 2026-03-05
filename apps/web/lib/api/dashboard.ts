@@ -173,6 +173,8 @@ export interface KeywordSuggestionItem {
   trends_score?: number | null // 0-100 interesse relativo YouTube via Google Trends
   /** Modo global (US/UK): CPM estimado em dólar, ex. "~$5–$30" */
   estimated_cpm_usd?: string | null
+  /** 0-100, bônus quando contém palavra de retenção (curiosidade/mistério) */
+  opportunity_score?: number | null
 }
 
 export interface SuggestKeywordsResponse {

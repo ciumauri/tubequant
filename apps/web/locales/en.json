@@ -345,8 +345,16 @@
       "globalModeOff": "OFF — Normal YouTube Brazil search",
       "colCpmUsd": "Est. CPM (USD)",
       "cpmUsdTooltip": "Estimated CPM US/UK market",
+      "colOpportunity": "Opportunity",
+      "colOpportunityTooltip": "Bonus when keyword contains retention words (curiosity/mystery)",
       "trendingBrasil": "Brazil — real trends",
-      "trendingGlobal": "Global (US/UK) — real trends"
+      "trendingBrasilCta": "🔥 Highlighted terms detected in Brazil",
+      "trendingBrasilCtaText": "Highlighted terms detected in Brazil",
+      "trendingBrasilLegend": "Green = high CPM / highlighted terms",
+      "trendingGlobal": "Global (US/UK) — real trends",
+      "trendingGlobalCta": "🔥 High CPM terms detected in the US",
+      "trendingGlobalCtaText": "High CPM terms detected in the US",
+      "trendingGlobalLegend": "Green = high CPM terms (US)"
     },
     "rastreador": {
       "loadError": "Error loading channels",
