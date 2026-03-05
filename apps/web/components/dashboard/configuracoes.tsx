@@ -225,15 +225,14 @@ function PerfilTab() {
 
       <SettingsSection title={t('settings.planCurrent', 'Plano Atual')} description={t('settings.planCurrentDesc', 'Seu plano e data de expiração')}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
-          <div className="flex flex-col gap-0.5">
+          <div className="flex flex-col gap-1">
             <span className="text-sm font-bold text-foreground">{planLabel}</span>
-            {expirationFormatted && (
-              <span className="text-xs text-foreground-subtle">
-                {t('settings.planExpires', 'Expira em')}: {expirationFormatted}
-              </span>
-            )}
-            {!expirationFormatted && plan === 'starter' && (
-              <span className="text-xs text-foreground-subtle">{t('settings.planStarterHint', '7 dias grátis ao se cadastrar. Faça upgrade para mais slots.')}</span>
+            <span className="text-xs text-foreground-subtle">
+              {t('settings.planDueDate', 'Data de vencimento')}:{' '}
+              {expirationFormatted ?? (plan === 'starter' ? t('settings.planStarterHint', '7 dias grátis ao se cadastrar') : t('settings.planRenewalAuto', 'Renovação automática'))}
+            </span>
+            {plan === 'starter' && !expirationFormatted && (
+              <span className="text-xs text-foreground-subtle">{t('settings.planStarterUpgradeHint', 'Faça upgrade para mais slots.')}</span>
             )}
           </div>
           <Link
