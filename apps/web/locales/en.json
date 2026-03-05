@@ -977,7 +977,12 @@
     "activeBadge": "Active",
     "generating": "Generating...",
     "generateIdeas": "Generate Ideas",
-    "ideasCountLabel": "Quantity"
+    "ideasCountLabel": "Quantity",
+    "retentionLevel": "Retention level",
+    "retentionDefault": "Default (Retention Copywriter)",
+    "retentionHardcore": "Hardcore (ultra-short hook, no fluff)",
+    "copyForNarration": "Copy for ElevenLabs",
+    "copiedNarration": "Narration text copied! Paste into ElevenLabs or Play.ht."
   },
   "contentPlansExt": {
     "newPlanQuick": "Quick new plan",

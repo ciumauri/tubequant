@@ -28,6 +28,44 @@ HOOK_TEMPLATES: dict[str, str] = {
 
 VALID_HOOK_STYLES = list(HOOK_TEMPLATES.keys())
 
+# Persona e regras do Motor C: Copywriter de Retenção (The Game)
+RETENTION_COPYWRITER_RULES = """
+Você é um especialista em roteiros para Canais Dark e Tech de alta retenção. Seu objetivo NÃO é ensinar; é manter o espectador assistindo até o último segundo.
+
+REGRAS DE OURO:
+- HOOK (0-15s): PROIBIDO introduções formais ("Olá", "Neste vídeo", "Hoje vou mostrar"). Comece direto na DOR ou no benefício catastrófico. Use Open Loop: prometa algo que só será revelado no final.
+- PUNCHLINES: Não use frases motivacionais genéricas. Use Pattern Interrupts (quebras de padrão). Ex: "Se você fizer como todo mundo, seu código vai quebrar na sexta à noite."
+- LINGUAGEM: Tom "Conversational & Sharp" — conversa de bar com autoridade técnica.
+- ESTRUTURA: (1) Problema Real — onde o desenvolvedor sofre? (2) A Solução (The Bridge) — a ferramenta como seguro contra o caos. (3) Execução — passo a passo rápido, sem encheção de linguiça.
+- MENOS "O que é", MAIS "Como faz": Corte definições de dicionário. Vá direto para a dor e a solução.
+"""
+
+RETENTION_HARDCORE_EXTRA = """
+MODO HARDCORE: Gancho em no máximo 2 frases (soco no estômago em 5 segundos). Substitua punchlines teóricas por "Insider Secrets" (ex: "O que ninguém te conta sobre o custo do New Relic..."). Zero introdução; comece com a catástrofe ou a pergunta que prende.
+"""
+
+
+def get_clean_narration_text(script: str) -> str:
+    """
+    Remove etiquetas de bloco e marcações do roteiro para gerar texto pronto para
+    ElevenLabs/Play.ht (só o que deve ser lido). Mantém pontuação para pausas (... e !).
+    """
+    if not script or not isinstance(script, str):
+        return script or ""
+    text = script.strip()
+    # Remove marcadores de bloco [GANCHO], [DESENVOLVIMENTO], etc. e suas linhas vazias
+    for marker in ("[GANCHO]", "[DESENVOLVIMENTO]", "[CONTEÚDO PRINCIPAL]", "[FECHAMENTO]", "[RETAINER]", "[CONTENT]", "[CTA]", "HOOK:", "ROTEIRO:"):
+        text = re.sub(re.escape(marker) + r"\s*", "", text, flags=re.I)
+    # Remove (Punchline N) ou (punchline 1), etc.
+    text = re.sub(r"\(\s*[Pp]unchline\s*\d+\s*\)", "", text, flags=re.I)
+    text = re.sub(r"\(\s*[Gg]ancho\s*\)", "", text)
+    # Colapsa múltiplas quebras em no máximo 2 (parágrafo curto para narrador)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    # Remove linhas que sobraram só com parênteses ou números
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not re.match(r"^[\d.)\s\-]+$", ln.strip())]
+    text = "\n\n".join(lines)
+    return text.strip()
+
 
 def _sanitize_text(text: str) -> str:
     """Remove HTML e formatação markdown bruta para exibição em texto plano."""
@@ -116,6 +154,7 @@ class ScriptGenerationRequest(BaseModel):
     reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier usado como molde estrutural")
     reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
     hook_style: Optional[str] = Field(None, description="Estilo de gancho viral: negativo|descoberta|contra_intuitivo|beneficio|pergunta")
+    retention_level: Optional[str] = Field("default", description="default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação")
 
 
 class TitleGenerationRequest(BaseModel):
@@ -848,52 +887,49 @@ def generate_video_script(
             reference_video_title=request_data.reference_video_title,
             hook_style=request_data.hook_style,
         )
+        hook_style_label = request_data.hook_style or "beneficio"
+        hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
+
+        retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
 
         prompt = f"""
-        {language_instruction}
-        {modeling_block}
+{language_instruction}
 
-        Gere um script para vídeo do YouTube de {request_data.duration_minutes} minutos sobre {request_data.subniche} no nicho de {request_data.niche}.
-        Estilo: {request_data.style or 'educational'}
-        """
+{RETENTION_COPYWRITER_RULES}
+{retention_extra}
+
+ESTILO DE GANCHO SOLICITADO: {hook_style_label}
+Template de referência: {hook_template}
+NICHO: {request_data.niche} / {request_data.subniche}
+Duração alvo: {request_data.duration_minutes} minutos.
+Estilo do vídeo: {request_data.style or 'educational'}
+"""
+        if request_data.reference_video_title:
+            prompt += f"\nVÍDEO DE REFERÊNCIA (modele a espinha dorsal, não copie): {request_data.reference_video_title}\n"
         if request_data.topic or request_data.idea_description:
             prompt += f"""
-        Baseie o conteúdo nesta ideia:
-        Título/tema: {request_data.topic or 'Não especificado'}
-        Descrição: {request_data.idea_description or 'Não especificada'}
-        """
-        if modeling_block:
-            prompt += """
+Baseie o conteúdo nesta ideia:
+Título/tema: {request_data.topic or 'Não especificado'}
+Descrição: {request_data.idea_description or 'Não especificada'}
+"""
+        prompt += """
+ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
 
-        ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:
+[GANCHO]
+(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá".)
 
-        [GANCHO]
-        (primeiros 45 segundos — aplique o estilo de gancho escolhido)
+[DESENVOLVIMENTO]
+(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)
 
-        [DESENVOLVIMENTO]
-        (contexto e credibilidade — ~60 segundos)
+[CONTEÚDO PRINCIPAL]
+(3 pontos; uma quebra de padrão ou punchline a cada ~30s. Insider secrets, não frases motivacionais.)
 
-        [CONTEÚDO PRINCIPAL]
-        (3 pontos principais; insira uma quebra de padrão ou curiosidade a cada ~30s)
+[FECHAMENTO]
+(CTA que cria loop para o próximo vídeo.)
 
-        [FECHAMENTO]
-        (CTA conectando ao próximo vídeo — loop infinito)
+Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
+"""
 
-        Use apenas texto puro: sem HTML, sem markdown.
-        """
-        else:
-            prompt += """
-
-        Por favor, inclua:
-        1. Hook (primeiros 30 segundos)
-        2. Estrutura do conteúdo principal
-        3. Pontos-chave a abordar
-        4. Call to action
-
-        Use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
-        Use apenas texto puro: sem HTML, sem markdown.
-        """
-        
         result = llm_service.generate_content(
             user_id=str(current_user.id),
             prompt=prompt,
@@ -901,9 +937,14 @@ def generate_video_script(
             max_tokens=request_data.max_tokens or 2000,
             temperature=request_data.temperature or 0.7
         )
-        
+
+        raw_script = result["content"] or ""
+        narration_ready_text = get_clean_narration_text(raw_script)
+
         return {
-            "script": result["content"],
+            "script": raw_script,
+            "formatted_script": raw_script,
+            "narration_ready_text": narration_ready_text,
             "metadata": {
                 "niche": request_data.niche,
                 "subniche": request_data.subniche,
@@ -917,6 +958,7 @@ def generate_video_script(
                 "reference_video_title": request_data.reference_video_title,
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
+                "retention_level": request_data.retention_level or "default",
             }
         }
 
@@ -1140,6 +1182,7 @@ def generate_script_impl(
         )
 
     modeling_block = _build_modeling_block(reference_video_title, hook_style)
+    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
     list_count = 0
@@ -1156,10 +1199,11 @@ def generate_script_impl(
     )
 
     prompt = (
-        f"{language_instruction}\n"
+        f"{language_instruction}\n\n"
+        f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
-        + f"\nGere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.\n"
-        f"Estilo: {style}\n"
+        + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
+        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
     )
     if topic or idea_description:
         prompt += (
@@ -1168,25 +1212,14 @@ def generate_script_impl(
             f"Descrição: {idea_description or 'Não especificada'}\n"
         )
 
-    if modeling_block:
-        prompt += (
-            f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
-            f"[GANCHO]\n(primeiros 45 segundos — aplique o estilo de gancho escolhido)\n\n"
-            f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60 segundos)\n\n"
-            f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
-            f"[FECHAMENTO]\n(CTA conectando ao próximo vídeo — loop infinito)\n\n"
-            f"Use apenas texto puro: sem HTML, sem markdown.\n"
-        )
-    else:
-        prompt += (
-            f"\nPor favor, inclua:\n"
-            f"1. Hook (primeiros 30 segundos)\n"
-            f"2. {content_instruction}\n"
-            f"3. Call to action\n\n"
-            f"Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)\n"
-            f"Use apenas texto puro: sem HTML, sem markdown.\n"
-        )
-
+    prompt += (
+        f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
+        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'.)\n\n"
+        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)\n\n"
+        f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
+        f"[FECHAMENTO]\n(CTA que cria loop para o próximo vídeo.)\n\n"
+        f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
+    )
     # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens
     script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
 
@@ -1199,8 +1232,12 @@ def generate_script_impl(
         provider=provider,
         model=model,
     )
+    raw_script = result["content"] or ""
+    narration_ready_text = get_clean_narration_text(raw_script)
     return {
-        "script": result["content"],
+        "script": raw_script,
+        "formatted_script": raw_script,
+        "narration_ready_text": narration_ready_text,
         "metadata": {
             "niche": niche,
             "subniche": subniche,

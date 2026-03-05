@@ -977,7 +977,12 @@
     "activeBadge": "Activo",
     "generating": "Generando...",
     "generateIdeas": "Generar Ideas",
-    "ideasCountLabel": "Cantidad"
+    "ideasCountLabel": "Cantidad",
+    "retentionLevel": "Nivel de retención",
+    "retentionDefault": "Por defecto (Copywriter de Retención)",
+    "retentionHardcore": "Hardcore (gancho ultra corto, sin relleno)",
+    "copyForNarration": "Copiar para ElevenLabs",
+    "copiedNarration": "Texto de narración copiado. Pega en ElevenLabs o Play.ht."
   },
   "contentPlansExt": {
     "newPlanQuick": "Nuevo plan rápido",

@@ -13,7 +13,8 @@ import {
   Loader2, 
   CheckCircle, 
   XCircle,
-  Clock
+  Clock,
+  Copy
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n/translate'
@@ -88,6 +89,7 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
     topic: initialTopic || '',
     reference_video_title: initialTopic || undefined,
     hook_style: initialHookStyle,
+    retention_level: 'default',
     duration_minutes: 10,
     style: 'educational',
     language: 'pt-br'
@@ -236,6 +238,7 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
         request.reference_video_title = scriptRequest.topic
       }
       if (scriptRequest.hook_style) request.hook_style = scriptRequest.hook_style
+      if (scriptRequest.retention_level) request.retention_level = scriptRequest.retention_level
 
       const result = await generateVideoScript(request)
       setScriptResult(result)
@@ -415,6 +418,22 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
               </SelectContent>
             </Select>
           </div>
+          <div className="col-span-2">
+            <Label htmlFor="retention-level" className="text-xs font-medium">{t('llmGen.retentionLevel', 'Nível de retenção')}</Label>
+            <Select
+              id="retention-level"
+              value={scriptRequest.retention_level || 'default'}
+              onValueChange={(v: 'default' | 'hardcore') => setScriptRequest((prev) => ({ ...prev, retention_level: v }))}
+            >
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default" className="text-xs">{t('llmGen.retentionDefault', 'Padrão (Copywriter de Retenção)')}</SelectItem>
+                <SelectItem value="hardcore" className="text-xs">{t('llmGen.retentionHardcore', 'Hardcore (gancho ultra-curto, zero enrolação)')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <Button onClick={handleGenerateScript} disabled={loading} className="w-full h-8 text-xs">
@@ -446,14 +465,31 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
 
         {displayResult && (
           <div className="space-y-3 border-t border-border pt-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">{t('llmGen.resultKeptHint', 'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.')}</span>
-              {displayResult.metadata?.tokens_used != null && (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock className="h-3 w-3" />
-                  {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs gap-1"
+                  onClick={async () => {
+                    const text = (displayResult as { narration_ready_text?: string })?.narration_ready_text || displayResult.script
+                    await navigator.clipboard.writeText(text)
+                    setMessage({ type: 'success', text: t('llmGen.copiedNarration', 'Texto para narração copiado! Cole no ElevenLabs ou Play.ht.') })
+                    setTimeout(() => setMessage(null), 2500)
+                  }}
+                >
+                  <Copy className="h-3 w-3" />
+                  {t('llmGen.copyForNarration', 'Copiar para ElevenLabs')}
+                </Button>
+                {displayResult.metadata?.tokens_used != null && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Clock className="h-3 w-3" />
+                    {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                  </span>
+                )}
+              </div>
             </div>
             <div className="bg-muted p-3 rounded-lg max-h-60 overflow-y-auto">
               <pre className="whitespace-pre-wrap text-xs">{displayResult.script}</pre>

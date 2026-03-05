@@ -985,10 +985,16 @@ export interface ScriptGenerationRequest {
   reference_video_title?: string
   reference_video_id?: string
   hook_style?: import('@/lib/hook-templates').HookStyle
+  /** default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação */
+  retention_level?: 'default' | 'hardcore'
 }
 
 export interface ScriptGenerationResponse {
   script: string
+  /** Roteiro com marcadores [GANCHO], [CONTEÚDO] etc. (igual a script). */
+  formatted_script?: string
+  /** Texto limpo para colar no ElevenLabs/Play.ht (sem etiquetas). */
+  narration_ready_text?: string
   metadata: {
     niche: string
     subniche: string
@@ -1001,6 +1007,7 @@ export interface ScriptGenerationResponse {
     reference_video_title?: string
     hook_style?: string
     modeled?: boolean
+    retention_level?: string
   }
 }
 
