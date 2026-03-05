@@ -7,7 +7,7 @@
  */
 import { useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ChevronRight, Expand, Flame, Globe, Loader2, Search, Star, TrendingUp, X } from 'lucide-react'
+import { Expand, Flame, Globe, Loader2, Play, Search, Star, TrendingUp, X } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { suggestKeywords, getTrendingSeeds, type KeywordSuggestionItem } from '@/lib/api/dashboard'
 import { incrementValidationSearch, toggleKeywordFavorite, getKeywordFavorites, listLaunches, type KeywordFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
@@ -38,14 +38,14 @@ function KeywordRow({
   isFavorited,
   showCpmColumn,
   onToggle,
-  onAnalyze,
+  onKeywordClick,
 }: {
   k: KeywordSuggestionItem
   launchId?: string
   isFavorited?: boolean
   showCpmColumn?: boolean
   onToggle?: (keyword: string, nowFavorited: boolean, item?: KeywordSuggestionItem) => void
-  onAnalyze?: (keyword: string) => void
+  onKeywordClick?: (keyword: string) => void
 }) {
   const [loading, setLoading] = useState(false)
 
@@ -78,7 +78,20 @@ function KeywordRow({
 
   return (
     <tr className="group border-b border-border transition-colors hover:bg-muted/30">
-      <td className="px-4 py-3 text-sm text-foreground">{k.keyword}</td>
+      <td className="px-4 py-3 text-sm text-foreground">
+        {onKeywordClick ? (
+          <button
+            type="button"
+            onClick={() => onKeywordClick(k.keyword)}
+            className="text-left font-medium text-foreground underline-offset-2 hover:underline hover:text-brand"
+            title={t('pages.keywordAnalyzer.goToVideos', 'Buscar vídeos com esta keyword')}
+          >
+            {k.keyword}
+          </button>
+        ) : (
+          k.keyword
+        )}
+      </td>
       <td className="px-4 py-3 text-right">
         <span className={cn('text-sm font-semibold tabular-nums', scoreColor)}>{k.volume_score}</span>
       </td>
@@ -129,18 +142,18 @@ function KeywordRow({
         </span>
       </td>
       <td className="px-4 py-3">
-        <div className="flex items-center justify-end gap-1">
-          {/* Botão Analisar Competição */}
-          <button
-            type="button"
-            onClick={() => onAnalyze?.(k.keyword)}
-            title={t('pages.keywordAnalyzer.analyzeCompetition', 'Analisar Competição')}
-            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            {t('pages.keywordAnalyzer.analyzeBtn', 'Competição')}
-            <ChevronRight className="size-3" />
-          </button>
-          {/* Botão Salvar */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onKeywordClick && (
+            <button
+              type="button"
+              onClick={() => onKeywordClick(k.keyword)}
+              title={t('pages.keywordAnalyzer.goToVideos', 'Buscar vídeos com esta keyword')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
+            >
+              <Play className="size-3.5 shrink-0" aria-hidden />
+              {t('pages.keywordAnalyzer.verVideos', 'Ver vídeos')}
+            </button>
+          )}
           {launchId && (
             <button
               type="button"
@@ -148,16 +161,16 @@ function KeywordRow({
               disabled={loading}
               title={isFavorited ? t('pages.keywordAnalyzer.unfavorite', 'Remover favorito') : t('pages.keywordAnalyzer.favorite', 'Salvar keyword')}
               className={cn(
-                'rounded p-1.5 transition-colors disabled:opacity-50',
+                'inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted/30 transition-colors disabled:opacity-50 hover:bg-muted',
                 isFavorited
-                  ? 'text-amber-500 hover:text-amber-600'
-                  : 'text-muted-foreground hover:text-amber-500'
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-500'
+                  : 'text-muted-foreground hover:text-amber-500 hover:border-amber-500/30'
               )}
             >
               {loading ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
               ) : (
-                <Star className={cn('size-3.5', isFavorited && 'fill-current')} />
+                <Star className={cn('size-3.5', isFavorited && 'fill-current')} aria-hidden />
               )}
             </button>
           )}
@@ -218,31 +231,47 @@ export function KeywordAnalyzer() {
       .catch(() => {})
   }, [launchId])
 
-  // Restaurar última pesquisa
+  // Restaurar última pesquisa e resultado (variações encontradas)
   useEffect(() => {
-    const saved = getLastSearch<{ seedInput?: string; country?: string; globalMode?: boolean }>('keyword_analyzer')
+    const saved = getLastSearch<{
+      seedInput?: string
+      country?: string
+      globalMode?: boolean
+      lastSeed?: string
+      keywords?: KeywordSuggestionItem[]
+    }>('keyword_analyzer')
     if (saved?.seedInput) setSeedInput(saved.seedInput)
     if (saved?.country) setCountry(saved.country)
     if (saved?.globalMode != null) setGlobalMode(saved.globalMode)
+    if (saved?.lastSeed) setLastSeed(saved.lastSeed)
+    if (saved?.keywords && Array.isArray(saved.keywords) && saved.keywords.length > 0) {
+      setKeywords(saved.keywords)
+    }
   }, [])
 
-  const handleAnalyze = async () => {
-    const seed = seedInput.trim()
-    if (!seed || loading) return
-    setLastSearch('keyword_analyzer', { seedInput: seed, country, globalMode })
+  const runAnalysisWithSeed = async (seed: string) => {
+    const s = seed.trim()
+    if (!s || loading) return
     setLoading(true)
     setError(null)
     setKeywords([])
     setIsExpanded(false)
     try {
-      const res = await suggestKeywords(seed, {
+      const res = await suggestKeywords(s, {
         country: globalMode ? 'US' : country,
         max_suggestions: 30,
         launch_id: launchId || undefined,
         global_mode: globalMode,
       })
       setKeywords(res.keywords)
-      setLastSeed(seed)
+      setLastSeed(s)
+      setLastSearch('keyword_analyzer', {
+        seedInput: s,
+        country,
+        globalMode,
+        lastSeed: s,
+        keywords: res.keywords,
+      })
       if (launchId) {
         incrementValidationSearch(launchId).catch(() => {})
       }
@@ -251,6 +280,12 @@ export function KeywordAnalyzer() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleAnalyze = async () => {
+    const seed = seedInput.trim()
+    if (!seed || loading) return
+    await runAnalysisWithSeed(seed)
   }
 
   const handleExpand = async () => {
@@ -274,10 +309,11 @@ export function KeywordAnalyzer() {
     }
   }
 
-  const handleAnalyzeCompetition = (keyword: string) => {
-    const params = new URLSearchParams({ q: keyword })
+  /** Navega para o Explorador de Vídeos com a keyword. */
+  const handleKeywordClickGoToVideos = (keyword: string) => {
+    const params = new URLSearchParams({ q: keyword, country: globalMode ? 'US' : country, global: globalMode ? '1' : '0' })
     if (launchId) params.append('launch_id', launchId)
-    router.push(`/dashboard/niches?${params}`)
+    router.push(`/dashboard/videos?${params.toString()}`)
   }
 
   // Quando resultados chegam, enriquece favoritos salvos que ainda não têm frequency/trends_score
@@ -365,8 +401,12 @@ export function KeywordAnalyzer() {
         {/* Tendências reais: OFF = só Brasil, ON = só Global */}
         {!globalMode && trendingSeeds.brasil.length > 0 && (
           <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3 dark:bg-muted/20">
-            <p className="mb-2 text-xs font-medium text-foreground-subtle">
+            <p className="mb-1 text-xs font-medium text-foreground-subtle">
               {t('pages.keywordAnalyzer.trendingBrasil', 'Brasil — tendências reais')}
+            </p>
+            <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Search className="size-3.5 shrink-0" aria-hidden />
+              {t('pages.keywordAnalyzer.trendingClickHint', 'Clique em um termo para analisar a demanda')}
             </p>
             <div className="flex flex-wrap gap-2">
               {trendingSeeds.brasil.map((s) => {
@@ -376,16 +416,17 @@ export function KeywordAnalyzer() {
                     key={`br-${s}`}
                     type="button"
                     onClick={() => {
-                      const params = new URLSearchParams({ q: s, country: 'BR', global: '0' })
-                      router.push(`/dashboard/videos?${params.toString()}`)
+                      setSeedInput(s)
+                      runAnalysisWithSeed(s)
                     }}
                     className={cn(
-                      'rounded-md border px-2.5 py-1 text-sm font-medium transition',
+                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm font-medium transition',
                       destaque
                         ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:border-emerald-400/50 dark:bg-emerald-500/20 dark:text-emerald-300'
-                        : 'border-border bg-surface text-foreground hover:bg-muted'
+                        : 'border-border bg-surface text-foreground hover:bg-muted hover:border-brand/40'
                     )}
                   >
+                    <Search className="size-3.5 shrink-0 opacity-70" aria-hidden />
                     {s}
                   </button>
                 )
@@ -399,8 +440,12 @@ export function KeywordAnalyzer() {
         )}
         {globalMode && trendingSeeds.global.length > 0 && (
           <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3 dark:bg-muted/20">
-            <p className="mb-2 text-xs font-medium text-foreground-subtle">
+            <p className="mb-1 text-xs font-medium text-foreground-subtle">
               {t('pages.keywordAnalyzer.trendingGlobal', 'Global (EUA/UK) — tendências reais')}
+            </p>
+            <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Search className="size-3.5 shrink-0" aria-hidden />
+              {t('pages.keywordAnalyzer.trendingClickHint', 'Clique em um termo para analisar a demanda')}
             </p>
             <div className="flex flex-wrap gap-2">
               {trendingSeeds.global.map((s) => {
@@ -410,16 +455,17 @@ export function KeywordAnalyzer() {
                     key={`us-${s}`}
                     type="button"
                     onClick={() => {
-                      const params = new URLSearchParams({ q: s, country: 'US', global: '1' })
-                      router.push(`/dashboard/videos?${params.toString()}`)
+                      setSeedInput(s)
+                      runAnalysisWithSeed(s)
                     }}
                     className={cn(
-                      'rounded-md border px-2.5 py-1 text-sm font-medium transition',
+                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm font-medium transition',
                       altoCpm
                         ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:border-emerald-400/50 dark:bg-emerald-500/20 dark:text-emerald-300'
-                        : 'border-border bg-surface text-foreground hover:bg-muted'
+                        : 'border-border bg-surface text-foreground hover:bg-muted hover:border-brand/40'
                     )}
                   >
+                    <Search className="size-3.5 shrink-0 opacity-70" aria-hidden />
                     {s}
                   </button>
                 )
@@ -615,7 +661,7 @@ export function KeywordAnalyzer() {
                     isFavorited={favoritedSet.has(k.keyword)}
                     showCpmColumn={keywords.some((x) => x.estimated_cpm_usd)}
                     onToggle={handleToggleFavorite}
-                    onAnalyze={handleAnalyzeCompetition}
+                    onKeywordClick={handleKeywordClickGoToVideos}
                   />
                 ))}
               </tbody>
@@ -699,23 +745,23 @@ export function KeywordAnalyzer() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => handleAnalyzeCompetition(k.keyword)}
-                          title={t('pages.keywordAnalyzer.analyzeCompetition', 'Analisar Competição')}
-                          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          onClick={() => handleKeywordClickGoToVideos(k.keyword)}
+                          title={t('pages.keywordAnalyzer.goToVideos', 'Buscar vídeos com esta keyword')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
                         >
-                          {t('pages.keywordAnalyzer.analyzeBtn', 'Competição')}
-                          <ChevronRight className="size-3" />
+                          <Play className="size-3.5 shrink-0" aria-hidden />
+                          {t('pages.keywordAnalyzer.verVideos', 'Ver vídeos')}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRemoveSaved(k.keyword)}
                           title={t('pages.keywordAnalyzer.unfavorite', 'Remover favorito')}
-                          className="rounded p-1.5 text-muted-foreground transition-colors hover:text-destructive"
+                          className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-destructive/10 hover:border-destructive/40 hover:text-destructive"
                         >
-                          <X className="size-3.5" />
+                          <X className="size-3.5" aria-hidden />
                         </button>
                       </div>
                     </td>
