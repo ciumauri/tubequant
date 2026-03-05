@@ -33,7 +33,7 @@ type LocalSourceStatus = {
 
 export function HybridDataConfigPage() {
   const [config, setConfig] = useState<HybridConfig | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
   const [showApiKey, setShowApiKey] = useState(false)
