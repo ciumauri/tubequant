@@ -4,7 +4,14 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
-from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate, ChannelsListResponse
+from app.schemas.channel import (
+    ChannelCreate,
+    ChannelResponse,
+    ChannelUpdate,
+    ChannelsListResponse,
+    ChannelModelRequest,
+    ChannelModelResponse,
+)
 from app.schemas.ranking import ChannelGradeResponse, RankingListResponse, ChannelComparisonResponse
 from app.pro.application.use_cases import (
     AddChannelUseCase,
@@ -26,6 +33,16 @@ from app.core.database import get_db
 from app.core.config import settings
 from app.shared.exceptions import DomainException
 from app.utils.youtube_api import get_user_youtube_api_key
+from app.services.channel_model_service import (
+    resolve_channel_input,
+    get_channel_top_videos,
+    get_channel_info,
+    aggregate_topics,
+    compute_trend,
+    build_channel_titles_prompt,
+    parse_suggested_titles,
+)
+from app.services.hybrid_llm_service import HybridLLMService
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
 
@@ -162,6 +179,89 @@ def analyze_channel(
     """
     use_case = GetChannelAnalysisUseCase(db)
     return use_case.execute(channel_id, current_user)
+
+
+# ----- Motor D: Channel Modeler (apenas Creator/Pro) -----
+
+CHANNEL_MODEL_PLANS = ("creator", "pro", "enterprise")
+
+
+@router.post("/model", response_model=ChannelModelResponse)
+async def model_channel(
+    body: ChannelModelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Motor D: Modelagem profunda de canal. Aceita URL ou ID do canal e retorna
+    Raio-X: top vídeos, pilares de conteúdo, tendência e 5 ideias de títulos via IA.
+    Disponível apenas para planos Creator e Pro. Starter retorna 402.
+    """
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan not in CHANNEL_MODEL_PLANS:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
+                "message": "Modelagem de canal está disponível nos planos Creator e Pro. Faça upgrade para desbloquear.",
+                "upgrade_to": "creator",
+            },
+        )
+
+    api_key = get_user_youtube_api_key(db, current_user)
+    if not api_key or len(api_key.strip()) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Configure a API do YouTube em Configurações > Configuração de Dados Híbridos para usar a Modelagem de Canal.",
+        )
+
+    try:
+        channel_id = resolve_channel_input(body.channel_url_or_id, api_key)
+    except (ValueError, HTTPException) as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    channel_info = await get_channel_info(channel_id, api_key)
+    videos = await get_channel_top_videos(channel_id, api_key, max_results=30, published_after_days=180)
+
+    if not videos:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nenhum vídeo encontrado nos últimos 6 meses para este canal.",
+        )
+
+    pillars = aggregate_topics(videos, top_n=3)
+    trend = compute_trend(videos, last_n=5)
+
+    # Top 10 títulos para a IA
+    top_titles = [v.get("title") or "" for v in videos[:10]]
+    suggested_titles: list[str] = []
+    try:
+        llm = HybridLLMService(db)
+        prompt = build_channel_titles_prompt(top_titles, channel_info.get("title") or "Canal")
+        result = llm.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="channel_model_titles",
+            max_tokens=500,
+            temperature=0.7,
+        )
+        content = (result or {}).get("content") or ""
+        suggested_titles = parse_suggested_titles(content)
+    except Exception:
+        suggested_titles = []
+
+    return ChannelModelResponse(
+        channel_id=channel_id,
+        channel_title=channel_info.get("title") or "",
+        channel_thumbnail_url=channel_info.get("thumbnail_url") or "",
+        total_videos_analyzed=len(videos),
+        top_videos=videos,
+        pillars=pillars,
+        trend=trend,
+        suggested_titles=suggested_titles,
+    )
 
 
 # ===== ENDPOINTS DE RANKING (SocialBlade-style) =====

@@ -53,3 +53,30 @@ class ChannelsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+# ----- Motor D: Channel Modeler (Modelagem Profunda de Canal) -----
+
+
+class ChannelModelRequest(BaseModel):
+    """Payload para modelar um canal: URL ou ID do YouTube."""
+
+    channel_url_or_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="URL do canal (youtube.com/channel/..., youtube.com/@handle) ou ID (UC...)",
+    )
+
+
+class ChannelModelResponse(BaseModel):
+    """Raio-X do canal: pilares, tendência, vídeos top e ideias de títulos."""
+
+    channel_id: str
+    channel_title: str
+    channel_thumbnail_url: str
+    total_videos_analyzed: int
+    top_videos: list[dict]
+    pillars: list[dict]
+    trend: str
+    suggested_titles: list[str]

@@ -1,13 +1,15 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock } from 'lucide-react';
+import Link from 'next/link';
+import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
-import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
+import { addChannel, analyzeChannel, listChannels, modelChannel, type ChannelModelResponse } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
+import { useAuth } from '@/lib/contexts/auth-context';
 import { toast } from '@/lib/utils/toast';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 import { translateNicheName } from '@/lib/i18n/translate';
@@ -35,12 +37,22 @@ interface NicheCategory {
   descriptionKey: string;
 }
 
+const CHANNEL_MODEL_PLANS = ['creator', 'pro', 'enterprise'];
+
 export function ChannelDiscovery() {
   useLocale();
+  const { user } = useAuth();
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState('');
-  const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches'>('search');
+  const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches' | 'model'>('search');
+
+  const [modelUrl, setModelUrl] = useState('');
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelResult, setModelResult] = useState<ChannelModelResponse | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+
+  const canUseChannelModel = CHANNEL_MODEL_PLANS.includes((user?.subscription_plan || 'starter').toLowerCase());
 
   const {
     state,
@@ -247,6 +259,28 @@ export function ChannelDiscovery() {
     }
   };
 
+  const handleModelChannel = async () => {
+    const url = modelUrl.trim();
+    if (!url) {
+      toast.error(t('pages.channelDiscovery.modelUrlRequired', 'Cole a URL ou o ID do canal.'));
+      return;
+    }
+    setModelLoading(true);
+    setModelError(null);
+    setModelResult(null);
+    try {
+      const data = await modelChannel(url);
+      setModelResult(data);
+      toast.success(t('pages.channelDiscovery.modelSuccess', 'Raio-X do canal gerado com sucesso!'));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setModelError(msg);
+      toast.error(msg);
+    } finally {
+      setModelLoading(false);
+    }
+  };
+
   const handleAddToTracking = async (channel: ChannelResult) => {
     // Se já está rastreado, não faz nada
     if (isChannelTracked(channel.channel_id)) {
@@ -336,6 +370,18 @@ export function ChannelDiscovery() {
           <Globe className="mr-2 inline h-4 w-4" />
           {t('pages.channelDiscovery.nichesTab', 'Nichos')}
         </button>
+        <button
+          onClick={() => setActiveTab('model')}
+          className={cn(
+            'px-4 py-2 text-sm font-medium transition-colors',
+            activeTab === 'model'
+              ? 'text-brand border-b-2 border-brand'
+              : 'text-foreground-subtle hover:text-foreground'
+          )}
+        >
+          <ScanLine className="mr-2 inline h-4 w-4" />
+          {t('pages.channelDiscovery.modelTab', 'Modelar Canal')}
+        </button>
       </div>
 
       {/* Error Message */}
@@ -363,7 +409,152 @@ export function ChannelDiscovery() {
         </div>
       )}
 
-      {/* Filters */}
+      {/* Motor D: Modelar Canal tab */}
+      {activeTab === 'model' && (
+        <div className="space-y-6">
+          {!canUseChannelModel ? (
+            <div className="relative overflow-hidden rounded-xl border border-amber-500/30 bg-amber-500/5 p-8 text-center">
+              <div className="absolute inset-0 bg-gradient-to-b from-transparent to-black/5" />
+              <div className="relative">
+                <Lock className="mx-auto h-12 w-12 text-amber-500" />
+                <h3 className="mt-4 text-lg font-semibold text-foreground">
+                  {t('pages.channelDiscovery.modelProOnly', 'Modelagem de Canal — plano Creator ou Pro')}
+                </h3>
+                <p className="mx-auto mt-2 max-w-md text-sm text-foreground-subtle">
+                  {t('pages.channelDiscovery.modelProOnlyDesc', 'Cole o link de um canal e receba o Raio-X: pilares de conteúdo, tendência e 5 ideias de títulos geradas por IA. Desbloqueie com o plano Creator ou Pro.')}
+                </p>
+                <Button asChild className="mt-6">
+                  <Link href="/dashboard/billing">
+                    {t('pages.channelDiscovery.upgradeToUnlock', 'Fazer upgrade para desbloquear')}
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="rounded-xl border border-border bg-surface-raised p-5">
+                <label className="mb-2 block text-sm font-medium text-foreground">
+                  {t('pages.channelDiscovery.modelUrlLabel', 'URL ou ID do canal')}
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="https://youtube.com/@canal ou https://youtube.com/channel/UC..."
+                    value={modelUrl}
+                    onChange={(e) => { setModelUrl(e.target.value); setModelError(null); }}
+                    onKeyDown={(e) => e.key === 'Enter' && handleModelChannel()}
+                    className="flex-1"
+                  />
+                  <Button onClick={handleModelChannel} disabled={modelLoading}>
+                    {modelLoading ? (
+                      <>
+                        <span className="mr-2 size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                        {t('pages.channelDiscovery.modelGenerating', 'Gerando...')}
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="mr-2 h-4 w-4" />
+                        {t('pages.channelDiscovery.modelCta', 'Gerar Raio-X')}
+                      </>
+                    )}
+                  </Button>
+                </div>
+                {modelError && (
+                  <p className="mt-2 text-sm text-destructive">{modelError}</p>
+                )}
+              </div>
+
+              {modelResult && (
+                <div className="space-y-6">
+                  <div className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5">
+                    {modelResult.channel_thumbnail_url && (
+                      <img
+                        src={modelResult.channel_thumbnail_url}
+                        alt=""
+                        className="h-16 w-16 rounded-full object-cover"
+                      />
+                    )}
+                    <div>
+                      <h2 className="text-xl font-semibold text-foreground">{modelResult.channel_title}</h2>
+                      <p className="text-sm text-foreground-subtle">
+                        {t('pages.channelDiscovery.modelVideosAnalyzed', '{{count}} vídeos analisados (últimos 6 meses)').replace('{{count}}', String(modelResult.total_videos_analyzed))}
+                      </p>
+                      <span className={cn(
+                        'mt-2 inline-block rounded px-2 py-0.5 text-xs font-medium',
+                        modelResult.trend === 'up' && 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+                        modelResult.trend === 'down' && 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+                        modelResult.trend === 'stable' && 'bg-muted text-muted-foreground'
+                      )}>
+                        {modelResult.trend === 'up' && t('pages.channelDiscovery.trendUp', 'Em alta')}
+                        {modelResult.trend === 'down' && t('pages.channelDiscovery.trendDown', 'Em queda')}
+                        {modelResult.trend === 'stable' && t('pages.channelDiscovery.trendStable', 'Estável')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {modelResult.pillars.length > 0 && (
+                    <div className="rounded-xl border border-border bg-surface-raised p-5">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {t('pages.channelDiscovery.pillarsTitle', 'Top 3 assuntos (por views)')}
+                      </h3>
+                      <ul className="mt-3 space-y-2">
+                        {modelResult.pillars.map((p, i) => (
+                          <li key={i} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2">
+                            <span className="font-medium text-foreground">{p.topic_label}</span>
+                            <span className="text-sm text-foreground-subtle">
+                              {p.pct_views}% · {formatNumber(p.avg_views)} views (média) · {p.video_count} vídeos
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {modelResult.suggested_titles.length > 0 && (
+                    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-5">
+                      <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                        <Sparkles className="h-4 w-4 text-amber-500" />
+                        {t('pages.channelDiscovery.suggestedTitles', '5 ideias de títulos (IA)')}
+                      </h3>
+                      <ul className="mt-3 space-y-2">
+                        {modelResult.suggested_titles.map((title, i) => (
+                          <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-surface px-3 py-2">
+                            <span className="text-sm text-foreground">{title}</span>
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={`/dashboard/gerador-conteudo?title=${encodeURIComponent(title)}`}>
+                                {t('pages.channelDiscovery.generateScript', 'Gerar Roteiro')}
+                              </Link>
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {modelResult.top_videos.length > 0 && (
+                    <div className="rounded-xl border border-border bg-surface-raised p-5">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {t('pages.channelDiscovery.topVideosTitle', 'Vídeos mais vistos (amostra)')}
+                      </h3>
+                      <ul className="mt-3 space-y-1.5 text-sm">
+                        {modelResult.top_videos.slice(0, 10).map((v) => (
+                          <li key={v.id} className="flex items-center justify-between gap-2 truncate">
+                            <span className="min-w-0 truncate text-foreground">{v.title}</span>
+                            <span className="shrink-0 text-foreground-subtle">{formatNumber(v.view_count)} views</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Filtros, nichos e resultados (ocultos na aba Modelar Canal) */}
+      {activeTab !== 'model' && (
+        <>
       <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:border-brand/20">
         <div className="grid gap-4 md:grid-cols-4">
           {activeTab === 'search' && (
@@ -579,6 +770,8 @@ export function ChannelDiscovery() {
             <p className="mt-4 text-foreground-subtle">Buscando canais...</p>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

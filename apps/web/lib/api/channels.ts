@@ -112,6 +112,35 @@ export async function analyzeChannel(channelId: string): Promise<any> {
   return res.json();
 }
 
+/** Motor D: Modelagem de canal — Raio-X (pilares, tendência, ideias de títulos). Apenas Creator/Pro. */
+export interface ChannelModelResponse {
+  channel_id: string;
+  channel_title: string;
+  channel_thumbnail_url: string;
+  total_videos_analyzed: number;
+  top_videos: Array<{ id: string; title: string; view_count: number; thumbnail_url?: string }>;
+  pillars: Array<{ topic_label: string; pct_views: number; avg_views: number; video_count: number; sample_titles?: string[] }>;
+  trend: 'up' | 'down' | 'stable';
+  suggested_titles: string[];
+}
+
+export async function modelChannel(channelUrlOrId: string): Promise<ChannelModelResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/model`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ channel_url_or_id: channelUrlOrId.trim() }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const d = typeof err.detail === 'object' ? err.detail : {};
+      throw new Error((d as { message?: string }).message || 'Modelagem de canal disponível nos planos Creator e Pro. Faça upgrade.');
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao modelar canal');
+  }
+  return res.json();
+}
+
 /** Histórico de crescimento (snapshots) — date, view_count, sub_count, video_count */
 export interface GrowthHistoryEntry {
   date: string;
