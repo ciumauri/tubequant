@@ -141,6 +141,30 @@ export async function modelChannel(channelUrlOrId: string): Promise<ChannelModel
   return res.json();
 }
 
+/** Gera 3 títulos que misturam os pilares (top assuntos) do canal. Creator/Pro. */
+export async function modelChannelStrategy(
+  pillarLabels: string[],
+  channelTitle?: string | null
+): Promise<{ suggested_strategy_titles: string[] }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/model/strategy`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      pillar_labels: pillarLabels.filter(Boolean),
+      channel_title: channelTitle ?? undefined,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const d = typeof err.detail === 'object' ? err.detail : {};
+      throw new Error((d as { message?: string }).message || 'Recurso disponível nos planos Creator e Pro.');
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao gerar estratégia');
+  }
+  return res.json();
+}
+
 /** Histórico de crescimento (snapshots) — date, view_count, sub_count, video_count */
 export interface GrowthHistoryEntry {
   date: string;

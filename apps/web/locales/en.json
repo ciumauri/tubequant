@@ -508,7 +508,12 @@
       "pillarsTitle": "Top 3 topics (by views)",
       "suggestedTitles": "5 title ideas (AI)",
       "generateScript": "Generate Script",
-      "topVideosTitle": "Top videos (sample)"
+      "topVideosTitle": "Top videos (sample)",
+      "strategyCta": "Generate Strategy Based on This Data",
+      "strategyGenerating": "Generating...",
+      "strategyIdeas": "3 ideas mixing the topics",
+      "strategySuccess": "3 strategy ideas generated!",
+      "badge2xAvg": "2x or more than list average"
     },
     "llm": {
       "noConfigTitle": "No LLM configuration",

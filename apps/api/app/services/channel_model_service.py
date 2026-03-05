@@ -259,3 +259,30 @@ def parse_suggested_titles(llm_content: str) -> List[str]:
         if cleaned and len(titles) < 5:
             titles.append(cleaned)
     return titles[:5]
+
+
+def build_strategy_titles_prompt(pillar_labels: List[str], channel_title: str = "") -> str:
+    """Monta o prompt para a IA sugerir 3 títulos que misturam os pilares (top assuntos)."""
+    topics = ", ".join(pillar_labels[:5]) if pillar_labels else "os temas do canal"
+    ctx = f" do canal \"{channel_title}\"" if channel_title else ""
+    return (
+        f"Com base nos principais assuntos de um canal no YouTube{ctx} — {topics} — "
+        "sugira exatamente 3 títulos de vídeos que MISTUREM dois ou mais desses assuntos em uma única ideia. "
+        "Exemplo: se os assuntos são 'Opentelemetry' e 'Prática', uma sugestão pode ser "
+        "'Como usar Opentelemetry na prática: tutorial completo'. "
+        "Responda APENAS com uma lista numerada (1. 2. 3.), um título por linha, sem explicação."
+    )
+
+
+def parse_suggested_strategy_titles(llm_content: str) -> List[str]:
+    """Extrai até 3 títulos da resposta da IA (lista numerada)."""
+    if not llm_content or not isinstance(llm_content, str):
+        return []
+    lines = [ln.strip() for ln in llm_content.strip().splitlines() if ln.strip()]
+    titles = []
+    for ln in lines:
+        cleaned = re.sub(r"^\s*\d+[.)]\s*", "", ln).strip()
+        cleaned = re.sub(r"^-\s*", "", cleaned).strip()
+        if cleaned and len(titles) < 3:
+            titles.append(cleaned)
+    return titles[:3]

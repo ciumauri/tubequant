@@ -11,6 +11,8 @@ from app.schemas.channel import (
     ChannelsListResponse,
     ChannelModelRequest,
     ChannelModelResponse,
+    ChannelStrategyRequest,
+    ChannelStrategyResponse,
 )
 from app.schemas.ranking import ChannelGradeResponse, RankingListResponse, ChannelComparisonResponse
 from app.pro.application.use_cases import (
@@ -41,6 +43,8 @@ from app.services.channel_model_service import (
     compute_trend,
     build_channel_titles_prompt,
     parse_suggested_titles,
+    build_strategy_titles_prompt,
+    parse_suggested_strategy_titles,
 )
 from app.services.hybrid_llm_service import HybridLLMService
 
@@ -262,6 +266,46 @@ async def model_channel(
         trend=trend,
         suggested_titles=suggested_titles,
     )
+
+
+@router.post("/model/strategy", response_model=ChannelStrategyResponse)
+def model_channel_strategy(
+    body: ChannelStrategyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 3 títulos que misturam os pilares (top assuntos) do canal.
+    Disponível apenas para planos Creator e Pro.
+    """
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan not in CHANNEL_MODEL_PLANS:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
+                "message": "Estratégia baseada nos dados do canal está disponível nos planos Creator e Pro.",
+                "upgrade_to": "creator",
+            },
+        )
+
+    suggested: list[str] = []
+    try:
+        llm = HybridLLMService(db)
+        prompt = build_strategy_titles_prompt(body.pillar_labels, body.channel_title or "")
+        result = llm.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="channel_model_strategy",
+            max_tokens=400,
+            temperature=0.7,
+        )
+        content = (result or {}).get("content") or ""
+        suggested = parse_suggested_strategy_titles(content)
+    except Exception:
+        suggested = []
+
+    return ChannelStrategyResponse(suggested_strategy_titles=suggested)
 
 
 # ===== ENDPOINTS DE RANKING (SocialBlade-style) =====

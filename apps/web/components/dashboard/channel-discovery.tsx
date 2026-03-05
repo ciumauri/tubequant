@@ -2,12 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles } from 'lucide-react';
+import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
-import { addChannel, analyzeChannel, listChannels, modelChannel, type ChannelModelResponse } from '@/lib/api/channels';
+import { addChannel, analyzeChannel, listChannels, modelChannel, modelChannelStrategy, type ChannelModelResponse } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { useAuth } from '@/lib/contexts/auth-context';
 import { toast } from '@/lib/utils/toast';
@@ -51,6 +51,9 @@ export function ChannelDiscovery() {
   const [modelLoading, setModelLoading] = useState(false);
   const [modelResult, setModelResult] = useState<ChannelModelResponse | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
+
+  const [strategyLoading, setStrategyLoading] = useState(false);
+  const [strategyTitles, setStrategyTitles] = useState<string[]>([]);
 
   const canUseChannelModel = CHANNEL_MODEL_PLANS.includes((user?.subscription_plan || 'starter').toLowerCase());
 
@@ -268,6 +271,7 @@ export function ChannelDiscovery() {
     setModelLoading(true);
     setModelError(null);
     setModelResult(null);
+    setStrategyTitles([]);
     try {
       const data = await modelChannel(url);
       setModelResult(data);
@@ -278,6 +282,25 @@ export function ChannelDiscovery() {
       toast.error(msg);
     } finally {
       setModelLoading(false);
+    }
+  };
+
+  const handleModelChannelStrategy = async () => {
+    if (!modelResult?.pillars?.length) return;
+    setStrategyLoading(true);
+    setStrategyTitles([]);
+    try {
+      const labels = modelResult.pillars.map((p: { topic_label?: string }) => (p.topic_label || '').trim()).filter(Boolean);
+      const { suggested_strategy_titles } = await modelChannelStrategy(labels, modelResult.channel_title);
+      setStrategyTitles(suggested_strategy_titles || []);
+      if ((suggested_strategy_titles?.length ?? 0) > 0) {
+        toast.success(t('pages.channelDiscovery.strategySuccess', '3 ideias de estratégia geradas!'));
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(msg);
+    } finally {
+      setStrategyLoading(false);
     }
   };
 
@@ -506,6 +529,46 @@ export function ChannelDiscovery() {
                           </li>
                         ))}
                       </ul>
+                      <div className="mt-4">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleModelChannelStrategy}
+                          disabled={strategyLoading}
+                          className="border-amber-500/30 bg-amber-500/5 text-foreground hover:bg-amber-500/10"
+                        >
+                          {strategyLoading ? (
+                            <>
+                              <span className="mr-2 size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                              {t('pages.channelDiscovery.strategyGenerating', 'Gerando...')}
+                            </>
+                          ) : (
+                            <>
+                              <span className="mr-2" aria-hidden>🤖</span>
+                              {t('pages.channelDiscovery.strategyCta', 'Gerar Estratégia Baseada nestes Dados')}
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                      {strategyTitles.length > 0 && (
+                        <div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-subtle">
+                            {t('pages.channelDiscovery.strategyIdeas', '3 ideias que misturam os assuntos')}
+                          </h4>
+                          <ul className="space-y-2">
+                            {strategyTitles.map((title, i) => (
+                              <li key={i} className="flex items-center justify-between gap-2 rounded border border-amber-500/20 bg-surface px-2 py-1.5 text-sm">
+                                <span className="min-w-0 truncate text-foreground">{title}</span>
+                                <Button asChild size="sm" variant="ghost" className="shrink-0">
+                                  <Link href={`/dashboard/gerador-conteudo?title=${encodeURIComponent(title)}&channel=${encodeURIComponent(modelResult.channel_title)}`}>
+                                    {t('pages.channelDiscovery.generateScript', 'Gerar Roteiro')}
+                                  </Link>
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -530,21 +593,38 @@ export function ChannelDiscovery() {
                     </div>
                   )}
 
-                  {modelResult.top_videos.length > 0 && (
-                    <div className="rounded-xl border border-border bg-surface-raised p-5">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        {t('pages.channelDiscovery.topVideosTitle', 'Vídeos mais vistos (amostra)')}
-                      </h3>
-                      <ul className="mt-3 space-y-1.5 text-sm">
-                        {modelResult.top_videos.slice(0, 10).map((v) => (
-                          <li key={v.id} className="flex items-center justify-between gap-2 truncate">
-                            <span className="min-w-0 truncate text-foreground">{v.title}</span>
-                            <span className="shrink-0 text-foreground-subtle">{formatNumber(v.view_count)} views</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  {modelResult.top_videos.length > 0 && (() => {
+                    const top10 = modelResult.top_videos.slice(0, 10);
+                    const avgViews = top10.reduce((s, x) => s + (Number(x.view_count) || 0), 0) / (top10.length || 1);
+                    const threshold = 2 * avgViews;
+                    return (
+                      <div className="rounded-xl border border-border bg-surface-raised p-5">
+                        <h3 className="text-sm font-semibold text-foreground">
+                          {t('pages.channelDiscovery.topVideosTitle', 'Vídeos mais vistos (amostra)')}
+                        </h3>
+                        <ul className="mt-3 space-y-1.5 text-sm">
+                          {top10.map((v) => {
+                            const views = Number(v.view_count) || 0;
+                            const is2xAbove = avgViews > 0 && views >= threshold;
+                            return (
+                              <li key={v.id} className="flex items-center justify-between gap-2 truncate">
+                                <span className="flex min-w-0 items-center gap-1.5 truncate">
+                                  {is2xAbove && (
+                                    <span className="flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-600 dark:text-amber-400" title={t('pages.channelDiscovery.badge2xAvg', '2x ou mais que a média da lista')}>
+                                      <Zap className="h-3.5 w-3.5" />
+                                      <span className="text-xs font-medium">2×</span>
+                                    </span>
+                                  )}
+                                  <span className="truncate text-foreground">{v.title}</span>
+                                </span>
+                                <span className="shrink-0 text-foreground-subtle">{formatNumber(v.view_count)} views</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </>

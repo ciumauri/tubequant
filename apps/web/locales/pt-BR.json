@@ -509,7 +509,12 @@
       "pillarsTitle": "Top 3 assuntos (por views)",
       "suggestedTitles": "5 ideias de títulos (IA)",
       "generateScript": "Gerar Roteiro",
-      "topVideosTitle": "Vídeos mais vistos (amostra)"
+      "topVideosTitle": "Vídeos mais vistos (amostra)",
+      "strategyCta": "Gerar Estratégia Baseada nestes Dados",
+      "strategyGenerating": "Gerando...",
+      "strategyIdeas": "3 ideias que misturam os assuntos",
+      "strategySuccess": "3 ideias de estratégia geradas!",
+      "badge2xAvg": "2x ou mais que a média da lista"
     },
     "llm": {
       "noConfigTitle": "Nenhuma configuração LLM",
