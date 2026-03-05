@@ -265,6 +265,9 @@ async def model_channel(
         pillars=pillars,
         trend=trend,
         suggested_titles=suggested_titles,
+        channel_subscriber_count=channel_info.get("subscriber_count"),
+        channel_video_count=channel_info.get("video_count"),
+        channel_view_count=channel_info.get("view_count"),
     )
 
 

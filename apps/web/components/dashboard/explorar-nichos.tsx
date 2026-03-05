@@ -23,6 +23,7 @@ import { getNichesExplore, type NicheItem } from '@/lib/api/niches'
 import { translateNicheName } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 const TREND_COLOR_MAP: Record<string, string> = {
   success: 'var(--success)',
@@ -65,6 +66,21 @@ export function ExplorarNichos() {
   useEffect(() => {
     fetchNiches()
   }, [fetchNiches])
+
+  // Restaurar última pesquisa
+  useEffect(() => {
+    const saved = getLastSearch<{ searchQuery?: string; sortBy?: 'growth' | 'vph' | 'saturation' }>('explorar_nichos')
+    if (saved?.searchQuery) setSearchQuery(saved.searchQuery)
+    if (saved?.sortBy) setSortBy(saved.sortBy)
+  }, [])
+
+  // Persistir pesquisa ao mudar (debounce)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setLastSearch('explorar_nichos', { searchQuery, sortBy })
+    }, 400)
+    return () => clearTimeout(t)
+  }, [searchQuery, sortBy])
 
   const openDetail = async (niche: NicheItem) => {
     setDetailNiche(niche)

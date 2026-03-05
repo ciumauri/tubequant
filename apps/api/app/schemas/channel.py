@@ -80,6 +80,9 @@ class ChannelModelResponse(BaseModel):
     pillars: list[dict]
     trend: str
     suggested_titles: list[str]
+    channel_subscriber_count: int | None = None
+    channel_video_count: int | None = None
+    channel_view_count: int | None = None
 
 
 class ChannelStrategyRequest(BaseModel):

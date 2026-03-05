@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { LaunchSelector } from '@/components/dashboard/launch-selector'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
@@ -249,6 +250,16 @@ export function VideoSearchLive({
   const [globalMode, setGlobalMode] = useState(initialGlobalMode)
   const [outliersOnly, setOutliersOnly] = useState(initialOutliersOnly)
 
+  // Restaurar última pesquisa do Explorador de Vídeos (quando não veio pela URL)
+  useEffect(() => {
+    if (initialQuery?.trim()) return
+    const saved = getLastSearch<{ query?: string; country?: string; globalMode?: boolean; outliersOnly?: boolean }>('video_explorer')
+    if (saved?.query) setSearchInput(saved.query)
+    if (saved?.country) setCountry(saved.country)
+    if (saved?.globalMode != null) setGlobalMode(saved.globalMode)
+    if (saved?.outliersOnly != null) setOutliersOnly(saved.outliersOnly)
+  }, [])
+
   useEffect(() => {
     if (initialQuery) setSearchInput(initialQuery)
   }, [initialQuery])
@@ -350,6 +361,12 @@ export function VideoSearchLive({
   const handleSearch = async () => {
     const q = searchInput.trim()
     if (!q) return
+    setLastSearch('video_explorer', {
+      query: q,
+      country,
+      globalMode,
+      outliersOnly,
+    })
     setAppliedQuery(q)
     setLoading(true)
     setError(null)

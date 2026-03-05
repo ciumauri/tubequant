@@ -118,10 +118,13 @@ export interface ChannelModelResponse {
   channel_title: string;
   channel_thumbnail_url: string;
   total_videos_analyzed: number;
-  top_videos: Array<{ id: string; title: string; view_count: number; thumbnail_url?: string }>;
+  top_videos: Array<{ id: string; title: string; view_count: number; thumbnail_url?: string; published_at?: string }>;
   pillars: Array<{ topic_label: string; pct_views: number; avg_views: number; video_count: number; sample_titles?: string[] }>;
   trend: 'up' | 'down' | 'stable';
   suggested_titles: string[];
+  channel_subscriber_count?: number | null;
+  channel_video_count?: number | null;
+  channel_view_count?: number | null;
 }
 
 export async function modelChannel(channelUrlOrId: string): Promise<ChannelModelResponse> {

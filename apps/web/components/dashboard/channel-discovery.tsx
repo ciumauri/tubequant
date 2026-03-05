@@ -3,6 +3,60 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap } from 'lucide-react';
+
+const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v=';
+const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
+
+const CHANNEL_MODEL_STORAGE_KEY = 'tubequant_channel_discovery_model_state';
+
+function loadSavedModelState(): { modelUrl: string; modelResult: ChannelModelResponse } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(CHANNEL_MODEL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { modelUrl?: string; modelResult?: ChannelModelResponse };
+    if (!parsed?.modelResult?.channel_id || !Array.isArray(parsed.modelResult.top_videos)) return null;
+    return {
+      modelUrl: typeof parsed.modelUrl === 'string' ? parsed.modelUrl : '',
+      modelResult: parsed.modelResult as ChannelModelResponse,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveModelState(modelUrl: string, modelResult: ChannelModelResponse) {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(
+      CHANNEL_MODEL_STORAGE_KEY,
+      JSON.stringify({ modelUrl, modelResult })
+    );
+  } catch {
+    // ignore quota or parse errors
+  }
+}
+
+function formatPublishedAgo(isoDate: string | null | undefined): string | null {
+  if (!isoDate) return null;
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  if (diffDays >= 365) {
+    const years = Math.floor(diffDays / 365);
+    return years === 1 ? 'há 1 ano' : `há ${years} anos`;
+  }
+  if (diffDays >= 30) {
+    const months = Math.floor(diffDays / 30);
+    return months === 1 ? 'há 1 mês' : `há ${months} meses`;
+  }
+  if (diffDays > 0) return diffDays === 1 ? 'há 1 dia' : `há ${diffDays} dias`;
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+  if (diffHours > 0) return diffHours === 1 ? 'há 1 hora' : `há ${diffHours} horas`;
+  return null;
+}
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +69,7 @@ import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 import { translateNicheName } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage';
 
 interface ChannelResult {
   channel_id: string;
@@ -87,6 +142,25 @@ export function ChannelDiscovery() {
     loadTrackedChannels();
   }, [setTrackedChannels]);
 
+  // Restaurar estado da última pesquisa do Modelador de Canal (sessionStorage)
+  useEffect(() => {
+    const saved = loadSavedModelState();
+    if (saved?.modelResult) {
+      setModelUrl(saved.modelUrl);
+      setModelResult(saved.modelResult);
+      setModelError(null);
+      setStrategyTitles([]);
+    }
+  }, []);
+
+  // Restaurar última busca de canais (aba Buscar)
+  useEffect(() => {
+    const saved = getLastSearch<{ searchQuery?: string; minSubscribers?: number; maxSubscribers?: string }>('channel_discovery');
+    if (saved?.searchQuery) setSearchQuery(saved.searchQuery);
+    if (saved?.minSubscribers != null) setMinSubscribers(saved.minSubscribers);
+    if (saved?.maxSubscribers !== undefined) setMaxSubscribers(saved.maxSubscribers ?? '');
+  }, [setSearchQuery]);
+
   // Efeito para limpar cache quando filtros mudam
   useEffect(() => {
     clearCache();
@@ -105,6 +179,12 @@ export function ChannelDiscovery() {
 
   const handleSearch = async () => {
     if (!state.searchQuery.trim()) return;
+
+    setLastSearch('channel_discovery', {
+      searchQuery: state.searchQuery,
+      minSubscribers,
+      maxSubscribers: maxSubscribers ?? '',
+    });
 
     const searchParams = {
       q: state.searchQuery,
@@ -275,6 +355,7 @@ export function ChannelDiscovery() {
     try {
       const data = await modelChannel(url);
       setModelResult(data);
+      saveModelState(url, data);
       toast.success(t('pages.channelDiscovery.modelSuccess', 'Raio-X do canal gerado com sucesso!'));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -437,7 +518,7 @@ export function ChannelDiscovery() {
         <div className="space-y-6">
           {!canUseChannelModel ? (
             <div className="relative overflow-hidden rounded-xl border border-amber-500/30 bg-amber-500/5 p-8 text-center">
-              <div className="absolute inset-0 bg-gradient-to-b from-transparent to-black/5" />
+              <div className="absolute inset-0 bg-linear-to-b from-transparent to-black/5" />
               <div className="relative">
                 <Lock className="mx-auto h-12 w-12 text-amber-500" />
                 <h3 className="mt-4 text-lg font-semibold text-foreground">
@@ -488,29 +569,75 @@ export function ChannelDiscovery() {
 
               {modelResult && (
                 <div className="space-y-6">
-                  <div className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5">
-                    {modelResult.channel_thumbnail_url && (
-                      <img
-                        src={modelResult.channel_thumbnail_url}
-                        alt=""
-                        className="h-16 w-16 rounded-full object-cover"
-                      />
-                    )}
-                    <div>
-                      <h2 className="text-xl font-semibold text-foreground">{modelResult.channel_title}</h2>
-                      <p className="text-sm text-foreground-subtle">
-                        {t('pages.channelDiscovery.modelVideosAnalyzed', '{{count}} vídeos analisados (últimos 6 meses)').replace('{{count}}', String(modelResult.total_videos_analyzed))}
-                      </p>
-                      <span className={cn(
-                        'mt-2 inline-block rounded px-2 py-0.5 text-xs font-medium',
-                        modelResult.trend === 'up' && 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-                        modelResult.trend === 'down' && 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-                        modelResult.trend === 'stable' && 'bg-muted text-muted-foreground'
-                      )}>
-                        {modelResult.trend === 'up' && t('pages.channelDiscovery.trendUp', 'Em alta')}
-                        {modelResult.trend === 'down' && t('pages.channelDiscovery.trendDown', 'Em queda')}
-                        {modelResult.trend === 'stable' && t('pages.channelDiscovery.trendStable', 'Estável')}
-                      </span>
+                  {/* Card do canal com métricas claras */}
+                  <div className="overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm">
+                    <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:gap-6">
+                      <div className="flex items-center gap-4">
+                        {modelResult.channel_thumbnail_url && (
+                          <img
+                            src={modelResult.channel_thumbnail_url}
+                            alt=""
+                            className="h-20 w-20 shrink-0 rounded-full object-cover ring-2 ring-border"
+                          />
+                        )}
+                        <div>
+                          <h2 className="text-xl font-semibold text-foreground">{modelResult.channel_title}</h2>
+                          <p className="mt-0.5 text-sm text-foreground-subtle">
+                            {t('pages.channelDiscovery.modelVideosAnalyzed', '{{count}} vídeos analisados (últimos 6 meses)').replace('{{count}}', String(modelResult.total_videos_analyzed))}
+                          </p>
+                          <span className={cn(
+                            'mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium',
+                            modelResult.trend === 'up' && 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+                            modelResult.trend === 'down' && 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+                            modelResult.trend === 'stable' && 'bg-muted text-muted-foreground'
+                          )}>
+                            {modelResult.trend === 'up' && t('pages.channelDiscovery.trendUp', 'Em alta')}
+                            {modelResult.trend === 'down' && t('pages.channelDiscovery.trendDown', 'Em queda')}
+                            {modelResult.trend === 'stable' && t('pages.channelDiscovery.trendStable', 'Estável')}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-4 sm:ml-auto sm:gap-6">
+                        <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
+                          <Users className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              {t('pages.channelDiscovery.metricSubscribers', 'Inscritos')}
+                            </p>
+                            <p className="text-lg font-semibold tabular-nums text-foreground">
+                              {modelResult.channel_subscriber_count != null
+                                ? formatNumber(modelResult.channel_subscriber_count)
+                                : '—'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
+                          <BarChart3 className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              {t('pages.channelDiscovery.metricVideos', 'Vídeos no canal')}
+                            </p>
+                            <p className="text-lg font-semibold tabular-nums text-foreground">
+                              {modelResult.channel_video_count != null
+                                ? formatNumber(modelResult.channel_video_count)
+                                : '—'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
+                          <Eye className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              {t('pages.channelDiscovery.metricTotalViews', 'Visualizações totais')}
+                            </p>
+                            <p className="text-lg font-semibold tabular-nums text-foreground">
+                              {modelResult.channel_view_count != null
+                                ? formatNumber(modelResult.channel_view_count)
+                                : '—'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -597,31 +724,76 @@ export function ChannelDiscovery() {
                     const top10 = modelResult.top_videos.slice(0, 10);
                     const avgViews = top10.reduce((s, x) => s + (Number(x.view_count) || 0), 0) / (top10.length || 1);
                     const threshold = 2 * avgViews;
+                    const channelTitle = modelResult.channel_title || '—';
                     return (
                       <div className="rounded-xl border border-border bg-surface-raised p-5">
-                        <h3 className="text-sm font-semibold text-foreground">
+                        <h3 className="mb-4 text-sm font-semibold text-foreground">
                           {t('pages.channelDiscovery.topVideosTitle', 'Vídeos mais vistos (amostra)')}
                         </h3>
-                        <ul className="mt-3 space-y-1.5 text-sm">
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                           {top10.map((v) => {
                             const views = Number(v.view_count) || 0;
                             const is2xAbove = avgViews > 0 && views >= threshold;
+                            const thumb = (v as { thumbnail_url?: string; published_at?: string }).thumbnail_url || DEFAULT_THUMB(v.id);
+                            const publishedAgo = formatPublishedAgo((v as { published_at?: string }).published_at);
+                            const title = (v.title || '').slice(0, 70);
                             return (
-                              <li key={v.id} className="flex items-center justify-between gap-2 truncate">
-                                <span className="flex min-w-0 items-center gap-1.5 truncate">
-                                  {is2xAbove && (
-                                    <span className="flex shrink-0 items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-600 dark:text-amber-400" title={t('pages.channelDiscovery.badge2xAvg', '2x ou mais que a média da lista')}>
-                                      <Zap className="h-3.5 w-3.5" />
-                                      <span className="text-xs font-medium">2×</span>
-                                    </span>
-                                  )}
-                                  <span className="truncate text-foreground">{v.title}</span>
-                                </span>
-                                <span className="shrink-0 text-foreground-subtle">{formatNumber(v.view_count)} views</span>
-                              </li>
+                              <div
+                                key={v.id}
+                                className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80"
+                              >
+                                <a
+                                  href={`${YOUTUBE_WATCH}${v.id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex min-h-0 flex-1 flex-col"
+                                >
+                                  <div className="relative w-full shrink-0 bg-muted aspect-video">
+                                    <img src={thumb} alt="" className="h-full w-full object-cover" />
+                                    {is2xAbove && (
+                                      <span
+                                        className={cn(
+                                          'absolute left-2 top-2 flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium',
+                                          'bg-amber-500/90 text-white shadow'
+                                        )}
+                                        title={t('pages.channelDiscovery.badge2xAvg', '2x ou mais que a média da lista')}
+                                      >
+                                        <Zap className="h-3 w-3" /> 2×
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-1 flex-col p-3">
+                                    <p
+                                      className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-brand"
+                                      title={v.title || undefined}
+                                    >
+                                      {title}
+                                      {title.length >= 70 ? '…' : ''}
+                                    </p>
+                                    <p className="mt-0.5 truncate text-xs text-foreground-subtle">{channelTitle}</p>
+                                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      <span className="text-xs text-foreground-subtle">
+                                        {formatNumber(v.view_count)} {t('pages.channelDiscovery.viewsLabel', 'visualizações')}
+                                      </span>
+                                      {publishedAgo && (
+                                        <span className="text-xs text-muted-foreground">• {publishedAgo}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </a>
+                                <div className="border-t border-border px-3 py-2">
+                                  <Link
+                                    href={`/dashboard/my-launch?reference_video_id=${v.id}&reference_video_title=${encodeURIComponent(v.title ?? '')}`}
+                                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand/15 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/25"
+                                  >
+                                    <Sparkles className="size-3.5" />
+                                    {t('pages.videos.modelarEsteSucesso', 'Modelar este Sucesso')}
+                                  </Link>
+                                </div>
+                              </div>
                             );
                           })}
-                        </ul>
+                        </div>
                       </div>
                     );
                   })()}

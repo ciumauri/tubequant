@@ -15,6 +15,7 @@ import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { LaunchSelector } from '@/components/dashboard/launch-selector'
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 // Termos que consideramos alto CPM / destaque — só estes ganham destaque verde
 const HIGH_CPM_TERMS_GLOBAL = [
@@ -217,9 +218,18 @@ export function KeywordAnalyzer() {
       .catch(() => {})
   }, [launchId])
 
+  // Restaurar última pesquisa
+  useEffect(() => {
+    const saved = getLastSearch<{ seedInput?: string; country?: string; globalMode?: boolean }>('keyword_analyzer')
+    if (saved?.seedInput) setSeedInput(saved.seedInput)
+    if (saved?.country) setCountry(saved.country)
+    if (saved?.globalMode != null) setGlobalMode(saved.globalMode)
+  }, [])
+
   const handleAnalyze = async () => {
     const seed = seedInput.trim()
     if (!seed || loading) return
+    setLastSearch('keyword_analyzer', { seedInput: seed, country, globalMode })
     setLoading(true)
     setError(null)
     setKeywords([])

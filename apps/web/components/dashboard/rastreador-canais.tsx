@@ -32,6 +32,7 @@ import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 import { toast } from '@/lib/utils/toast'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -87,6 +88,20 @@ export function RastreadorCanais() {
   useEffect(() => {
     fetchChannels()
   }, [fetchChannels])
+
+  // Restaurar última pesquisa
+  useEffect(() => {
+    const saved = getLastSearch<{ searchQuery?: string }>('rastreador_canais')
+    if (saved?.searchQuery) setSearchQuery(saved.searchQuery)
+  }, [])
+
+  // Persistir pesquisa ao mudar (debounce)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setLastSearch('rastreador_canais', { searchQuery })
+    }, 400)
+    return () => clearTimeout(t)
+  }, [searchQuery])
 
   const filteredChannels = channels.filter(
     (ch) =>

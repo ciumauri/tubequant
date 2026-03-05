@@ -212,25 +212,41 @@ def compute_trend(videos: List[Dict[str, Any]], last_n: int = 5) -> str:
 
 
 async def get_channel_info(channel_id: str, api_key: str) -> Dict[str, Any]:
-    """Retorna título e thumbnail do canal."""
+    """Retorna título, thumbnail e estatísticas do canal (inscritos, vídeos, visualizações totais)."""
     params = {
-        "part": "snippet",
+        "part": "snippet,statistics",
         "id": channel_id,
         "key": api_key.strip(),
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(CHANNELS_URL, params=params)
     if resp.status_code != 200:
-        return {"title": "", "thumbnail_url": ""}
+        return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
     data = resp.json()
     items = data.get("items") or []
     if not items:
-        return {"title": "", "thumbnail_url": ""}
+        return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
     s = items[0].get("snippet") or {}
+    stats = items[0].get("statistics") or {}
     thumb = (s.get("thumbnails") or {}).get("medium") or {}
+    try:
+        subscriber_count = int(stats.get("subscriberCount") or 0)
+    except (TypeError, ValueError):
+        subscriber_count = 0
+    try:
+        video_count = int(stats.get("videoCount") or 0)
+    except (TypeError, ValueError):
+        video_count = 0
+    try:
+        view_count = int(stats.get("viewCount") or 0)
+    except (TypeError, ValueError):
+        view_count = 0
     return {
         "title": (s.get("title") or "").strip(),
         "thumbnail_url": (thumb.get("url") or "").strip(),
+        "subscriber_count": subscriber_count,
+        "video_count": video_count,
+        "view_count": view_count,
     }
 
 
