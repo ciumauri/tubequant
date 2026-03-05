@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { useState, useEffect } from 'react'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
 import { NavigationProvider, useNavigation, PATH_TO_PAGE, type PageId } from '@/components/dashboard/navigation-context'
@@ -41,6 +41,7 @@ import Link from 'next/link'
 function PageContent() {
   useLocale()
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const { currentPage, navigateTo } = useNavigation()
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
@@ -100,11 +101,15 @@ function PageContent() {
       return <ContentPlans />
     case 'keyword-analyzer':
       return <KeywordAnalyzer />
-    case 'gerador-conteudo':
+    case 'gerador-conteudo': {
+      const initialTitle = searchParams?.get('title') ?? undefined
+      const initialChannel = searchParams?.get('channel') ?? undefined
       return (
         <div className="space-y-6">
           <LLMContentPanel
             compact={false}
+            initialTitle={initialTitle}
+            initialChannel={initialChannel}
             onContentGenerated={(type) => {
               const key = type === 'script' ? 'dashboard.scriptGenerated' : type === 'titles' ? 'dashboard.titlesGenerated' : 'dashboard.ideasGenerated'
               toast.success(t(key, type === 'script' ? 'Script gerado com sucesso!' : type === 'titles' ? 'Títulos gerados com sucesso!' : 'Ideias geradas com sucesso!'))
@@ -112,6 +117,7 @@ function PageContent() {
           />
         </div>
       )
+    }
     case 'explorar-nichos':
       return <ExplorarNichos />
     case 'rastreador-canais':

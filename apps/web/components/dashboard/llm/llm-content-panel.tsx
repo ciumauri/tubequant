@@ -39,11 +39,15 @@ interface LLMConfig {
 interface LLMContentPanelProps {
   niche?: string
   subniche?: string
+  /** Título/tópico vindo da URL (ex.: ao clicar em "Gerar Roteiro" no Modelar Canal). Abre na aba Script e pré-preenche. */
+  initialTitle?: string
+  /** Nome do canal de referência (contexto opcional da URL). */
+  initialChannel?: string
   onContentGenerated?: (type: 'script' | 'titles' | 'ideas', content: any) => void
   compact?: boolean
 }
 
-export function LLMContentPanel({ niche, subniche, onContentGenerated, compact = false }: LLMContentPanelProps) {
+export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel, onContentGenerated, compact = false }: LLMContentPanelProps) {
   useLocale()
   const [configs, setConfigs] = useState<LLMConfig[]>([])
   const [loading, setLoading] = useState(true)
@@ -171,6 +175,8 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
           configs={configs}
           niche={niche}
           subniche={subniche}
+          initialTopic={initialTitle}
+          initialChannel={initialChannel}
           initialResult={persistedScript}
           onScriptGenerated={(content) => handleContentGenerated('script', content)}
         />

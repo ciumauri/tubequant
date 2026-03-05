@@ -10,28 +10,30 @@ const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId
 
 const CHANNEL_MODEL_STORAGE_KEY = 'tubequant_channel_discovery_model_state';
 
-function loadSavedModelState(): { modelUrl: string; modelResult: ChannelModelResponse } | null {
+function loadSavedModelState(): { modelUrl: string; modelResult: ChannelModelResponse; strategyTitles: string[] } | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = sessionStorage.getItem(CHANNEL_MODEL_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { modelUrl?: string; modelResult?: ChannelModelResponse };
+    const parsed = JSON.parse(raw) as { modelUrl?: string; modelResult?: ChannelModelResponse; strategyTitles?: string[] };
     if (!parsed?.modelResult?.channel_id || !Array.isArray(parsed.modelResult.top_videos)) return null;
+    const strategyTitles = Array.isArray(parsed.strategyTitles) ? parsed.strategyTitles : [];
     return {
       modelUrl: typeof parsed.modelUrl === 'string' ? parsed.modelUrl : '',
       modelResult: parsed.modelResult as ChannelModelResponse,
+      strategyTitles,
     };
   } catch {
     return null;
   }
 }
 
-function saveModelState(modelUrl: string, modelResult: ChannelModelResponse) {
+function saveModelState(modelUrl: string, modelResult: ChannelModelResponse, strategyTitles?: string[]) {
   if (typeof window === 'undefined') return;
   try {
     sessionStorage.setItem(
       CHANNEL_MODEL_STORAGE_KEY,
-      JSON.stringify({ modelUrl, modelResult })
+      JSON.stringify({ modelUrl, modelResult, strategyTitles: strategyTitles ?? [] })
     );
   } catch {
     // ignore quota or parse errors
@@ -144,14 +146,14 @@ export function ChannelDiscovery() {
     loadTrackedChannels();
   }, [setTrackedChannels]);
 
-  // Restaurar estado da última pesquisa do Modelador de Canal (sessionStorage)
+  // Restaurar estado da última pesquisa do Modelador de Canal (sessionStorage), incluindo estratégias geradas
   useEffect(() => {
     const saved = loadSavedModelState();
     if (saved?.modelResult) {
       setModelUrl(saved.modelUrl);
       setModelResult(saved.modelResult);
       setModelError(null);
-      setStrategyTitles([]);
+      setStrategyTitles(saved.strategyTitles ?? []);
     }
   }, []);
 
@@ -385,7 +387,8 @@ export function ChannelDiscovery() {
     try {
       const data = await modelChannel(url);
       setModelResult(data);
-      saveModelState(url, data);
+      setStrategyTitles([]);
+      saveModelState(url, data, []);
       toast.success(t('pages.channelDiscovery.modelSuccess', 'Raio-X do canal gerado com sucesso!'));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -399,12 +402,13 @@ export function ChannelDiscovery() {
   const handleModelChannelStrategy = async () => {
     if (!modelResult?.pillars?.length) return;
     setStrategyLoading(true);
-    setStrategyTitles([]);
     try {
       const labels = modelResult.pillars.map((p: { topic_label?: string }) => (p.topic_label || '').trim()).filter(Boolean);
       const { suggested_strategy_titles } = await modelChannelStrategy(labels, modelResult.channel_title);
-      setStrategyTitles(suggested_strategy_titles || []);
-      if ((suggested_strategy_titles?.length ?? 0) > 0) {
+      const titles = suggested_strategy_titles || [];
+      setStrategyTitles(titles);
+      if (titles.length > 0) {
+        saveModelState(modelUrl, modelResult, titles);
         toast.success(t('pages.channelDiscovery.strategySuccess', '3 ideias de estratégia geradas!'));
       }
     } catch (e) {

@@ -39,18 +39,24 @@ interface ScriptGeneratorProps {
   configs: LLMConfig[]
   niche?: string
   subniche?: string
+  /** Título/tópico do vídeo (ex.: vindo do "Gerar Roteiro" do Modelar Canal). Pré-preenche o campo e envia na geração. */
+  initialTopic?: string
+  /** Nome do canal de referência (contexto opcional). */
+  initialChannel?: string
   /** Resultado da última geração (persistido ao trocar de aba). */
   initialResult?: ScriptGenerationResponse | null
   onScriptGenerated?: (script: ScriptGenerationResponse) => void
 }
 
-export function ScriptGenerator({ configs, niche, subniche, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
+export function ScriptGenerator({ configs, niche, subniche, initialTopic, initialChannel, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [scriptRequest, setScriptRequest] = useState<Partial<ScriptGenerationRequest>>({
     niche: niche || '',
     subniche: subniche || '',
+    topic: initialTopic || '',
+    reference_video_title: initialTopic || undefined,
     duration_minutes: 10,
     style: 'educational',
     language: 'pt-br'
@@ -70,6 +76,16 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
       setSelectedConfig(configs[0].id)
     }
   }, [configs])
+
+  useEffect(() => {
+    if (initialTopic) {
+      setScriptRequest((prev) => ({
+        ...prev,
+        topic: initialTopic,
+        reference_video_title: initialTopic,
+      }))
+    }
+  }, [initialTopic])
 
   useEffect(() => {
     getNiches({ limit: 100 })
@@ -139,8 +155,13 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
         subniche: scriptRequest.subniche!,
         duration_minutes: scriptRequest.duration_minutes || 10,
         style: scriptRequest.style || 'educational',
+        language: scriptRequest.language,
         provider: config?.provider,
         model: config?.model
+      }
+      if (scriptRequest.topic) {
+        request.topic = scriptRequest.topic
+        request.reference_video_title = scriptRequest.topic
       }
 
       const result = await generateVideoScript(request)
@@ -180,6 +201,19 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div>
+          <Label htmlFor="script-topic" className="text-xs font-medium">{t('llmGen.scriptTopicLabel', 'Título / Tópico do vídeo')}</Label>
+          <Input
+            id="script-topic"
+            value={scriptRequest.topic ?? ''}
+            onChange={(e) => setScriptRequest((prev) => ({ ...prev, topic: e.target.value, reference_video_title: e.target.value || undefined }))}
+            placeholder={t('llmGen.scriptTopicPlaceholder', 'Ex: Como usar Opentelemetry na prática')}
+            className="mt-1 h-9 text-xs"
+          />
+          {initialChannel && (
+            <p className="mt-1 text-xs text-muted-foreground">{t('llmGen.scriptTopicChannelHint', 'Contexto: canal')} {initialChannel}</p>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="script-niche" className="text-xs font-medium">Niche</Label>
