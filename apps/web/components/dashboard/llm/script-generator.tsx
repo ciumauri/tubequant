@@ -26,6 +26,9 @@ import {
   type NicheWithScore,
   type SubnicheWithScore
 } from '@/lib/api/starter'
+import { HOOK_LABELS, type HookStyle } from '@/lib/hook-templates'
+
+const SCRIPT_STORAGE_KEY = 'tubequant_gerador_script_state'
 
 interface LLMConfig {
   id: string
@@ -43,12 +46,39 @@ interface ScriptGeneratorProps {
   initialTopic?: string
   /** Nome do canal de referência (contexto opcional). */
   initialChannel?: string
+  /** Estilo de gancho (vindo da URL ou do Meu Lançamento). */
+  initialHookStyle?: HookStyle
   /** Resultado da última geração (persistido ao trocar de aba). */
   initialResult?: ScriptGenerationResponse | null
   onScriptGenerated?: (script: ScriptGenerationResponse) => void
 }
 
-export function ScriptGenerator({ configs, niche, subniche, initialTopic, initialChannel, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
+function loadSavedScriptState(): { scriptRequest: Partial<ScriptGenerationRequest>; scriptResult: ScriptGenerationResponse | null } | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(SCRIPT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { scriptRequest?: Record<string, unknown>; scriptResult?: { script?: string; metadata?: Record<string, unknown> } | null }
+    if (!parsed?.scriptRequest) return null
+    return {
+      scriptRequest: parsed.scriptRequest as Partial<ScriptGenerationRequest>,
+      scriptResult: parsed.scriptResult && typeof parsed.scriptResult.script === 'string' ? parsed.scriptResult as ScriptGenerationResponse : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveScriptState(scriptRequest: Partial<ScriptGenerationRequest>, scriptResult: ScriptGenerationResponse | null) {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.setItem(SCRIPT_STORAGE_KEY, JSON.stringify({ scriptRequest, scriptResult }))
+  } catch {
+    // ignore
+  }
+}
+
+export function ScriptGenerator({ configs, niche, subniche, initialTopic, initialChannel, initialHookStyle, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -57,11 +87,13 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
     subniche: subniche || '',
     topic: initialTopic || '',
     reference_video_title: initialTopic || undefined,
+    hook_style: initialHookStyle,
     duration_minutes: 10,
     style: 'educational',
     language: 'pt-br'
   })
   const [scriptResult, setScriptResult] = useState<ScriptGenerationResponse | null>(null)
+  const [hydrationFromStorage, setHydrationFromStorage] = useState(false)
 
   const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
   const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
@@ -88,20 +120,59 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
   }, [initialTopic])
 
   useEffect(() => {
+    if (initialHookStyle) {
+      setScriptRequest((prev) => ({ ...prev, hook_style: initialHookStyle }))
+    }
+  }, [initialHookStyle])
+
+  useEffect(() => {
+    if (hydrationFromStorage || !configs.length) return
+    const saved = loadSavedScriptState()
+    if (!saved) {
+      setHydrationFromStorage(true)
+      return
+    }
+    setScriptRequest((prev) => {
+      const merged = { ...saved.scriptRequest }
+      if (initialTopic) {
+        merged.topic = initialTopic
+        merged.reference_video_title = initialTopic
+      }
+      if (initialHookStyle) merged.hook_style = initialHookStyle
+      return { ...prev, ...merged }
+    })
+    if (saved.scriptResult && !initialResult) setScriptResult(saved.scriptResult)
+    setHydrationFromStorage(true)
+  }, [configs.length, hydrationFromStorage, initialTopic, initialHookStyle, initialResult])
+
+  useEffect(() => {
     getNiches({ limit: 100 })
       .then((res) => {
         setNichesList(res.niches)
-        if (res.niches.length > 0 && !selectedNicheId && niche) {
-          const match = res.niches.find((n) => n.name === niche)
+        if (res.niches.length > 0 && !selectedNicheId && (niche || scriptRequest.niche)) {
+          const nameToMatch = scriptRequest.niche || niche
+          const match = res.niches.find((n) => n.name === nameToMatch)
           if (match) setSelectedNicheId(String(match.id))
+          else {
+            setSelectedNicheId(String(res.niches[0].id))
+            setScriptRequest((prev) => ({ ...prev, niche: prev.niche || res.niches[0].name }))
+          }
         } else if (res.niches.length > 0 && !selectedNicheId) {
           setSelectedNicheId(String(res.niches[0].id))
-          setScriptRequest((prev) => ({ ...prev, niche: res.niches[0].name }))
+          setScriptRequest((prev) => ({ ...prev, niche: prev.niche || res.niches[0].name }))
         }
       })
       .catch(() => setNichesList([]))
       .finally(() => setLoadingNiches(false))
   }, [])
+
+  useEffect(() => {
+    if (nichesList.length === 0 || selectedNicheId) return
+    const nameToMatch = scriptRequest.niche
+    if (!nameToMatch) return
+    const match = nichesList.find((n) => n.name === nameToMatch)
+    if (match) setSelectedNicheId(String(match.id))
+  }, [nichesList, scriptRequest.niche, selectedNicheId])
 
   useEffect(() => {
     if (!selectedNicheId) {
@@ -113,8 +184,9 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
     getSubnichesByNicheId(Number(selectedNicheId), { limit: 100 })
       .then((res) => {
         setSubnichesList(res.subniches)
-        if (res.subniches.length > 0 && subniche) {
-          const match = res.subniches.find((s) => s.name === subniche)
+        const subnicheToMatch = scriptRequest.subniche || subniche
+        if (res.subniches.length > 0 && subnicheToMatch) {
+          const match = res.subniches.find((s) => s.name === subnicheToMatch)
           if (match) {
             setSelectedSubnicheId(String(match.id))
             setScriptRequest((prev) => ({ ...prev, subniche: match.name }))
@@ -163,9 +235,11 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
         request.topic = scriptRequest.topic
         request.reference_video_title = scriptRequest.topic
       }
+      if (scriptRequest.hook_style) request.hook_style = scriptRequest.hook_style
 
       const result = await generateVideoScript(request)
       setScriptResult(result)
+      saveScriptState(scriptRequest, result)
       setMessage({ type: 'success', text: t('llmGen.scriptGeneratedSuccess', 'Script gerado com sucesso!') })
       onScriptGenerated?.(result)
     } catch (error: any) {
@@ -214,6 +288,29 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
             <p className="mt-1 text-xs text-muted-foreground">{t('llmGen.scriptTopicChannelHint', 'Contexto: canal')} {initialChannel}</p>
           )}
         </div>
+
+        <div>
+          <Label className="text-xs font-medium">{t('llmGen.hookStyleLabel', 'Estilo de Gancho')}</Label>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(Object.entries(HOOK_LABELS) as [HookStyle, (typeof HOOK_LABELS)[HookStyle]][]).map(([key, val]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setScriptRequest((prev) => ({ ...prev, hook_style: key }))}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+                  scriptRequest.hook_style === key
+                    ? 'border-brand bg-brand/15 text-foreground'
+                    : 'border-border bg-surface hover:border-brand/50 hover:bg-muted/50 text-foreground-subtle'
+                )}
+              >
+                <span aria-hidden>{val.emoji}</span>
+                {val.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="script-niche" className="text-xs font-medium">Niche</Label>

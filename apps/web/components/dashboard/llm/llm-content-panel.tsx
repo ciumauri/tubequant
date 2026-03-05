@@ -43,11 +43,13 @@ interface LLMContentPanelProps {
   initialTitle?: string
   /** Nome do canal de referência (contexto opcional da URL). */
   initialChannel?: string
+  /** Estilo de gancho (hook_style na URL: negativo, descoberta, contra_intuitivo, beneficio, pergunta). */
+  initialHookStyle?: import('@/lib/hook-templates').HookStyle
   onContentGenerated?: (type: 'script' | 'titles' | 'ideas', content: any) => void
   compact?: boolean
 }
 
-export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel, onContentGenerated, compact = false }: LLMContentPanelProps) {
+export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel, initialHookStyle, onContentGenerated, compact = false }: LLMContentPanelProps) {
   useLocale()
   const [configs, setConfigs] = useState<LLMConfig[]>([])
   const [loading, setLoading] = useState(true)
@@ -177,6 +179,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
           subniche={subniche}
           initialTopic={initialTitle}
           initialChannel={initialChannel}
+          initialHookStyle={initialHookStyle}
           initialResult={persistedScript}
           onScriptGenerated={(content) => handleContentGenerated('script', content)}
         />

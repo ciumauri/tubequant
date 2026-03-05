@@ -104,12 +104,14 @@ function PageContent() {
     case 'gerador-conteudo': {
       const initialTitle = searchParams?.get('title') ?? undefined
       const initialChannel = searchParams?.get('channel') ?? undefined
+      const initialHookStyle = searchParams?.get('hook_style') ?? undefined
       return (
         <div className="space-y-6">
           <LLMContentPanel
             compact={false}
             initialTitle={initialTitle}
             initialChannel={initialChannel}
+            initialHookStyle={initialHookStyle as import('@/lib/hook-templates').HookStyle | undefined}
             onContentGenerated={(type) => {
               const key = type === 'script' ? 'dashboard.scriptGenerated' : type === 'titles' ? 'dashboard.titlesGenerated' : 'dashboard.ideasGenerated'
               toast.success(t(key, type === 'script' ? 'Script gerado com sucesso!' : type === 'titles' ? 'Títulos gerados com sucesso!' : 'Ideias geradas com sucesso!'))
