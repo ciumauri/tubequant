@@ -61,6 +61,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { searchChannels, getRecommendations } from '@/lib/api/discovery';
+import { getNiches, getSubnichesByNicheId, type NicheWithScore, type SubnicheWithScore } from '@/lib/api/starter';
 import { addChannel, analyzeChannel, listChannels, modelChannel, modelChannelStrategy, type ChannelModelResponse } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { useAuth } from '@/lib/contexts/auth-context';
@@ -86,13 +87,13 @@ interface ChannelResult {
   recommendation_score?: number;
 }
 
-interface NicheCategory {
-  id: string;
-  name: string;
-  descriptionKey: string;
-}
-
 const CHANNEL_MODEL_PLANS = ['creator', 'pro', 'enterprise'];
+
+/** Nicho do banco com subnichos carregados (para aba Nichos). */
+interface NicheWithSubniches {
+  niche: NicheWithScore;
+  subniches: SubnicheWithScore[];
+}
 
 export function ChannelDiscovery() {
   useLocale();
@@ -100,7 +101,7 @@ export function ChannelDiscovery() {
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState('');
-  const [activeTab, setActiveTab] = useState<'search' | 'trending' | 'niches' | 'model'>('search');
+  const [activeTab, setActiveTab] = useState<'search' | 'niches' | 'model'>('search');
 
   const [modelUrl, setModelUrl] = useState('');
   const [modelLoading, setModelLoading] = useState(false);
@@ -166,16 +167,43 @@ export function ChannelDiscovery() {
     clearCache();
   }, [minSubscribers, maxSubscribers, clearCache]);
 
-  const niches: NicheCategory[] = [
-    { id: '20', name: 'Gaming', descriptionKey: 'pages.channelDiscovery.nicheDesc20' },
-    { id: '10', name: 'Música', descriptionKey: 'pages.channelDiscovery.nicheDesc10' },
-    { id: '22', name: 'Blogs', descriptionKey: 'pages.channelDiscovery.nicheDesc22' },
-    { id: '23', name: 'Comédia', descriptionKey: 'pages.channelDiscovery.nicheDesc23' },
-    { id: '26', name: 'Como Fazer', descriptionKey: 'pages.channelDiscovery.nicheDesc26' },
-    { id: '27', name: 'Educação', descriptionKey: 'pages.channelDiscovery.nicheDesc27' },
-    { id: '28', name: 'Tecnologia', descriptionKey: 'pages.channelDiscovery.nicheDesc28' },
-    { id: '17', name: 'Esportes', descriptionKey: 'pages.channelDiscovery.nicheDesc17' },
-  ];
+  const [nichesFromDb, setNichesFromDb] = useState<NicheWithSubniches[]>([]);
+  const [nichesLoading, setNichesLoading] = useState(false);
+  const [customNicheInput, setCustomNicheInput] = useState('');
+
+  useEffect(() => {
+    if (activeTab !== 'niches') return;
+    let cancelled = false;
+    setNichesLoading(true);
+    getNiches({ limit: 80, sort_by: 'score', order: 'desc' })
+      .then(async (res) => {
+        if (cancelled || !res.niches?.length) {
+          setNichesFromDb([]);
+          return;
+        }
+        const niches = res.niches.slice(0, 30);
+        const withSubniches = await Promise.all(
+          niches.map(async (n) => {
+            const id = typeof n.id === 'string' ? parseInt(n.id, 10) : n.id;
+            if (Number.isNaN(id)) return { niche: n, subniches: [] as SubnicheWithScore[] };
+            try {
+              const sub = await getSubnichesByNicheId(id, { limit: 20 });
+              return { niche: n, subniches: sub.subniches || [] };
+            } catch {
+              return { niche: n, subniches: [] as SubnicheWithScore[] };
+            }
+          })
+        );
+        if (!cancelled) setNichesFromDb(withSubniches);
+      })
+      .catch(() => {
+        if (!cancelled) setNichesFromDb([]);
+      })
+      .finally(() => {
+        if (!cancelled) setNichesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [activeTab]);
 
   const handleSearch = async () => {
     if (!state.searchQuery.trim()) return;
@@ -241,6 +269,7 @@ export function ChannelDiscovery() {
     if (state.lastSearchQuery === cacheKey && JSON.stringify(state.lastSearchParams) === JSON.stringify(searchParams)) {
       console.log('Usando resultados em cache para nicho:', niche);
       setResults(state.cachedResults);
+      setLoading(false);
       return;
     }
 
@@ -449,18 +478,6 @@ export function ChannelDiscovery() {
         >
           <Search className="mr-2 inline h-4 w-4" />
           {t('pages.channelDiscovery.searchChannels', 'Buscar canais')}
-        </button>
-        <button
-          onClick={() => setActiveTab('trending')}
-          className={cn(
-            'px-4 py-2 text-sm font-medium transition-colors',
-            activeTab === 'trending'
-              ? 'text-brand border-b-2 border-brand'
-              : 'text-foreground-subtle hover:text-foreground'
-          )}
-        >
-          <TrendingUp className="mr-2 inline h-4 w-4" />
-          {t('pages.channelDiscovery.trending', 'Em Alta')}
         </button>
         <button
           onClick={() => setActiveTab('niches')}
@@ -854,20 +871,76 @@ export function ChannelDiscovery() {
         </div>
       </div>
 
-      {/* Nichos Grid */}
+      {/* Nichos: input + grid do banco */}
       {activeTab === 'niches' && (
-        <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
-          {niches.map((niche) => (
-            <button
-              key={niche.id}
-              type="button"
-              onClick={() => handleGetRecommendations(niche.name)}
-              className="rounded-xl border border-border bg-surface-raised p-5 text-left transition-all duration-300 hover:shadow-lg hover:border-brand/20"
-            >
-              <h3 className="font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
-              <p className="text-sm text-foreground-subtle">{t(niche.descriptionKey, '')}</p>
-            </button>
-          ))}
+        <div className="space-y-4">
+          <div className="rounded-xl border border-border bg-muted/20 p-4">
+            <label className="mb-2 block text-sm font-medium text-foreground">
+              {t('pages.channelDiscovery.typeNicheLabel', 'Digite um nicho')}
+            </label>
+            <div className="flex gap-2">
+              <Input
+                placeholder={t('pages.channelDiscovery.typeNichePlaceholder', 'Ex: Tecnologia, Finanças, Educação...')}
+                value={customNicheInput}
+                onChange={(e) => setCustomNicheInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && customNicheInput.trim() && handleGetRecommendations(customNicheInput.trim())}
+                className="flex-1"
+              />
+              <Button
+                onClick={() => customNicheInput.trim() && handleGetRecommendations(customNicheInput.trim())}
+                disabled={!customNicheInput.trim() || state.loading}
+              >
+                <Search className="mr-2 h-4 w-4" />
+                {t('pages.channelDiscovery.searchByNiche', 'Buscar canais')}
+              </Button>
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-medium text-foreground-subtle">
+              {t('pages.channelDiscovery.nichesFromDb', 'Nichos e subnichos do sistema')}
+            </p>
+            {nichesLoading ? (
+              <div className="flex items-center gap-2 py-8 text-foreground-subtle">
+                <span className="size-5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+                {t('pages.channelDiscovery.loadingNiches', 'Carregando nichos...')}
+              </div>
+            ) : nichesFromDb.length === 0 ? (
+              <p className="py-4 text-sm text-muted-foreground">
+                {t('pages.channelDiscovery.noNichesFromDb', 'Nenhum nicho encontrado no sistema. Use o campo acima para digitar um nicho.')}
+              </p>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {nichesFromDb.map(({ niche, subniches }) => (
+                  <div key={niche.id} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:border-brand/20">
+                    <button
+                      type="button"
+                      onClick={() => handleGetRecommendations(niche.name)}
+                      className="w-full text-left"
+                    >
+                      <h3 className="font-semibold text-foreground">{translateNicheName(niche.name)}</h3>
+                      {niche.category && (
+                        <p className="text-xs text-foreground-subtle">{niche.category}</p>
+                      )}
+                    </button>
+                    {subniches.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border pt-2">
+                        {subniches.map((sub) => (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => handleGetRecommendations(sub.name)}
+                            className="rounded-md border border-border bg-muted/50 px-2 py-1 text-xs font-medium text-foreground-subtle transition-colors hover:bg-muted hover:text-foreground"
+                          >
+                            {translateNicheName(sub.name)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
