@@ -64,16 +64,24 @@ export async function getEarningsEstimate(
 }
 
 export async function getCPMBenchmarksRaw(): Promise<ApiBenchmarksResponse> {
+  const fallback: ApiBenchmarksResponse = { benchmarks: {}, generated_at: new Date().toISOString() }
   const headers = await getAuthHeaders()
   const response = await fetch(`${getApiBaseUrl()}/api/earnings/benchmarks`, {
     headers
   })
 
   if (!response.ok) {
-    throw new Error('Falha ao buscar benchmarks de CPM')
+    if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') {
+      console.warn('Falha ao buscar benchmarks de CPM:', response.status, await response.text().catch(() => ''))
+    }
+    return fallback
   }
 
-  return response.json()
+  try {
+    return await response.json()
+  } catch {
+    return fallback
+  }
 }
 
 /** Converte a resposta da API de benchmarks em lista plana para a UI. */

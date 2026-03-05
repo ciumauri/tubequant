@@ -110,6 +110,8 @@ export async function getCurrentUser(): Promise<{
   id: string;
   email: string;
   role: string;
+  subscription_plan?: string;
+  trial_ends_at?: string | null;
 } | null> {
   const token = getStoredToken();
   if (!token) return null;

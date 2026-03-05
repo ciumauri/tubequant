@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { useState, useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
+import Link from 'next/link'
 import {
   User,
   Bell,
@@ -17,6 +18,8 @@ import {
   Loader2,
   Database,
   Key,
+  CreditCard,
+  ChevronRight,
 } from 'lucide-react'
 import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -160,10 +163,33 @@ function getInitials(email: string | null): string {
   return parts[0]?.toUpperCase() ?? '?'
 }
 
+const PLAN_LABELS: Record<string, string> = {
+  starter: 'Starter',
+  creator: 'Creator',
+  pro: 'Pro',
+  enterprise: 'Enterprise',
+  free: 'Plano gratuito',
+}
+
+function formatPlanExpiration(trialEndsAt: string | null | undefined): string | null {
+  if (!trialEndsAt) return null
+  try {
+    const d = new Date(trialEndsAt)
+    if (Number.isNaN(d.getTime())) return null
+    return d.toLocaleDateString(undefined, { day: '2-digit', month: 'long', year: 'numeric' })
+  } catch {
+    return null
+  }
+}
+
 function PerfilTab() {
   const { user } = useAuth()
   const displayEmail = user?.email ?? ''
   const displayRole = user?.role ?? 'USER'
+  const plan = (user?.subscription_plan ?? 'starter').toLowerCase()
+  const planLabel = PLAN_LABELS[plan] ?? plan
+  const trialEndsAt = user?.trial_ends_at
+  const expirationFormatted = formatPlanExpiration(trialEndsAt ?? null)
 
   return (
     <div className="flex flex-col gap-6">
@@ -197,12 +223,27 @@ function PerfilTab() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title={t('settings.planCurrent', 'Plano Atual')} description={t('settings.planCurrentDesc', 'Assinaturas em breve')}>
-        <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
+      <SettingsSection title={t('settings.planCurrent', 'Plano Atual')} description={t('settings.planCurrentDesc', 'Seu plano e data de expiração')}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
           <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-bold text-foreground">{t('settings.planFree', 'Plano gratuito')}</span>
-            <span className="text-xs text-foreground-subtle">{t('settings.planFreeDesc', 'Assinaturas e planos pagos serão lançados em breve.')}</span>
+            <span className="text-sm font-bold text-foreground">{planLabel}</span>
+            {expirationFormatted && (
+              <span className="text-xs text-foreground-subtle">
+                {t('settings.planExpires', 'Expira em')}: {expirationFormatted}
+              </span>
+            )}
+            {!expirationFormatted && plan === 'starter' && (
+              <span className="text-xs text-foreground-subtle">{t('settings.planStarterHint', '7 dias grátis ao se cadastrar. Faça upgrade para mais slots.')}</span>
+            )}
           </div>
+          <Link
+            href="/dashboard/billing"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground hover:bg-brand/90 transition-colors"
+          >
+            <CreditCard className="size-4" />
+            {t('settings.upgradePlan', 'Fazer upgrade')}
+            <ChevronRight className="size-4" />
+          </Link>
         </div>
       </SettingsSection>
     </div>

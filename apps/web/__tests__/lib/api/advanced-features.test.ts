@@ -88,9 +88,11 @@ describe('advanced-features API', () => {
       expect(result).toEqual(payload)
     })
 
-    it('throws when not ok', async () => {
-      mockFetch.mockResolvedValueOnce({ ok: false })
-      await expect(getCPMBenchmarksRaw()).rejects.toThrow('Falha ao buscar benchmarks')
+    it('returns empty benchmarks when response not ok', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, text: () => Promise.resolve('') })
+      const result = await getCPMBenchmarksRaw()
+      expect(result).toMatchObject({ benchmarks: {} })
+      expect(result.generated_at).toBeDefined()
     })
   })
 

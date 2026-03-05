@@ -38,7 +38,11 @@ export async function listChannels(): Promise<Channel[]> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao listar canais');
+    const detail = typeof err.detail === 'string' ? err.detail : '';
+    if (res.status === 401 || /token|autenticação|authorization/i.test(detail)) {
+      return [];
+    }
+    throw new Error(detail || 'Erro ao listar canais');
   }
   const data = await res.json();
   if (Array.isArray(data)) return data;
