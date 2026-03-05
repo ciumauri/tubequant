@@ -1,0 +1,322 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import {
+  Copy,
+  Download,
+  RefreshCw,
+  Mic,
+  Image as ImageIcon,
+  ExternalLink,
+  FileText,
+  CheckCircle2,
+  Square,
+} from 'lucide-react'
+import Link from 'next/link'
+import { useLocale } from '@/lib/contexts/locale-context'
+import { t } from '@/lib/i18n/translate'
+
+export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
+
+export interface KitViralPayload {
+  script?: string
+  formatted_script?: string
+  narration_ready_text?: string
+  niche?: string
+  subniche?: string
+  language?: string
+  topic?: string
+  thumbnail_concept?: string
+  thumbnail_text?: string
+  thumbnail_colors?: string
+  audio_url?: string
+  updated_at?: string
+}
+
+function loadKitFromStorage(): KitViralPayload | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(KIT_VIRAL_STORAGE_KEY)
+    if (!raw) return null
+    return JSON.parse(raw) as KitViralPayload
+  } catch {
+    return null
+  }
+}
+
+/** Persiste o kit no sessionStorage para exibir na Central do Kit Viral. */
+export function saveKitToStorage(payload: KitViralPayload): void {
+  if (typeof window === 'undefined') return
+  try {
+    const toSave: KitViralPayload = { ...payload, updated_at: new Date().toISOString() }
+    sessionStorage.setItem(KIT_VIRAL_STORAGE_KEY, JSON.stringify(toSave))
+  } catch {
+    // ignore
+  }
+}
+
+function getCountryBadge(language?: string): string {
+  if (!language) return 'BR'
+  const map: Record<string, string> = {
+    'pt-br': '🇧🇷 BR',
+    'pt-pt': '🇵🇹 PT',
+    en: '🇺🇸 Global',
+    es: '🇪🇸 ES',
+  }
+  return map[language] ?? language.toUpperCase()
+}
+
+function buildThumbPrompt(concept?: string, text?: string): string {
+  const parts = ['YouTube thumbnail style, high contrast, vibrant colors']
+  if (concept?.trim()) parts.push(concept.trim())
+  if (text?.trim()) parts.push(`Bold text overlay: "${text.trim()}"`)
+  return parts.join('. ')
+}
+
+const MIDJOURNEY_PREFIX = 'https://www.midjourney.com/app/'
+const DALLE_PREFIX = 'https://chat.openai.com/'
+
+export function KitViralDashboard() {
+  useLocale()
+  const [kit, setKit] = useState<KitViralPayload | null>(null)
+  const [checklist, setChecklist] = useState({
+    script: false,
+    audio: false,
+    thumb: false,
+    ready: false,
+  })
+  const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null)
+
+  useEffect(() => {
+    setKit(loadKitFromStorage())
+  }, [])
+
+  const copyToClipboard = async (text: string, key: 'script' | 'narration' | 'thumb') => {
+    await navigator.clipboard.writeText(text)
+    setCopied(key)
+    setTimeout(() => setCopied(null), 2000)
+  }
+
+  const narrationText = kit?.narration_ready_text || kit?.script || ''
+  const scriptDisplay = kit?.script || kit?.formatted_script || ''
+  const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, kit?.thumbnail_text)
+
+  if (!kit?.script && !kit?.formatted_script) {
+    return (
+      <div
+        data-slot="kit-viral-empty"
+        className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised p-12 text-center"
+      >
+        <div className="mb-4 rounded-full bg-muted p-4">
+          <FileText className="h-10 w-10 text-muted-foreground" />
+        </div>
+        <h2 className="mb-2 text-lg font-semibold text-foreground">
+          {t('kitViral.emptyTitle', 'Nenhum kit ainda')}
+        </h2>
+        <p className="mb-6 max-w-md text-sm text-muted-foreground">
+          {t('kitViral.emptyDesc', 'Gere um roteiro no Gerador de Conteúdo e clique em "Abrir Central do Kit" para ver seu Kit Viral aqui.')}
+        </p>
+        <Link href="/dashboard/gerador-conteudo">
+          <Button variant="default" className="gap-2">
+            <FileText className="h-4 w-4" />
+            {t('kitViral.goToGenerator', 'Ir para Gerador de Conteúdo')}
+          </Button>
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <div data-slot="kit-viral-dashboard" className="space-y-6">
+      {/* Header de Sucesso */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">
+            🚀 {t('kitViral.headerTitle', 'Seu Kit Viral está Pronto!')}
+          </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {kit.niche && (
+              <span className="inline-flex items-center rounded-full bg-brand/15 px-3 py-1 text-xs font-medium text-brand">
+                {kit.niche}
+                {kit.subniche ? ` | ${kit.subniche}` : ''}
+              </span>
+            )}
+            <span className="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+              {getCountryBadge(kit.language)}
+            </span>
+          </div>
+        </div>
+        <Link href="/dashboard/gerador-conteudo">
+          <Button variant="outline" size="sm" className="gap-2">
+            <RefreshCw className="h-4 w-4" />
+            {t('kitViral.newVariation', 'Gerar nova variação')}
+          </Button>
+        </Link>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Coluna Esquerda: Script & Áudio */}
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Mic className="h-4 w-4" />
+                  {t('kitViral.audioSection', 'Áudio (ElevenLabs)')}
+                </CardTitle>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1 text-xs"
+                  onClick={() => copyToClipboard(narrationText, 'narration')}
+                >
+                  <Copy className="h-3 w-3" />
+                  {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {kit.audio_url ? (
+                <>
+                  <audio controls className="h-10 w-full rounded-lg bg-muted" src={kit.audio_url} />
+                  <a
+                    href={kit.audio_url}
+                    download="narracao-tubequant.mp3"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                  >
+                    <Download className="h-4 w-4" />
+                    {t('kitViral.downloadNarration', 'Download Narração')}
+                  </a>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t('kitViral.audioHint', 'Cole o texto acima no ElevenLabs ou Play.ht para gerar o áudio. Use o botão "Copiar texto limpo" para copiar só o texto de narração.')}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <FileText className="h-4 w-4" />
+                  {t('kitViral.scriptSection', 'Roteiro')}
+                </CardTitle>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1 text-xs"
+                  onClick={() => copyToClipboard(narrationText, 'script')}
+                >
+                  <Copy className="h-3 w-3" />
+                  {copied === 'script' ? t('common.copied', 'Copiado!') : t('kitViral.copyClean', 'Copiar texto limpo')}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground">
+                {scriptDisplay}
+              </pre>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Coluna Direita: Estratégia Visual (Motor E) */}
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ImageIcon className="h-4 w-4" />
+                {t('kitViral.thumbSection', 'Estratégia de Thumbnail')}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {(kit.thumbnail_concept || kit.thumbnail_text) ? (
+                <>
+                  {kit.thumbnail_text && (
+                    <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
+                      {kit.thumbnail_text}
+                    </p>
+                  )}
+                  {kit.thumbnail_concept && (
+                    <p className="text-sm text-muted-foreground">{kit.thumbnail_concept}</p>
+                  )}
+                  {kit.thumbnail_colors && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('kitViral.suggestedColors', 'Cores sugeridas')}: {kit.thumbnail_colors}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1 text-xs"
+                      onClick={() => copyToClipboard(thumbPrompt, 'thumb')}
+                    >
+                      <Copy className="h-3 w-3" />
+                      {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
+                    </Button>
+                    <a href={MIDJOURNEY_PREFIX} target="_blank" rel="noopener noreferrer">
+                      <Button variant="ghost" size="sm" className="gap-1 text-xs">
+                        <ExternalLink className="h-3 w-3" />
+                        {t('kitViral.openMidjourney', 'Abrir no Midjourney')}
+                      </Button>
+                    </a>
+                    <a href={DALLE_PREFIX} target="_blank" rel="noopener noreferrer">
+                      <Button variant="ghost" size="sm" className="gap-1 text-xs">
+                        <ExternalLink className="h-3 w-3" />
+                        {t('kitViral.openDalle', 'Abrir no DALL·E')}
+                      </Button>
+                    </a>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t('kitViral.noThumbYet', 'Use o CTR Advisor no Meu Lançamento com o título do vídeo para gerar sugestão de thumbnail. Ou descreva aqui o conceito e o texto em 3 palavras.')}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Checklist de Postagem */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">{t('kitViral.checklistTitle', 'Checklist de Postagem')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ul className="space-y-3">
+            {[
+              { key: 'script' as const, label: t('kitViral.checkScript', 'Roteiro gerado e revisado') },
+              { key: 'audio' as const, label: t('kitViral.checkAudio', 'Áudio baixado (ElevenLabs)') },
+              { key: 'thumb' as const, label: t('kitViral.checkThumb', 'Thumbnail criada seguindo a estratégia') },
+              { key: 'ready' as const, label: t('kitViral.checkReady', 'Vídeo pronto para dominar o algoritmo') },
+            ].map(({ key, label }) => (
+              <li key={key} className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setChecklist((c) => ({ ...c, [key]: !c[key] }))}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  aria-pressed={checklist[key]}
+                >
+                  {checklist[key] ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                  ) : (
+                    <Square className="h-3 w-3" />
+                  )}
+                </button>
+                <span className="text-sm text-foreground">{label}</span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

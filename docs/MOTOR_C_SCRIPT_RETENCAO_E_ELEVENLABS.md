@@ -172,3 +172,21 @@ Assim, roteiros gerados pelo plano de conteúdo também saem no formato de reten
 | Texto para ElevenLabs       | Response: `narration_ready_text`; UI: botão “Copiar para ElevenLabs” |
 
 Integração direta com a **API do ElevenLabs** (gerar áudio em 1 clique no dashboard) pode ser documentada e implementada em um doc/fase separados.
+
+---
+
+## Central do Kit Viral (entrega)
+
+O roteiro e o `narration_ready_text` gerados pelo Motor C podem ser enviados para a **Central do Kit Viral** (Mission Control), onde o usuário encontra tudo em uma página única: script, cópia para narração, estratégia de thumbnail e checklist de postagem. Ver **docs/CENTRAL_KIT_VIRAL.md**.
+
+---
+
+## Central do Kit Viral (entrega)
+
+O roteiro e o texto para narração gerados pelo Motor C podem ser levados para a **Central do Kit Viral**, página única de entrega (Mission Control):
+
+- **Rota:** `/dashboard/kit-viral`
+- **Como chegar:** no Gerador de Conteúdo, após gerar o script, o botão **"Abrir Central do Kit"** salva o kit no `sessionStorage` e redireciona para essa página.
+- Na Central: roteiro formatado, "Copiar texto limpo" (ElevenLabs), estratégia de thumbnail (Motor E / CTR Advisor), checklist de postagem e "Gerar nova variação".
+
+Documentação completa: **[CENTRAL_KIT_VIRAL.md](./CENTRAL_KIT_VIRAL.md)**.

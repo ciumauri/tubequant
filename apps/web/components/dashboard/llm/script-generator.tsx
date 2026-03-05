@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,6 +29,7 @@ import {
   type SubnicheWithScore
 } from '@/lib/api/starter'
 import { HOOK_LABELS, type HookStyle } from '@/lib/hook-templates'
+import { saveKitToStorage } from '@/components/dashboard/kit-viral-dashboard'
 
 const SCRIPT_STORAGE_KEY = 'tubequant_gerador_script_state'
 
@@ -80,6 +82,7 @@ function saveScriptState(scriptRequest: Partial<ScriptGenerationRequest>, script
 }
 
 export function ScriptGenerator({ configs, niche, subniche, initialTopic, initialChannel, initialHookStyle, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
+  const router = useRouter()
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -467,7 +470,27 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
           <div className="space-y-3 border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">{t('llmGen.resultKeptHint', 'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.')}</span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  className="h-7 text-xs gap-1"
+                  onClick={() => {
+                    saveKitToStorage({
+                      script: displayResult.script,
+                      formatted_script: (displayResult as { formatted_script?: string }).formatted_script ?? displayResult.script,
+                      narration_ready_text: (displayResult as { narration_ready_text?: string }).narration_ready_text ?? displayResult.script,
+                      niche: scriptRequest.niche ?? displayResult.metadata?.niche,
+                      subniche: scriptRequest.subniche ?? displayResult.metadata?.subniche,
+                      language: scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-br',
+                      topic: scriptRequest.topic ?? undefined,
+                    })
+                    router.push('/dashboard/kit-viral')
+                  }}
+                >
+                  {t('kitViral.openKit', 'Abrir Central do Kit')}
+                </Button>
                 <Button
                   type="button"
                   variant="outline"

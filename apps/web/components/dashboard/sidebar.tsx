@@ -26,6 +26,7 @@ import {
   Sparkles,
   Rocket,
   CreditCard,
+  Package,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -53,7 +54,8 @@ const navGroupsBase: NavGroupBase[] = [
     items: [
       { icon: LayoutDashboard, page: 'dashboard' },         // visão geral
       { icon: Sparkles,        page: 'gerador-conteudo' },  // criação de conteúdo (uso diário)
-      { icon: BookOpen,        page: 'banco-titulos' },     // inspiração de títulos
+      { icon: Package,         page: 'kit-viral' },         // central do kit (entrega)
+      { icon: BookOpen,        page: 'banco-titulos' },    // inspiração de títulos
       { icon: Compass,         page: 'explorar-nichos' },   // pesquisa de nichos
       { icon: Search,          page: 'channel-discovery' }, // descoberta de canais
       { icon: Radio,           page: 'rastreador-canais' }, // monitorar canais
@@ -81,6 +83,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   niches: '/dashboard/videos',
   'content-plans': '/dashboard/content-plans',
   'gerador-conteudo': '/dashboard/gerador-conteudo',
+  'kit-viral': '/dashboard/kit-viral',
   'keyword-analyzer': '/dashboard/keyword-analyzer',
   'explorar-nichos': '/dashboard/explorar-nichos',
   'rastreador-canais': '/dashboard/rastreador-canais',

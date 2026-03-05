@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'keyword-analyzer' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs' | 'billing'
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'kit-viral' | 'keyword-analyzer' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs' | 'billing'
 
 /** pathname → PageId para título no header (todas as sub-rotas) */
 export const PATH_TO_PAGE: Record<string, PageId> = {
@@ -14,6 +14,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/niches': 'niches', // redireciona para /dashboard/videos
   '/dashboard/content-plans': 'content-plans',
   '/dashboard/gerador-conteudo': 'gerador-conteudo',
+  '/dashboard/kit-viral': 'kit-viral',
   '/dashboard/keyword-analyzer': 'keyword-analyzer',
   '/dashboard/explorar-nichos': 'explorar-nichos',
   '/dashboard/rastreador-canais': 'rastreador-canais',
@@ -40,6 +41,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   niches: { title: 'Explorador de Vídeos', subtitle: 'Busca em tempo real no YouTube' },
   'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
   'gerador-conteudo': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },
+  'kit-viral': { title: 'Central do Kit Viral', subtitle: 'Roteiro, áudio e estratégia de thumb em um só lugar' },
   'keyword-analyzer': { title: 'Keyword Analyzer', subtitle: 'Mede a demanda de busca — o que o público está digitando' },
   'explorar-nichos': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
   'rastreador-canais': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
