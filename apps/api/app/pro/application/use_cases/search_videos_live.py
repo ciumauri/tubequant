@@ -39,6 +39,7 @@ def _raw_to_items(
         channel_sub_count = None
         magic = calculate_magic_score(view_count, channel_sub_count) if view_count else None
         outlier = is_outlier(view_count, channel_sub_count) if (view_count and channel_sub_count) else False
+        ratio = (view_count / channel_sub_count) if (view_count and channel_sub_count and channel_sub_count > 0) else None
         result.append(
             ScrapedVideoItem(
                 video_id=video_id,
@@ -56,6 +57,7 @@ def _raw_to_items(
                 view_count=view_count,
                 is_short=v.get("is_short", False),
                 published_time_text=v.get("published_time_text"),
+                outlier_ratio=ratio,
             )
         )
     return result
@@ -88,6 +90,7 @@ class SearchVideosLiveUseCase:
         date_range: Optional[str] = None,
         sort_by: Optional[str] = None,
         channel_size: Optional[str] = None,
+        outliers_only: bool = False,
     ) -> SearchVideosLiveResponse:
         """
         Executa busca no YouTube. Filtros (search_type, min_views, max_views,
@@ -102,7 +105,8 @@ class SearchVideosLiveUseCase:
         limit = min(limit, 50)
         favorited_ids = self._get_favorited_ids(launch_id, user_id)
         has_filters = search_type in ("videos", "shorts") or (min_views and min_views > 0) or (max_views and max_views > 0)
-        sp = build_search_sp(sort_by=sort_by, date_range=date_range)
+        sp_sort = None if sort_by == "outlier" else sort_by
+        sp = build_search_sp(sort_by=sp_sort, date_range=date_range)
 
         # Modo GLOBAL: forçar US para encontrar outliers internacionais (alto CPM)
         effective_country = country
@@ -152,6 +156,10 @@ class SearchVideosLiveUseCase:
         items = _raw_to_items(all_raw, query.strip() if query else "", effective_country, favorited_ids)
         items = self._enrich_with_channel_subs(items)
         items = self._apply_filters(items, search_type, min_views, max_views, channel_size)
+        if outliers_only:
+            items = [v for v in items if (v.outlier_ratio or 0) >= 10]
+        if sort_by == "outlier":
+            items = sorted(items, key=lambda v: (v.outlier_ratio or 0), reverse=True)
         return SearchVideosLiveResponse(videos=items, next_token=next_token)
 
     def _enrich_with_channel_subs(
@@ -184,12 +192,14 @@ class SearchVideosLiveUseCase:
                 continue
             magic = calculate_magic_score(it.view_count, ch_subs) if it.view_count else None
             outlier = is_outlier(it.view_count, ch_subs) if (it.view_count and ch_subs) else False
+            ratio = (it.view_count / ch_subs) if (it.view_count and ch_subs and ch_subs > 0) else None
             out.append(
                 it.model_copy(
                     update={
                         "magic_score": magic,
                         "is_outlier": outlier,
                         "channel_sub_count": ch_subs,
+                        "outlier_ratio": ratio,
                     }
                 )
             )

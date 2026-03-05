@@ -58,6 +58,8 @@ export interface ScrapedVideoItem {
   channel_sub_count?: number | null;
   /** Texto relativo de publicação (ex: "5 days ago"). */
   published_time_text?: string | null;
+  /** Ratio views/inscritos (ex: 15 = 15x) para badge SUPER OUTLIER / OUTLIER. */
+  outlier_ratio?: number | null;
 }
 
 /** Filtros disponíveis para vídeos raspados. */
@@ -228,6 +230,7 @@ export async function searchVideosLive(
     date_range?: string
     sort_by?: string
     channel_size?: string
+    outliers_only?: boolean
   }
 ): Promise<SearchVideosLiveResponse> {
   const params = new URLSearchParams({ q: query.trim() })
@@ -242,6 +245,7 @@ export async function searchVideosLive(
   if (opts?.date_range) params.append('date_range', opts.date_range)
   if (opts?.sort_by && opts.sort_by !== 'relevance') params.append('sort_by', opts.sort_by)
   if (opts?.channel_size) params.append('channel_size', opts.channel_size)
+  if (opts?.outliers_only) params.append('outliers_only', 'true')
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
     headers: getAuthHeaders(),
   })

@@ -365,7 +365,10 @@ export function KeywordAnalyzer() {
                   <button
                     key={`br-${s}`}
                     type="button"
-                    onClick={() => setSeedInput(s)}
+                    onClick={() => {
+                      const params = new URLSearchParams({ q: s, country: 'BR', global: '0' })
+                      router.push(`/dashboard/videos?${params.toString()}`)
+                    }}
                     className={cn(
                       'rounded-md border px-2.5 py-1 text-sm font-medium transition',
                       destaque
@@ -396,7 +399,10 @@ export function KeywordAnalyzer() {
                   <button
                     key={`us-${s}`}
                     type="button"
-                    onClick={() => setSeedInput(s)}
+                    onClick={() => {
+                      const params = new URLSearchParams({ q: s, country: 'US', global: '1' })
+                      router.push(`/dashboard/videos?${params.toString()}`)
+                    }}
                     className={cn(
                       'rounded-md border px-2.5 py-1 text-sm font-medium transition',
                       altoCpm

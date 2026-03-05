@@ -59,6 +59,7 @@ class ScrapedVideoItem(BaseModel):
     channel_id: str | None = None  # ID do canal (UCxxxx), extraído via scraping
     channel_sub_count: int | None = None  # Inscritos do canal, obtido via scraping da página do canal
     published_time_text: str | None = None  # Texto relativo de publicação (ex: "5 days ago")
+    outlier_ratio: float | None = None  # views/inscritos (ex: 15.0 = 15x); para badge SUPER OUTLIER / OUTLIER
 
 
 class SearchVideosLiveResponse(BaseModel):

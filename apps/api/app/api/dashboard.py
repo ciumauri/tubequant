@@ -102,13 +102,14 @@ def search_videos_live(
     channel_size: str | None = None,
     launch_id: str | None = None,
     global_mode: bool = False,
+    outliers_only: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Busca vídeos no YouTube em tempo real (scraper).
     global_mode=True: foca EUA/UK (country=US), resultados alto CPM.
-    Filtros: search_type, min_views, max_views, date_range, sort_by, channel_size.
+    outliers_only=True: só vídeos com views >= 10x inscritos. sort_by=outlier: ordena por outlier_ratio.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
 
@@ -127,6 +128,7 @@ def search_videos_live(
         channel_size=channel_size,
         launch_id=launch_id,
         user_id=str(current_user.id),
+        outliers_only=outliers_only,
     )
 
 

@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ExternalLink, Globe, Loader2, Search, Star, X } from 'lucide-react'
+import Link from 'next/link'
+import { ExternalLink, Globe, Loader2, Search, Sparkles, Star, X } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
 import { getOutlierFavorites, incrementValidationSearch, listLaunches, toggleOutlierFavorite, type OutlierFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
@@ -35,10 +36,21 @@ function VideoCard({
   const channel = (v.channel_title || '—').slice(0, 40)
   const views = v.view_count_text || '—'
   const thumb = v.thumbnail_url || DEFAULT_THUMB(v.video_id)
-  const isOutlier = v.is_outlier ?? false
   const magicScore = v.magic_score ?? null
   const publishedText = v.published_time_text ?? null
   const subCount = v.channel_sub_count != null ? formatSubCount(v.channel_sub_count) : null
+  const ratio = v.outlier_ratio ?? (v.view_count != null && v.channel_sub_count != null && v.channel_sub_count > 0 ? v.view_count / v.channel_sub_count : null)
+  const outlierBadge =
+    ratio == null
+      ? null
+      : ratio >= 20
+        ? { label: t('pages.videos.superOutlier', 'SUPER OUTLIER'), className: 'bg-violet-500/95 text-white shadow-[0_0_12px_rgba(139,92,246,0.6)]' }
+        : ratio >= 10
+          ? { label: t('pages.videos.outlier10x', 'OUTLIER 10x+'), className: 'bg-amber-500/90 text-white' }
+          : ratio >= 5
+            ? { label: t('pages.videos.potencial', 'POTENCIAL'), className: 'bg-emerald-500/90 text-white' }
+            : null
+  const isOutlier = (v.is_outlier ?? false) || (ratio != null && ratio >= 5)
 
   const handleFavoriteClick = async (e: React.MouseEvent) => {
     e.preventDefault()
@@ -63,93 +75,117 @@ function VideoCard({
     }
   }
 
+  const ModelarIcon = Sparkles
   return (
-    <a
-      href={`${YOUTUBE_WATCH}${v.video_id}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80"
-    >
-      <div className="relative aspect-video w-full shrink-0 bg-muted">
-        <img src={thumb} alt="" className="h-full w-full object-cover" />
-        {isOutlier && (
-          <span
-            className="absolute left-2 top-2 rounded bg-amber-500/90 px-1.5 py-0.5 text-xs font-medium text-white"
-            title={t('pages.videos.outlierBadgeHint', 'Vídeo furou a bolha: views > subs × 6')}
-          >
-            🔥 OUTLIER
-          </span>
-        )}
-        {(v.is_short ?? false) && (
-          <span
-            className="absolute right-2 top-2 rounded bg-violet-500/90 px-1.5 py-0.5 text-xs font-medium text-white"
-            title={t('pages.videos.shortBadge', 'Shorts (≤60s)')}
-          >
-            SHORTS
-          </span>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col p-3">
-        <p
-          className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-brand"
-          title={v.title || undefined}
-        >
-          {title}
-          {title.length >= 70 ? '…' : ''}
-        </p>
-        <p className="mt-0.5 truncate text-xs text-foreground-subtle">{channel}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="text-xs text-foreground-subtle">{views}</span>
-          {publishedText && (
-            <span className="text-xs text-muted-foreground">• {publishedText}</span>
-          )}
-        </div>
-        {subCount && (
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {subCount} {t('pages.videos.subscribers', 'inscritos')}
-          </p>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {magicScore != null && (
+    <div className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80">
+      <a
+        href={`${YOUTUBE_WATCH}${v.video_id}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex flex-col flex-1 min-h-0"
+      >
+        <div className="relative aspect-video w-full shrink-0 bg-muted">
+          <img src={thumb} alt="" className="h-full w-full object-cover" />
+          {outlierBadge && (
             <span
-              className="rounded bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand"
-              title={t('pages.videos.magicScoreHint', 'Magic Score: potencial da keyword (0-100)')}
+              className={cn('absolute left-2 top-2 flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium', outlierBadge.className)}
+              title={t('pages.videos.outlierBadgeHint', 'Views / inscritos do canal')}
             >
-              Magic Score - {magicScore}
+              {outlierBadge.label}
             </span>
           )}
-          {launchId && (
-            <button
-              type="button"
-              onClick={handleFavoriteClick}
-              disabled={favLoading}
-              className={cn(
-                'ml-auto flex items-center gap-1 rounded px-2 py-0.5 text-xs transition-colors',
-                isFavorited ? 'bg-amber-500/20 text-amber-600' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              )}
-              title={
-                isFavorited
-                  ? t('pages.videos.unfavorite', 'Remover dos favoritos')
-                  : t('pages.videos.favoriteOutlier', 'Favoritar')
-              }
+          {(v.is_short ?? false) && (
+            <span
+              className="absolute right-2 top-2 rounded bg-violet-500/90 px-1.5 py-0.5 text-xs font-medium text-white"
+              title={t('pages.videos.shortBadge', 'Shorts (≤60s)')}
             >
-              <Star className={cn('size-3.5', isFavorited && 'fill-current')} />
-              {favLoading ? <Loader2 className="size-3 animate-spin" /> : null}
-            </button>
-          )}
-          {!launchId && (
-            <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-              <ExternalLink className="size-3" />
-              {t('pages.videos.viewOnYouTube', 'Ver no YouTube')}
+              SHORTS
             </span>
           )}
         </div>
-      </div>
-    </a>
+        <div className="flex flex-1 flex-col p-3">
+          <p
+            className="min-w-0 flex-1 truncate text-sm font-medium text-foreground group-hover:text-brand"
+            title={v.title || undefined}
+          >
+            {title}
+            {title.length >= 70 ? '…' : ''}
+          </p>
+          <p className="mt-0.5 truncate text-xs text-foreground-subtle">{channel}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-xs text-foreground-subtle">{views}</span>
+            {publishedText && (
+              <span className="text-xs text-muted-foreground">• {publishedText}</span>
+            )}
+          </div>
+          {subCount && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {subCount} {t('pages.videos.subscribers', 'inscritos')}
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {magicScore != null && (
+              <span
+                className="rounded bg-brand/20 px-2 py-0.5 text-xs font-medium text-brand"
+                title={t('pages.videos.magicScoreHint', 'Magic Score: potencial da keyword (0-100)')}
+              >
+                Magic Score - {magicScore}
+              </span>
+            )}
+            {launchId && (
+              <button
+                type="button"
+                onClick={handleFavoriteClick}
+                disabled={favLoading}
+                className={cn(
+                  'ml-auto flex items-center gap-1 rounded px-2 py-0.5 text-xs transition-colors',
+                  isFavorited ? 'bg-amber-500/20 text-amber-600' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                )}
+                title={
+                  isFavorited
+                    ? t('pages.videos.unfavorite', 'Remover dos favoritos')
+                    : t('pages.videos.favoriteOutlier', 'Favoritar')
+                }
+              >
+                <Star className={cn('size-3.5', isFavorited && 'fill-current')} />
+                {favLoading ? <Loader2 className="size-3 animate-spin" /> : null}
+              </button>
+            )}
+            {!launchId && (
+              <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+                <ExternalLink className="size-3" />
+                {t('pages.videos.viewOnYouTube', 'Ver no YouTube')}
+              </span>
+            )}
+          </div>
+        </div>
+      </a>
+      {outlierBadge && launchId && (
+        <div className="border-t border-border px-3 py-2">
+          <Link
+            href={`/dashboard/my-launch?reference_video_id=${v.video_id}&reference_video_title=${encodeURIComponent(v.title ?? '')}`}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand/15 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/25"
+          >
+            <ModelarIcon className="size-3.5" />
+            {t('pages.videos.modelarEsteSucesso', 'Modelar este Sucesso')}
+          </Link>
+        </div>
+      )}
+    </div>
   )
 }
 
-export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string } = {}) {
+export function VideoSearchLive({
+  initialQuery = '',
+  initialCountry,
+  initialGlobalMode = false,
+  initialOutliersOnly = false,
+}: {
+  initialQuery?: string
+  initialCountry?: string
+  initialGlobalMode?: boolean
+  initialOutliersOnly?: boolean
+} = {}) {
   useLocale()
   const searchParams = useSearchParams()
   const launchIdFromUrl = searchParams.get('launch_id') ?? ''
@@ -209,12 +245,22 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
   const [videos, setVideos] = useState<ScrapedVideoItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [country, setCountry] = useState('BR')
-  const [globalMode, setGlobalMode] = useState(false)
+  const [country, setCountry] = useState(initialCountry ?? 'BR')
+  const [globalMode, setGlobalMode] = useState(initialGlobalMode)
+  const [outliersOnly, setOutliersOnly] = useState(initialOutliersOnly)
 
   useEffect(() => {
     if (initialQuery) setSearchInput(initialQuery)
   }, [initialQuery])
+  useEffect(() => {
+    if (initialCountry) setCountry(initialCountry)
+  }, [initialCountry])
+  useEffect(() => {
+    setGlobalMode(initialGlobalMode)
+  }, [initialGlobalMode])
+  useEffect(() => {
+    setOutliersOnly(initialOutliersOnly)
+  }, [initialOutliersOnly])
 
   const [nextToken, setNextToken] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -233,9 +279,10 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
     '1m+':      { min: 1_000_000 },
   }
 
-  const getFilterOpts = (overrides?: { filterType?: string; sortBy?: string; dateRange?: string; viewsRange?: string; channelSize?: string }) => {
+  const getFilterOpts = (overrides?: { filterType?: string; sortBy?: string; dateRange?: string; viewsRange?: string; channelSize?: string; outliersOnly?: boolean }) => {
     const ft = (overrides?.filterType ?? filterType) as 'all' | 'videos' | 'shorts'
     const vr = VIEWS_RANGE_MAP[overrides?.viewsRange ?? viewsRange] ?? {}
+    const outOnly = overrides?.outliersOnly ?? outliersOnly
     return {
       search_type: ft !== 'all' ? ft : undefined,
       min_views: vr.min,
@@ -243,6 +290,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
       date_range: (overrides?.dateRange ?? dateRange) || undefined,
       sort_by: (overrides?.sortBy ?? sortBy) !== 'relevance' ? (overrides?.sortBy ?? sortBy) : undefined,
       channel_size: (overrides?.channelSize ?? channelSize) || undefined,
+      outliers_only: outOnly || undefined,
     }
   }
 
@@ -398,6 +446,7 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
               className="w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-2 text-sm"
             >
               <option value="relevance">{t('pages.videos.sortRelevance', 'Relevância')}</option>
+              <option value="outlier">{t('pages.videos.sortOutlier', 'Maior Explosão (Outliers)')}</option>
               <option value="views">{t('pages.videos.sortViews', 'Visualizações')}</option>
               <option value="upload_date">{t('pages.videos.sortUploadDate', 'Data upload')}</option>
               <option value="rating">{t('pages.videos.sortRating', 'Avaliação')}</option>
@@ -463,6 +512,22 @@ export function VideoSearchLive({ initialQuery = '' }: { initialQuery?: string }
               <option value="100k-1m">100K – 1M subs</option>
               <option value="1m+">1M+ subs</option>
             </select>
+          </div>
+          {/* Só Outliers (10x+) */}
+          <div className="flex items-end gap-2">
+            <label className="flex cursor-pointer items-center gap-2 py-2">
+              <input
+                type="checkbox"
+                checked={outliersOnly}
+                onChange={(e) => {
+                  setOutliersOnly(e.target.checked)
+                  triggerSearchWithFilters({ outliersOnly: e.target.checked })
+                }}
+                disabled={loading}
+                className="rounded border-border"
+              />
+              <span className="text-xs font-medium text-foreground-subtle">{t('pages.videos.outliersOnlyFilter', 'Só outliers (10x+ views/inscritos)')}</span>
+            </label>
           </div>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
