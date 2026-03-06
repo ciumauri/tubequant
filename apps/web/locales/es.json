@@ -1007,7 +1007,19 @@
     "checkScript": "Guion generado y revisado.",
     "checkAudio": "Audio descargado (ElevenLabs).",
     "checkThumb": "Miniatura creada siguiendo la estrategia.",
-    "checkReady": "Vídeo listo para dominar el algoritmo."
+    "checkReady": "Vídeo listo para dominar el algoritmo.",
+    "sceneGuideTitle": "Guía visual de escenas",
+    "sceneGuideDesc": "Dirección de arte: una escena cada ~15s, prompts listos para Midjourney/DALL·E.",
+    "sceneTime": "Tiempo (est.)",
+    "sceneAudio": "Lo que dice la voz",
+    "scenePrompt": "Qué mostrar en pantalla (Prompt)",
+    "sceneAction": "Acción",
+    "copyPrompt": "Copiar prompt",
+    "sceneGuideEmpty": "Genera la guía de escenas a partir del guion. Cada fila tendrá un prompt en inglés para pegar en Midjourney o DALL·E.",
+    "generatingScenes": "Generando escenas...",
+    "generateSceneGuide": "Generar guía visual de escenas",
+    "sceneGuideSuccess": "¡Guía visual de escenas generada!",
+    "sceneGuideError": "Error al generar la guía visual."
   },
   "contentPlansExt": {
     "newPlanQuick": "Nuevo plan rápido",

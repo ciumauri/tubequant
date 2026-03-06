@@ -1012,7 +1012,19 @@
     "checkScript": "Roteiro gerado e revisado.",
     "checkAudio": "Áudio baixado (ElevenLabs).",
     "checkThumb": "Thumbnail criada seguindo a estratégia.",
-    "checkReady": "Vídeo pronto para dominar o algoritmo."
+    "checkReady": "Vídeo pronto para dominar o algoritmo.",
+    "sceneGuideTitle": "Guia Visual de Cenas",
+    "sceneGuideDesc": "Direção de arte: uma cena a cada ~15s, prompts prontos para Midjourney/DALL·E.",
+    "sceneTime": "Tempo (est.)",
+    "sceneAudio": "O que a voz diz",
+    "scenePrompt": "O que mostrar na tela (Prompt)",
+    "sceneAction": "Ação",
+    "copyPrompt": "Copiar prompt",
+    "sceneGuideEmpty": "Gere o guia de cenas a partir do roteiro. Cada linha terá um prompt em inglês para você colar no Midjourney ou DALL·E.",
+    "generatingScenes": "Gerando cenas...",
+    "generateSceneGuide": "Gerar guia visual de cenas",
+    "sceneGuideSuccess": "Guia visual de cenas gerado!",
+    "sceneGuideError": "Falha ao gerar guia visual."
   },
   "contentPlansExt": {
     "newPlanQuick": "Novo plano rápido",

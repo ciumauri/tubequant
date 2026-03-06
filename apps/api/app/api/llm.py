@@ -195,6 +195,21 @@ class CTRAdvisorResponse(BaseModel):
     feedback: str = Field(..., description="Explicação dos pontos fortes e fracos")
 
 
+# Motor F: Scene Visualizer — guia de cenas cronológico para direção de arte
+class VisualSceneItem(BaseModel):
+    timestamp_estimated: str = Field(..., description="Ex.: 0:00-0:15 ou 00:30-00:45")
+    audio_segment: str = Field(..., description="Resumo do que a voz diz nesse trecho")
+    scene_prompt_en: str = Field(..., description="Prompt em inglês para Midjourney/DALL-E (cena a exibir)")
+
+
+class VisualScriptRequest(BaseModel):
+    script: str = Field(..., min_length=50, description="Roteiro completo (áudio) para gerar o guia visual")
+
+
+class VisualScriptResponse(BaseModel):
+    scenes: List[VisualSceneItem] = Field(..., description="Lista de cenas com timestamp, áudio e prompt visual")
+
+
 class IdeaGenerationRequest(BaseModel):
     niche: str = Field(..., description="Main niche")
     subniche: str = Field(..., description="Specific subniche")
@@ -966,6 +981,104 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error generating script: {str(e)}"
+        )
+
+
+# Motor F: Scene Visualizer — guia de cenas cronológico (Direção de Arte)
+VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube videos.
+Your task: given an audio script, output a SCENE GUIDE — one visual prompt per 15-20 seconds of content.
+Rules:
+- timestamp_estimated: use format "M:SS-M:SS" (e.g. "0:00-0:15", "0:15-0:30").
+- audio_segment: short summary (1 line) of what the voice says in that segment.
+- scene_prompt_en: ONE image prompt in English for Midjourney or DALL-E. The image must illustrate what is being said.
+Style requirements for scene_prompt_en: Always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic" and match the mood:
+  - If audio talks about bugs/errors/chaos: describe corrupted screens, red binary codes, dark desk, tension.
+  - If audio talks about success/solution: describe clean data centers, neon blue/green lights, futuristic dashboards.
+  - Use "dark tech aesthetic" or "unreal engine 5 render" when appropriate.
+Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en. No markdown, no explanation."""
+
+
+def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
+    """Extrai lista de cenas do retorno da LLM (JSON array ou bloco ```json)."""
+    raw = (content or "").strip()
+    # Remove bloco ```json ... ```
+    if "```" in raw:
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = raw.strip()
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict) and "scenes" in data:
+            return data["scenes"]
+        return []
+    except json.JSONDecodeError:
+        return []
+
+
+@router.post("/generate-visual-script", response_model=VisualScriptResponse)
+def generate_visual_script(
+    request_data: VisualScriptRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Motor F: a partir do roteiro de áudio, gera um guia de cenas (timestamp, resumo do áudio, prompt visual em inglês).
+    Cada cena cobre ~15-20s. Prompts prontos para Midjourney/DALL-E (8k, cinematic, dark tech).
+    """
+    try:
+        llm_service = get_llm_service(db)
+        prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+
+AUDIO SCRIPT:
+---
+{request_data.script[:12000]}
+---
+
+Output the JSON array of scenes now:"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="script_generation",
+            max_tokens=3000,
+            temperature=0.4,
+        )
+        raw = result.get("content") or ""
+        parsed = _parse_visual_scenes_from_llm(raw)
+        scenes: List[VisualSceneItem] = []
+        for i, item in enumerate(parsed):
+            if not isinstance(item, dict):
+                continue
+            ts = (item.get("timestamp_estimated") or "").strip() or f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"
+            audio = (item.get("audio_segment") or "").strip() or "—"
+            prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
+            if prompt_en and prompt_en != "—":
+                scenes.append(
+                    VisualSceneItem(
+                        timestamp_estimated=ts,
+                        audio_segment=audio,
+                        scene_prompt_en=prompt_en,
+                    )
+                )
+        if not scenes and parsed:
+            for i, item in enumerate(parsed):
+                if isinstance(item, dict):
+                    scenes.append(
+                        VisualSceneItem(
+                            timestamp_estimated=item.get("timestamp_estimated", f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"),
+                            audio_segment=item.get("audio_segment", "—"),
+                            scene_prompt_en=item.get("scene_prompt_en", "—"),
+                        )
+                    )
+        return VisualScriptResponse(scenes=scenes)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating visual script: {str(e)}",
         )
 
 

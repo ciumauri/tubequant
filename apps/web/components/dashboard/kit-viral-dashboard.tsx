@@ -13,10 +13,14 @@ import {
   FileText,
   CheckCircle2,
   Square,
+  Loader2,
+  Film,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { generateVisualScript, type VisualSceneItem } from '@/lib/api/starter'
+import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
 
@@ -33,6 +37,8 @@ export interface KitViralPayload {
   thumbnail_colors?: string
   audio_url?: string
   updated_at?: string
+  /** Motor F: guia de cenas (timestamp, áudio, prompt visual). */
+  visual_scenes?: VisualSceneItem[]
 }
 
 function loadKitFromStorage(): KitViralPayload | null {
@@ -88,6 +94,8 @@ export function KitViralDashboard() {
     ready: false,
   })
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null)
+  const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null)
+  const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
 
   useEffect(() => {
     setKit(loadKitFromStorage())
@@ -97,6 +105,23 @@ export function KitViralDashboard() {
     await navigator.clipboard.writeText(text)
     setCopied(key)
     setTimeout(() => setCopied(null), 2000)
+  }
+
+  const handleGenerateVisualScript = async () => {
+    const scriptToUse = kit?.script || kit?.formatted_script || ''
+    if (!scriptToUse || scriptToUse.length < 50) return
+    setGeneratingVisualScript(true)
+    try {
+      const res = await generateVisualScript(scriptToUse)
+      const updated: KitViralPayload = { ...kit!, visual_scenes: res.scenes, updated_at: new Date().toISOString() }
+      saveKitToStorage(updated)
+      setKit(updated)
+      toast.success(t('kitViral.sceneGuideSuccess', 'Guia visual de cenas gerado!'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.sceneGuideError', 'Falha ao gerar guia visual.'))
+    } finally {
+      setGeneratingVisualScript(false)
+    }
   }
 
   const narrationText = kit?.narration_ready_text || kit?.script || ''
@@ -284,6 +309,100 @@ export function KitViralDashboard() {
           </Card>
         </div>
       </div>
+
+      {/* Motor F: Guia Visual de Cenas (Direção de Arte) */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Film className="h-4 w-4" />
+            {t('kitViral.sceneGuideTitle', 'Guia Visual de Cenas')}
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">
+            {t('kitViral.sceneGuideDesc', 'Direção de arte: uma cena a cada ~15s, prompts prontos para Midjourney/DALL·E.')}
+          </p>
+        </CardHeader>
+        <CardContent>
+          {kit.visual_scenes && kit.visual_scenes.length > 0 ? (
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[600px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50">
+                    <th className="px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.sceneTime', 'Tempo (est.)')}
+                    </th>
+                    <th className="px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.sceneAudio', 'O que a voz diz')}
+                    </th>
+                    <th className="px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.scenePrompt', 'O que mostrar na tela (Prompt)')}
+                    </th>
+                    <th className="w-24 px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.sceneAction', 'Ação')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {kit.visual_scenes.map((scene, idx) => (
+                    <tr key={idx} className="border-b border-border last:border-0">
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
+                        {scene.timestamp_estimated}
+                      </td>
+                      <td className="max-w-[200px] px-3 py-2 text-foreground">
+                        {scene.audio_segment}
+                      </td>
+                      <td className="max-w-[320px] px-3 py-2 text-foreground">
+                        {scene.scene_prompt_en}
+                      </td>
+                      <td className="px-3 py-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(scene.scene_prompt_en)
+                            setCopiedSceneIndex(idx)
+                            setTimeout(() => setCopiedSceneIndex(null), 2000)
+                          }}
+                        >
+                          <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          <span className="whitespace-nowrap">
+                            {copiedSceneIndex === idx ? t('common.copied', 'Copiado!') : t('kitViral.copyPrompt', 'Copiar prompt')}
+                          </span>
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border bg-muted/30 py-6">
+              <p className="text-sm text-muted-foreground text-center">
+                {t('kitViral.sceneGuideEmpty', 'Gere o guia de cenas a partir do roteiro. Cada linha terá um prompt em inglês para você colar no Midjourney ou DALL·E.')}
+              </p>
+              <Button
+                variant="default"
+                size="sm"
+                className="gap-2"
+                disabled={generatingVisualScript}
+                onClick={handleGenerateVisualScript}
+              >
+                {generatingVisualScript ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                  </>
+                ) : (
+                  <>
+                    <Film className="h-4 w-4" />
+                    {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Checklist de Postagem */}
       <Card>

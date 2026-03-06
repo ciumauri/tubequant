@@ -26,7 +26,7 @@ Em vez do usuário baixar um arquivo e procurar outro, a **Central do Kit Viral*
 **Arquivo:** `apps/web/components/dashboard/kit-viral-dashboard.tsx`
 
 - **Storage:** dados do kit em `sessionStorage` sob a chave `tubequant_kit_viral` (`KIT_VIRAL_STORAGE_KEY`).
-- **Payload (`KitViralPayload`):** `script`, `formatted_script`, `narration_ready_text`, `niche`, `subniche`, `language`, `topic`, `thumbnail_concept`, `thumbnail_text`, `thumbnail_colors`, `audio_url` (opcional), `updated_at`.
+- **Payload (`KitViralPayload`):** `script`, `formatted_script`, `narration_ready_text`, `niche`, `subniche`, `language`, `topic`, `thumbnail_concept`, `thumbnail_text`, `thumbnail_colors`, `audio_url` (opcional), `visual_scenes` (Motor F, opcional), `updated_at`.
 
 **Funções exportadas:**
 
@@ -104,6 +104,12 @@ A estratégia de thumbnail (Motor E) hoje vem do **CTR Advisor** no Meu Lançame
 - **Opção B:** Na Central do Kit, um botão "Gerar estratégia de thumb" chama o endpoint do CTR Advisor com o `topic` do kit e atualiza o payload no storage.
 
 O payload já está preparado com `thumbnail_concept`, `thumbnail_text` e `thumbnail_colors`.
+
+---
+
+## Motor F: Guia Visual de Cenas (Scene Visualizer)
+
+Na Central do Kit Viral há uma seção **"Guia Visual de Cenas"** (Direção de Arte). O usuário clica em **"Gerar guia visual de cenas"**; o front chama `POST /api/llm/generate-visual-script` com o roteiro do kit. A IA devolve uma lista de cenas (~15–20s cada) com `timestamp_estimated`, `audio_segment` e `scene_prompt_en` (prompt em inglês para Midjourney/DALL·E). O resultado é salvo em `kit.visual_scenes` e exibido em tabela com botão **"Copiar prompt"** por linha. Ver **docs/MOTOR_F_SCENE_VISUALIZER.md**.
 
 ---
 

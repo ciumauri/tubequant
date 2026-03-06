@@ -1049,6 +1049,17 @@ export interface CTRAdvisorResponse {
   feedback: string
 }
 
+/** Motor F: cena do guia visual (timestamp, áudio, prompt para imagem). */
+export interface VisualSceneItem {
+  timestamp_estimated: string
+  audio_segment: string
+  scene_prompt_en: string
+}
+
+export interface VisualScriptResponse {
+  scenes: VisualSceneItem[]
+}
+
 export interface TitleGenerationResponse {
   titles: string[]
   metadata: {
@@ -1202,5 +1213,21 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
     body: JSON.stringify(request),
   })
   if (!response.ok) throw new Error('Falha ao analisar CTR do título')
+  return response.json()
+}
+
+/**
+ * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
+ * Retorna lista de cenas com timestamp, resumo do áudio e prompt em inglês para Midjourney/DALL-E.
+ */
+export async function generateVisualScript(script: string): Promise<VisualScriptResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-visual-script`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ script }),
+  })
+  if (!response.ok) throw new Error('Falha ao gerar guia visual de cenas')
   return response.json()
 }
