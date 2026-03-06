@@ -8,9 +8,15 @@ import base64
 import io
 import logging
 import re
-from typing import Optional
+from typing import Literal, Optional
 
 logger = logging.getLogger(__name__)
+
+# Zona morta do YouTube (duração do vídeo): últimos 20% largura, últimos 15% altura
+DEAD_ZONE_WIDTH_RATIO = 0.20
+DEAD_ZONE_HEIGHT_RATIO = 0.15
+
+TextOverlayPosition = Literal["top_left", "top_right", "bottom_left"]
 
 DEFAULT_SIZE = "16:9"
 
@@ -350,18 +356,139 @@ def generate_thumbnail_image(
     return url, "Imagen 4"
 
 
-def build_thumbnail_prompt_free(prompt_base: str) -> str:
-    """Prompt direto para tier Free: clareza e alto contraste."""
-    return (
+# Instrução rígida: a IA não deve desenhar NENHUM texto; referências a filmes/jogos devem ser só visuais (cores, formas), nunca palavras.
+_NO_TEXT_IN_IMAGE = (
+    "CRITICAL: The image must contain ZERO text: no words, no letters, no labels, no captions, no logos with writing, "
+    "no titles, no names. All text will be added programmatically in the upper left. "
+    "Any pop culture references (movies, games, music) must be visual only: use colors, shapes, icons, silhouettes; "
+    "never draw actual text or words in the scene."
+)
+
+
+def build_thumbnail_prompt_free(prompt_base: str, text_overlay: Optional[str] = None) -> str:
+    """Prompt direto para tier Free: clareza e alto contraste. text_overlay = frase para overlay (não desenhar na IA)."""
+    out = (
         f"{prompt_base}. "
-        "High contrast, clear text, viral YouTube thumbnail style, 8k resolution."
-    ).strip()
+        "High contrast, viral YouTube thumbnail style, 8k resolution. "
+        f"{_NO_TEXT_IN_IMAGE}"
+    )
+    if text_overlay and text_overlay.strip():
+        out += " Leave the upper left area completely clear and empty for bold text overlay."
+    return out.strip()
 
 
-def build_thumbnail_prompt_pro(prompt_base: str) -> str:
-    """Prompt Pro: high-fidelity, composition and style, nível cinematográfico."""
-    return (
+def build_thumbnail_prompt_pro(prompt_base: str, text_overlay: Optional[str] = None) -> str:
+    """Prompt Pro: high-fidelity, composition and style. text_overlay = frase para overlay (não desenhar na IA)."""
+    out = (
         f"{prompt_base}. "
         "High-fidelity, cinematic composition, professional style transfer, "
-        "photorealistic, 8k, dramatic lighting, viral YouTube thumbnail."
-    ).strip()
+        "photorealistic, 8k, dramatic lighting, viral YouTube thumbnail. "
+        f"{_NO_TEXT_IN_IMAGE}"
+    )
+    if text_overlay and text_overlay.strip():
+        out += " Keep the upper left corner completely clear and empty for a large text overlay."
+    return out.strip()
+
+
+def _data_url_to_image(data_url: str):
+    """Decode data URL (image/png or image/jpeg) to PIL Image. Raises on invalid input."""
+    if not data_url or not data_url.startswith("data:"):
+        raise ImageGenerationError("Invalid image data URL.")
+    try:
+        header, b64 = data_url.split(",", 1)
+        raw = base64.standard_b64decode(b64)
+    except Exception as e:
+        raise ImageGenerationError(f"Failed to decode image data URL: {e}") from e
+    from PIL import Image
+    try:
+        return Image.open(io.BytesIO(raw)).convert("RGBA")
+    except Exception as e:
+        raise ImageGenerationError(f"Failed to open image: {e}") from e
+
+
+def _get_safe_zone_anchor(
+    width: int,
+    height: int,
+    position_mode: TextOverlayPosition,
+    text_bbox_width: int,
+    text_bbox_height: int,
+) -> tuple[int, int]:
+    """
+    Retorna (x, y) do canto superior esquerdo da caixa do texto, respeitando a zona morta
+    (últimos 20% largura, últimos 15% altura — onde o YouTube mostra a duração).
+    """
+    pad_x = max(20, int(width * 0.04))
+    pad_y = max(20, int(height * 0.05))
+    max_x = int(width * (1 - DEAD_ZONE_WIDTH_RATIO)) - text_bbox_width
+    max_y = int(height * (1 - DEAD_ZONE_HEIGHT_RATIO)) - text_bbox_height
+    if position_mode == "top_left":
+        return pad_x, pad_y
+    if position_mode == "top_right":
+        return max(max_x - pad_x, pad_x), pad_y
+    # bottom_left
+    return pad_x, max(max_y - pad_y, pad_y)
+
+
+def apply_text_overlay_safe_zone(
+    data_url: str,
+    text: str,
+    position_mode: TextOverlayPosition = "top_left",
+    *,
+    font_scale: float = 1.0,
+) -> str:
+    """
+    Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
+    position_mode: top_left (padrão), top_right, bottom_left.
+    font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10% (área menor).
+    Retorna novo data URL (PNG).
+    """
+    if not text or not text.strip():
+        return data_url
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = _data_url_to_image(data_url)
+    w, h = img.size
+    # Tamanho da fonte: ~10% da altura; aplicar font_scale
+    font_size = max(24, min(120, int(h * 0.10 * font_scale)))
+    font = None
+    for path in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+    ):
+        try:
+            font = ImageFont.truetype(path, font_size)
+            break
+        except (OSError, IOError):
+            continue
+    if font is None:
+        try:
+            font = ImageFont.load_default()
+        except Exception:
+            font = ImageFont.load_default()
+    # Desenhar em overlay RGBA para antialiasing e contorno
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    # Bbox para posicionar (PIL 8+: textbbox; antigo: textsize)
+    try:
+        bbox = draw.textbbox((0, 0), text.strip().upper(), font=font)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+    except AttributeError:
+        tw, th = draw.textsize(text.strip().upper(), font=font)  # type: ignore[attr-defined]
+    x, y = _get_safe_zone_anchor(w, h, position_mode, tw, th)
+    # Amarelo forte (YouTube style) com sombra/contorno preto para legibilidade
+    yellow = (255, 220, 0, 255)
+    black = (0, 0, 0, 255)
+    for dx, dy in [(-2, -2), (-2, 2), (2, -2), (2, 2), (0, -1), (0, 1), (-1, 0), (1, 0)]:
+        draw.text((x + dx, y + dy), text.strip().upper(), font=font, fill=black)
+    draw.text((x, y), text.strip().upper(), font=font, fill=yellow)
+    out = Image.alpha_composite(img, overlay)
+    # Converter para RGB para PNG (alguns clientes não aceitam RGBA)
+    out_rgb = Image.new("RGB", out.size, (255, 255, 255))
+    out_rgb.paste(out, mask=out.split()[3])
+    buf = io.BytesIO()
+    out_rgb.save(buf, format="PNG")
+    buf.seek(0)
+    b64 = base64.standard_b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}"

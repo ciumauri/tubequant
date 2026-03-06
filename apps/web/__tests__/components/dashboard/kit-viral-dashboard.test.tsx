@@ -9,8 +9,15 @@ const mockGetThumbnailQuota = jest.fn()
 const mockGetThumbnailHistory = jest.fn()
 const mockGenerateVisualScript = jest.fn()
 const mockGenerateThumbnail = jest.fn()
-const mockExtractThumbnailText = jest.fn()
 const mockPredictCTR = jest.fn()
+
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => ({
+    get: (_key: string) => undefined,
+  }),
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  usePathname: () => '/dashboard/kit-viral',
+}))
 
 const defaultQuota = {
   free: { used: 0, limit: 10, remaining: 10 },
@@ -20,7 +27,6 @@ const defaultQuota = {
 jest.mock('@/lib/api/starter', () => ({
   generateVisualScript: (...args: unknown[]) => mockGenerateVisualScript(...args),
   generateThumbnail: (...args: unknown[]) => mockGenerateThumbnail(...args),
-  extractThumbnailText: (...args: unknown[]) => mockExtractThumbnailText(...args),
   predictCTR: (...args: unknown[]) => mockPredictCTR(...args),
   getThumbnailQuota: (...args: unknown[]) => mockGetThumbnailQuota(...args),
   getThumbnailHistory: (...args: unknown[]) => mockGetThumbnailHistory(...args),
@@ -143,29 +149,6 @@ describe('KitViralDashboard', () => {
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Guia visual|cenas/)))
     })
 
-    it('shows extract thumb text button and calls extractThumbnailText on click', async () => {
-      mockExtractThumbnailText.mockResolvedValue({
-        thumb_overlay_text: 'CLIQUE AQUI',
-        why: 'Because',
-        options: ['Medo', 'Ganho', 'Curiosidade'],
-      })
-      render(<KitViralDashboard />)
-      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      const extractBtn = screen.getByRole('button', { name: /Extrair texto do roteiro/i })
-      fireEvent.click(extractBtn)
-      await waitFor(() => expect(mockExtractThumbnailText).toHaveBeenCalled())
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Texto para overlay|extraído/)))
-    })
-
-    it('does not show extract button when script is shorter than 100 chars', async () => {
-      const shortKit = { script: 'short', topic: 'X' }
-      setKitInStorage(shortKit)
-      mockSessionStorageGetItem(shortKit)
-      render(<KitViralDashboard />)
-      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      expect(screen.queryByRole('button', { name: /Extrair texto do roteiro/i })).not.toBeInTheDocument()
-    })
-
     it('calls generateThumbnail when Gerar Thumbnail Viral is clicked', async () => {
       mockGenerateThumbnail.mockResolvedValue({
         image_url: 'https://example.com/thumb.png',
@@ -183,14 +166,14 @@ describe('KitViralDashboard', () => {
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Thumbnail gerada|sucesso/)))
     })
 
-    it('toggles thumbnail model tier free/pro', async () => {
+    it('toggles thumbnail model tier standard/pro', async () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      expect(screen.getByText(/Nano Banana 2/)).toBeInTheDocument()
-      expect(screen.getByText(/Nano Banana Pro/)).toBeInTheDocument()
-      const proBtn = screen.getByRole('button', { name: /Nano Banana Pro/i })
+      expect(screen.getByText(/Standard \(Imagen 4/)).toBeInTheDocument()
+      expect(screen.getByText(/Pro \(Nano Banana 2/)).toBeInTheDocument()
+      const proBtn = screen.getByRole('button', { name: /Pro \(Nano Banana 2/ })
       fireEvent.click(proBtn)
-      await waitFor(() => expect(screen.getByText(/Qualidade Ultra/i)).toBeInTheDocument())
+      await waitFor(() => expect(proBtn).toHaveClass('border-amber-500'))
     })
 
     it('toggles checklist items', async () => {

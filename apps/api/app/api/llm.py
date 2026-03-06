@@ -14,6 +14,7 @@ from app.models.user import User, SubscriptionPlan
 from app.models.thumbnail_history import ThumbnailHistory
 from app.services.hybrid_llm_service import HybridLLMService
 from app.services.image_service import (
+    apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
     build_thumbnail_prompt_pro,
     generate_thumbnail_image,
@@ -1212,17 +1213,34 @@ def generate_thumbnail(
             f"Niche: {niche}. Cinematic lighting, bold focal point, 8k resolution, viral style."
         )
         if request_data.thumbnail_text_hint:
-            words = request_data.thumbnail_text_hint.upper().split()[:3]
+            words = request_data.thumbnail_text_hint.upper().strip().split()[:5]
             thumbnail_text = " ".join(words) if words else "WATCH NOW"
         else:
             thumbnail_text = "WATCH NOW"
 
-        prompt_en = build_thumbnail_prompt_pro(prompt_base) if use_pro else build_thumbnail_prompt_free(prompt_base)
+        prompt_en = (
+            build_thumbnail_prompt_pro(prompt_base, text_overlay=thumbnail_text)
+            if use_pro
+            else build_thumbnail_prompt_free(prompt_base, text_overlay=thumbnail_text)
+        )
         image_url, model_label = generate_thumbnail_image(
             prompt_en,
             api_key=gemini_key,
             aspect_ratio="16:9",
             tier=tier_label,
+        )
+        # Integrar texto na imagem (Safe Zone: evita zona morta do YouTube)
+        try:
+            image_url = apply_text_overlay_safe_zone(
+                image_url, thumbnail_text, position_mode="top_left"
+            )
+        except ImageGenerationError:
+            pass  # mantém imagem sem overlay em caso de falha no PIL
+
+        # Prompt completo para "Copiar prompt" (todas as instruções para reproduzir em outra API)
+        prompt_used = (
+            f"{prompt_en}\n\n"
+            f'Text overlay (position: upper left, style: large yellow bold): "{thumbnail_text}"'
         )
 
         record = ThumbnailHistory(
@@ -1230,7 +1248,7 @@ def generate_thumbnail(
             project_id=request_data.project_id,
             image_url=image_url,
             model_used=model_label,
-            prompt_text=prompt_en,
+            prompt_text=prompt_used,
             ctr_score=None,
             tier_at_generation=tier_label,
         )
@@ -1241,7 +1259,7 @@ def generate_thumbnail(
 
         return ThumbnailGenerateResponse(
             image_url=image_url,
-            prompt_used=prompt_en,
+            prompt_used=prompt_used,
             thumbnail_text=thumbnail_text,
             model_used=model_label,
             tier_at_generation=tier_label,

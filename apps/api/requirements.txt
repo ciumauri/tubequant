@@ -58,3 +58,6 @@ pytrends>=4.9.0
 
 # Stripe (checkout e webhooks)
 stripe>=8.0.0
+
+# Image processing (Motor E: texto integrado na thumbnail, Safe Zone)
+Pillow>=10.0.0

@@ -1051,6 +1051,8 @@
     "extractError": "Error al extraer el texto.",
     "extractNeedScript": "El guion es muy corto. Genera el guion primero.",
     "textExtractedFromScript": "Texto sugerido (extraído del guion)",
+    "textFromCtrAdvisor": "Texto para overlay (CTR Advisor)",
+    "textFromLastGeneration": "Texto de la última generación",
     "whyItWorks": "Por qué funciona",
     "copyTextCanva": "Copiar texto para Canva",
     "regeneratePhrases": "Regenerar frases",

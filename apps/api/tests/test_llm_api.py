@@ -621,25 +621,21 @@ class TestStarterAIEndpoints:
 class TestGenerateThumbnail:
     """Testes para POST /api/llm/generate-thumbnail (Motor E BYOK)."""
 
-    @patch("app.api.llm.call_nano_banana")
+    @patch("app.api.llm.apply_text_overlay_safe_zone")
+    @patch("app.api.llm.generate_thumbnail_image")
     @patch("app.api.llm._thumbnail_quota_used_today")
     @patch("app.api.llm.get_llm_service")
     def test_generate_thumbnail_success_free_tier(
-        self, mock_get_llm, mock_quota, mock_call_nano, client
+        self, mock_get_llm, mock_quota, mock_gen_thumb, mock_overlay, client
     ):
-        """Geração de thumbnail no tier Free usa chave Gemini do usuário e retorna image_url."""
+        """Geração de thumbnail no tier Standard usa chave Gemini e retorna image_url com overlay."""
         mock_llm = MagicMock()
         mock_llm.get_user_gemini_api_key.return_value = "gemini-key-byok"
-        mock_llm.generate_content.return_value = {
-            "content": "Dramatic tech thumbnail with neon lights\nWATCH NOW",
-            "provider": "gemini",
-            "model": "gemini-2.5-flash",
-            "tokens_used": 50,
-            "cost_usd": "0.0001",
-        }
         mock_get_llm.return_value = mock_llm
         mock_quota.return_value = 0
-        mock_call_nano.return_value = "https://example.com/thumb.png"
+        data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        mock_gen_thumb.return_value = (data_url, "Imagen 4")
+        mock_overlay.side_effect = lambda url, text, **kw: url  # devolve a mesma URL
 
         response = client.post(
             "/api/llm/generate-thumbnail",
@@ -648,17 +644,16 @@ class TestGenerateThumbnail:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["image_url"] == "https://example.com/thumb.png"
-        assert data["model_used"] == "Nano Banana 2"
-        assert data["tier_at_generation"] == "free"
+        assert data["image_url"] == data_url
+        assert data["model_used"] == "Imagen 4"
+        assert data["tier_at_generation"] == "standard"
         assert "prompt_used" in data
+        assert 'Text overlay (position: upper left' in data["prompt_used"]
         assert data.get("thumbnail_text") == "WATCH NOW"
         mock_llm.get_user_gemini_api_key.assert_called_once()
-        mock_call_nano.assert_called_once()
-        call_args, call_kw = mock_call_nano.call_args
-        assert call_kw.get("api_key") == "gemini-key-byok"
-        prompt = call_args[0] if call_args else call_kw.get("prompt", "")
-        assert "Dramatic" in prompt or "thumbnail" in prompt.lower()
+        mock_gen_thumb.assert_called_once()
+        mock_overlay.assert_called_once()
+        assert mock_overlay.call_args[0][1] == "WATCH NOW"
 
     @patch("app.api.llm.get_llm_service")
     def test_generate_thumbnail_400_when_no_gemini_key(self, mock_get_llm, client):

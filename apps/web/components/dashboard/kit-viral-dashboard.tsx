@@ -25,7 +25,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, extractThumbnailText, predictCTR, getThumbnailQuota, getThumbnailHistory, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
@@ -124,10 +124,17 @@ function getCountryBadge(language?: string): string {
   return map[language] ?? language.toUpperCase()
 }
 
+/** Monta prompt completo para thumb (conceito + instrução de overlay). Usado quando ainda não gerou para "Copiar prompt" ter todas as instruções. */
 function buildThumbPrompt(concept?: string, text?: string): string {
-  const parts = ['YouTube thumbnail style, high contrast, vibrant colors']
+  const noText =
+    'CRITICAL: The image must contain ZERO text: no words, no letters, no labels, no captions, no logos with writing. All text will be added in the upper left. Pop culture references (movies, games, music) must be visual only: colors, shapes, icons—never actual text or words.'
+  const parts = ['YouTube thumbnail style, high contrast, vibrant colors.', noText]
   if (concept?.trim()) parts.push(concept.trim())
-  if (text?.trim()) parts.push(`Bold text overlay: "${text.trim()}"`)
+  const overlay = (text ?? '').trim().toUpperCase()
+  if (overlay) {
+    parts.push('Leave the upper left area completely clear and empty for bold text overlay.')
+    return `${parts.join('. ')}\n\nText overlay (position: upper left, style: large yellow bold): "${overlay}"`
+  }
   return parts.join('. ')
 }
 
@@ -230,7 +237,6 @@ export function KitViralDashboard() {
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null)
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
-  const [extractingThumbText, setExtractingThumbText] = useState(false)
   const [analyzingCTR, setAnalyzingCTR] = useState(false)
   const [ctrGaugeAnimated, setCtrGaugeAnimated] = useState<number | null>(null)
   /** Valor exibido no gauge (animado de 0 até a nota para efeito de “subida”). */
@@ -306,33 +312,6 @@ export function KitViralDashboard() {
     setTimeout(() => setCopied(null), 2000)
   }
 
-  const handleExtractThumbText = async (regenerate = false) => {
-    const scriptToUse = kit?.script || kit?.formatted_script || ""
-    if (scriptToUse.length < 100) {
-      toast.error(t("kitViral.extractNeedScript", "Roteiro muito curto para extrair texto. Gere o roteiro primeiro."))
-      return
-    }
-    setExtractingThumbText(true)
-    try {
-      const res = await extractThumbnailText(scriptToUse, regenerate)
-      const updated: KitViralPayload = {
-        ...kit!,
-        extracted_thumb_overlay_text: res.thumb_overlay_text,
-        extracted_thumb_why: res.why ?? undefined,
-        extracted_thumb_options: res.options ?? undefined,
-        selected_thumb_option_index: 0,
-        updated_at: new Date().toISOString(),
-      }
-      saveKitToStorage(updated, kitContext ?? undefined)
-      setKit(updated)
-      toast.success(t("kitViral.extractSuccess", "Texto para overlay extraído do roteiro!"))
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("kitViral.extractError", "Falha ao extrair texto."))
-    } finally {
-      setExtractingThumbText(false)
-    }
-  }
-
   const handlePredictCTR = async () => {
     const imageUrl = kit?.generated_image_url
     const title = kit?.topic || (kit?.script ?? '').slice(0, 150) || ''
@@ -372,12 +351,9 @@ export function KitViralDashboard() {
     if (kit?.ctr_score != null && ctrGaugeAnimated === null) setCtrGaugeAnimated(kit.ctr_score)
   }, [kit?.ctr_score, ctrGaugeAnimated])
 
-  const currentOverlayText = (() => {
-    if (kit?.extracted_thumb_options && kit.selected_thumb_option_index != null && kit.extracted_thumb_options[kit.selected_thumb_option_index]) {
-      return kit.extracted_thumb_options[kit.selected_thumb_option_index]
-    }
-    return kit?.extracted_thumb_overlay_text ?? kit?.thumbnail_text ?? kit?.generated_thumbnail_text
-  })()
+  // Texto do overlay = só do CTR (Meu Lançamento). Não se extrai mais do roteiro.
+  const currentOverlayText = kit?.thumbnail_text?.trim() ?? kit?.generated_thumbnail_text ?? undefined
+  const overlayTextFromCtr = Boolean(kit?.thumbnail_text?.trim())
 
   const handleGenerateThumbnail = async (forcePro = false) => {
     const title = kit?.topic || (kit?.script ?? "").slice(0, 200) || ""
@@ -446,8 +422,8 @@ export function KitViralDashboard() {
 
   const narrationText = kit?.narration_ready_text || kit?.script || ''
   const scriptDisplay = kit?.script || kit?.formatted_script || ''
-  const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, kit?.thumbnail_text)
-  /** Prompt a copiar: o que foi enviado à IA (Nano Banana) quando gerou, senão o montado do CTR. */
+  const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, currentOverlayText ?? kit?.thumbnail_text)
+  /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt
 
   if (!kit?.script && !kit?.formatted_script) {
@@ -611,14 +587,9 @@ export function KitViralDashboard() {
                         {currentOverlayText}
                       </p>
                       <p className="text-center text-xs text-muted-foreground">
-                        {t('kitViral.textExtractedFromScript', 'Texto sugerido (extraído do roteiro)')}
+                        {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
                       </p>
                     </div>
-                  )}
-                  {kit.extracted_thumb_why && (
-                    <p className="text-xs text-muted-foreground italic">
-                      {t('kitViral.whyItWorks', 'Por que funciona')}: {kit.extracted_thumb_why}
-                    </p>
                   )}
                   <div className="flex flex-wrap gap-2">
                     <a
@@ -633,15 +604,6 @@ export function KitViralDashboard() {
                         {t('kitViral.downloadThumbnail', 'Baixar Thumbnail')}
                       </Button>
                     </a>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1 text-xs"
-                      onClick={() => copyToClipboard(currentOverlayText ?? '', 'thumb')}
-                    >
-                      <Copy className="h-3 w-3" />
-                      {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyTextCanva', 'Copiar Texto para Canva')}
-                    </Button>
                     <Button
                       variant="outline"
                       size="sm"
@@ -734,84 +696,14 @@ export function KitViralDashboard() {
                 </>
               ) : (
                 <>
-                  {!(kit?.extracted_thumb_overlay_text) && (kit?.script || kit?.formatted_script) && (scriptDisplay?.length ?? 0) >= 100 && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full gap-2"
-                      disabled={extractingThumbText}
-                      onClick={handleExtractThumbText}
-                    >
-                      {extractingThumbText ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <FileText className="h-4 w-4" />
-                      )}
-                      {extractingThumbText ? t('kitViral.extracting', 'Extraindo...') : t('kitViral.extractThumbText', 'Extrair texto do roteiro')}
-                    </Button>
-                  )}
-                  {(kit.extracted_thumb_overlay_text || currentOverlayText) && (
+                  {(kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText) && (
                     <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
                       <p className="text-xs font-medium text-muted-foreground">
-                        {t('kitViral.textExtractedFromScript', 'Texto sugerido (extraído do roteiro)')}
+                        {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
                       </p>
                       <p className="text-center text-xl font-bold uppercase tracking-wide text-foreground">
                         {currentOverlayText}
                       </p>
-                      {kit.extracted_thumb_why && (
-                        <p className="text-xs text-muted-foreground italic">
-                          {t('kitViral.whyItWorks', 'Por que funciona')}: {kit.extracted_thumb_why}
-                        </p>
-                      )}
-                      {kit.extracted_thumb_options && kit.extracted_thumb_options.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
-                          {kit.extracted_thumb_options.map((opt, idx) => (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => {
-                                const updated = { ...kit!, selected_thumb_option_index: idx, updated_at: new Date().toISOString() }
-                                saveKitToStorage(updated, kitContext ?? undefined)
-                                setKit(updated)
-                              }}
-                              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                                kit.selected_thumb_option_index === idx
-                                  ? 'bg-brand text-primary-foreground'
-                                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                              }`}
-                            >
-                              {opt}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="gap-1 text-xs"
-                          onClick={() => copyToClipboard(currentOverlayText ?? '', 'thumb')}
-                        >
-                          <Copy className="h-3 w-3" />
-                          {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyTextCanva', 'Copiar Texto para Canva')}
-                        </Button>
-                        {(kit?.script || kit?.formatted_script) && (scriptDisplay?.length ?? 0) >= 100 && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="gap-1 text-xs"
-                            disabled={extractingThumbText}
-                            onClick={() => handleExtractThumbText(true)}
-                          >
-                            {extractingThumbText ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-3 w-3" />
-                            )}
-                            {extractingThumbText ? t('kitViral.extracting', 'Extraindo...') : t('kitViral.regeneratePhrases', 'Regenerar as frases')}
-                          </Button>
-                        )}
-                      </div>
                     </div>
                   )}
                   {/* Motor E: seletor Standard (Imagen 4) / Pro (Nano Banana 2) */}
@@ -873,13 +765,8 @@ export function KitViralDashboard() {
                       ? t('kitViral.regenerateThumbnailViral', 'Regerar Thumbnail Viral com IA')
                       : t('kitViral.generateThumbnailViral', 'Gerar Thumbnail Viral com IA')}
                   </Button>
-                  {(kit.thumbnail_concept || kit.thumbnail_text) && !kit.extracted_thumb_overlay_text && (
+                  {(kit.thumbnail_concept || kit.thumbnail_colors) && (
                     <>
-                      {kit.thumbnail_text && (
-                        <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
-                          {kit.thumbnail_text}
-                        </p>
-                      )}
                       {kit.thumbnail_concept && (
                         <p className="text-sm text-muted-foreground">{kit.thumbnail_concept}</p>
                       )}

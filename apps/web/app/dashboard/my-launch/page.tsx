@@ -401,6 +401,29 @@ function MyLaunchPageContent() {
       if (savedHooks) setSelectedHookStyle(JSON.parse(savedHooks))
     } catch { /* ignore */ }
   }, [launchId])
+
+  // Restaura título selecionado do CTR e resultado da análise (mesma lógica que o Kit Viral vai exibir)
+  useEffect(() => {
+    if (!launchId || !planDays?.length) return
+    try {
+      const draft: Record<number, string> = {}
+      const results: Record<number, CTRAdvisorResponse> = {}
+      planDays.forEach((planDay) => {
+        const day = planDay.day_number ?? planDay.day
+        if (day == null) return
+        const savedTitle = localStorage.getItem(`ctrSelectedTitle_${launchId}_${day}`)
+        if (savedTitle?.trim()) draft[day] = savedTitle.trim()
+        const savedResult = localStorage.getItem(`ctrResult_${launchId}_${day}`)
+        if (savedResult) {
+          try {
+            results[day] = JSON.parse(savedResult) as CTRAdvisorResponse
+          } catch { /* ignore */ }
+        }
+      })
+      if (Object.keys(draft).length > 0) setCtrTitleDraft(prev => ({ ...prev, ...draft }))
+      if (Object.keys(results).length > 0) setCtrResults(prev => ({ ...prev, ...results }))
+    } catch { /* ignore */ }
+  }, [launchId, planDays])
   const handleChannelNameChange = (value: string) => {
     setChannelName(value)
     if (launchId) localStorage.setItem(`channelName_${launchId}`, value)
@@ -441,10 +464,24 @@ function MyLaunchPageContent() {
         reference_video_title: outlierFavorites.find(f => f.video_id === selectedOutlierRef[dayNumber])?.title ?? undefined,
       })
       setCtrResults(prev => ({ ...prev, [dayNumber]: result }))
+      if (launchId) {
+        try {
+          localStorage.setItem(`ctrResult_${launchId}_${dayNumber}`, JSON.stringify(result))
+        } catch { /* ignore */ }
+      }
     } catch {
       toast.error(t('dashboard.myLaunch.ctrError', 'Erro ao analisar CTR. Verifique sua chave de API.'))
     } finally {
       setIsAnalyzingCTR(prev => ({ ...prev, [dayNumber]: false }))
+    }
+  }
+
+  const handleUseCtrSuggestion = (dayNumber: number, improvedTitle: string) => {
+    setCtrTitleDraft(prev => ({ ...prev, [dayNumber]: improvedTitle }))
+    if (launchId) {
+      try {
+        localStorage.setItem(`ctrSelectedTitle_${launchId}_${dayNumber}`, improvedTitle)
+      } catch { /* ignore */ }
     }
   }
 
@@ -1576,7 +1613,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                         {/* Título melhorado */}
                                                         <button
                                                           type="button"
-                                                          onClick={() => setCtrTitleDraft(prev => ({ ...prev, [task.day_number]: ctrResult.improved_title }))}
+                                                          onClick={() => handleUseCtrSuggestion(task.day_number, ctrResult.improved_title)}
                                                           className="w-full text-left rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-sm hover:bg-brand/10 transition-colors"
                                                         >
                                                           💡 <span className="font-medium">{ctrResult.improved_title}</span>
@@ -1587,7 +1624,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                           <p className="text-muted-foreground font-medium uppercase tracking-wide text-[10px]">Conceito da Thumbnail</p>
                                                           <p className="text-foreground">{ctrResult.thumbnail_concept}</p>
                                                           <span className="mt-1 inline-block rounded bg-brand/10 px-2 py-0.5 text-brand font-bold text-[11px]">
-                                                            TEXTO: {ctrResult.thumbnail_text}
+                                                            TEXTO: {ctrResult.improved_title}
                                                           </span>
                                                         </div>
                                                         <p className="text-xs text-muted-foreground">{ctrResult.feedback}</p>
@@ -1625,10 +1662,16 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                               script: scriptText,
                                                               formatted_script: scriptText,
                                                               narration_ready_text: scriptText,
-                                                              topic: v.title ?? '',
+                                                              topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
                                                               niche: nicheStatus?.selected_niche ?? '',
                                                               subniche: nicheStatus?.selected_subniche ?? '',
                                                               visual_scenes: res.scenes,
+                                                              ...(ctrResult && {
+                                                                thumbnail_text: ctrResult.improved_title,
+                                                                thumbnail_concept: ctrResult.thumbnail_concept,
+                                                                ctr_score: ctrResult.score,
+                                                                ctr_suggestion: ctrResult.feedback,
+                                                              }),
                                                             },
                                                             launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
                                                           )
@@ -1666,7 +1709,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                           const res = await generateThumbnail({
                                                             title,
                                                             niche: nicheStatus?.selected_niche,
-                                                            thumbnail_text_hint: ctrResult?.thumbnail_text,
+                                                            thumbnail_text_hint: ctrResult?.improved_title ?? ctrResult?.thumbnail_text,
                                                             model_tier: 'standard',
                                                             project_id: data?.content_plan_id ? `launch_${launchId}_day_${task.day_number}_v${num}` : undefined,
                                                           })
@@ -1679,11 +1722,16 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                               script: scriptText,
                                                               formatted_script: scriptText,
                                                               narration_ready_text: scriptText,
-                                                              topic: v.title ?? '',
+                                                              topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
                                                               niche: nicheStatus?.selected_niche ?? '',
                                                               subniche: nicheStatus?.selected_subniche ?? '',
+                                                              thumbnail_concept: ctrResult?.thumbnail_concept,
+                                                              thumbnail_text: ctrResult?.improved_title ?? ctrResult?.thumbnail_text,
+                                                              ctr_score: ctrResult?.score,
+                                                              ctr_suggestion: ctrResult?.feedback,
                                                               generated_image_url: res.image_url ?? undefined,
                                                               generated_thumbnail_text: res.thumbnail_text ?? undefined,
+                                                              generated_prompt_used: res.prompt_used ?? undefined,
                                                               thumbnail_model_used: res.model_used,
                                                               thumbnail_tier_at_generation: res.tier_at_generation as 'standard' | 'pro',
                                                             },
@@ -1736,11 +1784,13 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                             script: scriptText,
                                                             formatted_script: scriptText,
                                                             narration_ready_text: scriptText,
-                                                            topic: v.title ?? '',
+                                                            topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
                                                             niche: nicheStatus?.selected_niche ?? '',
                                                             subniche: nicheStatus?.selected_subniche ?? '',
                                                             thumbnail_concept: ctrResult?.thumbnail_concept,
-                                                            thumbnail_text: ctrResult?.thumbnail_text,
+                                                            thumbnail_text: ctrResult?.improved_title ?? ctrResult?.thumbnail_text,
+                                                            ctr_score: ctrResult?.score,
+                                                            ctr_suggestion: ctrResult?.feedback,
                                                           },
                                                           launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
                                                         )
