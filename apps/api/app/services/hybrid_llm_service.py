@@ -562,7 +562,139 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Gemini generation error: {e}")
             raise
-    
+
+    def _generate_gemini_content_vision(
+        self,
+        config: Dict,
+        image_bytes: bytes,
+        mime_type: str,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+    ) -> Dict[str, Any]:
+        """Gera conteúdo usando Gemini Vision (imagem + texto)."""
+        try:
+            import base64
+            from google import genai
+            from google.genai import types
+
+            model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
+            client = genai.Client(api_key=config["api_key"])
+
+            is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
+            thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
+            desired_output = max(max_tokens or 1024, 512)
+            output_budget = (desired_output + 6000) if is_thinking_model else desired_output
+
+            b64 = base64.standard_b64encode(image_bytes).decode("ascii")
+            contents = [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"inline_data": {"mime_type": mime_type, "data": b64}},
+                        {"text": prompt},
+                    ],
+                }
+            ]
+
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    max_output_tokens=output_budget,
+                    temperature=temperature,
+                    thinking_config=thinking_cfg,
+                    system_instruction=(
+                        "Você é um especialista em thumbnails e CTR para YouTube. "
+                        "Responda sempre em português do Brasil. Siga rigorosamente o formato JSON solicitado."
+                    ),
+                ),
+            )
+
+            content = response.text or ""
+            tokens_used = (
+                response.usage_metadata.total_token_count
+                if response.usage_metadata
+                else int(len(content.split()) * 1.3)
+            )
+
+            return {
+                "content": content,
+                "tokens_used": int(tokens_used),
+                "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
+                "metadata": {
+                    "finish_reason": (
+                        response.candidates[0].finish_reason if response.candidates else "unknown"
+                    )
+                },
+            }
+        except Exception as e:
+            logger.error(f"Gemini vision generation error: {e}")
+            raise
+
+    def generate_content_vision(
+        self,
+        user_id: str,
+        image_url: str,
+        prompt: str,
+        request_type: str = "ctr_predict",
+        max_tokens: int = 600,
+        temperature: float = 0.3,
+    ) -> Dict[str, Any]:
+        """
+        Gera conteúdo com análise de imagem (Gemini Vision). Requer LLM primário Gemini.
+        Faz download da imagem em image_url e envia para o modelo.
+        """
+        import httpx
+
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.get(image_url)
+            resp.raise_for_status()
+            image_bytes = resp.content
+        except Exception as e:
+            logger.error(f"Failed to fetch image for vision: {e}")
+            raise ValueError(f"Não foi possível baixar a imagem: {e}") from e
+
+        mime_type = "image/jpeg"
+        if image_url.lower().endswith(".png"):
+            mime_type = "image/png"
+        elif image_url.lower().endswith(".webp"):
+            mime_type = "image/webp"
+
+        config = self.get_primary_llm_config(user_id)
+        if not config:
+            raise ValueError("Nenhuma LLM configurada. Configure o Gemini para usar o Simulador de CTR.")
+        if config["provider"] != LLMProvider.GEMINI.value:
+            raise ValueError(
+                "O Simulador de CTR (Motor G) usa análise visual. Selecione o Gemini como LLM principal nas configurações."
+            )
+
+        start_time = time.time()
+        result = self._generate_gemini_content_vision(
+            config, image_bytes, mime_type, prompt, max_tokens, temperature
+        )
+        response_time = int((time.time() - start_time) * 1000)
+
+        self._log_usage(
+            user_id=user_id,
+            provider=config["provider"],
+            model=config["model"],
+            request_type=request_type,
+            response_time=response_time,
+            success=True,
+            metadata=result.get("metadata", {}),
+        )
+        self._update_last_used(config["config_id"])
+
+        return {
+            "content": result["content"],
+            "provider": config["provider"],
+            "model": config["model"],
+            "tokens_used": result.get("tokens_used", 0),
+            "response_time_ms": response_time,
+        }
+
     def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                              temperature: float) -> Dict[str, Any]:
         """Gera conteúdo usando Groq (API compatível com OpenAI)."""

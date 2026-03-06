@@ -1268,6 +1268,36 @@ export async function extractThumbnailText(
   return response.json()
 }
 
+/** Resposta do Motor G: CTR Predictor (análise thumb + título). */
+export interface CTRPredictResponse {
+  score: number
+  status_key: 'flop_risk' | 'potencial' | 'viral_ready'
+  strengths: string[]
+  suggestion: string | null
+  tips: string[]
+}
+
+/**
+ * Motor G: analisa thumbnail (image_url) + título com Gemini Vision. Retorna nota 0-100, status, pontos fortes, sugestão e dicas.
+ */
+export async function predictCTR(params: {
+  image_url: string
+  video_title: string
+}): Promise<CTRPredictResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/predict-ctr`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ image_url: params.image_url, video_title: params.video_title }),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao analisar CTR')
+  }
+  return response.json()
+}
+
 /**
  * Gera thumbnail viral com IA: LLM cria prompt a partir do título/niche, Nano Banana gera a imagem.
  */

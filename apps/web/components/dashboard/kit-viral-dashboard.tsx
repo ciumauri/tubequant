@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,11 +15,16 @@ import {
   Square,
   Loader2,
   Film,
+  Gauge,
+  Eye,
+  Zap,
+  Lightbulb,
+  AlertTriangle,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, extractThumbnailText, type VisualSceneItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, extractThumbnailText, predictCTR, type VisualSceneItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
@@ -52,6 +57,13 @@ export interface KitViralPayload {
   extracted_thumb_options?: string[]
   /** Índice da opção escolhida (0, 1, 2). */
   selected_thumb_option_index?: number
+  /** Motor G: nota 0-100 do Simulador de CTR. */
+  ctr_score?: number
+  /** flop_risk | potencial | viral_ready */
+  ctr_status_key?: string
+  ctr_strengths?: string[]
+  ctr_suggestion?: string
+  ctr_tips?: string[]
 }
 
 function loadKitFromStorage(): KitViralPayload | null {
@@ -97,6 +109,89 @@ function buildThumbPrompt(concept?: string, text?: string): string {
 const MIDJOURNEY_PREFIX = 'https://www.midjourney.com/app/'
 const DALLE_PREFIX = 'https://chat.openai.com/'
 
+/** Easing ease-out para animação do gauge (valor sobe e desacelera no fim). */
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3)
+}
+
+/** Gauge semicírculo 0-100: gradiente Vermelho (0-40) -> Amarelo (41-75) -> Verde (76-100). Nota no centro. */
+function CTRGauge({ value }: { value: number }) {
+  const v = Math.max(0, Math.min(100, value))
+  const r = 48
+  const circumference = Math.PI * r
+  const strokeDash = (v / 100) * circumference
+  const centerX = 60
+  const centerY = 58
+  return (
+    <div className="relative inline-flex items-center justify-center" style={{ width: 120, height: 72 }}>
+      <svg width="120" height="72" viewBox="0 0 120 72" className="overflow-visible">
+        <defs>
+          <linearGradient id="ctr-gauge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="rgb(239,68,68)" />
+            <stop offset="40%" stopColor="rgb(234,179,8)" />
+            <stop offset="75%" stopColor="rgb(34,197,94)" />
+            <stop offset="100%" stopColor="rgb(34,197,94)" />
+          </linearGradient>
+        </defs>
+        <path
+          d={`M ${24} ${72 - 24} A ${r} ${r} 0 0 1 ${120 - 24} ${72 - 24}`}
+          fill="none"
+          stroke="var(--muted)"
+          strokeWidth="10"
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${24} ${72 - 24} A ${r} ${r} 0 0 1 ${120 - 24} ${72 - 24}`}
+          fill="none"
+          stroke="url(#ctr-gauge-gradient)"
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={circumference - strokeDash}
+          style={{ transform: 'rotate(0deg)', transformOrigin: `${centerX}px ${centerY}px` }}
+        />
+      </svg>
+      <span
+        className="absolute text-2xl font-bold tabular-nums text-foreground"
+        style={{ left: '50%', top: centerY - 4, transform: 'translate(-50%, -50%)' }}
+        aria-hidden
+      >
+        {Math.round(v)}%
+      </span>
+    </div>
+  )
+}
+
+function CTRStatusBadge({
+  statusKey,
+  t,
+}: {
+  statusKey: string
+  t: (key: string, fallback: string) => string
+}) {
+  if (statusKey === 'flop_risk') {
+    return (
+      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2.5 py-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+        <AlertTriangle className="h-3 w-3" />
+        {t('kitViral.ctrFlopRisk', 'FLOP RISK (Vulnerável ao algoritmo)')}
+      </span>
+    )
+  }
+  if (statusKey === 'viral_ready') {
+    return (
+      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+        🔥 {t('kitViral.ctrViralReady', 'VIRAL READY (Alta probabilidade de clique)')}
+      </span>
+    )
+  }
+  return (
+    <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+      <CheckCircle2 className="h-3 w-3" />
+      {t('kitViral.ctrPotencial', 'POTENCIAL (Bom desempenho)')}
+    </span>
+  )
+}
+
 export function KitViralDashboard() {
   useLocale()
   const [kit, setKit] = useState<KitViralPayload | null>(null)
@@ -111,10 +206,45 @@ export function KitViralDashboard() {
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
   const [extractingThumbText, setExtractingThumbText] = useState(false)
+  const [analyzingCTR, setAnalyzingCTR] = useState(false)
+  const [ctrGaugeAnimated, setCtrGaugeAnimated] = useState<number | null>(null)
+  /** Valor exibido no gauge (animado de 0 até a nota para efeito de “subida”). */
+  const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
+  const gaugeAnimationRef = useRef<number | null>(null)
+  const gaugeValueRef = useRef(0)
 
   useEffect(() => {
     setKit(loadKitFromStorage())
   }, [])
+
+  useEffect(() => {
+    if (ctrGaugeAnimated == null) return
+    const duration = 1000
+    const startVal = gaugeValueRef.current
+    const endVal = ctrGaugeAnimated
+    const startTime = performance.now()
+    const cancel = () => {
+      if (gaugeAnimationRef.current != null) {
+        cancelAnimationFrame(gaugeAnimationRef.current)
+        gaugeAnimationRef.current = null
+      }
+    }
+    const tick = (now: number) => {
+      const elapsed = now - startTime
+      const t = Math.min(elapsed / duration, 1)
+      const eased = easeOutCubic(t)
+      const next = Math.round(startVal + (endVal - startVal) * eased)
+      gaugeValueRef.current = next
+      setGaugeDisplayValue(next)
+      if (t < 1) {
+        gaugeAnimationRef.current = requestAnimationFrame(tick)
+      } else {
+        gaugeAnimationRef.current = null
+      }
+    }
+    gaugeAnimationRef.current = requestAnimationFrame(tick)
+    return cancel
+  }, [ctrGaugeAnimated])
 
   const copyToClipboard = async (text: string, key: 'script' | 'narration' | 'thumb') => {
     await navigator.clipboard.writeText(text)
@@ -148,6 +278,45 @@ export function KitViralDashboard() {
       setExtractingThumbText(false)
     }
   }
+
+  const handlePredictCTR = async () => {
+    const imageUrl = kit?.generated_image_url
+    const title = kit?.topic || (kit?.script ?? '').slice(0, 150) || ''
+    if (!imageUrl?.trim()) {
+      toast.error(t('kitViral.ctrNeedThumb', 'Gere a thumbnail antes de analisar o CTR.'))
+      return
+    }
+    if (!title.trim()) {
+      toast.error(t('kitViral.ctrNeedTitle', 'Informe o título/tópico do vídeo.'))
+      return
+    }
+    setAnalyzingCTR(true)
+    setCtrGaugeAnimated(null)
+    try {
+      const res = await predictCTR({ image_url: imageUrl, video_title: title.trim() })
+      const updated: KitViralPayload = {
+        ...kit!,
+        ctr_score: res.score,
+        ctr_status_key: res.status_key,
+        ctr_strengths: res.strengths ?? [],
+        ctr_suggestion: res.suggestion ?? undefined,
+        ctr_tips: res.tips ?? [],
+        updated_at: new Date().toISOString(),
+      }
+      saveKitToStorage(updated)
+      setKit(updated)
+      setCtrGaugeAnimated(res.score)
+      toast.success(t('kitViral.ctrSuccess', 'Análise de CTR concluída!'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.ctrError', 'Falha ao analisar CTR.'))
+    } finally {
+      setAnalyzingCTR(false)
+    }
+  }
+
+  useEffect(() => {
+    if (kit?.ctr_score != null && ctrGaugeAnimated === null) setCtrGaugeAnimated(kit.ctr_score)
+  }, [kit?.ctr_score, ctrGaugeAnimated])
 
   const currentOverlayText = (() => {
     if (kit?.extracted_thumb_options && kit.selected_thumb_option_index != null && kit.extracted_thumb_options[kit.selected_thumb_option_index]) {
@@ -409,6 +578,64 @@ export function KitViralDashboard() {
                       <Copy className="h-3 w-3" />
                       {t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                     </Button>
+                  </div>
+
+                  {/* Motor G: Simulador de CTR */}
+                  <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Gauge className="h-4 w-4" />
+                      {t('kitViral.ctrTitle', 'Análise de Performance (CTR)')}
+                    </h4>
+                    {analyzingCTR ? (
+                      <div className="flex flex-col items-center gap-2 py-4">
+                        <Loader2 className="h-8 w-8 animate-spin text-brand" />
+                        <p className="text-xs text-muted-foreground">{t('kitViral.ctrAnalyzing', 'Analisando thumb + título...')}</p>
+                      </div>
+                    ) : kit.ctr_score != null && ctrGaugeAnimated != null ? (
+                      <>
+                        {/* Gauge semicírculo 0-100: nota no centro, animação de 0 → score */}
+                        <div className="flex flex-col items-center">
+                          <CTRGauge value={gaugeDisplayValue} />
+                          <CTRStatusBadge statusKey={kit.ctr_status_key ?? 'potencial'} t={t} />
+                        </div>
+                        {((kit.ctr_strengths?.length ?? 0) > 0 || kit.ctr_suggestion) && (
+                          <div className="space-y-2 text-xs">
+                            {kit.ctr_strengths && kit.ctr_strengths.length > 0 && (
+                              <p className="font-medium text-foreground">
+                                {t('kitViral.ctrStrengths', 'Pontos fortes')}: {kit.ctr_strengths.join(' ')}
+                              </p>
+                            )}
+                            {kit.ctr_suggestion && (
+                              <p className="italic text-muted-foreground">
+                                {t('kitViral.ctrSuggestion', 'Ajuste sugerido')}: {kit.ctr_suggestion}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        {(kit.ctr_tips?.length ?? 0) > 0 && (
+                          <ul className="space-y-1.5">
+                            <li className="text-xs font-medium text-muted-foreground">{t('kitViral.ctrExpertTips', 'Dica do Expert')}</li>
+                            {kit.ctr_tips!.map((tip, i) => (
+                              <li key={i} className="flex items-start gap-2 text-xs text-foreground">
+                                {i % 3 === 0 ? <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" /> : i % 3 === 1 ? <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" /> : <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />}
+                                <span>{tip}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full gap-2"
+                        onClick={handlePredictCTR}
+                      >
+                        <Gauge className="h-4 w-4" />
+                        {t('kitViral.ctrAnalyze', 'Analisar CTR (Thumb + Título)')}
+                      </Button>
+                    )}
                   </div>
                 </>
               ) : (

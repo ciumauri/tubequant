@@ -234,6 +234,19 @@ class ExtractThumbnailTextResponse(BaseModel):
     options: Optional[List[str]] = Field(None, description="3 opções: ângulo Medo, Ganho, Curiosidade (3 palavras cada)")
 
 
+class CTRPredictRequest(BaseModel):
+    image_url: str = Field(..., min_length=10, description="URL da thumbnail para análise")
+    video_title: str = Field(..., min_length=1, max_length=500, description="Título do vídeo")
+
+
+class CTRPredictResponse(BaseModel):
+    score: int = Field(..., ge=0, le=100, description="Nota de 0 a 100 (potencial de CTR)")
+    status_key: str = Field(..., description="flop_risk | potencial | viral_ready")
+    strengths: List[str] = Field(default_factory=list, description="Pontos fortes da thumb + título")
+    suggestion: Optional[str] = Field(None, description="Ajuste sugerido (uma frase)")
+    tips: List[str] = Field(default_factory=list, description="Dicas de otimização do expert")
+
+
 class IdeaGenerationRequest(BaseModel):
     niche: str = Field(..., description="Main niche")
     subniche: str = Field(..., description="Specific subniche")
@@ -1190,6 +1203,23 @@ Output format (JSON only, no markdown):
 
 Output ONLY: {"thumb_overlay_text": "...", "why": "...", "options": ["...", "...", "..."]}."""
 
+# Motor G: CTR Predictor — análise visual da thumbnail + título (Gemini Vision)
+CTR_PREDICT_SYSTEM = """Você é um especialista em CTR e thumbnails para YouTube. Analise a imagem (thumbnail) e o título do vídeo.
+
+Critérios de avaliação (nota final 0-100):
+1) CONTRASTE (peso 30%): O texto na imagem está legível? Cores destacam do fundo? Bom para mobile?
+2) CURIOSIDADE (peso 40%): A imagem cria uma pergunta ou desejo de clicar? Gancho visual forte?
+3) RELEVÂNCIA (peso 30%): A imagem combina com o título? Mensagem alinhada?
+
+Responda APENAS com um JSON válido, sem markdown, sem texto extra:
+{
+  "score": <número 0-100>,
+  "strengths": ["ponto forte 1", "ponto forte 2"],
+  "suggestion": "Uma frase curta de ajuste sugerido (ex: Aumente o texto para mobile)",
+  "tips": ["dica 1", "dica 2", "dica 3"]
+}
+Seja direto e prático. strengths e tips em português do Brasil."""
+
 
 def _parse_extract_thumb_json(content: str) -> dict:
     raw = (content or "").strip()
@@ -1209,6 +1239,19 @@ def _contains_forbidden_thumb_word(text: str) -> bool:
         return False
     lower = text.lower().strip()
     return any(word in lower for word in EXTRACT_THUMB_FORBIDDEN_WORDS)
+
+
+def _parse_ctr_predict_json(content: str) -> dict:
+    """Extrai score, strengths, suggestion, tips do JSON retornado pelo Gemini Vision."""
+    raw = (content or "").strip()
+    if "```" in raw:
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = raw.strip()
+    try:
+        return json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        return {}
 
 
 def _build_extract_thumb_prompt(script: str, more_urgency: bool = False, is_retry: bool = False) -> str:
@@ -1287,6 +1330,72 @@ def extract_thumbnail_text(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error extracting thumbnail text: {str(e)}",
+        )
+
+
+@router.post("/predict-ctr", response_model=CTRPredictResponse)
+def predict_ctr(
+    request_data: CTRPredictRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Motor G: CTR Predictor. Analisa thumbnail (image_url) + título com Gemini Vision.
+    Retorna nota 0-100, status (flop_risk | potencial | viral_ready), pontos fortes, sugestão e dicas.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        prompt = f"""{CTR_PREDICT_SYSTEM}
+
+TÍTULO DO VÍDEO: {request_data.video_title}
+
+Analise a imagem anexa (thumbnail) e o título acima. Retorne o JSON com score, strengths, suggestion e tips."""
+
+        result = llm_service.generate_content_vision(
+            user_id=str(current_user.id),
+            image_url=request_data.image_url,
+            prompt=prompt,
+            request_type="ctr_predict",
+            max_tokens=600,
+            temperature=0.3,
+        )
+        raw = (result.get("content") or "").strip()
+        data = _parse_ctr_predict_json(raw)
+        score = max(0, min(100, int(data.get("score", 50))))
+        strengths = data.get("strengths") or []
+        if isinstance(strengths, list):
+            strengths = [str(s).strip() for s in strengths[:5] if s]
+        else:
+            strengths = []
+        suggestion = (data.get("suggestion") or "").strip() or None
+        tips = data.get("tips") or []
+        if isinstance(tips, list):
+            tips = [str(t).strip() for t in tips[:6] if t]
+        else:
+            tips = []
+
+        if score < 50:
+            status_key = "flop_risk"
+        elif score <= 80:
+            status_key = "potencial"
+        else:
+            status_key = "viral_ready"
+
+        return CTRPredictResponse(
+            score=score,
+            status_key=status_key,
+            strengths=strengths,
+            suggestion=suggestion,
+            tips=tips,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao analisar CTR: {str(e)}",
         )
 
 
