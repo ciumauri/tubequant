@@ -14,17 +14,18 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SIZE = "16:9"
 
-# Modelos de geração de imagem — IDs conforme lista da API (ai.google.dev)
-# Free: Nano Banana 2 (Gemini 3.1 Flash Image) — modelos generativos multimodais
-# Pro:  Nano Banana Pro (Gemini 3 Pro Image)
-MODEL_IMAGE_FREE = "gemini-3.1-flash-image-preview"   # Nano Banana 2
-MODEL_IMAGE_PRO = "gemini-3-pro-image-preview"        # Nano Banana Pro
-MODEL_NANO_BANANA_2 = MODEL_IMAGE_FREE
-MODEL_NANO_BANANA_PRO = MODEL_IMAGE_PRO
-
-# Fallback quando Nano Banana tem cota 0: Imagen 4 (0/25 RPD na conta free)
+# Motor Standard (default): Imagen 4 Generate — 25 RPD no plano Basic
 # Ref: https://ai.google.dev/gemini-api/docs/imagen
-MODEL_IMAGEN_4_FAST = "imagen-4.0-fast-generate-001"   # Imagen 4 Fast Generate
+MODEL_IMAGEN_4_GENERATE = "imagen-4.0-generate-001"   # Imagen 4 Generate (25 RPD)
+
+# Motor Pro (Premium): Nano Banana 2 — composição e transferência de estilo (requer key + tier)
+MODEL_NANO_BANANA_2 = "gemini-3.1-flash-image-preview"   # Gemini 3.1 Flash Image
+MODEL_NANO_BANANA_PRO = "gemini-3-pro-image-preview"     # Nano Banana Pro (Gemini 3 Pro Image)
+
+# Compatibilidade com nomes antigos
+MODEL_IMAGE_FREE = MODEL_NANO_BANANA_2
+MODEL_IMAGE_PRO = MODEL_NANO_BANANA_PRO
+MODEL_IMAGEN_4_FAST = "imagen-4.0-fast-generate-001"
 
 
 def _get_parts(response: object) -> list:
@@ -55,8 +56,9 @@ def _extract_api_error_message(exc: Exception) -> Optional[str]:
                 # Imagen apenas em planos pagos (ex.: "Imagen 3 is only available on paid plans")
                 if "only available on paid plans" in msg_lower or ("paid plans" in msg_lower and "imagen" in msg_lower):
                     return (
-                        "Geração de imagem (Imagen) está disponível apenas em planos pagos na sua conta. "
-                        "Ative o faturamento em https://ai.dev/projects ou use uma chave com cota gratuita."
+                        "O Imagen exige plano pago na sua conta Google. "
+                        "Use o modelo Pro (Nano Banana 2) aqui no app — ele usa sua mesma chave e pode ter cota na sua conta. "
+                        "Ou ative o faturamento em https://ai.dev/projects para usar o Imagen."
                     )
                 # Extrair tempo de retry (ex.: "Please retry in 26.32s")
                 retry_sec = None
@@ -90,8 +92,9 @@ def _extract_api_error_message(exc: Exception) -> Optional[str]:
     raw = str(exc)
     if "only available on paid plans" in raw.lower() or ("paid plans" in raw.lower() and "imagen" in raw.lower()):
         return (
-            "Geração de imagem (Imagen) está disponível apenas em planos pagos na sua conta. "
-            "Ative o faturamento em https://ai.dev/projects ou use uma chave com cota gratuita."
+            "O Imagen exige plano pago na sua conta Google. "
+            "Use o modelo Pro (Nano Banana 2) aqui no app — ele usa sua mesma chave e pode ter cota na sua conta. "
+            "Ou ative o faturamento em https://ai.dev/projects para usar o Imagen."
         )
     match = re.search(r"'message':\s*'([^']*(?:\\.[^']*)*)'", raw)
     if match:
@@ -165,7 +168,9 @@ def _is_no_quota_error(message: str) -> bool:
 
 def _is_nano_banana_model(model: str) -> bool:
     """True se o modelo é Nano Banana (Gemini Image), não Imagen."""
-    return model in (MODEL_IMAGE_FREE, MODEL_IMAGE_PRO) or "gemini" in (model or "").lower() and "image" in (model or "").lower()
+    return model in (MODEL_NANO_BANANA_2, MODEL_NANO_BANANA_PRO) or (
+        "gemini" in (model or "").lower() and "image" in (model or "").lower()
+    )
 
 
 def _generate_via_imagen(
@@ -173,10 +178,10 @@ def _generate_via_imagen(
     *,
     api_key: str,
     aspect_ratio: str = "16:9",
-    model: str = MODEL_IMAGEN_4_FAST,
+    model: str = MODEL_IMAGEN_4_GENERATE,
 ) -> str:
     """
-    Gera imagem via Imagen 4 (generate_images). Usado como fallback quando Nano Banana tem cota 0.
+    Gera imagem via Imagen 4 (generate_images). Motor Standard — 25 RPD no plano Basic.
     Retorna data URL. Levanta ImageGenerationError em falha.
     """
     from google import genai
@@ -185,19 +190,28 @@ def _generate_via_imagen(
     client = genai.Client(api_key=api_key)
     if not hasattr(client.models, "generate_images"):
         raise ImageGenerationError(
-            "Fallback Imagen 4 requer SDK com generate_images. Atualize: pip install -U google-genai"
+            "Imagen 4 requer SDK com generate_images. Atualize: pip install -U google-genai"
         )
-    # aspect_ratio: 1:1, 3:4, 4:3, 9:16, 16:9
     ar = aspect_ratio if aspect_ratio in ("1:1", "3:4", "4:3", "9:16", "16:9") else "16:9"
     config = types.GenerateImagesConfig(
         number_of_images=1,
         aspect_ratio=ar,
     )
-    response = client.models.generate_images(
-        model=model,
-        prompt=prompt[:8000],
-        config=config,
-    )
+    try:
+        response = client.models.generate_images(
+            model=model,
+            prompt=prompt[:8000],
+            config=config,
+        )
+    except Exception as e:
+        logger.exception("Imagen 4 generation failed: %s", e)
+        api_msg = _extract_api_error_message(e)
+        if api_msg and ("quota" in api_msg.lower() or "limit" in api_msg.lower() or "25" in api_msg):
+            raise ImageGenerationError(
+                "Limite do Imagen 4 (25/dia) atingido. Use o modelo Pro (Nano Banana 2) para mais gerações."
+            )
+        raise ImageGenerationError(api_msg or str(e) or "Imagen 4 falhou. Tente o modelo Pro (Nano Banana 2).")
+
     if not getattr(response, "generated_images", None) or not response.generated_images:
         raise ImageGenerationError("Imagen 4 não retornou imagem. Tente outro prompt.")
 
@@ -229,14 +243,12 @@ def generate_image_via_gemini(
     prompt: str,
     *,
     api_key: str,
-    model: str = MODEL_IMAGE_FREE,
+    model: str = MODEL_NANO_BANANA_2,
     aspect_ratio: str = "16:9",
 ) -> str:
     """
-    Gera imagem pela API oficial do Google (Gemini / Nano Banana) com a chave do usuário (BYOK).
-    Se Nano Banana retornar cota 0 (limite 0), tenta fallback com Imagen 4 Fast (25 RPD na conta free).
-    Retorna data URL para exibição no frontend.
-    Em falha, levanta ImageGenerationError com mensagem clara (chave, quota, modelo, etc.).
+    Gera imagem via Gemini (Nano Banana 2 / Pro). Motor Pro — requer API key e tier.
+    Retorna data URL. Em falha, levanta ImageGenerationError.
     """
     key = (api_key or "").strip()
     if not key:
@@ -271,25 +283,7 @@ def generate_image_via_gemini(
         raise ImageGenerationError(
             err_msg or "A API do Gemini não retornou imagem. Tente outro prompt ou modelo (ex.: Free)."
         )
-    except ImageGenerationError as e:
-        # Fallback: se Nano Banana tem cota 0, tentar Imagen 4 (0/25 RPD)
-        if _is_nano_banana_model(model) and _is_no_quota_error(getattr(e, "message", str(e))):
-            try:
-                logger.info("Nano Banana sem cota (limite 0), usando fallback Imagen 4 Fast.")
-                return _generate_via_imagen(
-                    prompt,
-                    api_key=key,
-                    aspect_ratio=aspect_ratio,
-                    model=MODEL_IMAGEN_4_FAST,
-                )
-            except ImageGenerationError:
-                raise
-            except Exception as img_err:
-                logger.exception("Fallback Imagen 4 failed: %s", img_err)
-                api_msg = _extract_api_error_message(img_err)
-                raise ImageGenerationError(
-                    api_msg or "Imagen 4 (fallback) falhou. Verifique cota em https://ai.dev/rate-limit."
-                )
+    except ImageGenerationError:
         raise
     except Exception as e:
         logger.exception("Gemini image generation failed: %s", e)
@@ -301,41 +295,22 @@ def generate_image_via_gemini(
         elif "api_key" in msg.lower() or "invalid" in msg.lower() or "401" in msg or "403" in msg:
             msg = "Chave Gemini inválida ou sem permissão. Verifique nas configurações de LLM."
         elif "429" in msg or "quota" in msg.lower() or "resource_exhausted" in msg.lower() or ("rate" in msg.lower() and "limit" in msg.lower()):
-            msg = "Limite de uso da API Gemini atingido. Tente mais tarde ou use outra chave."
+            msg = "Limite de cota do Nano Banana 2 atingido. Verifique em https://ai.dev/rate-limit ou use o modelo Standard (Imagen 4)."
         elif "404" in msg or "not found" in msg.lower():
-            msg = "Modelo de imagem não disponível. Use o tier Free ou verifique a documentação do Gemini."
-        # Fallback: 429/limit 0 com Nano Banana → tentar Imagen 4 (25 RPD)
-        if _is_nano_banana_model(model) and _is_no_quota_error(msg):
-            try:
-                logger.info("Nano Banana sem cota (limite 0), usando fallback Imagen 4 Fast.")
-                return _generate_via_imagen(
-                    prompt,
-                    api_key=key,
-                    aspect_ratio=aspect_ratio,
-                    model=MODEL_IMAGEN_4_FAST,
-                )
-            except ImageGenerationError:
-                raise
-            except Exception as img_err:
-                logger.exception("Fallback Imagen 4 failed: %s", img_err)
-                api_msg = _extract_api_error_message(img_err)
-                raise ImageGenerationError(
-                    api_msg or "Imagen 4 (fallback) falhou. Verifique cota em https://ai.dev/rate-limit."
-                )
+            msg = "Modelo de imagem não disponível. Verifique a documentação do Gemini."
         raise ImageGenerationError(msg)
 
 
 def call_nano_banana(
     prompt: str,
     *,
-    model: str = MODEL_IMAGE_FREE,
+    model: str = MODEL_NANO_BANANA_2,
     image_size: str = DEFAULT_SIZE,
     num: int = 1,
     api_key: Optional[str] = None,
 ) -> str:
     """
-    Gera imagem via API oficial Google (BYOK). Mantido o nome por compatibilidade.
-    Levanta ImageGenerationError em falha (mensagem adequada para exibir ao usuário).
+    Gera imagem via Gemini (Nano Banana 2). Motor Pro. Levanta ImageGenerationError em falha.
     """
     return generate_image_via_gemini(
         prompt,
@@ -343,6 +318,36 @@ def call_nano_banana(
         model=model,
         aspect_ratio=image_size or DEFAULT_SIZE,
     )
+
+
+def generate_thumbnail_image(
+    prompt: str,
+    *,
+    api_key: str,
+    aspect_ratio: str = "16:9",
+    tier: str = "standard",
+) -> tuple[str, str]:
+    """
+    Gera thumbnail pelo motor selecionado.
+    tier "standard" → Imagen 4 Generate (25 RPD). tier "pro" → Nano Banana 2 (requer key + plano).
+    Retorna (data_url, model_used_label) para salvar no histórico.
+    """
+    if (tier or "standard").lower() == "pro":
+        url = generate_image_via_gemini(
+            prompt,
+            api_key=api_key,
+            model=MODEL_NANO_BANANA_2,
+            aspect_ratio=aspect_ratio,
+        )
+        return url, "Nano Banana 2"
+    # standard (ou free compat): Imagen 4 Generate
+    url = _generate_via_imagen(
+        prompt,
+        api_key=api_key,
+        aspect_ratio=aspect_ratio,
+        model=MODEL_IMAGEN_4_GENERATE,
+    )
+    return url, "Imagen 4"
 
 
 def build_thumbnail_prompt_free(prompt_base: str) -> str:

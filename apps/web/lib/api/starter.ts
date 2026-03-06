@@ -1232,13 +1232,13 @@ export async function generateVisualScript(script: string): Promise<VisualScript
   return response.json()
 }
 
-/** Resposta da geração de thumbnail (Motor E: Nano Banana 2 / Pro). */
+/** Resposta da geração de thumbnail (Motor E: Standard = Imagen 4, Pro = Nano Banana 2). */
 export interface ThumbnailGenerateResponse {
   image_url: string | null
   prompt_used: string
   thumbnail_text: string | null
   model_used?: string
-  tier_at_generation?: 'free' | 'pro'
+  tier_at_generation?: 'standard' | 'pro'
   quota_remaining?: number
 }
 
@@ -1320,13 +1320,13 @@ export async function predictCTR(params: {
 
 /**
  * Gera thumbnail viral com IA (Motor E híbrido).
- * model_tier: 'free' = Nano Banana 2 (20/dia) | 'pro' = Pro (requer plano + API key Gemini).
+ * model_tier: 'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer plano + API key).
  */
 export async function generateThumbnail(params: {
   title: string
   niche?: string
   thumbnail_text_hint?: string
-  model_tier?: 'free' | 'pro'
+  model_tier?: 'standard' | 'pro'
   project_id?: string
 }): Promise<ThumbnailGenerateResponse> {
   const token = getStoredToken()
@@ -1338,7 +1338,7 @@ export async function generateThumbnail(params: {
       title: params.title,
       niche: params.niche,
       thumbnail_text_hint: params.thumbnail_text_hint,
-      model_tier: params.model_tier ?? 'free',
+      model_tier: params.model_tier ?? 'standard',
       project_id: params.project_id,
     }),
   })

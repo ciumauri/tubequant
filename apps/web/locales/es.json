@@ -1036,7 +1036,14 @@
     "textExtractedFromScript": "Texto sugerido (extraído del guion)",
     "whyItWorks": "Por qué funciona",
     "copyTextCanva": "Copiar texto para Canva",
-    "regeneratePhrases": "Regenerar frases"
+    "regeneratePhrases": "Regenerar frases",
+    "standardImagen4": "Standard (Imagen 4 - Gratis)",
+    "proNanoBanana2": "Pro (Nano Banana 2 - Requiere Key)",
+    "redoWithNanoBananaPro": "Rehacer con Nano Banana Pro",
+    "thumbModelLabel": "Modelo de generación",
+    "modelUsed": "Modelo",
+    "quotaToday": "hoy",
+    "proRequiresPlan": "Requiere plan + API key de Gemini"
   },
   "contentPlansExt": {
     "newPlanQuick": "Nuevo plan rápido",

@@ -64,8 +64,8 @@ export interface KitViralPayload {
   ctr_strengths?: string[]
   ctr_suggestion?: string
   ctr_tips?: string[]
-  /** Motor E: tier e modelo usados na última geração. */
-  thumbnail_tier_at_generation?: 'free' | 'pro'
+  /** Motor E: tier e modelo usados na última geração (standard = Imagen 4, pro = Nano Banana 2). */
+  thumbnail_tier_at_generation?: 'standard' | 'pro' | 'free'
   thumbnail_model_used?: string
 }
 
@@ -215,7 +215,7 @@ export function KitViralDashboard() {
   const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
   const gaugeAnimationRef = useRef<number | null>(null)
   const gaugeValueRef = useRef(0)
-  const [thumbnailModelTier, setThumbnailModelTier] = useState<'free' | 'pro'>('free')
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'standard' | 'pro'>('standard')
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
 
@@ -361,17 +361,18 @@ export function KitViralDashboard() {
         generated_image_url: res.image_url ?? undefined,
         generated_thumbnail_text: res.thumbnail_text ?? undefined,
         generated_prompt_used: res.prompt_used ?? undefined,
-        thumbnail_tier_at_generation: (res.tier_at_generation as 'free' | 'pro') ?? undefined,
+        thumbnail_tier_at_generation: (res.tier_at_generation as 'standard' | 'pro') ?? undefined,
         thumbnail_model_used: res.model_used ?? undefined,
         updated_at: new Date().toISOString(),
       }
       saveKitToStorage(updated)
       setKit(updated)
       if (res.quota_remaining != null && thumbnailQuota) {
+        const isStandard = tier === 'standard' || tier === 'free'
         setThumbnailQuota({
           ...thumbnailQuota,
-          free: { ...thumbnailQuota.free, remaining: tier === 'free' ? res.quota_remaining : thumbnailQuota.free.remaining, used: tier === 'free' ? thumbnailQuota.free.limit - res.quota_remaining : thumbnailQuota.free.used },
-          pro: { ...thumbnailQuota.pro, remaining: tier === 'pro' ? res.quota_remaining : thumbnailQuota.pro.remaining, used: tier === 'pro' ? thumbnailQuota.pro.limit - res.quota_remaining : thumbnailQuota.pro.used },
+          free: { ...thumbnailQuota.free, remaining: isStandard ? res.quota_remaining! : thumbnailQuota.free.remaining, used: isStandard ? thumbnailQuota.free.limit - res.quota_remaining! : thumbnailQuota.free.used },
+          pro: { ...thumbnailQuota.pro, remaining: tier === 'pro' ? res.quota_remaining! : thumbnailQuota.pro.remaining, used: tier === 'pro' ? thumbnailQuota.pro.limit - res.quota_remaining! : thumbnailQuota.pro.used },
         })
       }
       getThumbnailHistory({ limit: 12 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
@@ -607,7 +608,7 @@ export function KitViralDashboard() {
                       <Copy className="h-3 w-3" />
                       {t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                     </Button>
-                    {kit.thumbnail_tier_at_generation === 'free' && thumbnailQuota?.pro?.available && (
+                    {(kit.thumbnail_tier_at_generation === 'standard' || kit.thumbnail_tier_at_generation === 'free') && thumbnailQuota?.pro?.available && (
                       <Button
                         variant="default"
                         size="sm"
@@ -620,7 +621,7 @@ export function KitViralDashboard() {
                         ) : (
                           <Zap className="h-3.5 w-3.5" />
                         )}
-                        {t('kitViral.redoWithPro', 'Refazer com Pro')}
+                        {t('kitViral.redoWithNanoBananaPro', 'Refazer com Nano Banana Pro')}
                       </Button>
                     )}
                   </div>
@@ -770,7 +771,7 @@ export function KitViralDashboard() {
                       </div>
                     </div>
                   )}
-                  {/* Motor E: seletor Free / Pro e quota */}
+                  {/* Motor E: seletor Standard (Imagen 4) / Pro (Nano Banana 2) */}
                   <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                     <p className="text-xs font-medium text-muted-foreground">
                       {t('kitViral.thumbModelLabel', 'Modelo de geração')}
@@ -778,15 +779,14 @@ export function KitViralDashboard() {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => setThumbnailModelTier('free')}
+                        onClick={() => setThumbnailModelTier('standard')}
                         className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                          thumbnailModelTier === 'free'
+                          thumbnailModelTier === 'standard'
                             ? 'border-brand bg-brand/10 text-foreground'
                             : 'border-border bg-surface hover:bg-muted/50'
                         }`}
                       >
-                        <span className="font-medium">Nano Banana 2</span>
-                        <span className="ml-1 text-xs text-muted-foreground">(Free)</span>
+                        <span className="font-medium">{t('kitViral.standardImagen4', 'Standard (Imagen 4 - Grátis)')}</span>
                         {thumbnailQuota && (
                           <p className="mt-1 text-xs text-muted-foreground">
                             {thumbnailQuota.free.remaining}/{thumbnailQuota.free.limit} {t('kitViral.quotaToday', 'hoje')}
@@ -805,10 +805,7 @@ export function KitViralDashboard() {
                               : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
                         }`}
                       >
-                        <span className="font-medium">Nano Banana Pro</span>
-                        <span className="ml-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-                          {t('kitViral.qualityUltra', 'Qualidade Ultra')}
-                        </span>
+                        <span className="font-medium">{t('kitViral.proNanoBanana2', 'Pro (Nano Banana 2 - Requer Key)')}</span>
                         {thumbnailQuota && (
                           <p className="mt-1 text-xs text-muted-foreground">
                             {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit} {t('kitViral.quotaToday', 'hoje')}

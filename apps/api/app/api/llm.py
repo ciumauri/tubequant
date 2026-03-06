@@ -14,12 +14,10 @@ from app.models.user import User, SubscriptionPlan
 from app.models.thumbnail_history import ThumbnailHistory
 from app.services.hybrid_llm_service import HybridLLMService
 from app.services.image_service import (
-    call_nano_banana,
     build_thumbnail_prompt_free,
     build_thumbnail_prompt_pro,
+    generate_thumbnail_image,
     ImageGenerationError,
-    MODEL_NANO_BANANA_2,
-    MODEL_NANO_BANANA_PRO,
 )
 from app.core.database import get_db
 
@@ -220,26 +218,29 @@ class VisualScriptResponse(BaseModel):
     scenes: List[VisualSceneItem] = Field(..., description="Lista de cenas com timestamp, áudio e prompt visual")
 
 
-# Motor E: planos que podem usar Nano Banana Pro (API key do usuário)
+# Motor E: Standard = Imagen 4 (25 RPD), Pro = Nano Banana 2 (requer plano + API key)
 THUMBNAIL_PRO_PLANS = (SubscriptionPlan.CREATOR.value, SubscriptionPlan.PRO.value, SubscriptionPlan.ENTERPRISE.value)
-THUMBNAIL_QUOTA_FREE_PER_DAY = 20
-THUMBNAIL_QUOTA_PRO_PER_DAY = 100
+THUMBNAIL_QUOTA_STANDARD_PER_DAY = 25   # Imagen 4 Generate
+THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Nano Banana 2
 
 
 class ThumbnailGenerateRequest(BaseModel):
     title: str = Field(..., min_length=1, description="Título do vídeo (reference_video_title ou topic)")
     niche: Optional[str] = Field(None, description="Nicho do projeto")
     thumbnail_text_hint: Optional[str] = Field(None, description="Sugestão de 3 palavras do CTR Advisor (opcional)")
-    model_tier: Optional[str] = Field("free", description="'free' = Nano Banana 2 (quota 20/dia) | 'pro' = Pro (Gemini 3, requer plano + API key)")
+    model_tier: Optional[str] = Field(
+        "standard",
+        description="'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer key + plano)",
+    )
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
 
 
 class ThumbnailGenerateResponse(BaseModel):
-    image_url: Optional[str] = Field(None, description="URL da imagem gerada (Nano Banana)")
+    image_url: Optional[str] = Field(None, description="URL da imagem gerada (Imagen 4 ou Nano Banana 2)")
     prompt_used: str = Field(..., description="Prompt em inglês enviado ao gerador")
     thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
-    model_used: str = Field("Nano Banana 2", description="Modelo usado: Nano Banana 2 | Nano Banana Pro")
-    tier_at_generation: str = Field("free", description="free | pro")
+    model_used: str = Field("Imagen 4", description="Modelo usado: Imagen 4 | Nano Banana 2")
+    tier_at_generation: str = Field("standard", description="standard | pro")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
 
 
@@ -1143,17 +1144,18 @@ Output the JSON array of scenes now:"""
 
 
 def _thumbnail_quota_used_today(db: Session, user_id: str, tier: str) -> int:
-    """Conta quantas gerações o usuário fez hoje no tier (free ou pro)."""
+    """Conta quantas gerações o usuário fez hoje no tier (standard = Imagen 4, ou pro = Nano Banana 2)."""
+    from sqlalchemy import or_
     today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    return (
-        db.query(func.count(ThumbnailHistory.id))
-        .filter(
-            ThumbnailHistory.user_id == user_id,
-            ThumbnailHistory.tier_at_generation == tier,
-            ThumbnailHistory.created_at >= today_start,
-        )
-        .scalar() or 0
+    q = db.query(func.count(ThumbnailHistory.id)).filter(
+        ThumbnailHistory.user_id == user_id,
+        ThumbnailHistory.created_at >= today_start,
     )
+    if tier == "standard":
+        q = q.filter(or_(ThumbnailHistory.tier_at_generation == "standard", ThumbnailHistory.tier_at_generation == "free"))
+    else:
+        q = q.filter(ThumbnailHistory.tier_at_generation == "pro")
+    return q.scalar() or 0
 
 
 @router.post("/generate-thumbnail", response_model=ThumbnailGenerateResponse)
@@ -1163,14 +1165,16 @@ def generate_thumbnail(
     db: Session = Depends(get_db),
 ):
     """
-    Motor E híbrido BYOK: gera thumbnail com a chave Gemini do usuário (config de LLM).
-    Free = Nano Banana 2 (20/dia); Pro = Nano Banana Pro (plano + mesmo Gemini, 100/dia).
+    Motor E híbrido: Standard = Imagen 4 (25 RPD, grátis). Pro = Nano Banana 2 (requer key + plano).
+    Salva no histórico qual motor foi usado para comparar no Simulador de CTR.
     """
     try:
         llm_service = get_llm_service(db)
         user_id_str = str(current_user.id)
         plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
-        use_pro = (request_data.model_tier or "free").lower() == "pro"
+        raw_tier = (request_data.model_tier or "standard").lower()
+        use_pro = raw_tier == "pro"
+        tier_label = "pro" if use_pro else "standard"
 
         gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
         if not gemini_key:
@@ -1183,7 +1187,7 @@ def generate_thumbnail(
             if plan not in THUMBNAIL_PRO_PLANS:
                 raise HTTPException(
                     status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Modelo Pro requer assinatura ativa (Creator, Pro ou Ultra). Faça upgrade para desbloquear.",
+                    detail="Modelo Pro (Nano Banana 2) requer assinatura Creator, Pro ou Ultra. Faça upgrade para desbloquear.",
                 )
             used_today = _thumbnail_quota_used_today(db, user_id_str, "pro")
             if used_today >= THUMBNAIL_QUOTA_PRO_PER_DAY:
@@ -1191,25 +1195,16 @@ def generate_thumbnail(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail=f"Limite diário do modelo Pro atingido ({THUMBNAIL_QUOTA_PRO_PER_DAY}/dia). Tente amanhã.",
                 )
-            model_name = MODEL_NANO_BANANA_PRO
-            api_key = gemini_key
-            model_label = "Nano Banana Pro"
-            tier_label = "pro"
             quota_limit = THUMBNAIL_QUOTA_PRO_PER_DAY
         else:
-            used_today = _thumbnail_quota_used_today(db, user_id_str, "free")
-            if used_today >= THUMBNAIL_QUOTA_FREE_PER_DAY:
+            used_today = _thumbnail_quota_used_today(db, user_id_str, "standard")
+            if used_today >= THUMBNAIL_QUOTA_STANDARD_PER_DAY:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Limite diário do tier Free atingido ({THUMBNAIL_QUOTA_FREE_PER_DAY}/dia). Use o modelo Pro ou tente amanhã.",
+                    detail="Limite do Imagen 4 (25/dia) atingido. Use o modelo Pro (Nano Banana 2) com sua API key para mais gerações.",
                 )
-            model_name = MODEL_NANO_BANANA_2
-            api_key = gemini_key
-            model_label = "Nano Banana 2"
-            tier_label = "free"
-            quota_limit = THUMBNAIL_QUOTA_FREE_PER_DAY
+            quota_limit = THUMBNAIL_QUOTA_STANDARD_PER_DAY
 
-        # Prompt direto do título/niche — sem chamar LLM de texto (não gasta cota Gemini 2.5 Flash)
         title_clean = (request_data.title or "").strip()[:500]
         niche = (request_data.niche or "YouTube").strip()[:100]
         prompt_base = (
@@ -1223,21 +1218,26 @@ def generate_thumbnail(
             thumbnail_text = "WATCH NOW"
 
         prompt_en = build_thumbnail_prompt_pro(prompt_base) if use_pro else build_thumbnail_prompt_free(prompt_base)
-        image_url = call_nano_banana(prompt_en, image_size="16:9", model=model_name, api_key=api_key)
+        image_url, model_label = generate_thumbnail_image(
+            prompt_en,
+            api_key=gemini_key,
+            aspect_ratio="16:9",
+            tier=tier_label,
+        )
 
-        if image_url:
-            record = ThumbnailHistory(
-                user_id=current_user.id,
-                project_id=request_data.project_id,
-                image_url=image_url,
-                model_used=model_label,
-                prompt_text=prompt_en,
-                ctr_score=None,
-                tier_at_generation=tier_label,
-            )
-            db.add(record)
-            db.commit()
-        quota_remaining = quota_limit - (used_today + (1 if image_url else 0))
+        record = ThumbnailHistory(
+            user_id=current_user.id,
+            project_id=request_data.project_id,
+            image_url=image_url,
+            model_used=model_label,
+            prompt_text=prompt_en,
+            ctr_score=None,
+            tier_at_generation=tier_label,
+        )
+        db.add(record)
+        db.commit()
+
+        quota_remaining = quota_limit - (used_today + 1)
 
         return ThumbnailGenerateResponse(
             image_url=image_url,
@@ -1265,16 +1265,20 @@ def get_thumbnail_quota(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Retorna quota de geração de thumbnail (free e pro) para o dia atual."""
+    """Retorna quota de geração: standard = Imagen 4 (25/dia), pro = Nano Banana 2 (100/dia, requer plano + key)."""
     user_id_str = str(current_user.id)
-    free_used = _thumbnail_quota_used_today(db, user_id_str, "free")
+    standard_used = _thumbnail_quota_used_today(db, user_id_str, "standard")
     pro_used = _thumbnail_quota_used_today(db, user_id_str, "pro")
     plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
     can_use_pro = plan in THUMBNAIL_PRO_PLANS
     llm_service = get_llm_service(db)
     has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
     return {
-        "free": {"used": free_used, "limit": THUMBNAIL_QUOTA_FREE_PER_DAY, "remaining": THUMBNAIL_QUOTA_FREE_PER_DAY - free_used},
+        "free": {
+            "used": standard_used,
+            "limit": THUMBNAIL_QUOTA_STANDARD_PER_DAY,
+            "remaining": THUMBNAIL_QUOTA_STANDARD_PER_DAY - standard_used,
+        },
         "pro": {
             "used": pro_used,
             "limit": THUMBNAIL_QUOTA_PRO_PER_DAY,
