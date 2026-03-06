@@ -336,6 +336,13 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Error getting primary LLM config: {e}")
             return None
+
+    def get_user_gemini_api_key(self, user_id: str) -> Optional[str]:
+        """Retorna a API key Gemini do usuário (qualquer config Gemini habilitada) para uso no Motor E Pro."""
+        for cfg in self._get_all_full_configs(user_id):
+            if cfg.get("provider") == LLMProvider.GEMINI.value and cfg.get("api_key"):
+                return cfg["api_key"]
+        return None
     
     def generate_content(self, user_id: str, prompt: str, request_type: str = "general",
                         provider: Optional[str] = None, model: Optional[str] = None,

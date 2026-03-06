@@ -1232,11 +1232,31 @@ export async function generateVisualScript(script: string): Promise<VisualScript
   return response.json()
 }
 
-/** Resposta da geração de thumbnail (Nano Banana + LLM). */
+/** Resposta da geração de thumbnail (Motor E: Nano Banana 2 / Pro). */
 export interface ThumbnailGenerateResponse {
   image_url: string | null
   prompt_used: string
   thumbnail_text: string | null
+  model_used?: string
+  tier_at_generation?: 'free' | 'pro'
+  quota_remaining?: number
+}
+
+/** Quota de thumbnails (free e pro) para o dia. */
+export interface ThumbnailQuotaResponse {
+  free: { used: number; limit: number; remaining: number }
+  pro: { used: number; limit: number; remaining: number; available: boolean }
+}
+
+/** Item do histórico de thumbnails (Galeria de Versões). */
+export interface ThumbnailHistoryItem {
+  id: string
+  image_url: string
+  model_used: string
+  prompt_text: string
+  ctr_score: number | null
+  tier_at_generation: string
+  created_at: string | null
 }
 
 /** Resposta da extração de texto de overlay a partir do roteiro. */
@@ -1299,23 +1319,62 @@ export async function predictCTR(params: {
 }
 
 /**
- * Gera thumbnail viral com IA: LLM cria prompt a partir do título/niche, Nano Banana gera a imagem.
+ * Gera thumbnail viral com IA (Motor E híbrido).
+ * model_tier: 'free' = Nano Banana 2 (20/dia) | 'pro' = Pro (requer plano + API key Gemini).
  */
 export async function generateThumbnail(params: {
   title: string
   niche?: string
   thumbnail_text_hint?: string
+  model_tier?: 'free' | 'pro'
+  project_id?: string
 }): Promise<ThumbnailGenerateResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      title: params.title,
+      niche: params.niche,
+      thumbnail_text_hint: params.thumbnail_text_hint,
+      model_tier: params.model_tier ?? 'free',
+      project_id: params.project_id,
+    }),
   })
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
     throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar thumbnail')
   }
+  return response.json()
+}
+
+/** Quota de geração de thumbnail (free/pro) para o dia. */
+export async function getThumbnailQuota(): Promise<ThumbnailQuotaResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/thumbnail-quota`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw new Error('Falha ao obter quota de thumbnails')
+  return response.json()
+}
+
+/** Histórico de thumbnails (Galeria de Versões). */
+export async function getThumbnailHistory(params?: {
+  project_id?: string
+  limit?: number
+}): Promise<{ items: ThumbnailHistoryItem[] }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const search = new URLSearchParams()
+  if (params?.project_id) search.set('project_id', params.project_id)
+  if (params?.limit) search.set('limit', String(params.limit))
+  const qs = search.toString()
+  const response = await fetch(
+    `${API_BASE_URL}/api/llm/thumbnail-history${qs ? `?${qs}` : ''}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails')
   return response.json()
 }

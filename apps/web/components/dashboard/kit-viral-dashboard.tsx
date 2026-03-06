@@ -24,7 +24,7 @@ import {
 import Link from 'next/link'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, extractThumbnailText, predictCTR, type VisualSceneItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, extractThumbnailText, predictCTR, getThumbnailQuota, getThumbnailHistory, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
@@ -64,6 +64,9 @@ export interface KitViralPayload {
   ctr_strengths?: string[]
   ctr_suggestion?: string
   ctr_tips?: string[]
+  /** Motor E: tier e modelo usados na última geração. */
+  thumbnail_tier_at_generation?: 'free' | 'pro'
+  thumbnail_model_used?: string
 }
 
 function loadKitFromStorage(): KitViralPayload | null {
@@ -212,10 +215,23 @@ export function KitViralDashboard() {
   const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
   const gaugeAnimationRef = useRef<number | null>(null)
   const gaugeValueRef = useRef(0)
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'free' | 'pro'>('free')
+  const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
+  const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
 
   useEffect(() => {
     setKit(loadKitFromStorage())
   }, [])
+
+  useEffect(() => {
+    if (!kit?.script && !kit?.formatted_script) return
+    getThumbnailQuota()
+      .then(setThumbnailQuota)
+      .catch(() => setThumbnailQuota(null))
+    getThumbnailHistory({ limit: 12 })
+      .then((r) => setThumbnailHistory(r.items || []))
+      .catch(() => setThumbnailHistory([]))
+  }, [kit?.script, kit?.formatted_script, kit?.generated_image_url])
 
   useEffect(() => {
     if (ctrGaugeAnimated == null) return
@@ -325,35 +341,48 @@ export function KitViralDashboard() {
     return kit?.extracted_thumb_overlay_text ?? kit?.thumbnail_text ?? kit?.generated_thumbnail_text
   })()
 
-  const handleGenerateThumbnail = async () => {
+  const handleGenerateThumbnail = async (forcePro = false) => {
     const title = kit?.topic || (kit?.script ?? "").slice(0, 200) || ""
     if (!title.trim()) {
       toast.error(t("kitViral.thumbNeedTitle", "Informe o título/tópico do vídeo no kit."))
       return
     }
+    const tier = forcePro ? 'pro' : thumbnailModelTier
     setGeneratingThumbnail(true)
     try {
       const res = await generateThumbnail({
         title: title.trim(),
         niche: kit?.niche,
         thumbnail_text_hint: currentOverlayText ?? kit?.thumbnail_text ?? undefined,
+        model_tier: tier,
       })
       const updated: KitViralPayload = {
         ...kit!,
         generated_image_url: res.image_url ?? undefined,
         generated_thumbnail_text: res.thumbnail_text ?? undefined,
         generated_prompt_used: res.prompt_used ?? undefined,
+        thumbnail_tier_at_generation: (res.tier_at_generation as 'free' | 'pro') ?? undefined,
+        thumbnail_model_used: res.model_used ?? undefined,
         updated_at: new Date().toISOString(),
       }
       saveKitToStorage(updated)
       setKit(updated)
+      if (res.quota_remaining != null && thumbnailQuota) {
+        setThumbnailQuota({
+          ...thumbnailQuota,
+          free: { ...thumbnailQuota.free, remaining: tier === 'free' ? res.quota_remaining : thumbnailQuota.free.remaining, used: tier === 'free' ? thumbnailQuota.free.limit - res.quota_remaining : thumbnailQuota.free.used },
+          pro: { ...thumbnailQuota.pro, remaining: tier === 'pro' ? res.quota_remaining : thumbnailQuota.pro.remaining, used: tier === 'pro' ? thumbnailQuota.pro.limit - res.quota_remaining : thumbnailQuota.pro.used },
+        })
+      }
+      getThumbnailHistory({ limit: 12 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
       if (res.image_url) {
         toast.success(t("kitViral.thumbGenerated", "Thumbnail gerada com sucesso!"))
       } else {
-        toast.warning(t("kitViral.thumbNoImage", "Prompt gerado, mas a geração de imagem não está configurada (NANO_BANANA_API_KEY)."))
+        toast.warning(t("kitViral.thumbNoImage", "Geração falhou. Tente novamente ou outro modelo."))
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("kitViral.thumbError", "Falha ao gerar thumbnail."))
+      const msg = e instanceof Error ? e.message : t("kitViral.thumbError", "Falha ao gerar thumbnail.")
+      toast.error(msg)
     } finally {
       setGeneratingThumbnail(false)
     }
@@ -578,7 +607,28 @@ export function KitViralDashboard() {
                       <Copy className="h-3 w-3" />
                       {t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                     </Button>
+                    {kit.thumbnail_tier_at_generation === 'free' && thumbnailQuota?.pro?.available && (
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="gap-1.5 border-amber-500/50 bg-amber-500/20 text-amber-700 hover:bg-amber-500/30 dark:text-amber-300"
+                        onClick={() => handleGenerateThumbnail(true)}
+                        disabled={generatingThumbnail}
+                      >
+                        {generatingThumbnail ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Zap className="h-3.5 w-3.5" />
+                        )}
+                        {t('kitViral.redoWithPro', 'Refazer com Pro')}
+                      </Button>
+                    )}
                   </div>
+                  {kit.thumbnail_model_used && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('kitViral.modelUsed', 'Modelo')}: {kit.thumbnail_model_used}
+                    </p>
+                  )}
 
                   {/* Motor G: Simulador de CTR */}
                   <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
@@ -720,11 +770,63 @@ export function KitViralDashboard() {
                       </div>
                     </div>
                   )}
+                  {/* Motor E: seletor Free / Pro e quota */}
+                  <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.thumbModelLabel', 'Modelo de geração')}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setThumbnailModelTier('free')}
+                        className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                          thumbnailModelTier === 'free'
+                            ? 'border-brand bg-brand/10 text-foreground'
+                            : 'border-border bg-surface hover:bg-muted/50'
+                        }`}
+                      >
+                        <span className="font-medium">Nano Banana 2</span>
+                        <span className="ml-1 text-xs text-muted-foreground">(Free)</span>
+                        {thumbnailQuota && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {thumbnailQuota.free.remaining}/{thumbnailQuota.free.limit} {t('kitViral.quotaToday', 'hoje')}
+                          </p>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setThumbnailModelTier('pro')}
+                        disabled={!thumbnailQuota?.pro?.available}
+                        className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                          thumbnailModelTier === 'pro'
+                            ? 'border-amber-500 bg-amber-500/10 text-foreground'
+                            : thumbnailQuota?.pro?.available
+                              ? 'border-border bg-surface hover:bg-muted/50'
+                              : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                        }`}
+                      >
+                        <span className="font-medium">Nano Banana Pro</span>
+                        <span className="ml-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                          {t('kitViral.qualityUltra', 'Qualidade Ultra')}
+                        </span>
+                        {thumbnailQuota && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit} {t('kitViral.quotaToday', 'hoje')}
+                          </p>
+                        )}
+                        {!thumbnailQuota?.pro?.available && (
+                          <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                            {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+                          </p>
+                        )}
+                      </button>
+                    </div>
+                  </div>
                   <Button
                     variant="default"
                     size="lg"
                     className="w-full gap-2"
-                    onClick={handleGenerateThumbnail}
+                    onClick={() => handleGenerateThumbnail()}
                   >
                     <ImageIcon className="h-5 w-5" />
                     {t('kitViral.generateThumbnailViral', 'Gerar Thumbnail Viral com IA')}
@@ -771,13 +873,64 @@ export function KitViralDashboard() {
                   </div>
                   {!kit.thumbnail_concept && !kit.thumbnail_text && (
                     <p className="text-xs text-muted-foreground">
-                      {t('kitViral.thumbGenerateHint', 'Usa o título/tópico e o nicho do kit. Configure NANO_BANANA_API_KEY no backend para gerar a imagem.')}
+                      {t('kitViral.thumbGenerateHint', 'Usa o título/tópico e o nicho do kit. Configure o Gemini nas configurações de LLM para gerar a imagem (BYOK).')}
                     </p>
                   )}
                 </>
               )}
             </CardContent>
           </Card>
+
+          {/* Galeria de Versões (histórico de thumbnails) */}
+          {thumbnailHistory.length > 0 && (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">
+                  {t('kitViral.galleryTitle', 'Galeria de Versões')}
+                </CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  {t('kitViral.galleryDesc', 'Compare variações Free e Pro pelo Simulador de CTR.')}
+                </p>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {thumbnailHistory.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        const updated: KitViralPayload = {
+                          ...kit!,
+                          generated_image_url: item.image_url,
+                          updated_at: new Date().toISOString(),
+                        }
+                        saveKitToStorage(updated)
+                        setKit(updated)
+                      }}
+                      className="group relative overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
+                    >
+                      <img
+                        src={item.image_url}
+                        alt=""
+                        className="h-20 w-full object-cover sm:h-24"
+                      />
+                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 text-left">
+                        <span className="text-[10px] font-medium text-white">
+                          {item.model_used}
+                          {item.ctr_score != null ? ` · ${item.ctr_score}%` : ''}
+                        </span>
+                      </div>
+                      {item.tier_at_generation === 'pro' && (
+                        <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                          Pro
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
 

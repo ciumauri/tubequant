@@ -616,3 +616,61 @@ class TestStarterAIEndpoints:
         assert "ideas" in data
         # Deve criar ideia genérica
         assert len(data["ideas"]) >= 1
+
+
+class TestGenerateThumbnail:
+    """Testes para POST /api/llm/generate-thumbnail (Motor E BYOK)."""
+
+    @patch("app.api.llm.call_nano_banana")
+    @patch("app.api.llm._thumbnail_quota_used_today")
+    @patch("app.api.llm.get_llm_service")
+    def test_generate_thumbnail_success_free_tier(
+        self, mock_get_llm, mock_quota, mock_call_nano, client
+    ):
+        """Geração de thumbnail no tier Free usa chave Gemini do usuário e retorna image_url."""
+        mock_llm = MagicMock()
+        mock_llm.get_user_gemini_api_key.return_value = "gemini-key-byok"
+        mock_llm.generate_content.return_value = {
+            "content": "Dramatic tech thumbnail with neon lights\nWATCH NOW",
+            "provider": "gemini",
+            "model": "gemini-2.5-flash",
+            "tokens_used": 50,
+            "cost_usd": "0.0001",
+        }
+        mock_get_llm.return_value = mock_llm
+        mock_quota.return_value = 0
+        mock_call_nano.return_value = "https://example.com/thumb.png"
+
+        response = client.post(
+            "/api/llm/generate-thumbnail",
+            json={"title": "Como dobrar seus views", "niche": "YouTube"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["image_url"] == "https://example.com/thumb.png"
+        assert data["model_used"] == "Nano Banana 2"
+        assert data["tier_at_generation"] == "free"
+        assert "prompt_used" in data
+        assert data.get("thumbnail_text") == "WATCH NOW"
+        mock_llm.get_user_gemini_api_key.assert_called_once()
+        mock_call_nano.assert_called_once()
+        call_args, call_kw = mock_call_nano.call_args
+        assert call_kw.get("api_key") == "gemini-key-byok"
+        prompt = call_args[0] if call_args else call_kw.get("prompt", "")
+        assert "Dramatic" in prompt or "thumbnail" in prompt.lower()
+
+    @patch("app.api.llm.get_llm_service")
+    def test_generate_thumbnail_400_when_no_gemini_key(self, mock_get_llm, client):
+        """Sem chave Gemini nas configs de LLM retorna 400 BYOK."""
+        mock_llm = MagicMock()
+        mock_llm.get_user_gemini_api_key.return_value = None
+        mock_get_llm.return_value = mock_llm
+
+        response = client.post(
+            "/api/llm/generate-thumbnail",
+            json={"title": "Test", "niche": "Tech"},
+        )
+
+        assert response.status_code == 400
+        assert "Gemini" in response.json()["detail"] or "LLM" in response.json()["detail"]
