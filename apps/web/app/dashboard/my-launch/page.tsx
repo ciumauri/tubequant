@@ -428,8 +428,8 @@ function MyLaunchPageContent() {
     if (launchId) localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(next))
   }
 
-  const handleAnalyzeCTR = async (dayNumber: number) => {
-    const title = ctrTitleDraft[dayNumber]?.trim()
+  const handleAnalyzeCTR = async (dayNumber: number, titleFallback?: string) => {
+    const title = (ctrTitleDraft[dayNumber]?.trim() || titleFallback?.trim()) || ''
     if (!title) return
     setIsAnalyzingCTR(prev => ({ ...prev, [dayNumber]: true }))
     try {
@@ -1550,7 +1550,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                         type="button"
                                                         size="sm"
                                                         variant="outline"
-                                                        onClick={() => handleAnalyzeCTR(task.day_number)}
+                                                        onClick={() => handleAnalyzeCTR(task.day_number, (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim())}
                                                         disabled={isCTRAnalyzing || !((ctrTitleDraft[task.day_number] ?? v.title ?? '').trim())}
                                                       >
                                                         {isCTRAnalyzing ? <Loader2 className="size-3.5 animate-spin" /> : t('dashboard.myLaunch.analyze', 'Analisar')}

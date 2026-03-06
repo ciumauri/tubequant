@@ -45,6 +45,7 @@ O backend chama o serviço de LLM em modo **visão** (análise de imagem + texto
 - Nos Dias 9–18, em cada vídeo há o bloco **“Estratégia de Clique (CTR Advisor)”**.
 - Campo de título (editável) + botão **“Analisar”**.
 - Resposta inclui score, título melhorado (clique para usar), conceito de thumbnail e texto sugerido para a thumb (`thumbnail_concept`, `thumbnail_text`), usados depois no Motor E e no Kit Viral.
+- O **score** do CTR Advisor é calculado no backend a partir das três dimensões (Clareza, Curiosidade, Emoção, 0–10 cada): `score = round((clarity + curiosity + emotion) / 3 * 10)` (0–100), para ficar coerente com as barras exibidas (ex.: 9, 8, 7 → 80).
 
 ---
 

@@ -1917,11 +1917,13 @@ Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto 
                 "feedback": result["content"][:400],
             }
 
-        # Clamp valores para os limites do schema
-        data["score"]     = max(0, min(100, int(data.get("score", 50))))
+        # Clamp dimensões (0-10) e calcula o score final como média delas em 0-100
+        # Assim o número exibido fica coerente com Clareza/Curiosidade/Emoção (ex.: 9,8,7 → 80)
         data["clarity"]   = max(0, min(10,  int(data.get("clarity", 5))))
         data["curiosity"] = max(0, min(10,  int(data.get("curiosity", 5))))
         data["emotion"]   = max(0, min(10,  int(data.get("emotion", 5))))
+        data["score"]     = round((data["clarity"] + data["curiosity"] + data["emotion"]) / 3.0 * 10)
+        data["score"]     = max(0, min(100, data["score"]))
 
         return CTRAdvisorResponse(**data)
 
