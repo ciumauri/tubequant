@@ -29,6 +29,8 @@ import {
   generateChannelNames,
   getOutlierFavorites,
   analyzeCTR,
+  generateVisualScript,
+  generateThumbnail,
   LaunchLimitError,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
@@ -39,6 +41,7 @@ import {
   type OutlierFavoriteItem,
   type CTRAdvisorResponse,
 } from '@/lib/api/starter'
+import { saveKitToStorage, loadKitFromStorage } from '@/components/dashboard/kit-viral-dashboard'
 import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
@@ -50,7 +53,7 @@ import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
-import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp } from 'lucide-react'
+import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp, Film, Image as ImageIcon, Copy } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -319,6 +322,10 @@ function MyLaunchPageContent() {
   const [ctrResults, setCtrResults] = useState<Record<number, CTRAdvisorResponse>>({})
   /** Mapa dayNumber → loading do CTR Advisor. */
   const [isAnalyzingCTR, setIsAnalyzingCTR] = useState<Record<number, boolean>>({})
+  /** Loading: "day-num" quando está gerando guia de cenas para o vídeo (day, num). */
+  const [generatingScenesKey, setGeneratingScenesKey] = useState<string | null>(null)
+  /** Loading: "day-num" quando está gerando thumbnail para o vídeo (day, num). */
+  const [generatingThumbKey, setGeneratingThumbKey] = useState<string | null>(null)
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -1454,6 +1461,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         const isModeled = v?.modeled === true
                                         const ctrResult = ctrResults[task.day_number]
                                         const isCTRAnalyzing = isAnalyzingCTR[task.day_number]
+                                        const videoKit = typeof window !== 'undefined' && launchId ? loadKitFromStorage(launchId, task.day_number, num) : null
+                                        const hasScenes = (videoKit?.visual_scenes?.length ?? 0) > 0
+                                        const hasThumb = Boolean(videoKit?.generated_image_url)
                                         return (
                                           <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
                                             {v ? (
@@ -1585,6 +1595,163 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                     )}
                                                   </div>
                                                 )}
+
+                                                {/* ── Ações: Cenas, Thumb, ElevenLabs ── */}
+                                                <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                                                  <p className="text-xs font-semibold text-foreground">
+                                                    {t('dashboard.myLaunch.videoActionsTitle', 'Kit do vídeo')}
+                                                  </p>
+                                                  <div className="flex flex-wrap gap-2">
+                                                    <Button
+                                                      type="button"
+                                                      variant="outline"
+                                                      size="sm"
+                                                      className="gap-1.5"
+                                                      onClick={async () => {
+                                                        const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
+                                                        if (scriptText.length < 50) {
+                                                          toast.error(t('dashboard.myLaunch.scriptTooShortForScenes', 'Roteiro muito curto para gerar cenas.'))
+                                                          return
+                                                        }
+                                                        const key = `${task.day_number}-${num}`
+                                                        setGeneratingScenesKey(key)
+                                                        try {
+                                                          const res = await generateVisualScript(scriptText)
+                                                          const niche = nicheStatus?.selected_subniche
+                                                            ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                                            : (nicheStatus?.selected_niche ?? '')
+                                                          saveKitToStorage(
+                                                            {
+                                                              script: scriptText,
+                                                              formatted_script: scriptText,
+                                                              narration_ready_text: scriptText,
+                                                              topic: v.title ?? '',
+                                                              niche: nicheStatus?.selected_niche ?? '',
+                                                              subniche: nicheStatus?.selected_subniche ?? '',
+                                                              visual_scenes: res.scenes,
+                                                            },
+                                                            launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
+                                                          )
+                                                          toast.success(t('dashboard.myLaunch.scenesGeneratedOpenKit', 'Guia de cenas gerado! Abrindo Kit Viral.'))
+                                                          router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                        } catch {
+                                                          toast.error(t('dashboard.myLaunch.scenesError', 'Erro ao gerar guia de cenas.'))
+                                                        } finally {
+                                                          setGeneratingScenesKey(null)
+                                                        }
+                                                      }}
+                                                      disabled={generatingScenesKey !== null}
+                                                    >
+                                                      {generatingScenesKey === `${task.day_number}-${num}` ? (
+                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                      ) : (
+                                                        <Film className="size-3.5" />
+                                                      )}
+                                                      {hasScenes ? t('dashboard.myLaunch.regenerateSceneGuide', 'Regerar guia de cenas') : t('dashboard.myLaunch.generateSceneGuide', 'Gerar guia de cenas')}
+                                                    </Button>
+                                                    <Button
+                                                      type="button"
+                                                      variant="outline"
+                                                      size="sm"
+                                                      className="gap-1.5"
+                                                      onClick={async () => {
+                                                        const title = (v.title ?? '').trim()
+                                                        if (!title) {
+                                                          toast.error(t('dashboard.myLaunch.needTitleForThumb', 'Título necessário para gerar thumbnail.'))
+                                                          return
+                                                        }
+                                                        const key = `${task.day_number}-${num}`
+                                                        setGeneratingThumbKey(key)
+                                                        try {
+                                                          const res = await generateThumbnail({
+                                                            title,
+                                                            niche: nicheStatus?.selected_niche,
+                                                            thumbnail_text_hint: ctrResult?.thumbnail_text,
+                                                            model_tier: 'standard',
+                                                            project_id: data?.content_plan_id ? `launch_${launchId}_day_${task.day_number}_v${num}` : undefined,
+                                                          })
+                                                          const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
+                                                          const niche = nicheStatus?.selected_subniche
+                                                            ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                                            : (nicheStatus?.selected_niche ?? '')
+                                                          saveKitToStorage(
+                                                            {
+                                                              script: scriptText,
+                                                              formatted_script: scriptText,
+                                                              narration_ready_text: scriptText,
+                                                              topic: v.title ?? '',
+                                                              niche: nicheStatus?.selected_niche ?? '',
+                                                              subniche: nicheStatus?.selected_subniche ?? '',
+                                                              generated_image_url: res.image_url ?? undefined,
+                                                              generated_thumbnail_text: res.thumbnail_text ?? undefined,
+                                                              thumbnail_model_used: res.model_used,
+                                                              thumbnail_tier_at_generation: res.tier_at_generation as 'standard' | 'pro',
+                                                            },
+                                                            launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
+                                                          )
+                                                          toast.success(t('dashboard.myLaunch.thumbGeneratedOpenKit', 'Thumbnail gerada! Abrindo Kit Viral.'))
+                                                          router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                        } catch (e) {
+                                                          toast.error(e instanceof Error ? e.message : t('dashboard.myLaunch.thumbError', 'Erro ao gerar thumbnail.'))
+                                                        } finally {
+                                                          setGeneratingThumbKey(null)
+                                                        }
+                                                      }}
+                                                      disabled={generatingThumbKey !== null}
+                                                    >
+                                                      {generatingThumbKey === `${task.day_number}-${num}` ? (
+                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                      ) : (
+                                                        <ImageIcon className="size-3.5" />
+                                                      )}
+                                                      {hasThumb ? t('dashboard.myLaunch.regenerateThumbnail', 'Regerar thumbnail') : t('dashboard.myLaunch.generateThumbnail', 'Gerar thumbnail')}
+                                                    </Button>
+                                                    <Button
+                                                      type="button"
+                                                      variant="outline"
+                                                      size="sm"
+                                                      className="gap-1.5"
+                                                      onClick={async () => {
+                                                        const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
+                                                        try {
+                                                          await navigator.clipboard.writeText(scriptText)
+                                                          toast.success(t('dashboard.myLaunch.copiedForElevenLabs', 'Texto copiado! Cole no ElevenLabs ou Play.ht.'))
+                                                        } catch {
+                                                          toast.error(t('dashboard.myLaunch.copyError', 'Erro ao copiar.'))
+                                                        }
+                                                      }}
+                                                    >
+                                                      <Copy className="size-3.5" />
+                                                      {t('dashboard.myLaunch.copyForElevenLabs', 'Copiar para ElevenLabs')}
+                                                    </Button>
+                                                    <Button
+                                                      type="button"
+                                                      variant="default"
+                                                      size="sm"
+                                                      className="gap-1.5"
+                                                        onClick={() => {
+                                                        const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
+                                                        saveKitToStorage(
+                                                          {
+                                                            script: scriptText,
+                                                            formatted_script: scriptText,
+                                                            narration_ready_text: scriptText,
+                                                            topic: v.title ?? '',
+                                                            niche: nicheStatus?.selected_niche ?? '',
+                                                            subniche: nicheStatus?.selected_subniche ?? '',
+                                                            thumbnail_concept: ctrResult?.thumbnail_concept,
+                                                            thumbnail_text: ctrResult?.thumbnail_text,
+                                                          },
+                                                          launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
+                                                        )
+                                                        router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                      }}
+                                                    >
+                                                      <ExternalLink className="size-3.5" />
+                                                      {t('dashboard.myLaunch.openKitViral', 'Abrir no Kit Viral')}
+                                                    </Button>
+                                                  </div>
+                                                </div>
                                               </>
                                             ) : (
                                               <p className="text-sm text-foreground-subtle">

@@ -51,16 +51,15 @@ Em vez do usuário baixar um arquivo e procurar outro, a **Central do Kit Viral*
   - Exibição do roteiro formatado (com marcadores [GANCHO], [DESENVOLVIMENTO], etc.).
   - Botão **"Copiar texto limpo"** no topo do card.
 
-#### Coluna direita: Estratégia visual (Motor E)
+#### Coluna direita: Estratégia visual (Motor E – híbrido)
 
-- **Preview de thumb:**
-  - Frase de impacto em destaque (ex.: "CAOS ACABOU!") — `thumbnail_text` em fonte grande e negrito.
-  - Descrição do conceito — `thumbnail_concept`.
-  - Cores sugeridas (se houver `thumbnail_colors`).
-- **Ações:**
-  - **"Copiar prompt da thumb"** — copia prompt em inglês montado a partir de conceito + texto (ex.: *YouTube thumbnail style, high contrast, vibrant colors. [concept]. Bold text overlay: "[text]"*).
-  - **"Abrir no Midjourney"** — link externo para o app Midjourney.
-  - **"Abrir no DALL·E"** — link externo para ChatGPT/DALL·E.
+- **Geração de thumbnail com IA:**
+  - Seletor **Standard (Imagen 4 - Grátis)** (25/dia) / **Pro (Nano Banana 2 - Requer Key)** (100/dia). Ver **docs/MOTOR_E_THUMBNAIL_HYBRID.md**.
+  - Botão **"Gerar Thumbnail Viral com IA"**; após gerar, **"Refazer com Nano Banana Pro"** se a última foi Standard.
+  - Exibição do modelo usado e quota restante.
+- **Preview de thumb:** frase de impacto (`thumbnail_text`), conceito (`thumbnail_concept`), cores sugeridas (`thumbnail_colors`).
+- **Ações:** Copiar prompt da thumb, Abrir no Midjourney, Abrir no DALL·E, Download Thumbnail.
+- **Simulador de CTR (Motor G):** análise thumb + título (nota 0–100, dicas). Ver **docs/MOTOR_G_CTR_PREDICTOR.md**.
 
 Se não houver dados de thumbnail, exibe mensagem orientando a usar o CTR Advisor no Meu Lançamento ou descrever conceito e texto.
 
@@ -138,4 +137,25 @@ Uso de `common.copied` para "Copiado!" nos botões de copiar.
 | Checklist | Estado local no componente (checkboxes visuais) |
 | Thumb prompt (Midjourney/DALL·E) | `buildThumbPrompt(concept, text)` no componente |
 
-Integração futura com API ElevenLabs (gerar áudio em 1 clique e preencher `audio_url`) e com CTR Advisor para preencher automaticamente a estratégia de thumb no kit está alinhada com esta estrutura.
+---
+
+## Integração com Meu Lançamento
+
+Nos **Dias 9–18** (Meu Lançamento), em cada um dos 3 vídeos do dia há a seção **"Kit do vídeo"** com:
+
+- **Gerar guia de cenas** — chama o Motor F, salva `visual_scenes` no storage e redireciona para o Kit Viral.
+- **Gerar thumbnail** — chama o Motor E (Standard), salva `generated_image_url` no storage e redireciona para o Kit Viral.
+- **Copiar para ElevenLabs** — copia o roteiro para a área de transferência (colar no ElevenLabs ou Play.ht).
+- **Abrir no Kit Viral** — preenche o storage com script, título, nicho e conceito/texto do CTR Advisor e navega para `/dashboard/kit-viral`.
+
+Assim o usuário acessa cenas, thumb e áudio (ElevenLabs) direto do fluxo do lançamento, sem precisar abrir o Gerador de Conteúdo separadamente.
+
+---
+
+## Documentação dos motores
+
+- **Motor E (thumbnail híbrido):** docs/MOTOR_E_THUMBNAIL_HYBRID.md  
+- **Motor F (guia de cenas):** docs/MOTOR_F_SCENE_VISUALIZER.md  
+- **Motor G (CTR Predictor):** docs/MOTOR_G_CTR_PREDICTOR.md  
+
+Integração futura com API ElevenLabs (gerar áudio em 1 clique e preencher `audio_url`) está alinhada com esta estrutura.

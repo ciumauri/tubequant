@@ -22,12 +22,21 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, extractThumbnailText, predictCTR, getThumbnailQuota, getThumbnailHistory, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
+
+/** Chave de storage para um kit de vídeo específico (Meu Lançamento: launch + dia + vídeo). */
+export function getKitStorageKey(launchId?: string, day?: number, video?: number): string {
+  if (launchId != null && day != null && video != null) {
+    return `${KIT_VIRAL_STORAGE_KEY}_${launchId}_d${day}_v${video}`
+  }
+  return KIT_VIRAL_STORAGE_KEY
+}
 
 export interface KitViralPayload {
   script?: string
@@ -69,10 +78,12 @@ export interface KitViralPayload {
   thumbnail_model_used?: string
 }
 
-function loadKitFromStorage(): KitViralPayload | null {
+/** Carrega o kit do storage (por vídeo quando launchId/day/video informados, senão kit atual). */
+export function loadKitFromStorage(launchId?: string, day?: number, video?: number): KitViralPayload | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = sessionStorage.getItem(KIT_VIRAL_STORAGE_KEY)
+    const key = getKitStorageKey(launchId, day, video)
+    const raw = sessionStorage.getItem(key)
     if (!raw) return null
     return JSON.parse(raw) as KitViralPayload
   } catch {
@@ -80,12 +91,23 @@ function loadKitFromStorage(): KitViralPayload | null {
   }
 }
 
-/** Persiste o kit no sessionStorage para exibir na Central do Kit Viral. */
-export function saveKitToStorage(payload: KitViralPayload): void {
+export interface KitViralStorageOptions {
+  launchId?: string
+  dayNumber?: number
+  videoIndex?: number
+}
+
+/** Persiste o kit no sessionStorage. Com options (launchId, dayNumber, videoIndex), salva no kit desse vídeo e também no kit "atual" (default). */
+export function saveKitToStorage(payload: KitViralPayload, options?: KitViralStorageOptions): void {
   if (typeof window === 'undefined') return
   try {
     const toSave: KitViralPayload = { ...payload, updated_at: new Date().toISOString() }
-    sessionStorage.setItem(KIT_VIRAL_STORAGE_KEY, JSON.stringify(toSave))
+    const defaultKey = KIT_VIRAL_STORAGE_KEY
+    sessionStorage.setItem(defaultKey, JSON.stringify(toSave))
+    if (options?.launchId != null && options?.dayNumber != null && options?.videoIndex != null) {
+      const videoKey = getKitStorageKey(options.launchId, options.dayNumber, options.videoIndex)
+      sessionStorage.setItem(videoKey, JSON.stringify(toSave))
+    }
   } catch {
     // ignore
   }
@@ -219,9 +241,25 @@ export function KitViralDashboard() {
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
 
+  const searchParams = useSearchParams()
+  const launchIdParam = searchParams.get('launch_id') ?? undefined
+  const dayParam = searchParams.get('day')
+  const videoParam = searchParams.get('video')
+  const dayNumber = dayParam != null ? parseInt(dayParam, 10) : undefined
+  const videoIndex = videoParam != null ? parseInt(videoParam, 10) : undefined
+  const kitContext =
+    launchIdParam != null && dayNumber != null && !isNaN(dayNumber) && videoIndex != null && !isNaN(videoIndex)
+      ? { launchId: launchIdParam, dayNumber, videoIndex }
+      : null
+
   useEffect(() => {
+    if (kitContext != null) {
+      const fromVideo = loadKitFromStorage(kitContext.launchId, kitContext.dayNumber, kitContext.videoIndex)
+      setKit(fromVideo ?? null)
+      return
+    }
     setKit(loadKitFromStorage())
-  }, [])
+  }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex])
 
   useEffect(() => {
     if (!kit?.script && !kit?.formatted_script) return
@@ -285,7 +323,7 @@ export function KitViralDashboard() {
         selected_thumb_option_index: 0,
         updated_at: new Date().toISOString(),
       }
-      saveKitToStorage(updated)
+      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
       toast.success(t("kitViral.extractSuccess", "Texto para overlay extraído do roteiro!"))
     } catch (e) {
@@ -319,7 +357,7 @@ export function KitViralDashboard() {
         ctr_tips: res.tips ?? [],
         updated_at: new Date().toISOString(),
       }
-      saveKitToStorage(updated)
+      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
       setCtrGaugeAnimated(res.score)
       toast.success(t('kitViral.ctrSuccess', 'Análise de CTR concluída!'))
@@ -365,7 +403,7 @@ export function KitViralDashboard() {
         thumbnail_model_used: res.model_used ?? undefined,
         updated_at: new Date().toISOString(),
       }
-      saveKitToStorage(updated)
+      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
       if (res.quota_remaining != null && thumbnailQuota) {
         const isStandard = tier === 'standard' || tier === 'free'
@@ -396,7 +434,7 @@ export function KitViralDashboard() {
     try {
       const res = await generateVisualScript(scriptToUse)
       const updated: KitViralPayload = { ...kit!, visual_scenes: res.scenes, updated_at: new Date().toISOString() }
-      saveKitToStorage(updated)
+      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
       toast.success(t('kitViral.sceneGuideSuccess', 'Guia visual de cenas gerado!'))
     } catch (e) {
@@ -446,6 +484,11 @@ export function KitViralDashboard() {
             🚀 {t('kitViral.headerTitle', 'Seu Kit Viral está Pronto!')}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
+            {kitContext && (
+              <span className="inline-flex items-center rounded-full border border-border bg-surface-raised px-3 py-1 text-xs font-medium text-foreground" title={t('kitViral.kitFromLaunch', 'Kit deste vídeo do Meu Lançamento')}>
+                {t('kitViral.kitVideoLabel', 'Kit')}: {t('kitViral.dayShort', 'Dia')} {kitContext.dayNumber} · {kitContext.videoIndex === 1 ? t('kitViral.video1Short', '1º vídeo') : kitContext.videoIndex === 2 ? t('kitViral.video2Short', '2º vídeo') : t('kitViral.video3Short', '3º vídeo')}
+              </span>
+            )}
             {kit.niche && (
               <span className="inline-flex items-center rounded-full bg-brand/15 px-3 py-1 text-xs font-medium text-brand">
                 {kit.niche}
@@ -728,7 +771,7 @@ export function KitViralDashboard() {
                               type="button"
                               onClick={() => {
                                 const updated = { ...kit!, selected_thumb_option_index: idx, updated_at: new Date().toISOString() }
-                                saveKitToStorage(updated)
+                                saveKitToStorage(updated, kitContext ?? undefined)
                                 setKit(updated)
                               }}
                               className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
@@ -826,7 +869,9 @@ export function KitViralDashboard() {
                     onClick={() => handleGenerateThumbnail()}
                   >
                     <ImageIcon className="h-5 w-5" />
-                    {t('kitViral.generateThumbnailViral', 'Gerar Thumbnail Viral com IA')}
+                    {kit.generated_image_url
+                      ? t('kitViral.regenerateThumbnailViral', 'Regerar Thumbnail Viral com IA')
+                      : t('kitViral.generateThumbnailViral', 'Gerar Thumbnail Viral com IA')}
                   </Button>
                   {(kit.thumbnail_concept || kit.thumbnail_text) && !kit.extracted_thumb_overlay_text && (
                     <>
@@ -901,7 +946,7 @@ export function KitViralDashboard() {
                           generated_image_url: item.image_url,
                           updated_at: new Date().toISOString(),
                         }
-                        saveKitToStorage(updated)
+                        saveKitToStorage(updated, kitContext ?? undefined)
                         setKit(updated)
                       }}
                       className="group relative overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
@@ -1016,7 +1061,9 @@ export function KitViralDashboard() {
                 ) : (
                   <>
                     <Film className="h-4 w-4" />
-                    {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                    {(kit.visual_scenes?.length ?? 0) > 0
+                      ? t('kitViral.regenerateSceneGuide', 'Regerar guia visual de cenas')
+                      : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
                   </>
                 )}
               </Button>
