@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.models.user import User
 from app.services.hybrid_llm_service import HybridLLMService
+from app.services.image_service import call_nano_banana
 from app.core.database import get_db
 
 router = APIRouter(prefix="/api/llm")
@@ -208,6 +209,28 @@ class VisualScriptRequest(BaseModel):
 
 class VisualScriptResponse(BaseModel):
     scenes: List[VisualSceneItem] = Field(..., description="Lista de cenas com timestamp, áudio e prompt visual")
+
+
+class ThumbnailGenerateRequest(BaseModel):
+    title: str = Field(..., min_length=1, description="Título do vídeo (reference_video_title ou topic)")
+    niche: Optional[str] = Field(None, description="Nicho do projeto")
+    thumbnail_text_hint: Optional[str] = Field(None, description="Sugestão de 3 palavras do CTR Advisor (opcional)")
+
+
+class ThumbnailGenerateResponse(BaseModel):
+    image_url: Optional[str] = Field(None, description="URL da imagem gerada (Nano Banana)")
+    prompt_used: str = Field(..., description="Prompt em inglês enviado ao gerador")
+    thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
+
+
+class ExtractThumbnailTextRequest(BaseModel):
+    script: str = Field(..., min_length=100, description="Roteiro completo para extrair o texto de overlay")
+
+
+class ExtractThumbnailTextResponse(BaseModel):
+    thumb_overlay_text: str = Field(..., description="3 palavras mais impactantes em MAIÚSCULAS (ex: CHEGA DE BUGS)")
+    why: Optional[str] = Field(None, description="Por que esse texto funciona com o roteiro")
+    options: Optional[List[str]] = Field(None, description="3 opções: ângulo Medo, Ganho, Curiosidade (3 palavras cada)")
 
 
 class IdeaGenerationRequest(BaseModel):
@@ -1079,6 +1102,144 @@ Output the JSON array of scenes now:"""
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error generating visual script: {str(e)}",
+        )
+
+
+# Geração de thumbnail viral com IA (prompt via LLM + imagem via Nano Banana)
+THUMBNAIL_PROMPT_SYSTEM = """You are a YouTube thumbnail expert. Given a video title and niche, output TWO lines only:
+Line 1: A single English image prompt for a viral YouTube thumbnail. Style: high-contrast, cinematic lighting, bold focal point, 8k resolution, viral style. No quotes.
+Line 2: Exactly 3 words in CAPS for text overlay on the thumbnail, separated by spaces (e.g. WATCH NOW).
+Output nothing else."""
+
+
+@router.post("/generate-thumbnail", response_model=ThumbnailGenerateResponse)
+def generate_thumbnail(
+    request_data: ThumbnailGenerateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera thumbnail viral: LLM cria prompt em inglês a partir do título/niche; Nano Banana (Gemini) gera a imagem.
+    Retorna image_url, prompt_used e thumbnail_text (3 palavras).
+    """
+    try:
+        llm_service = get_llm_service(db)
+        prompt = f"""{THUMBNAIL_PROMPT_SYSTEM}
+
+Title: {request_data.title}
+Niche: {request_data.niche or 'YouTube'}
+{f'Hint for text overlay (use or adapt): {request_data.thumbnail_text_hint}' if request_data.thumbnail_text_hint else ''}
+
+Line 1 (image prompt):
+Line 2 (3 words):"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="script_generation",
+            max_tokens=200,
+            temperature=0.5,
+        )
+        raw = (result.get("content") or "").strip()
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        prompt_en = "High-contrast YouTube thumbnail, cinematic lighting, bold text, 8k resolution, viral style."
+        thumbnail_text = None
+        if lines:
+            prompt_en = lines[0].strip('"').strip()[:2000]
+            if len(lines) >= 2:
+                thumbnail_text = " ".join(lines[1].upper().split()[:3])
+
+        image_url = call_nano_banana(prompt_en, image_size="16:9")
+        return ThumbnailGenerateResponse(
+            image_url=image_url,
+            prompt_used=prompt_en,
+            thumbnail_text=thumbnail_text,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating thumbnail: {str(e)}",
+        )
+
+
+EXTRACT_THUMB_TEXT_SYSTEM = """You are an aggressive YouTube thumbnail copywriter. Given a video script, extract a PUNCH overlay text (2-3 words max) for the thumbnail.
+
+RULES:
+1) Foco na Dor/Caos: Use terms the developer feels in their skin. Examples: "Sexta às 18h", "Bug Invisível", "Caiu Tudo", "Sistema Cego", "Ache o Bug", "Pare de Sofrer", "Chega de Logs".
+2) O Segredo Proibido: Suggest the video reveals what nobody tells. Examples: "O Que Ocultam", "Pare de Errar", "O Jeito Certo", "Achei o Erro", "Adeus Caos".
+3) Curiosidade Curta: The text must be a punch. Maximum 2 or 3 words. Short, visceral, CAPS.
+4) AVOID: Do NOT use formal or generic terms like "Indústria", "Economize", "Fornecedor", "Monitoramento Total". Focus on practical result, fear of error, or relief.
+
+Output format (JSON only, no markdown):
+- thumb_overlay_text: Your main suggestion in CAPS (2-3 words). Examples: "SISTEMA CEGO?", "ACHE O BUG", "PARE DE SOFRER", "CHEGA DE LOGS", "ACHEI O ERRO!", "ADEUS CAOS".
+- why: One short phrase in Portuguese (e.g. "Ativa o medo de não saber o que está acontecendo" or "Ativa o alívio de ter controle").
+- options: Array of exactly 3 alternatives in CAPS: [angle Medo e.g. "SISTEMA CEGO?", angle Resolução e.g. "ACHEI O ERRO!", angle Alívio e.g. "ADEUS CAOS"].
+
+Output ONLY: {"thumb_overlay_text": "...", "why": "...", "options": ["...", "...", "..."]}."""
+
+
+def _parse_extract_thumb_json(content: str) -> dict:
+    raw = (content or "").strip()
+    if "```" in raw:
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = raw.strip()
+    try:
+        return json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+@router.post("/extract-thumbnail-text", response_model=ExtractThumbnailTextResponse)
+def extract_thumbnail_text(
+    request_data: ExtractThumbnailTextRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail,
+    com justificativa e 3 opções (Medo, Ganho, Curiosidade).
+    """
+    try:
+        llm_service = get_llm_service(db)
+        prompt = f"""{EXTRACT_THUMB_TEXT_SYSTEM}
+
+SCRIPT:
+---
+{request_data.script[:8000]}
+---
+
+JSON:"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="script_generation",
+            max_tokens=400,
+            temperature=0.4,
+        )
+        raw = (result.get("content") or "").strip()
+        data = _parse_extract_thumb_json(raw)
+        thumb = (data.get("thumb_overlay_text") or "").strip().upper() or "ASSISTA AGORA"
+        why = (data.get("why") or "").strip() or None
+        opts = data.get("options")
+        if isinstance(opts, list):
+            options = [str(x).strip().upper()[:50] for x in opts[:3] if x]
+        else:
+            options = None
+        return ExtractThumbnailTextResponse(
+            thumb_overlay_text=thumb,
+            why=why,
+            options=options if options else None,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error extracting thumbnail text: {str(e)}",
         )
 
 

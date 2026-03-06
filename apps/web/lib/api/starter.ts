@@ -1231,3 +1231,57 @@ export async function generateVisualScript(script: string): Promise<VisualScript
   if (!response.ok) throw new Error('Falha ao gerar guia visual de cenas')
   return response.json()
 }
+
+/** Resposta da geração de thumbnail (Nano Banana + LLM). */
+export interface ThumbnailGenerateResponse {
+  image_url: string | null
+  prompt_used: string
+  thumbnail_text: string | null
+}
+
+/** Resposta da extração de texto de overlay a partir do roteiro. */
+export interface ExtractThumbnailTextResponse {
+  thumb_overlay_text: string
+  why: string | null
+  options: string[] | null
+}
+
+/**
+ * Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail (com why e 3 opções: Medo, Ganho, Curiosidade).
+ */
+export async function extractThumbnailText(script: string): Promise<ExtractThumbnailTextResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/extract-thumbnail-text`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ script }),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao extrair texto da thumbnail')
+  }
+  return response.json()
+}
+
+/**
+ * Gera thumbnail viral com IA: LLM cria prompt a partir do título/niche, Nano Banana gera a imagem.
+ */
+export async function generateThumbnail(params: {
+  title: string
+  niche?: string
+  thumbnail_text_hint?: string
+}): Promise<ThumbnailGenerateResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(params),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar thumbnail')
+  }
+  return response.json()
+}

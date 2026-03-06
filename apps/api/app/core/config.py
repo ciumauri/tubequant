@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
 
+    # Nano Banana (geração de imagem via Gemini) — https://nanobananaapi.dev
+    nano_banana_api_key: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):
