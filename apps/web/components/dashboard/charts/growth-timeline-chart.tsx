@@ -19,6 +19,20 @@ interface GrowthTimelineChartProps {
   title?: string;
 }
 
+/** Format number for axis tick (e.g. 1.0M, 5.0K). Exported for tests. */
+export function formatGrowthTimelineAxisTick(value: number): string {
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toString();
+}
+
+/** Format number for tooltip (M with 2 decimals). Exported for tests. */
+export function formatGrowthTimelineTooltipValue(value: number): string {
+  if (value >= 1000000) return `${(value / 1000000).toFixed(2)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toString();
+}
+
 export function GrowthTimelineChart({ data, title = 'Crescimento ao Longo do Tempo' }: GrowthTimelineChartProps) {
   // Formata as datas para exibição
   const formattedData = data.map(item => ({
@@ -49,11 +63,7 @@ export function GrowthTimelineChart({ data, title = 'Crescimento ao Longo do Tem
             />
             <YAxis
               tick={{ fill: 'var(--foreground-subtle)', fontSize: 11 }}
-              tickFormatter={(value) => {
-                if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
-                if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
-                return value.toString();
-              }}
+              tickFormatter={formatGrowthTimelineAxisTick}
             />
             <Tooltip
               contentStyle={{
@@ -63,12 +73,7 @@ export function GrowthTimelineChart({ data, title = 'Crescimento ao Longo do Tem
                 fontSize: '12px',
               }}
               formatter={(value, name) => {
-                const numValue = value as number;
-                const formatted = numValue >= 1000000 
-                  ? `${(numValue / 1000000).toFixed(2)}M` 
-                  : numValue >= 1000 
-                    ? `${(numValue / 1000).toFixed(1)}K` 
-                    : numValue.toString();
+                const formatted = formatGrowthTimelineTooltipValue(value as number);
                 return [formatted, name === 'total_views' ? 'Total de Views' : 'Inscritos'];
               }}
             />

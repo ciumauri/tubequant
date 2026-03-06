@@ -109,4 +109,19 @@ describe('ScriptGenerator', () => {
       expect(onScriptGenerated).toHaveBeenCalledWith(payload)
     })
   })
+
+  it('shows error message when API rejects', async () => {
+    mockGenerateVideoScript.mockRejectedValue(new Error('Script API failed'))
+    render(<ScriptGenerator configs={mockConfigs} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar Script/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar Script/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Script API failed')).toBeInTheDocument()
+    })
+  })
 })

@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { AuthProvider } from '@/lib/contexts/auth-context';
+import * as authContext from '@/lib/contexts/auth-context';
 import { DiscoveryProvider } from '@/contexts/DiscoveryContext';
 import { LocaleProvider } from '@/lib/contexts/locale-context';
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery';
@@ -9,6 +9,15 @@ import * as discoveryApi from '@/lib/api/discovery';
 import * as channelsApi from '@/lib/api/channels';
 import * as starterApi from '@/lib/api/starter';
 import { toast } from '@/lib/utils/toast';
+
+const mockUseAuth = jest.fn();
+jest.mock('@/lib/contexts/auth-context', () => {
+  const actual = jest.requireActual<typeof import('@/lib/contexts/auth-context')>('@/lib/contexts/auth-context');
+  return {
+    ...actual,
+    useAuth: () => mockUseAuth(),
+  };
+});
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/dashboard',
@@ -45,12 +54,21 @@ const mockChannelResult = {
   published_at: '2020-01-01',
 };
 
+const defaultAuth = {
+  user: null as { id: string; email: string; role: string; subscription_plan?: string } | null,
+  isLoading: false,
+  isAuthenticated: false,
+  login: jest.fn(),
+  logout: jest.fn(),
+  refreshUser: jest.fn(),
+};
+
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <AuthProvider>
+  <authContext.AuthProvider>
     <LocaleProvider>
       <DiscoveryProvider>{children}</DiscoveryProvider>
     </LocaleProvider>
-  </AuthProvider>
+  </authContext.AuthProvider>
 );
 
 describe('ChannelDiscovery', () => {
@@ -62,6 +80,7 @@ describe('ChannelDiscovery', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseAuth.mockReturnValue(defaultAuth);
     mockListChannels.mockResolvedValue([]);
     mockSearchChannels.mockResolvedValue([]);
     mockGetRecommendations.mockResolvedValue([]);
@@ -325,6 +344,43 @@ describe('ChannelDiscovery', () => {
     });
   });
 
+  it('shows info toast when Add to tracking is clicked and channel already exists', async () => {
+    mockSearchChannels.mockResolvedValue([mockChannelResult]);
+    mockAddChannel.mockRejectedValue(new Error('Channel already exists'));
+
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+    const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+    fireEvent.change(input, { target: { value: 'x' } });
+    fireEvent.click(input.closest('div')?.parentElement?.querySelector('button')!);
+    await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Adicionar ao [Rr]astrea(dor|mento)/i }));
+
+    await waitFor(() => {
+      expect(mockAddChannel).toHaveBeenCalled();
+      expect(mockToast.info).toHaveBeenCalled();
+      const infoCall = mockToast.info.mock.calls[0];
+      expect(infoCall[0]).toMatch(/já está sendo rastreado|já está no rastreamento/i);
+    });
+  });
+
+  it('shows quota message when getRecommendations returns empty in Nichos tab', async () => {
+    mockGetRecommendations.mockResolvedValue([]);
+    render(<ChannelDiscovery />, { wrapper });
+    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+    fireEvent.click(screen.getByText(/Nichos|Niches/));
+    await waitFor(() => expect(screen.getByText('Tecnologia')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('Tecnologia'));
+    await waitFor(
+      () => {
+        expect(screen.getByText(/Limite diário da API do YouTube atingido/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+  });
+
   it('calls analyzeChannel when Analisar Canal is clicked on a result', async () => {
     mockSearchChannels.mockResolvedValue([mockChannelResult]);
     mockAddChannel.mockResolvedValue({} as never);
@@ -353,6 +409,242 @@ describe('ChannelDiscovery', () => {
     await waitFor(() => {
       expect(mockAddChannel).toHaveBeenCalled();
       expect(mockAnalyzeChannel).toHaveBeenCalledWith('UC123');
+    });
+  });
+
+  describe('analyze channel error branches', () => {
+    it('shows toast when canal não encontrado', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockResolvedValue({} as never);
+      mockAnalyzeChannel.mockRejectedValue(new Error('Canal não encontrado'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Analisar Canal/i }));
+      await waitFor(() => {
+        expect(mockToast.error).toHaveBeenCalledWith(expect.stringContaining('não encontrado'));
+      });
+    });
+
+    it('shows need-login toast when error contains Faça login', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockResolvedValue({} as never);
+      mockAnalyzeChannel.mockRejectedValue(new Error('Faça login para continuar'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Analisar Canal/i }));
+      await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
+    });
+
+    it('shows quota warning when error contains quota', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockResolvedValue({} as never);
+      mockAnalyzeChannel.mockRejectedValue(new Error('quota exceeded'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Analisar Canal/i }));
+      await waitFor(() => {
+        expect(mockToast.warning).toHaveBeenCalledWith(expect.stringContaining('Limite diário'));
+      });
+    });
+
+    it('shows connect Google info when error contains conecte sua conta Google', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockResolvedValue({} as never);
+      mockAnalyzeChannel.mockRejectedValue(new Error('conecte sua conta Google'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Analisar Canal/i }));
+      await waitFor(() => expect(mockToast.info).toHaveBeenCalled());
+    });
+
+    it('shows API not configured error when message contains API key', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockResolvedValue({} as never);
+      mockAnalyzeChannel.mockRejectedValue(new Error('API key não configurada'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Analisar Canal/i }));
+      await waitFor(() => {
+        expect(mockToast.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ description: expect.any(String) }));
+      });
+    });
+  });
+
+  describe('add to tracking error branches', () => {
+    it('shows quota warning when addChannel rejects with quota', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockRejectedValue(new Error('quota exceeded'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Adicionar ao rastreador/i }));
+      await waitFor(() => expect(mockToast.warning).toHaveBeenCalled());
+    });
+
+    it('shows error toast when addChannel rejects with Faça login', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockRejectedValue(new Error('Faça login'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Adicionar ao rastreador/i }));
+      await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
+    });
+
+    it('shows API error when addChannel rejects with API key', async () => {
+      mockSearchChannels.mockResolvedValue([mockChannelResult]);
+      mockAddChannel.mockRejectedValue(new Error('API key não configurada'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...')).toBeInTheDocument());
+      const input = screen.getByPlaceholderText('Ex: tecnologia, gaming, culinária...');
+      fireEvent.change(input, { target: { value: 'tech' } });
+      const searchBtn = input.closest('div')?.parentElement?.querySelector('button');
+      fireEvent.click(searchBtn!);
+      await waitFor(() => expect(screen.getByText('Canal Teste')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: /Adicionar ao rastreador/i }));
+      await waitFor(() => {
+        expect(mockToast.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ description: expect.any(String) }));
+      });
+    });
+  });
+
+  describe('Modelar Canal tab (creator plan)', () => {
+    beforeEach(() => {
+      mockUseAuth.mockReturnValue({
+        ...defaultAuth,
+        user: { id: '1', email: 'a@b.com', role: 'user', subscription_plan: 'creator' },
+        isAuthenticated: true,
+      });
+    });
+
+    it('shows URL input and Gerar Raio-X button', async () => {
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+      fireEvent.click(screen.getByText(/Modelar Canal/));
+      await waitFor(() => {
+        expect(screen.getByPlaceholderText(/youtube\.com\/@canal/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument();
+      });
+    });
+
+    it('shows toast when Gerar Raio-X clicked with empty URL', async () => {
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+      fireEvent.click(screen.getByText(/Modelar Canal/));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
+      await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/URL|ID do canal|Cole/)));
+    });
+
+    it('calls modelChannel and shows result on success', async () => {
+      const modelResponse = {
+        channel_id: 'UCxyz',
+        channel_title: 'Canal Modelo',
+        channel_thumbnail_url: 'https://thumb.jpg',
+        channel_subscriber_count: 100000,
+        channel_video_count: 200,
+        channel_view_count: 5000000,
+        total_videos_analyzed: 50,
+        trend: 'up' as const,
+        pillars: [{ topic_label: 'Tech', share: 0.5, pct_views: 50, avg_views: 10000, video_count: 5 }],
+        top_videos: [],
+        suggested_titles: [],
+      };
+      mockModelChannel.mockResolvedValue(modelResponse);
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+      fireEvent.click(screen.getByText(/Modelar Canal/));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
+      const input = screen.getByPlaceholderText(/youtube\.com\/@canal/);
+      fireEvent.change(input, { target: { value: 'https://youtube.com/@canal' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
+      await waitFor(() => {
+        expect(mockModelChannel).toHaveBeenCalledWith('https://youtube.com/@canal');
+        expect(mockToast.success).toHaveBeenCalledWith(expect.stringMatching(/Raio-X|sucesso/));
+      });
+      await waitFor(() => expect(screen.getByText('Canal Modelo')).toBeInTheDocument());
+    });
+
+    it('shows modelError and toast when modelChannel rejects', async () => {
+      mockModelChannel.mockRejectedValue(new Error('Canal inválido'));
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+      fireEvent.click(screen.getByText(/Modelar Canal/));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
+      const input = screen.getByPlaceholderText(/youtube\.com\/@canal/);
+      fireEvent.change(input, { target: { value: 'https://youtube.com/@x' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
+      await waitFor(() => {
+        expect(screen.getByText('Canal inválido')).toBeInTheDocument();
+        expect(mockToast.error).toHaveBeenCalledWith('Canal inválido');
+      });
+    });
+
+    it('calls modelChannelStrategy and shows success when result has pillars', async () => {
+      const modelResponse = {
+        channel_id: 'UCxyz',
+        channel_title: 'Canal Modelo',
+        channel_thumbnail_url: 'https://thumb.jpg',
+        channel_subscriber_count: 100000,
+        channel_video_count: 200,
+        channel_view_count: 5000000,
+        total_videos_analyzed: 50,
+        trend: 'stable' as const,
+        pillars: [{ topic_label: 'Tech', share: 0.5, pct_views: 50, avg_views: 10000, video_count: 5 }],
+        top_videos: [],
+        suggested_titles: [],
+      };
+      mockModelChannel.mockResolvedValue(modelResponse);
+      mockModelChannelStrategy.mockResolvedValue({
+        suggested_strategy_titles: ['Estratégia A', 'Estratégia B', 'Estratégia C'],
+      });
+      render(<ChannelDiscovery />, { wrapper });
+      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+      fireEvent.click(screen.getByText(/Modelar Canal/));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
+      const input = screen.getByPlaceholderText(/youtube\.com\/@canal/);
+      fireEvent.change(input, { target: { value: 'https://youtube.com/@canal' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
+      await waitFor(() => expect(screen.getByText('Canal Modelo')).toBeInTheDocument());
+      const strategyBtn = screen.getByRole('button', { name: /gerar estratégias/i });
+      fireEvent.click(strategyBtn);
+      await waitFor(() => {
+        expect(mockModelChannelStrategy).toHaveBeenCalled();
+        expect(mockToast.success).toHaveBeenCalledWith(expect.stringMatching(/ideias|estratégia/));
+      });
     });
   });
 });
