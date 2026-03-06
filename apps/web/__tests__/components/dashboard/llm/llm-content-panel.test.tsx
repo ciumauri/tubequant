@@ -3,6 +3,10 @@ import { render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}))
+
 const originalFetch = global.fetch
 
 describe('LLMContentPanel', () => {

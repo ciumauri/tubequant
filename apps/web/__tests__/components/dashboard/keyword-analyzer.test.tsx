@@ -157,7 +157,7 @@ describe('KeywordAnalyzer', () => {
     await waitFor(() => expect(screen.getByText(/Público moderado|mais específicos/i)).toBeInTheDocument())
   })
 
-  it('shows CPM column and Competição button when results have estimated_cpm_usd', async () => {
+  it('shows CPM column and Ver vídeos button when results have estimated_cpm_usd', async () => {
     mockListLaunches.mockResolvedValue({ launches: [{ id: 'l1', name: 'L', target_market: 'GLOBAL', niche_name: null, is_archived: false }], active_launch_id: 'l1' })
     mockUseSearchParams.mockReturnValue(new URLSearchParams('launch_id=l1'))
     mockSuggestKeywords.mockResolvedValue({
@@ -172,30 +172,44 @@ describe('KeywordAnalyzer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Analisar demanda/i }))
     await waitFor(() => expect(screen.getByText('cpm kw')).toBeInTheDocument())
     expect(screen.getAllByText(/CPM est\.|CPM est/).length).toBeGreaterThan(0)
-    const compBtns = screen.getAllByRole('button', { name: /Competição/i })
-    fireEvent.click(compBtns[0])
+    const verVideosBtns = screen.getAllByRole('button', { name: /Ver vídeos/i })
+    fireEvent.click(verVideosBtns[0])
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/dashboard\/niches\?.*q=/))
+      expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/dashboard\/videos\?.*q=.*cpm/))
     })
   })
 
-  it('shows trending Brasil seeds and navigates to videos on click', async () => {
+  it('shows trending Brasil seeds and runs analysis on click', async () => {
     mockGetTrendingSeeds.mockResolvedValue({ brasil: ['investimentos 2024'], global: [] })
+    mockSuggestKeywords.mockResolvedValue({
+      keywords: [
+        { keyword: 'investimentos 2024', volume_score: 50, frequency: 1, trends_score: null, opportunity_score: null, estimated_cpm_usd: null },
+      ],
+    })
     renderKeywordAnalyzer()
     await waitFor(() => expect(mockGetTrendingSeeds).toHaveBeenCalled())
     await waitFor(() => expect(screen.getByText('Brasil — tendências reais')).toBeInTheDocument())
     fireEvent.click(screen.getByText('investimentos 2024'))
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/dashboard\/videos\?.*q=investimentos\+2024.*country=BR/))
+    await waitFor(() => {
+      expect(mockSuggestKeywords).toHaveBeenCalledWith('investimentos 2024', expect.any(Object))
+    })
   })
 
-  it('shows trending Global seeds when global mode on and navigates on click', async () => {
+  it('shows trending Global seeds when global mode on and runs analysis on click', async () => {
     mockGetTrendingSeeds.mockResolvedValue({ brasil: [], global: ['passive income'] })
+    mockSuggestKeywords.mockResolvedValue({
+      keywords: [
+        { keyword: 'passive income', volume_score: 50, frequency: 1, trends_score: null, opportunity_score: null, estimated_cpm_usd: null },
+      ],
+    })
     renderKeywordAnalyzer()
     await waitFor(() => expect(mockGetTrendingSeeds).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('switch', { name: /Modo Global/i }))
     await waitFor(() => expect(screen.getByText('Global (EUA/UK) — tendências reais')).toBeInTheDocument())
     fireEvent.click(screen.getByText('passive income'))
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/dashboard\/videos\?.*q=passive\+income.*global=1/))
+    await waitFor(() => {
+      expect(mockSuggestKeywords).toHaveBeenCalledWith('passive income', expect.objectContaining({ global_mode: true }))
+    })
   })
 
   it('shows Keywords Salvas section and remove button when launch has favorites', async () => {

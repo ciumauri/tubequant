@@ -4,6 +4,9 @@ import '@testing-library/jest-dom'
 import { ScriptGenerator } from '@/components/dashboard/llm/script-generator'
 import * as starterApi from '@/lib/api/starter'
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}))
 jest.mock('@/lib/api/starter')
 const mockGenerateVideoScript = starterApi.generateVideoScript as jest.MockedFunction<typeof starterApi.generateVideoScript>
 const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>

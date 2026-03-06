@@ -7,6 +7,7 @@ import type { HybridConfig } from '@/lib/api/hybrid-config'
 
 const mockGetHybridConfig = jest.fn()
 const mockSaveHybridConfig = jest.fn()
+const mockTestDataSource = jest.fn()
 
 jest.mock('@/lib/api/hybrid-config', () => ({
   getHybridConfig: (...args: unknown[]) => mockGetHybridConfig(...args),
@@ -16,7 +17,7 @@ jest.mock('@/lib/api/hybrid-config', () => ({
     ytdlp: { status: 'unknown', message: '' },
     playwright: { status: 'unknown', message: '' },
   }),
-  testDataSource: jest.fn(),
+  testDataSource: (...args: unknown[]) => mockTestDataSource(...args),
 }))
 
 jest.mock('@/lib/utils/toast', () => ({
@@ -90,6 +91,67 @@ describe('HybridDataConfigPage', () => {
     await waitFor(() => {
       expect(mockSaveHybridConfig).toHaveBeenCalled()
       expect(toast.success).toHaveBeenCalledWith('Configuração salva com sucesso!')
+    })
+  })
+
+  it('shows error toast when save fails', async () => {
+    mockSaveHybridConfig.mockRejectedValueOnce(new Error('Network error'))
+    render(<HybridDataConfigPage />)
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Salvar configuração/i })).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Salvar configuração/i }))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Erro ao salvar configuração')
+    })
+  })
+
+  it('shows loading state initially', () => {
+    mockGetHybridConfig.mockImplementation(() => new Promise(() => {}))
+    render(<HybridDataConfigPage />)
+    expect(document.querySelector('[data-slot="hybrid-data-loading"]')).toBeInTheDocument()
+    expect(screen.getByText(/Carregando/)).toBeInTheDocument()
+  })
+
+  it('shows error state when load fails', async () => {
+    mockGetHybridConfig.mockRejectedValueOnce(new Error('Load failed'))
+    render(<HybridDataConfigPage />)
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Erro ao carregar configuração')
+    })
+    await waitFor(() => {
+      expect(screen.getByText(/Não foi possível carregar a configuração das fontes de dados/)).toBeInTheDocument()
+    })
+  })
+
+  it('calls testDataSource when testing YouTube API source', async () => {
+    mockTestDataSource.mockResolvedValueOnce({ status: 'success' })
+    render(<HybridDataConfigPage />)
+    await waitFor(() => {
+      expect(screen.getByText('Configuração de Dados Híbridos')).toBeInTheDocument()
+    })
+    const testButtons = screen.getAllByRole('button', { name: /Testar Conexão/i })
+    const youtubeCard = document.querySelector('[data-slot="hybrid-source-youtube"]')
+    const youtubeTestBtn = testButtons.find((b) => youtubeCard?.contains(b))
+    expect(youtubeTestBtn).toBeDefined()
+    fireEvent.click(youtubeTestBtn!)
+    await waitFor(() => {
+      expect(mockTestDataSource).toHaveBeenCalledWith('youtube_api')
+    })
+  })
+
+  it('toggles ytdlp use_proxy switch', async () => {
+    render(<HybridDataConfigPage />)
+    await waitFor(() => {
+      expect(screen.getByText('Configuração de Dados Híbridos')).toBeInTheDocument()
+    })
+    const proxySwitch = screen.getByRole('switch', { name: /Usar Proxy/i })
+    expect(proxySwitch).toBeInTheDocument()
+    fireEvent.click(proxySwitch)
+    await waitFor(() => {
+      expect(proxySwitch).toBeInTheDocument()
     })
   })
 })
