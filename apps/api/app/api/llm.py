@@ -225,6 +225,7 @@ class ThumbnailGenerateResponse(BaseModel):
 
 class ExtractThumbnailTextRequest(BaseModel):
     script: str = Field(..., min_length=100, description="Roteiro completo para extrair o texto de overlay")
+    more_urgency: bool = Field(default=False, description="Regenerar com mais urgência e menos formalidade (botão Regenerar)")
 
 
 class ExtractThumbnailTextResponse(BaseModel):
@@ -1164,18 +1165,28 @@ Line 2 (3 words):"""
         )
 
 
-EXTRACT_THUMB_TEXT_SYSTEM = """You are an aggressive YouTube thumbnail copywriter. Given a video script, extract a PUNCH overlay text (2-3 words max) for the thumbnail.
+# Palavras proibidas no texto de overlay (modo corporativo). Se a IA retornar alguma, forçar retry.
+EXTRACT_THUMB_FORBIDDEN_WORDS = (
+    "indústria", "industria", "economize", "milhares", "eficiência", "eficiencia",
+    "gestão", "gestao", "fornecedor", "monitoramento total", "melhores práticas",
+)
+
+EXTRACT_THUMB_TEXT_SYSTEM = """You are an aggressive YouTube thumbnail copywriter. Given a video script, extract a PUNCH overlay text (2-3 words max) for the thumbnail. NEVER use corporate or formal language.
+
+THREE OPTIONS (you MUST follow this structure for "options"):
+1) THE QUESTION: One option must be a short question that points to a failure or pain. Examples: "SISTEMA LENTO?", "CEGO NO ERRO?", "BUG INVISÍVEL?", "VAI CAIR?".
+2) THE RELIEF: One option must be the "magic solution" / relief. Examples: "ADEUS CAOS", "SOLUÇÃO FINAL", "ACHEI O ERRO!", "CONTROLE TOTAL".
+3) THE SECRET: One option must be "insider info" — what they don't tell you. Examples: "O SEGREDO", "NÃO TE CONTAM", "O QUE OCULTAM", "O JEITO CERTO".
 
 RULES:
-1) Foco na Dor/Caos: Use terms the developer feels in their skin. Examples: "Sexta às 18h", "Bug Invisível", "Caiu Tudo", "Sistema Cego", "Ache o Bug", "Pare de Sofrer", "Chega de Logs".
-2) O Segredo Proibido: Suggest the video reveals what nobody tells. Examples: "O Que Ocultam", "Pare de Errar", "O Jeito Certo", "Achei o Erro", "Adeus Caos".
-3) Curiosidade Curta: The text must be a punch. Maximum 2 or 3 words. Short, visceral, CAPS.
-4) AVOID: Do NOT use formal or generic terms like "Indústria", "Economize", "Fornecedor", "Monitoramento Total". Focus on practical result, fear of error, or relief.
+- Foco na Dor/Caos: Use terms the developer feels. Max 2-3 words. Short, visceral, CAPS.
+- FORBIDDEN WORDS (never use): Indústria, Economize, Milhares, Eficiência, Gestão, Fornecedor, "melhores práticas", "monitoramento total". If you use any of these, the output is invalid.
+- options: Array of exactly 3 strings in this order: [QUESTION, RELIEF, SECRET]. Example: ["SISTEMA CEGO?", "ADEUS CAOS", "NÃO TE CONTAM"].
 
 Output format (JSON only, no markdown):
-- thumb_overlay_text: Your main suggestion in CAPS (2-3 words). Examples: "SISTEMA CEGO?", "ACHE O BUG", "PARE DE SOFRER", "CHEGA DE LOGS", "ACHEI O ERRO!", "ADEUS CAOS".
-- why: One short phrase in Portuguese (e.g. "Ativa o medo de não saber o que está acontecendo" or "Ativa o alívio de ter controle").
-- options: Array of exactly 3 alternatives in CAPS: [angle Medo e.g. "SISTEMA CEGO?", angle Resolução e.g. "ACHEI O ERRO!", angle Alívio e.g. "ADEUS CAOS"].
+- thumb_overlay_text: Your main suggestion in CAPS (2-3 words). Pick the strongest of the 3 angles.
+- why: One short phrase in Portuguese (e.g. "Ativa o medo de não saber o que está acontecendo").
+- options: Exactly 3 alternatives in CAPS: [pergunta que aponta falha, solução/alívio, insider/segredo].
 
 Output ONLY: {"thumb_overlay_text": "...", "why": "...", "options": ["...", "...", "..."]}."""
 
@@ -1192,6 +1203,28 @@ def _parse_extract_thumb_json(content: str) -> dict:
         return {}
 
 
+def _contains_forbidden_thumb_word(text: str) -> bool:
+    """Retorna True se o texto contiver alguma palavra da lista anti-corporativa."""
+    if not text or not isinstance(text, str):
+        return False
+    lower = text.lower().strip()
+    return any(word in lower for word in EXTRACT_THUMB_FORBIDDEN_WORDS)
+
+
+def _build_extract_thumb_prompt(script: str, more_urgency: bool = False, is_retry: bool = False) -> str:
+    extra = ""
+    if more_urgency or is_retry:
+        extra = "\n\nCRITICAL: Generate with MORE URGENCY and LESS formality. No corporate tone. If this is a retry, do NOT use: Indústria, Economize, Milhares, Eficiência, Gestão, Fornecedor. Use punchy, visceral phrases only."
+    return f"""{EXTRACT_THUMB_TEXT_SYSTEM}{extra}
+
+SCRIPT:
+---
+{script[:8000]}
+---
+
+JSON:"""
+
+
 @router.post("/extract-thumbnail-text", response_model=ExtractThumbnailTextResponse)
 def extract_thumbnail_text(
     request_data: ExtractThumbnailTextRequest,
@@ -1200,35 +1233,49 @@ def extract_thumbnail_text(
 ):
     """
     Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail,
-    com justificativa e 3 opções (Medo, Ganho, Curiosidade).
+    com justificativa e 3 opções: Pergunta (falha), Alívio (solução), Segredo (insider).
+    Filtro anti-corporativo: palavras proibidas geram retry automático.
     """
     try:
         llm_service = get_llm_service(db)
-        prompt = f"""{EXTRACT_THUMB_TEXT_SYSTEM}
+        script = request_data.script[:8000]
+        more_urgency = getattr(request_data, "more_urgency", False) or False
 
-SCRIPT:
----
-{request_data.script[:8000]}
----
+        for attempt in range(2):
+            is_retry = attempt == 1
+            prompt = _build_extract_thumb_prompt(script, more_urgency=more_urgency, is_retry=is_retry)
 
-JSON:"""
+            result = llm_service.generate_content(
+                user_id=str(current_user.id),
+                prompt=prompt,
+                request_type="script_generation",
+                max_tokens=400,
+                temperature=0.4 if not is_retry else 0.6,
+            )
+            raw = (result.get("content") or "").strip()
+            data = _parse_extract_thumb_json(raw)
+            thumb = (data.get("thumb_overlay_text") or "").strip().upper() or "ASSISTA AGORA"
+            why = (data.get("why") or "").strip() or None
+            opts = data.get("options")
+            if isinstance(opts, list):
+                options = [str(x).strip().upper()[:50] for x in opts[:3] if x]
+            else:
+                options = None
 
-        result = llm_service.generate_content(
-            user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="script_generation",
-            max_tokens=400,
-            temperature=0.4,
-        )
-        raw = (result.get("content") or "").strip()
-        data = _parse_extract_thumb_json(raw)
-        thumb = (data.get("thumb_overlay_text") or "").strip().upper() or "ASSISTA AGORA"
-        why = (data.get("why") or "").strip() or None
-        opts = data.get("options")
-        if isinstance(opts, list):
-            options = [str(x).strip().upper()[:50] for x in opts[:3] if x]
-        else:
-            options = None
+            # Filtro anti-chato: se qualquer texto tiver palavra proibida, retry
+            if _contains_forbidden_thumb_word(thumb):
+                continue
+            if options:
+                if any(_contains_forbidden_thumb_word(o) for o in options):
+                    continue
+
+            return ExtractThumbnailTextResponse(
+                thumb_overlay_text=thumb,
+                why=why,
+                options=options if options else None,
+            )
+
+        # Após 1 retry ainda veio palavra proibida: devolve mesmo assim (fallback)
         return ExtractThumbnailTextResponse(
             thumb_overlay_text=thumb,
             why=why,

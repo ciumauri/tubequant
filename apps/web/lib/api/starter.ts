@@ -1247,15 +1247,19 @@ export interface ExtractThumbnailTextResponse {
 }
 
 /**
- * Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail (com why e 3 opções: Medo, Ganho, Curiosidade).
+ * Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail (Pergunta, Alívio, Segredo).
+ * @param moreUrgency true quando o usuário clica em "Regenerar as frases" (mais urgência, menos formalidade).
  */
-export async function extractThumbnailText(script: string): Promise<ExtractThumbnailTextResponse> {
+export async function extractThumbnailText(
+  script: string,
+  moreUrgency?: boolean
+): Promise<ExtractThumbnailTextResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(`${API_BASE_URL}/api/llm/extract-thumbnail-text`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ script }),
+    body: JSON.stringify({ script, more_urgency: moreUrgency === true }),
   })
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))

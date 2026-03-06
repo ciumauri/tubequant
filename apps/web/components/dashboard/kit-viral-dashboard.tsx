@@ -122,7 +122,7 @@ export function KitViralDashboard() {
     setTimeout(() => setCopied(null), 2000)
   }
 
-  const handleExtractThumbText = async () => {
+  const handleExtractThumbText = async (regenerate = false) => {
     const scriptToUse = kit?.script || kit?.formatted_script || ""
     if (scriptToUse.length < 100) {
       toast.error(t("kitViral.extractNeedScript", "Roteiro muito curto para extrair texto. Gere o roteiro primeiro."))
@@ -130,7 +130,7 @@ export function KitViralDashboard() {
     }
     setExtractingThumbText(true)
     try {
-      const res = await extractThumbnailText(scriptToUse)
+      const res = await extractThumbnailText(scriptToUse, regenerate)
       const updated: KitViralPayload = {
         ...kit!,
         extracted_thumb_overlay_text: res.thumb_overlay_text,
@@ -480,7 +480,7 @@ export function KitViralDashboard() {
                             size="sm"
                             className="gap-1 text-xs"
                             disabled={extractingThumbText}
-                            onClick={handleExtractThumbText}
+                            onClick={() => handleExtractThumbText(true)}
                           >
                             {extractingThumbText ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
