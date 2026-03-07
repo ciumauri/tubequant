@@ -1428,19 +1428,30 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         ) : (
                                           <>
                                             {!isLocked && data?.content_plan_id ? (
-                                              <Button
-                                                size="sm"
-                                                onClick={() => handleGenerateDayIdeas(task.day_number)}
-                                                disabled={generatingIdeasDay !== null}
-                                              >
-                                                {generatingIdeasDay === task.day_number ? (
-                                                  <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingIdeas', 'Gerando ideias…')}</>
-                                                ) : selectedOutlierRef[task.day_number] ? (
-                                                  <>{t('dashboard.myLaunch.generateModeledIdeas', 'Gerar ideias modeladas')} 🎯</>
-                                                ) : (
-                                                  t('dashboard.myLaunch.generateIdeas', 'Gerar ideias')
+                                              <>
+                                                <Button
+                                                  size="sm"
+                                                  variant={selectedOutlierRef[task.day_number] && selectedHookStyle[task.day_number] ? 'default' : 'outline'}
+                                                  className={!(selectedOutlierRef[task.day_number] && selectedHookStyle[task.day_number]) ? 'opacity-60 cursor-not-allowed' : ''}
+                                                  onClick={() => handleGenerateDayIdeas(task.day_number)}
+                                                  disabled={generatingIdeasDay !== null || !selectedOutlierRef[task.day_number] || !selectedHookStyle[task.day_number]}
+                                                >
+                                                  {generatingIdeasDay === task.day_number ? (
+                                                    <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingIdeas', 'Gerando ideias…')}</>
+                                                  ) : (
+                                                    <>{t('dashboard.myLaunch.generateModeledIdeas', 'Gerar ideias modeladas')}{(selectedOutlierRef[task.day_number] && selectedHookStyle[task.day_number]) ? ' 🎯' : ''}</>
+                                                  )}
+                                                </Button>
+                                                {(!selectedOutlierRef[task.day_number] || !selectedHookStyle[task.day_number]) && (
+                                                  <p className="text-xs text-muted-foreground mt-1">
+                                                    {!selectedOutlierRef[task.day_number] && !selectedHookStyle[task.day_number]
+                                                      ? t('dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas', 'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.')
+                                                      : !selectedOutlierRef[task.day_number]
+                                                        ? t('dashboard.myLaunch.selectRefVideoToGenerateIdeas', 'Selecione um vídeo de referência acima para gerar ideias.')
+                                                        : t('dashboard.myLaunch.selectHookStyleToGenerateIdeas', 'Selecione o estilo de gancho acima para gerar ideias.')}
+                                                  </p>
                                                 )}
-                                              </Button>
+                                              </>
                                             ) : isLocked && (
                                               <p className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.completePreviousToUnlock', 'Conclua a tarefa anterior para desbloquear.')}</p>
                                             )}
