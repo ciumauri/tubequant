@@ -133,8 +133,17 @@ class HybridLLMService:
         return self.cipher_suite.encrypt(api_key.encode()).decode()
     
     def decrypt_api_key(self, encrypted_key: str) -> str:
-        """Descriptografa a chave de API."""
-        return self.cipher_suite.decrypt(encrypted_key.encode()).decode()
+        """Descriptografa a chave de API. Em caso de falha (chave rotacionada ou inválida), loga e relança."""
+        try:
+            return self.cipher_suite.decrypt(encrypted_key.encode()).decode()
+        except Exception as e:
+            logger.error(
+                "BYOK decryption failed (invalid or rotated encryption key). "
+                "User may need to re-enter API key in settings. Error: %s",
+                e,
+                exc_info=True,
+            )
+            raise
     
     def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str, 
                            custom_settings: Optional[Dict] = None) -> UserLLMConfig:
@@ -223,7 +232,13 @@ class HybridLLMService:
             return self.decrypt_api_key(config.api_key)
             
         except Exception as e:
-            logger.error(f"Error getting user API key: {e}")
+            logger.error(
+                "BYOK: failed to get user API key for user_id=%s config_id=%s (e.g. decryption failed): %s",
+                user_id,
+                config_id,
+                e,
+                exc_info=True,
+            )
             raise
     
     def toggle_user_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
@@ -871,7 +886,13 @@ class HybridLLMService:
                 provider_info = self.providers_cache.get(c.provider_id, {})
                 try:
                     api_key = self.decrypt_api_key(c.api_key)
-                except Exception:
+                except Exception as dec_err:
+                    logger.warning(
+                        "BYOK decryption failed for user_id=%s config_id=%s, skipping config: %s",
+                        user_id,
+                        str(c.id),
+                        dec_err,
+                    )
                     continue
                 result.append({
                     "config_id": str(c.id),

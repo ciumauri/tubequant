@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.api.dependencies import get_current_user
+from app.api.rate_limit import rate_limit_generation
 from app.models.user import User, SubscriptionPlan
 from app.models.thumbnail_history import ThumbnailHistory
 from app.services.hybrid_llm_service import HybridLLMService
@@ -931,7 +932,8 @@ def test_llm_connection(
 def generate_video_script(
     request_data: ScriptGenerationRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
 ):
     """
     Gera script para vídeo usando LLM do usuário.
@@ -1089,6 +1091,7 @@ def generate_visual_script(
     request_data: VisualScriptRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
 ):
     """
     Motor F: a partir do roteiro de áudio, gera um guia de cenas (timestamp, resumo do áudio, prompt visual em inglês).
@@ -1231,6 +1234,7 @@ def generate_thumbnail(
     request_data: ThumbnailGenerateRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
 ):
     """
     Motor E híbrido: Standard = Imagen 4 (25 RPD, grátis). Pro = Nano Banana 2 (requer key + plano).
@@ -1323,11 +1327,13 @@ def generate_thumbnail(
             except ImageGenerationError:
                 pass
 
+        real_model_used = "Nano Banana 2" if "Fallback" in (model_label or "") else None
         record = ThumbnailHistory(
             user_id=current_user.id,
             project_id=request_data.project_id,
             image_url=image_url,
             model_used=model_label,
+            real_model_used=real_model_used,
             prompt_text=prompt_used,
             ctr_score=None,
             tier_at_generation=tier_label,
@@ -1349,10 +1355,27 @@ def generate_thumbnail(
     except HTTPException:
         raise
     except ImageGenerationError as e:
-        # Mensagem já adequada para o usuário (chave, quota, modelo, etc.)
-        status_code = status.HTTP_400_BAD_REQUEST if "Configure o Gemini" in (e.message or "") else status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=e.message)
+        msg = e.message or ""
+        if "429" in msg or "ClientError" in msg or "rate limit" in msg.lower() or "quota" in msg.lower() or "resource_exhausted" in msg.lower():
+            detail = (
+                "O motor de imagem está superaquecido! Tente novamente em 30 segundos "
+                "ou verifique sua cota na Google AI Studio."
+            )
+            status_code = status.HTTP_429_TOO_MANY_REQUESTS
+        elif "Configure o Gemini" in msg:
+            detail = msg
+            status_code = status.HTTP_400_BAD_REQUEST
+        else:
+            detail = msg
+            status_code = status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=status_code, detail=detail)
     except Exception as e:
+        err_str = str(e)
+        if "429" in err_str or "rate limit" in err_str.lower() or "quota" in err_str.lower():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="O motor de imagem está superaquecido! Tente novamente em 30 segundos ou verifique sua cota na Google AI Studio.",
+            )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Erro ao gerar thumbnail: {str(e)}",

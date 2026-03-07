@@ -394,7 +394,11 @@ def generate_thumbnail_image(
         )
         return url, "Imagen 4", final_prompt
     except ImageGenerationError as e:
-        logger.warning("Imagen 4 falhou (%s), tentando fallback para Nano Banana 2...", getattr(e, "message", str(e)))
+        logger.warning(
+            "Imagen 4 falhou (%s), acionando fallback para Gemini (Nano Banana 2). "
+            "Monitorar ThumbnailHistory.real_model_used para volume de fallbacks.",
+            getattr(e, "message", str(e)),
+        )
         try:
             fallback_prompt = build_thumbnail_prompt_pro(ctx, clean_text or None)
             url = generate_image_via_gemini(

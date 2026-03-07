@@ -23,7 +23,8 @@ class ThumbnailHistory(Base):
     project_id = Column(String(128), nullable=True, index=True)  # content_plan_id ou kit_viral_<id>
 
     image_url = Column(Text, nullable=False)
-    model_used = Column(String(64), nullable=False)  # 'Nano Banana 2' | 'Nano Banana Pro'
+    model_used = Column(String(64), nullable=False)  # 'Nano Banana 2' | 'Nano Banana Pro' | 'Nano Banana 2 (Fallback)'
+    real_model_used = Column(String(64), nullable=True)  # quando fallback: modelo efetivo (ex. 'Nano Banana 2') para monitorar falhas do Imagen 4
     prompt_text = Column(Text, nullable=False)
     ctr_score = Column(Integer, nullable=True)  # nota do Simulador de CTR
     tier_at_generation = Column(String(32), nullable=False)  # 'free' | 'pro'

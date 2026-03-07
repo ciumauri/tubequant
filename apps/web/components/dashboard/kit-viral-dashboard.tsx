@@ -21,6 +21,7 @@ import {
   Lightbulb,
   AlertTriangle,
 } from 'lucide-react'
+import { ThumbnailCard } from '@/components/dashboard/thumbnail-card'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
@@ -423,7 +424,7 @@ export function KitViralDashboard() {
       }
       getThumbnailHistory({ limit: 12 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
       if (res.image_url) {
-        toast.success(t("kitViral.thumbGenerated", "Thumbnail gerada com sucesso!"))
+        toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
       } else {
         toast.warning(t("kitViral.thumbNoImage", "Geração falhou. Tente novamente ou outro modelo."))
       }
@@ -596,46 +597,26 @@ export function KitViralDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {generatingThumbnail ? (
-                <div className="flex flex-col items-center gap-3 py-6">
-                  <Loader2 className="h-10 w-10 animate-spin text-brand" />
-                  <p className="text-center text-sm text-muted-foreground">
-                    {t('kitViral.thumbGenerating', 'Analisando psicologia de cores e gerando arte...')}
+              <ThumbnailCard
+                imageUrl={kit?.generated_image_url}
+                isGenerating={generatingThumbnail}
+                onRegenerate={() => handleGenerateThumbnail()}
+                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Gemini (Nano Banana)')}
+                isLoading={!kit}
+                onDownload={() => {}}
+              />
+              {currentOverlayText && (
+                <div className="space-y-1">
+                  <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
+                    {currentOverlayText}
                   </p>
-                  <div className="h-32 w-full animate-pulse rounded-lg bg-muted" />
+                  <p className="text-center text-xs text-muted-foreground">
+                    {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
+                  </p>
                 </div>
-              ) : kit.generated_image_url ? (
-                <>
-                  <div className="relative overflow-hidden rounded-lg border border-border bg-muted">
-                    <img
-                      src={kit.generated_image_url}
-                      alt="Thumbnail gerada"
-                      className="h-auto w-full object-cover"
-                    />
-                  </div>
-                  {currentOverlayText && (
-                    <div className="space-y-1">
-                      <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
-                        {currentOverlayText}
-                      </p>
-                      <p className="text-center text-xs text-muted-foreground">
-                        {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
-                      </p>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href={kit.generated_image_url}
-                      download="thumbnail-tubequant.png"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex"
-                    >
-                      <Button variant="default" size="sm" className="gap-2">
-                        <Download className="h-4 w-4" />
-                        {t('kitViral.downloadThumbnail', 'Baixar Thumbnail')}
-                      </Button>
-                    </a>
+              )}
+              {(kit?.generated_image_url || currentOverlayText) && (
+              <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
                       size="sm"
@@ -725,8 +706,8 @@ export function KitViralDashboard() {
                       </Button>
                     )}
                   </div>
-                </>
-              ) : (
+              )}
+              {!kit?.generated_image_url && (
                 <>
                   {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText) && (
                     <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">

@@ -1,3 +1,6 @@
+"""Configuração da aplicação. Nenhuma API key (Gemini, OpenAI, Groq, YouTube, etc.)
+deve ser hardcoded: todas vêm de variáveis de ambiente via BaseSettings (ex.: GEMINI_API_KEY,
+YOUTUBE_API_KEY, NANO_BANANA_API_KEY). Para chaves BYOK do usuário, usar app.services.hybrid_llm_service."""
 from pydantic_settings import BaseSettings
 
 
