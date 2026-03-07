@@ -69,13 +69,33 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 
+/** Vídeo do dia (roteiro + dados gerados persistidos no plano). */
+interface PlanDayVideo {
+  title?: string
+  hook?: string
+  script?: string | string[]
+  reference_video_title?: string
+  hook_style?: string
+  modeled?: boolean
+  /** Guia de cenas (persistido após "Gerar guia de cenas"). */
+  visual_scenes?: Array<{ scene_number?: number; description?: string; duration_seconds?: number; [k: string]: unknown }>
+  /** Conceito da thumbnail (persistido após Gerar Prompt / Gerar Thumbnail). */
+  thumbnail_concept?: string
+  generated_image_url?: string
+  generated_thumbnail_text?: string
+  generated_prompt_used?: string
+  thumbnail_model_used?: string
+  thumbnail_tier_at_generation?: string
+  [k: string]: unknown
+}
+
 /** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 9-18). */
 interface PlanDay {
   day: number
   /** 3 ideias geradas para este dia (Meu Lançamento). */
   ideas?: Array<{ title?: string; description?: string; viral_potential?: number; estimated_views?: string; difficulty?: string }>
-  /** 3 roteiros (título, hook, script) para este dia. */
-  videos?: Array<{ title?: string; hook?: string; script?: string | string[] }>
+  /** 3 roteiros (título, hook, script) + dados de kit persistidos. */
+  videos?: PlanDayVideo[]
   // Legado (plano antigo com 1 roteiro por dia)
   topic?: string
   title?: string
@@ -1504,7 +1524,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         )}
                                       </TabsContent>
                                       {[1, 2, 3].map((num) => {
-                                        const v = planDay.videos && planDay.videos[num - 1] as (typeof planDay.videos[0] & { reference_video_title?: string; hook_style?: string; modeled?: boolean }) | undefined
+                                        const v = planDay.videos?.[num - 1]
                                         const scriptBlocks = v?.script
                                           ? parseScriptBlocks(Array.isArray(v.script) ? v.script.join('\n') : String(v.script))
                                           : null
@@ -1516,8 +1536,8 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                           : undefined
                                         const isCTRAnalyzing = isAnalyzingCTR[task.day_number]
                                         const videoKit = typeof window !== 'undefined' && launchId ? loadKitFromStorage(launchId, task.day_number, num) : null
-                                        const hasScenes = (videoKit?.visual_scenes?.length ?? 0) > 0
-                                        const hasThumb = Boolean(videoKit?.generated_image_url)
+                                        const hasScenes = (videoKit?.visual_scenes?.length ?? v?.visual_scenes?.length ?? 0) > 0
+                                        const hasThumb = Boolean(videoKit?.generated_image_url ?? v?.generated_image_url)
                                         return (
                                           <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
                                             {v ? (
@@ -1665,7 +1685,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                         {/* Conceito da Thumbnail: atualiza após Gerar thumbnail (conceito usado na geração); senão mostra do CTR */}
                                                         {(() => {
                                                           const thumbKey = `${task.day_number}-${num}`
-                                                          const conceptDisplay = (lastThumbConceptByVideo[thumbKey] ?? ctrResult.thumbnail_concept) || ''
+                                                          const conceptDisplay = (lastThumbConceptByVideo[thumbKey] ?? ctrResult?.thumbnail_concept ?? videoKit?.thumbnail_concept ?? v?.thumbnail_concept) || ''
                                                           return (
                                                             <div className="rounded-lg border border-border bg-muted/20 p-2 text-xs space-y-1.5">
                                                               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Conceito da Thumbnail</p>
@@ -1739,8 +1759,14 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                             },
                                                             launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
                                                           )
-                                                          toast.success(t('dashboard.myLaunch.scenesGeneratedOpenKit', 'Guia de cenas gerado! Abrindo Kit Viral.'))
-                                                          router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                          if (data?.content_plan_id && planDay?.videos) {
+                                                            const updatedVideos = [...planDay.videos]
+                                                            const current = updatedVideos[num - 1] ?? {}
+                                                            updatedVideos[num - 1] = { ...current, visual_scenes: res.scenes }
+                                                            await updatePlanDay(data.content_plan_id, task.day_number, { videos: updatedVideos })
+                                                            await refreshPlanDays()
+                                                          }
+                                                          toast.success(t('dashboard.myLaunch.scenesGenerated', 'Guia de cenas gerado!'), { description: t('dashboard.myLaunch.scenesGeneratedPersist', 'Dados salvos. Abra o Kit Viral quando quiser.') })
                                                         } catch {
                                                           toast.error(t('dashboard.myLaunch.scenesError', 'Erro ao gerar guia de cenas.'))
                                                         } finally {
@@ -1783,6 +1809,13 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                           })
                                                           if (res.thumbnail_concept_used?.trim()) {
                                                             setLastThumbConceptByVideo(prev => ({ ...prev, [thumbKey]: res.thumbnail_concept_used!.trim() }))
+                                                            if (data?.content_plan_id && planDay?.videos) {
+                                                              const updatedVideos = [...planDay.videos]
+                                                              const current = updatedVideos[num - 1] ?? {}
+                                                              updatedVideos[num - 1] = { ...current, thumbnail_concept: res.thumbnail_concept_used.trim() }
+                                                              await updatePlanDay(data.content_plan_id, task.day_number, { videos: updatedVideos })
+                                                              await refreshPlanDays()
+                                                            }
                                                           }
                                                           toast.success(t('dashboard.myLaunch.thumbPromptGenerated', 'Prompt da thumbnail gerado. Agora clique em "Gerar a Thumbnail".'))
                                                         } catch (e) {
@@ -1800,8 +1833,28 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                       )}
                                                       {t('dashboard.myLaunch.generateThumbPrompt', 'Gerar Prompt Thumbnail')}
                                                     </Button>
-                                                    {/* Etapa 2: gera a imagem (só aparece quando há conceito: gerado aqui ou vindo do kit) */}
-                                                    {(lastThumbConceptByVideo[`${task.day_number}-${num}`] || videoKit?.thumbnail_concept) && (
+                                                    {/* Copiar prompt Thumbnail: aparece no Kit do vídeo quando já existe conceito (após Gerar Prompt ou do CTR) */}
+                                                    {(lastThumbConceptByVideo[`${task.day_number}-${num}`] ?? ctrResult?.thumbnail_concept ?? videoKit?.thumbnail_concept ?? v?.thumbnail_concept) && (
+                                                      <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="gap-1.5"
+                                                        onClick={async () => {
+                                                          const thumbKey = `${task.day_number}-${num}`
+                                                          const conceptDisplay = (lastThumbConceptByVideo[thumbKey] ?? ctrResult?.thumbnail_concept ?? videoKit?.thumbnail_concept ?? v?.thumbnail_concept ?? '').trim() || 'Central visual based on the video topic.'
+                                                          const shortText = ((shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text)) || 'WATCH NOW').trim().toUpperCase()
+                                                          const toCopy = `Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: ${conceptDisplay}. Typography Integration: Write the text "${shortText}" in a massive, bold yellow font in the upper left corner. Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere.`
+                                                          await navigator.clipboard.writeText(toCopy)
+                                                          toast.success(t('common.copied', 'Copiado!'))
+                                                        }}
+                                                      >
+                                                        <Copy className="size-3.5" />
+                                                        {t('dashboard.myLaunch.copyThumbPrompt', 'Copiar prompt Thumbnail')}
+                                                      </Button>
+                                                    )}
+                                                    {/* Etapa 2: gera a imagem (só aparece quando há conceito: gerado aqui ou vindo do kit/plano) */}
+                                                    {(lastThumbConceptByVideo[`${task.day_number}-${num}`] || videoKit?.thumbnail_concept || v?.thumbnail_concept) && (
                                                       <Button
                                                         type="button"
                                                         variant="outline"
@@ -1811,7 +1864,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                           const title = (v.title ?? '').trim()
                                                           if (!title) return
                                                           const thumbKey = `${task.day_number}-${num}`
-                                                          const concept = (lastThumbConceptByVideo[thumbKey] || videoKit?.thumbnail_concept || '').trim()
+                                                          const concept = (lastThumbConceptByVideo[thumbKey] || videoKit?.thumbnail_concept || v?.thumbnail_concept || '').trim()
                                                           if (!concept) return
                                                           setGeneratingThumbKey(thumbKey)
                                                           try {
@@ -1851,8 +1904,22 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                               },
                                                               launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
                                                             )
-                                                            toast.success(t('dashboard.myLaunch.thumbGeneratedOpenKit', 'Thumbnail gerada! Abrindo Kit Viral.'))
-                                                            router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                            if (data?.content_plan_id && planDay?.videos) {
+                                                              const updatedVideos = [...planDay.videos]
+                                                              const current = updatedVideos[num - 1] ?? {}
+                                                              updatedVideos[num - 1] = {
+                                                                ...current,
+                                                                thumbnail_concept: (res.thumbnail_concept_used?.trim()) ?? concept,
+                                                                generated_image_url: res.image_url ?? undefined,
+                                                                generated_thumbnail_text: toShortOverlay(res.thumbnail_text) !== 'WATCH NOW' ? toShortOverlay(res.thumbnail_text) : undefined,
+                                                                generated_prompt_used: res.prompt_used ?? undefined,
+                                                                thumbnail_model_used: res.model_used,
+                                                                thumbnail_tier_at_generation: res.tier_at_generation as string | undefined,
+                                                              }
+                                                              await updatePlanDay(data.content_plan_id, task.day_number, { videos: updatedVideos })
+                                                              await refreshPlanDays()
+                                                            }
+                                                            toast.success(t('dashboard.myLaunch.thumbGenerated', 'Thumbnail gerada!'), { description: t('dashboard.myLaunch.thumbGeneratedPersist', 'Dados salvos. Abra o Kit Viral quando quiser.') })
                                                           } catch (e) {
                                                             toast.error(e instanceof Error ? e.message : t('dashboard.myLaunch.thumbError', 'Erro ao gerar thumbnail.'))
                                                           } finally {
@@ -1902,12 +1969,16 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                             topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
                                                             niche: nicheStatus?.selected_niche ?? '',
                                                             subniche: nicheStatus?.selected_subniche ?? '',
-                                                            thumbnail_concept: ctrResult?.thumbnail_concept,
+                                                            thumbnail_concept: ctrResult?.thumbnail_concept ?? v?.thumbnail_concept,
                                                             thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text),
                                                             short_thumb_options: (ctrResult?.short_thumb_options ?? [ctrResult?.thumbnail_text].filter(Boolean)).slice(0, 3).map(o => toShortOverlay(o)),
                                                             selected_thumb_option_index: shortThumbIdx,
                                                             ctr_score: ctrResult?.score,
                                                             ctr_suggestion: ctrResult?.feedback,
+                                                            visual_scenes: v?.visual_scenes ?? videoKit?.visual_scenes,
+                                                            generated_image_url: v?.generated_image_url ?? videoKit?.generated_image_url,
+                                                            generated_thumbnail_text: v?.generated_thumbnail_text ?? videoKit?.generated_thumbnail_text,
+                                                            generated_prompt_used: v?.generated_prompt_used ?? videoKit?.generated_prompt_used,
                                                           },
                                                           launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
                                                         )
@@ -1931,21 +2002,6 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         )
                                       })}
                                     </Tabs>
-                                    {!isLocked && (
-                                      <div className="mt-2 space-y-1">
-                                        <Button
-                                          size="sm"
-                                          onClick={() => handleTaskToggle(task)}
-                                          disabled={updating === task.task_id || (isVideoExecution && !canCompleteVideoDay)}
-                                        >
-                                          {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
-                                          {isCompleted ? t('dashboard.myLaunch.unmarkPosted', 'Desmarcar postagem') : t('dashboard.myLaunch.markAsPosted', 'Marcar como postado')}
-                                        </Button>
-                                        {isVideoExecution && !isCompleted && !canCompleteVideoDay && (
-                                          <p className="text-xs text-muted-foreground">{t('dashboard.myLaunch.generateToMarkPosted', 'Gere as ideias e os roteiros deste dia para poder marcar como postado.')}</p>
-                                        )}
-                                      </div>
-                                    )}
                                 </>
                               </div>
                             )}

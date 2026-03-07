@@ -737,6 +737,9 @@
       "regenerateThumbnail": "Regerar thumbnail",
       "scriptTooShortForScenes": "Roteiro muito curto para gerar cenas.",
       "scenesGeneratedOpenKit": "Guia de cenas gerado! Abrindo Kit Viral.",
+      "scenesGeneratedPersist": "Dados salvos. Abra o Kit Viral quando quiser.",
+      "thumbGenerated": "Thumbnail gerada!",
+      "thumbGeneratedPersist": "Dados salvos. Abra o Kit Viral quando quiser.",
       "scenesError": "Erro ao gerar guia de cenas.",
       "generateThumbnail": "Gerar thumbnail",
       "needTitleForThumb": "Título necessário para gerar thumbnail.",
@@ -745,7 +748,10 @@
       "copiedForElevenLabs": "Texto copiado! Cole no ElevenLabs ou Play.ht.",
       "copyError": "Erro ao copiar.",
       "copyForElevenLabs": "Copiar para ElevenLabs",
-      "openKitViral": "Abrir no Kit Viral"
+      "openKitViral": "Abrir no Kit Viral",
+      "generateThumbPrompt": "Gerar Prompt Thumbnail",
+      "copyThumbPrompt": "Copiar prompt Thumbnail",
+      "thumbPromptGenerated": "Prompt da thumbnail gerado. Agora clique em \"Gerar a Thumbnail\"."
     },
     "refreshSuccess": "Dados atualizados",
     "refreshSuccessDescription": "{{channels}} canal(is), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",

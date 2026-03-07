@@ -734,6 +734,9 @@
       "regenerateThumbnail": "Regenerar miniatura",
       "scriptTooShortForScenes": "El guion es muy corto para generar escenas.",
       "scenesGeneratedOpenKit": "¡Guía de escenas generada! Abriendo Kit Viral.",
+      "scenesGeneratedPersist": "Datos guardados. Abre Kit Viral cuando quieras.",
+      "thumbGenerated": "¡Miniatura generada!",
+      "thumbGeneratedPersist": "Datos guardados. Abre Kit Viral cuando quieras.",
       "scenesError": "Error al generar guía de escenas.",
       "generateThumbnail": "Generar miniatura",
       "needTitleForThumb": "Título necesario para generar miniatura.",
@@ -742,7 +745,10 @@
       "copiedForElevenLabs": "¡Texto copiado! Pegue en ElevenLabs o Play.ht.",
       "copyError": "Error al copiar.",
       "copyForElevenLabs": "Copiar para ElevenLabs",
-      "openKitViral": "Abrir en Kit Viral"
+      "openKitViral": "Abrir en Kit Viral",
+      "generateThumbPrompt": "Generar prompt de miniatura",
+      "copyThumbPrompt": "Copiar prompt miniatura",
+      "thumbPromptGenerated": "Prompt de miniatura generado. Ahora haz clic en \"Generar miniatura\"."
     },
     "refreshSuccess": "Datos actualizados",
     "refreshSuccessDescription": "{{channels}} canal(es), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",
