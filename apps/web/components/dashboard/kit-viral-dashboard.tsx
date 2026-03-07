@@ -127,6 +127,58 @@ function getCountryBadge(language?: string): string {
   return map[language] ?? language.toUpperCase()
 }
 
+/** Siglas conhecidas que forçamos soletradas (CGI -> C-G-I). Lista extensível. */
+const SIGLAS_PARA_SOLETRAR = [
+  'CGI', 'NASA', 'NATO', 'FBI', 'CIA', 'CDC', 'FDA', 'HIV', 'DNA', 'RNA',
+  'USA', 'UK', 'EU', 'UN', 'VR', 'AR', 'AI', 'CEO', 'API', 'URL',
+  'PDF', 'HTML', 'GPS', 'USB', 'HD', '4K', 'UHD', 'RPM', 'MPH', 'KPH',
+  'AM', 'PM', 'AD', 'BC', 'IQ', 'EQ', 'VIP', 'FAQ', 'DIY', 'MVP', 'IPO',
+]
+/** Palavras comuns que NUNCA devem ser soletradas (EN, PT, ES, FR, IT). Só casamos [A-Z] ASCII, então ESTÁ/SÃO não entram. */
+const STOPLIST_SOLETRAR = new Set([
+  'I', 'A', 'O', 'E', 'U', 'THE', 'AND', 'OR', 'SO', 'TO', 'IN', 'ON', 'AT', 'BY', 'OF', 'AS', 'IS', 'IT', 'BE', 'WE', 'HE', 'ME', 'MY', 'NO', 'GO', 'DO', 'UP', 'US', 'AN', 'IF', 'OH', 'ALL', 'FOR', 'NOT', 'BUT', 'HAD', 'HAS', 'HER', 'HIM', 'HIS', 'OUR', 'OUT', 'SAY', 'SHE', 'WHO', 'HOW', 'NOW', 'NEW', 'OLD', 'SEE', 'WAY', 'DAY', 'MAY', 'GET', 'GOT', 'LET', 'PUT', 'RUN', 'SET', 'SIT', 'TRY', 'USE', 'VIA', 'JOB', 'TOP', 'BIG', 'END',
+  'FIM', 'COM', 'SEM', 'POR', 'QUE', 'NAO', 'MAIS', 'MUITO', 'ESSE', 'ESSA', 'OS', 'AS', 'UM', 'UMA', 'UMS', 'UMAS', 'DEL', 'DOS', 'DAS', 'PELO', 'PELA', 'NOS', 'NAS', 'ESTE', 'ESTA', 'ISTO', 'AQUELE', 'AQUELA', 'CADA', 'OUTRO', 'MESMO', 'MESMA', 'ENTRE', 'SOBRE', 'DEPOIS', 'ANTES', 'QUANDO', 'ONDE', 'COMO', 'ENTAO', 'ASSIM', 'APENAS', 'AINDA', 'SEMPRE', 'NUNCA', 'POUCO', 'TUDO', 'NADA', 'ALGO', 'ALGUEM', 'AQUI', 'ALI', 'LA',
+  'EU', 'SE', 'EM', 'JA', 'MAS', 'SIM', 'TE', 'LE', 'OU', 'VO', 'SU',
+  'EL', 'LA', 'LOS', 'LAS', 'UN', 'UNA', 'ES', 'EN', 'SI', 'YA', 'AL', 'SON', 'SUS', 'LES', 'ESO', 'ESA', 'ESE',
+  'LES', 'UNE', 'DES', 'EST', 'OUI', 'NON', 'AUX', 'DANS', 'SES', 'CES',
+  'IL', 'LO', 'GLI', 'CHE', 'SONO', 'PER', 'CON', 'MA', 'SU',
+])
+
+/**
+ * Limpa o roteiro para narração (ElevenLabs/Play.ht): remove [TEXTO], direções de cena,
+ * notas entre parênteses, markdown; ajusta siglas (lista + genérico) e pontuação.
+ */
+function getCleanNarrationText(script: string): string {
+  if (!script || typeof script !== 'string') return ''
+  let text = script.trim()
+  // 1. Remove qualquer texto entre colchetes
+  text = text.replace(/\[.*?\]/g, '')
+  // 2. Remove direções de cena
+  const scenePatterns = /^\s*(Cena\s*\d*\s*:|Visual\s*:|Corte\s+para\s*:|Imagem\s+de\s*:|HOOK\s*:|ROTEIRO\s*:).*$/gim
+  text = text.replace(scenePatterns, '')
+  // 3. Remove instruções entre parênteses
+  text = text.replace(/\(.*?\)/g, '')
+  // 4. Remove markdown
+  text = text.replace(/\*\*/g, '').replace(/__/g, '')
+  text = text.replace(/^#+\s*/gm, '')
+  // 5. Junta linhas e normaliza espaços
+  let clean = text.split(/\n/).map((l) => l.trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ')
+  // 6. Siglas conhecidas: soletrar (CGI -> C-G-I)
+  for (const sigla of SIGLAS_PARA_SOLETRAR) {
+    const re = new RegExp('\\b' + sigla.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi')
+    clean = clean.replace(re, sigla.split('').join('-'))
+  }
+  // 6b. Genérico: qualquer palavra só em MAIÚSCULAS (2–6 letras) que não seja palavra comum
+  clean = clean.replace(/\b([A-Z]{2,6})\b/g, (word) =>
+    STOPLIST_SOLETRAR.has(word.toUpperCase()) ? word : word.split('').join('-')
+  )
+  // 7. Códigos letra-número (B-25, P-51): hífen -> espaço
+  clean = clean.replace(/\b([A-Za-z]+)-(\d+)\b/g, '$1 $2')
+  // 8. Ponto e vírgula -> reticências (pausa dramática)
+  clean = clean.replace(/;/g, ' ... ').replace(/\s+/g, ' ').trim()
+  return clean
+}
+
 /** Frase para overlay: sempre máx. 4 palavras. Fonte única = Meu Lançamento → Kit Viral (nunca regerar). */
 function toShortOverlay(text: string | undefined, maxWords = 4): string {
   if (!text || typeof text !== 'string') return ''
@@ -453,7 +505,8 @@ export function KitViralDashboard() {
     }
   }
 
-  const narrationText = kit?.narration_ready_text || kit?.script || ''
+  /** Texto limpo para ElevenLabs/Play.ht: sem [GANCHO], direções de cena ou markdown. */
+  const narrationText = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
   const scriptDisplay = kit?.script || kit?.formatted_script || ''
   const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, currentOverlayText ?? kit?.thumbnail_text)
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */

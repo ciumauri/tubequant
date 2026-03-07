@@ -26,7 +26,6 @@ import {
   Sparkles,
   Rocket,
   CreditCard,
-  Package,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -54,7 +53,6 @@ const navGroupsBase: NavGroupBase[] = [
     items: [
       { icon: LayoutDashboard, page: 'dashboard' },         // visão geral
       { icon: Sparkles,        page: 'gerador-conteudo' },  // criação de conteúdo (uso diário)
-      { icon: Package,         page: 'kit-viral' },         // central do kit (entrega)
       { icon: BookOpen,        page: 'banco-titulos' },    // inspiração de títulos
       { icon: Compass,         page: 'explorar-nichos' },   // pesquisa de nichos
       { icon: Search,          page: 'channel-discovery' }, // descoberta de canais

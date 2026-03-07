@@ -54,26 +54,83 @@ MODO HARDCORE: Gancho em no máximo 2 frases (soco no estômago em 5 segundos). 
 """
 
 
+# Siglas conhecidas que forçamos soletradas (CGI -> C-G-I). Lista extensível.
+_SIGLAS_PARA_SOLETRAR = (
+    "CGI", "NASA", "NATO", "FBI", "CIA", "CDC", "FDA", "HIV", "DNA", "RNA",
+    "USA", "UK", "EU", "UN", "VR", "AR", "AI", "CEO", "API", "URL",
+    "PDF", "HTML", "GPS", "USB", "HD", "4K", "UHD", "RPM", "MPH", "KPH",
+    "AM", "PM", "AD", "BC", "IQ", "EQ", "VIP", "FAQ", "DIY", "MVP", "IPO",
+)
+# Palavras comuns que NUNCA devem ser soletradas (EN, PT, ES, FR, IT).
+# Regex só casa [A-Z] (ASCII), então palavras com acento (ESTÁ, SÃO) não entram.
+_STOPLIST_SOLETRAR = frozenset({
+    "I", "A", "O", "E", "U", "THE", "AND", "OR", "SO", "TO", "IN", "ON", "AT", "BY", "OF", "AS", "IS", "IT", "BE", "WE", "HE", "ME", "MY", "NO", "GO", "DO", "UP", "US", "AN", "IF", "OH", "ALL", "FOR", "NOT", "BUT", "HAD", "HAS", "HER", "HIM", "HIS", "OUR", "OUT", "SAY", "SHE", "WHO", "HOW", "NOW", "NEW", "OLD", "SEE", "WAY", "DAY", "MAY", "GET", "GOT", "LET", "PUT", "RUN", "SET", "SIT", "TRY", "USE", "VIA", "JOB", "TOP", "BIG", "END",
+    "FIM", "COM", "SEM", "POR", "QUE", "NAO", "MAIS", "MUITO", "ESSE", "ESSA", "OS", "AS", "UM", "UMA", "UMS", "UMAS", "DEL", "DOS", "DAS", "PELO", "PELA", "NOS", "NAS", "ESTE", "ESTA", "ISTO", "AQUELE", "AQUELA", "CADA", "OUTRO", "MESMO", "MESMA", "ENTRE", "SOBRE", "DEPOIS", "ANTES", "QUANDO", "ONDE", "COMO", "ENTAO", "ASSIM", "APENAS", "AINDA", "SEMPRE", "NUNCA", "POUCO", "TUDO", "NADA", "ALGO", "ALGUEM", "AQUI", "ALI", "LA",
+    "EU", "SE", "EM", "JA", "MAS", "SIM", "TE", "LE", "OU", "VO", "SU",
+    "EL", "LA", "LOS", "LAS", "UN", "UNA", "ES", "EN", "SI", "YA", "AL", "SON", "SUS", "LES", "ESO", "ESA", "ESE",
+    "LE", "LES", "UNE", "DES", "EST", "OUI", "NON", "AUX", "DANS", "SES", "CES",
+    "IL", "LO", "GLI", "CHE", "SONO", "PER", "CON", "MA", "SU",
+})
+
 def get_clean_narration_text(script: str) -> str:
     """
-    Remove etiquetas de bloco e marcações do roteiro para gerar texto pronto para
-    ElevenLabs/Play.ht (só o que deve ser lido). Mantém pontuação para pausas (... e !).
+    Hardcore Mode: texto estritamente para narração (ElevenLabs/Play.ht).
+    Remove headers de bloco [TEXTO], direções de cena, notas do autor entre parênteses
+    e markdown. Ajusta siglas (soletrar ou letra-número) e pontuação para respiro.
     """
     if not script or not isinstance(script, str):
-        return script or ""
+        return ""
     text = script.strip()
-    # Remove marcadores de bloco [GANCHO], [DESENVOLVIMENTO], etc. e suas linhas vazias
-    for marker in ("[GANCHO]", "[DESENVOLVIMENTO]", "[CONTEÚDO PRINCIPAL]", "[FECHAMENTO]", "[RETAINER]", "[CONTENT]", "[CTA]", "HOOK:", "ROTEIRO:"):
-        text = re.sub(re.escape(marker) + r"\s*", "", text, flags=re.I)
-    # Remove (Punchline N) ou (punchline 1), etc.
-    text = re.sub(r"\(\s*[Pp]unchline\s*\d+\s*\)", "", text, flags=re.I)
-    text = re.sub(r"\(\s*[Gg]ancho\s*\)", "", text)
-    # Colapsa múltiplas quebras em no máximo 2 (parágrafo curto para narrador)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    # Remove linhas que sobraram só com parênteses ou números
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not re.match(r"^[\d.)\s\-]+$", ln.strip())]
-    text = "\n\n".join(lines)
-    return text.strip()
+
+    # 1. Remove qualquer texto entre colchetes [TEXTO]
+    text = re.sub(r"\[.*?\]", "", text)
+
+    # 2. Remove direções de cena (linhas que começam com Cena:, Visual:, etc.)
+    patterns_to_remove = [
+        r"(?m)^\s*Cena\s*\d*\s*:.*",
+        r"(?m)^\s*Visual\s*:.*",
+        r"(?m)^\s*Corte\s+para\s*:.*",
+        r"(?m)^\s*Imagem\s+de\s*:.*",
+        r"(?m)^\s*HOOK\s*:.*",
+        r"(?m)^\s*ROTEIRO\s*:.*",
+    ]
+    for pattern in patterns_to_remove:
+        text = re.sub(pattern, "", text, flags=re.I)
+
+    # 3. Remove instruções entre parênteses (pausa dramática, tom de voz, etc.)
+    text = re.sub(r"\(.*?\)", "", text)
+
+    # 4. Remove markdown (asteriscos, underscores, hashtags)
+    text = text.replace("**", "").replace("__", "")
+    text = re.sub(r"#+\s*", "", text)
+
+    # 5. Limpeza de espaços e quebras: uma linha por frase, junta com espaço
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    clean_text = " ".join(lines)
+    clean_text = re.sub(r"\s+", " ", clean_text)
+
+    # 6. Siglas: soletrar para o TTS não ler como palavra (CGI -> C-G-I, etc.)
+    for sigla in _SIGLAS_PARA_SOLETRAR:
+        pattern = r"\b" + re.escape(sigla) + r"\b"
+        soletrado = "-".join(sigla)  # CGI -> C-G-I
+        clean_text = re.sub(pattern, soletrado, clean_text, flags=re.I)
+
+    # 6b. Genérico: qualquer palavra só em MAIÚSCULAS (2–6 letras) que não seja palavra comum
+    def _soletrar_se_sigla(m: re.Match) -> str:
+        word = m.group(0)
+        if word.upper() in _STOPLIST_SOLETRAR:
+            return word
+        return "-".join(word)  # OBS -> O-B-S
+    clean_text = re.sub(r"\b[A-Z]{2,6}\b", _soletrar_se_sigla, clean_text)
+
+    # 7. Códigos letra-número (B-25, P-51, F-16): hyphen -> espaço para não ler "menos"
+    clean_text = re.sub(r"\b([A-Za-z]+)-(\d+)\b", r"\1 \2", clean_text)
+
+    # 8. Ponto e vírgula -> reticências para pausa dramática (documentário)
+    clean_text = clean_text.replace(";", " ... ")
+
+    clean_text = re.sub(r"\s+", " ", clean_text)
+    return clean_text.strip()
 
 
 def _sanitize_text(text: str) -> str:
