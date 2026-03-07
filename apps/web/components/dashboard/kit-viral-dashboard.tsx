@@ -394,9 +394,11 @@ export function KitViralDashboard() {
     const tier = forcePro ? 'pro' : thumbnailModelTier
     setGeneratingThumbnail(true)
     try {
+      const scriptToSend = (kit?.script || kit?.formatted_script || '').trim()
       const res = await generateThumbnail({
         title: title.trim(),
         niche: kit?.niche,
+        script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier,
       })

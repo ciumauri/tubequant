@@ -60,7 +60,7 @@ import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
-import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp, Film, Image as ImageIcon, Copy } from 'lucide-react'
+import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp, Film, Image as ImageIcon, Copy, FileText } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -333,8 +333,12 @@ function MyLaunchPageContent() {
   const [selectedShortThumbIndex, setSelectedShortThumbIndex] = useState<Record<number, number>>({})
   /** Loading: "day-num" quando está gerando guia de cenas para o vídeo (day, num). */
   const [generatingScenesKey, setGeneratingScenesKey] = useState<string | null>(null)
-  /** Loading: "day-num" quando está gerando thumbnail para o vídeo (day, num). */
+  /** Loading: "day-num" quando está gerando a imagem da thumbnail. */
   const [generatingThumbKey, setGeneratingThumbKey] = useState<string | null>(null)
+  /** Loading: "day-num" quando está gerando só o prompt/conceito da thumb (etapa 1). */
+  const [generatingThumbPromptKey, setGeneratingThumbPromptKey] = useState<string | null>(null)
+  /** Conceito da thumb por vídeo (key: "day-num"); preenchido ao clicar em "Gerar Prompt Thumbnail"; exibe botão "Gerar a Thumbnail". */
+  const [lastThumbConceptByVideo, setLastThumbConceptByVideo] = useState<Record<string, string>>({})
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -1657,27 +1661,34 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                               )
                                                             })}
                                                           </div>
-                                                          <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="gap-1 h-7 text-[11px] px-2"
-                                                            onClick={async () => {
-                                                              const txt = shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text)
-                                                              const toCopy = `Typography Integration: Large bold text saying "${(txt || 'WATCH NOW').trim().toUpperCase()}".`
-                                                              await navigator.clipboard.writeText(toCopy)
-                                                              toast.success(t('common.copied', 'Copiado!'))
-                                                            }}
-                                                          >
-                                                            <Copy className="h-3 w-3" />
-                                                            {t('kitViral.copyTextForThumb', 'Copiar texto para thumb')}
-                                                          </Button>
                                                         </div>
-                                                        {/* Conceito da Thumbnail */}
-                                                        <div className="rounded-lg border border-border bg-muted/20 p-2 text-xs space-y-1">
-                                                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Conceito da Thumbnail</p>
-                                                          <p className="text-foreground">{ctrResult.thumbnail_concept}</p>
-                                                        </div>
+                                                        {/* Conceito da Thumbnail: atualiza após Gerar thumbnail (conceito usado na geração); senão mostra do CTR */}
+                                                        {(() => {
+                                                          const thumbKey = `${task.day_number}-${num}`
+                                                          const conceptDisplay = (lastThumbConceptByVideo[thumbKey] ?? ctrResult.thumbnail_concept) || ''
+                                                          return (
+                                                            <div className="rounded-lg border border-border bg-muted/20 p-2 text-xs space-y-1.5">
+                                                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Conceito da Thumbnail</p>
+                                                              <p className="text-foreground">{conceptDisplay || '—'}</p>
+                                                              <Button
+                                                                type="button"
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="gap-1 h-7 text-[11px] px-2 mt-1"
+                                                                onClick={async () => {
+                                                                  const central = (conceptDisplay || '').trim() || 'Central visual based on the video topic.'
+                                                                  const shortText = ((shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text)) || 'WATCH NOW').trim().toUpperCase()
+                                                                  const toCopy = `Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: ${central}. Typography Integration: Write the text "${shortText}" in a massive, bold yellow font in the upper left corner. Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere.`
+                                                                  await navigator.clipboard.writeText(toCopy)
+                                                                  toast.success(t('common.copied', 'Copiado!'))
+                                                                }}
+                                                              >
+                                                                <Copy className="h-3 w-3" />
+                                                                {t('kitViral.copyTextForThumb', 'Copiar texto para thumb')}
+                                                              </Button>
+                                                            </div>
+                                                          )
+                                                        })()}
                                                         <p className="text-xs text-muted-foreground">{ctrResult.feedback}</p>
                                                       </div>
                                                     )}
@@ -1745,6 +1756,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                       )}
                                                       {hasScenes ? t('dashboard.myLaunch.regenerateSceneGuide', 'Regerar guia de cenas') : t('dashboard.myLaunch.generateSceneGuide', 'Gerar guia de cenas')}
                                                     </Button>
+                                                    {/* Etapa 1: gera só o conceito/prompt (texto); não gera imagem */}
                                                     <Button
                                                       type="button"
                                                       variant="outline"
@@ -1756,59 +1768,107 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                           toast.error(t('dashboard.myLaunch.needTitleForThumb', 'Título necessário para gerar thumbnail.'))
                                                           return
                                                         }
-                                                        const key = `${task.day_number}-${num}`
-                                                        setGeneratingThumbKey(key)
+                                                        const thumbKey = `${task.day_number}-${num}`
+                                                        setGeneratingThumbPromptKey(thumbKey)
                                                         try {
+                                                          const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
                                                           const res = await generateThumbnail({
                                                             title,
                                                             niche: nicheStatus?.selected_niche,
+                                                            script: scriptText.length >= 50 ? scriptText : undefined,
                                                             thumbnail_text_hint: shortThumbText ?? ctrResult?.thumbnail_text,
                                                             model_tier: 'standard',
                                                             project_id: data?.content_plan_id ? `launch_${launchId}_day_${task.day_number}_v${num}` : undefined,
+                                                            concept_only: true,
                                                           })
-                                                          const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
-                                                          const niche = nicheStatus?.selected_subniche
-                                                            ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
-                                                            : (nicheStatus?.selected_niche ?? '')
-                                                          saveKitToStorage(
-                                                            {
-                                                              script: scriptText,
-                                                              formatted_script: scriptText,
-                                                              narration_ready_text: scriptText,
-                                                              topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
-                                                              niche: nicheStatus?.selected_niche ?? '',
-                                                              subniche: nicheStatus?.selected_subniche ?? '',
-                                                              thumbnail_concept: ctrResult?.thumbnail_concept,
-                                                              thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text),
-                                                              short_thumb_options: (ctrResult?.short_thumb_options ?? [ctrResult?.thumbnail_text].filter(Boolean)).slice(0, 3).map(o => toShortOverlay(o)),
-                                                              selected_thumb_option_index: shortThumbIdx,
-                                                              ctr_score: ctrResult?.score,
-                                                              ctr_suggestion: ctrResult?.feedback,
-                                                              generated_image_url: res.image_url ?? undefined,
-                                                              generated_thumbnail_text: toShortOverlay(res.thumbnail_text) !== 'WATCH NOW' ? toShortOverlay(res.thumbnail_text) : undefined,
-                                                              generated_prompt_used: res.prompt_used ?? undefined,
-                                                              thumbnail_model_used: res.model_used,
-                                                              thumbnail_tier_at_generation: res.tier_at_generation as 'standard' | 'pro',
-                                                            },
-                                                            launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
-                                                          )
-                                                          toast.success(t('dashboard.myLaunch.thumbGeneratedOpenKit', 'Thumbnail gerada! Abrindo Kit Viral.'))
-                                                          router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                          if (res.thumbnail_concept_used?.trim()) {
+                                                            setLastThumbConceptByVideo(prev => ({ ...prev, [thumbKey]: res.thumbnail_concept_used!.trim() }))
+                                                          }
+                                                          toast.success(t('dashboard.myLaunch.thumbPromptGenerated', 'Prompt da thumbnail gerado. Agora clique em "Gerar a Thumbnail".'))
                                                         } catch (e) {
-                                                          toast.error(e instanceof Error ? e.message : t('dashboard.myLaunch.thumbError', 'Erro ao gerar thumbnail.'))
+                                                          toast.error(e instanceof Error ? e.message : t('dashboard.myLaunch.thumbError', 'Erro ao gerar prompt da thumbnail.'))
                                                         } finally {
-                                                          setGeneratingThumbKey(null)
+                                                          setGeneratingThumbPromptKey(null)
                                                         }
                                                       }}
-                                                      disabled={generatingThumbKey !== null}
+                                                      disabled={generatingThumbPromptKey !== null}
                                                     >
-                                                      {generatingThumbKey === `${task.day_number}-${num}` ? (
+                                                      {generatingThumbPromptKey === `${task.day_number}-${num}` ? (
                                                         <Loader2 className="size-3.5 animate-spin" />
                                                       ) : (
-                                                        <ImageIcon className="size-3.5" />
+                                                        <FileText className="size-3.5" />
                                                       )}
-                                                      {hasThumb ? t('dashboard.myLaunch.regenerateThumbnail', 'Regerar thumbnail') : t('dashboard.myLaunch.generateThumbnail', 'Gerar thumbnail')}
+                                                      {t('dashboard.myLaunch.generateThumbPrompt', 'Gerar Prompt Thumbnail')}
                                                     </Button>
+                                                    {/* Etapa 2: gera a imagem (só aparece quando há conceito: gerado aqui ou vindo do kit) */}
+                                                    {(lastThumbConceptByVideo[`${task.day_number}-${num}`] || videoKit?.thumbnail_concept) && (
+                                                      <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="gap-1.5"
+                                                        onClick={async () => {
+                                                          const title = (v.title ?? '').trim()
+                                                          if (!title) return
+                                                          const thumbKey = `${task.day_number}-${num}`
+                                                          const concept = (lastThumbConceptByVideo[thumbKey] || videoKit?.thumbnail_concept || '').trim()
+                                                          if (!concept) return
+                                                          setGeneratingThumbKey(thumbKey)
+                                                          try {
+                                                            const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
+                                                            const res = await generateThumbnail({
+                                                              title,
+                                                              niche: nicheStatus?.selected_niche,
+                                                              script: scriptText.length >= 50 ? scriptText : undefined,
+                                                              thumbnail_text_hint: shortThumbText ?? ctrResult?.thumbnail_text,
+                                                              model_tier: 'standard',
+                                                              project_id: data?.content_plan_id ? `launch_${launchId}_day_${task.day_number}_v${num}` : undefined,
+                                                              concept_only: false,
+                                                              thumbnail_concept_used: concept,
+                                                            })
+                                                            const niche = nicheStatus?.selected_subniche
+                                                              ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                                              : (nicheStatus?.selected_niche ?? '')
+                                                            saveKitToStorage(
+                                                              {
+                                                                script: scriptText,
+                                                                formatted_script: scriptText,
+                                                                narration_ready_text: scriptText,
+                                                                topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
+                                                                niche: nicheStatus?.selected_niche ?? '',
+                                                                subniche: nicheStatus?.selected_subniche ?? '',
+                                                                thumbnail_concept: (res.thumbnail_concept_used?.trim()) ?? concept,
+                                                                thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text),
+                                                                short_thumb_options: (ctrResult?.short_thumb_options ?? [ctrResult?.thumbnail_text].filter(Boolean)).slice(0, 3).map(o => toShortOverlay(o)),
+                                                                selected_thumb_option_index: shortThumbIdx,
+                                                                ctr_score: ctrResult?.score,
+                                                                ctr_suggestion: ctrResult?.feedback,
+                                                                generated_image_url: res.image_url ?? undefined,
+                                                                generated_thumbnail_text: toShortOverlay(res.thumbnail_text) !== 'WATCH NOW' ? toShortOverlay(res.thumbnail_text) : undefined,
+                                                                generated_prompt_used: res.prompt_used ?? undefined,
+                                                                thumbnail_model_used: res.model_used,
+                                                                thumbnail_tier_at_generation: res.tier_at_generation as 'standard' | 'pro',
+                                                              },
+                                                              launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
+                                                            )
+                                                            toast.success(t('dashboard.myLaunch.thumbGeneratedOpenKit', 'Thumbnail gerada! Abrindo Kit Viral.'))
+                                                            router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                          } catch (e) {
+                                                            toast.error(e instanceof Error ? e.message : t('dashboard.myLaunch.thumbError', 'Erro ao gerar thumbnail.'))
+                                                          } finally {
+                                                            setGeneratingThumbKey(null)
+                                                          }
+                                                        }}
+                                                        disabled={generatingThumbKey !== null}
+                                                      >
+                                                        {generatingThumbKey === `${task.day_number}-${num}` ? (
+                                                          <Loader2 className="size-3.5 animate-spin" />
+                                                        ) : (
+                                                          <ImageIcon className="size-3.5" />
+                                                        )}
+                                                        {hasThumb ? t('dashboard.myLaunch.regenerateThumbnail', 'Regerar thumbnail') : t('dashboard.myLaunch.generateThumbImage', 'Gerar a Thumbnail')}
+                                                      </Button>
+                                                    )}
                                                     <Button
                                                       type="button"
                                                       variant="outline"

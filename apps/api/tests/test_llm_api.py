@@ -631,6 +631,7 @@ class TestGenerateThumbnail:
         """Geração de thumbnail no tier Standard usa chave Gemini e retorna image_url com overlay."""
         mock_llm = MagicMock()
         mock_llm.get_user_gemini_api_key.return_value = "gemini-key-byok"
+        mock_llm.generate_content.return_value = {"content": "Dramatic scene about doubling your views"}
         mock_get_llm.return_value = mock_llm
         mock_quota.return_value = 0
         data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -664,6 +665,7 @@ class TestGenerateThumbnail:
         """Sem chave Gemini nas configs de LLM retorna 400 BYOK."""
         mock_llm = MagicMock()
         mock_llm.get_user_gemini_api_key.return_value = None
+        mock_llm.generate_content.return_value = {"content": "Dramatic scene"}
         mock_get_llm.return_value = mock_llm
 
         response = client.post(

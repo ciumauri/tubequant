@@ -16,7 +16,6 @@ from app.services.hybrid_llm_service import HybridLLMService
 from app.services.image_service import (
     apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
-    build_thumbnail_prompt_pro,
     generate_thumbnail_image,
     ImageGenerationError,
 )
@@ -232,6 +231,7 @@ THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Nano Banana 2
 class ThumbnailGenerateRequest(BaseModel):
     title: str = Field(..., min_length=1, description="Título do vídeo (reference_video_title ou topic)")
     niche: Optional[str] = Field(None, description="Nicho do projeto")
+    script: Optional[str] = Field(None, description="Roteiro do vídeo para extrair elemento visual central (gera thumb única por conteúdo)")
     thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
         "standard",
@@ -239,12 +239,15 @@ class ThumbnailGenerateRequest(BaseModel):
     )
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
     force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
+    concept_only: Optional[bool] = Field(False, description="Se True, só gera o conceito/prompt (sem consumir quota de imagem)")
+    thumbnail_concept_used: Optional[str] = Field(None, description="Conceito já gerado; enviar ao gerar a imagem para não reextrair")
 
 
 class ThumbnailGenerateResponse(BaseModel):
     image_url: Optional[str] = Field(None, description="URL da imagem gerada (Imagen 4 ou Nano Banana 2)")
     prompt_used: str = Field(..., description="Prompt em inglês enviado ao gerador")
     thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
+    thumbnail_concept_used: Optional[str] = Field(None, description="Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo")
     model_used: str = Field("Imagen 4", description="Modelo usado: Imagen 4 | Nano Banana 2")
     tier_at_generation: str = Field("standard", description="standard | pro")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
@@ -1164,6 +1167,65 @@ def _thumbnail_quota_used_today(db: Session, user_id: str, tier: str) -> int:
     return q.scalar() or 0
 
 
+# ---------------------------------------------------------------------------
+# VisualContextBuilder: roteiro → elemento visual central (1 frase EN)
+# ---------------------------------------------------------------------------
+
+VISUAL_CONTEXT_PROMPT = """Analyze this video script and extract the ONE most impactful image, object, or scene that summarizes the main mystery or revelation of the content.
+Reply with a single visual description in English: focus on form, color, and action. No preamble.
+Example: "A shadowy figure holding a glowing, ancient data drive."
+Script:
+---
+{script}
+---"""
+
+FALLBACK_VISUAL_PROMPT = """Convert this video title into a short English visual description for a thumbnail (one phrase only).
+Example: "O Segredo do Egito" → "Ancient Egyptian pyramid"
+Title: {title}"""
+
+
+def _extract_visual_context_from_script(script: str, llm_service, user_id: str) -> Optional[str]:
+    """Extrai elemento visual central do roteiro via Gemini (rápido/barato). Retorna None se falhar."""
+    if not script or len(script.strip()) < 50:
+        return None
+    try:
+        prompt = VISUAL_CONTEXT_PROMPT.format(script=(script.strip()[:12000]))
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="visual_context",
+            max_tokens=150,
+            temperature=0.3,
+        )
+        content = (result.get("content") or "").strip()
+        if not content:
+            return None
+        first_line = content.split("\n")[0].strip()
+        return first_line[:500] if first_line else None
+    except Exception:
+        return None
+
+
+def _fallback_visual_from_title(title: str, llm_service, user_id: str) -> str:
+    """Fallback: gera descrição visual simples a partir do título (ex: 'O Segredo do Egito' → 'Ancient Egyptian pyramid')."""
+    if not title or not title.strip():
+        return "Dramatic scene about the video topic."
+    try:
+        prompt = FALLBACK_VISUAL_PROMPT.format(title=title.strip()[:300])
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="visual_context_fallback",
+            max_tokens=80,
+            temperature=0.2,
+        )
+        content = (result.get("content") or "").strip()
+        first_line = content.split("\n")[0].strip() if content else ""
+        return first_line[:400] if first_line else f"Dramatic scene about: {title.strip()[:200]}"
+    except Exception:
+        return f"Dramatic scene about: {title.strip()[:200]}"
+
+
 @router.post("/generate-thumbnail", response_model=ThumbnailGenerateResponse)
 def generate_thumbnail(
     request_data: ThumbnailGenerateRequest,
@@ -1182,13 +1244,46 @@ def generate_thumbnail(
         use_pro = raw_tier == "pro"
         tier_label = "pro" if use_pro else "standard"
 
+        title_clean = (request_data.title or "").strip()[:500]
+        # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
+        visual_context = (request_data.thumbnail_concept_used or "").strip()
+        if not visual_context:
+            if request_data.script and len((request_data.script or "").strip()) >= 50:
+                visual_context = _extract_visual_context_from_script(
+                    request_data.script.strip(), llm_service, user_id_str
+                )
+            if not visual_context:
+                visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
+            if not (visual_context or "").strip():
+                visual_context = "Dramatic scene about the video topic."
+
+        # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
+        if request_data.thumbnail_text_hint:
+            words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
+            thumbnail_text = " ".join(words) if words else "WATCH NOW"
+        else:
+            thumbnail_text = "WATCH NOW"
+
+        # Etapa 1: só conceito/prompt (não gera imagem, não consome quota)
+        if request_data.concept_only:
+            prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
+            return ThumbnailGenerateResponse(
+                image_url=None,
+                prompt_used=prompt_used,
+                thumbnail_text=thumbnail_text,
+                thumbnail_concept_used=visual_context.strip(),
+                model_used="",
+                tier_at_generation=tier_label,
+                quota_remaining=None,
+            )
+
+        # Etapa 2: gerar imagem (exige chave Gemini e quota)
         gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
         if not gemini_key:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Configure o Gemini nas configurações de LLM (sua API key) para gerar thumbnails.",
             )
-
         if use_pro:
             if plan not in THUMBNAIL_PRO_PLANS:
                 raise HTTPException(
@@ -1210,23 +1305,9 @@ def generate_thumbnail(
                     detail="Limite do Imagen 4 (25/dia) atingido. Use o modelo Pro (Nano Banana 2) com sua API key para mais gerações.",
                 )
             quota_limit = THUMBNAIL_QUOTA_STANDARD_PER_DAY
-
-        title_clean = (request_data.title or "").strip()[:500]
-        niche = (request_data.niche or "YouTube").strip()[:100]
-        prompt_base = (
-            f"High-contrast YouTube thumbnail about: {title_clean}. "
-            f"Niche: {niche}. Cinematic lighting, bold focal point, 8k resolution, viral style."
-        )
-        # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
-        if request_data.thumbnail_text_hint:
-            words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
-            thumbnail_text = " ".join(words) if words else "WATCH NOW"
-        else:
-            thumbnail_text = "WATCH NOW"
-
-        force_python_overlay = request_data.force_python_overlay is True
+        force_python_overlay = request_data.force_python_overlay is True or bool(thumbnail_text and thumbnail_text != "WATCH NOW")
         image_url, model_label, prompt_used = generate_thumbnail_image(
-            prompt_base,
+            visual_context.strip(),
             api_key=gemini_key,
             aspect_ratio="16:9",
             tier=tier_label,
@@ -1260,6 +1341,7 @@ def generate_thumbnail(
             image_url=image_url,
             prompt_used=prompt_used,
             thumbnail_text=thumbnail_text,
+            thumbnail_concept_used=visual_context.strip(),
             model_used=model_label,
             tier_at_generation=tier_label,
             quota_remaining=quota_remaining,

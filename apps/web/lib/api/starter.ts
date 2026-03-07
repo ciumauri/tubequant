@@ -1240,6 +1240,8 @@ export interface ThumbnailGenerateResponse {
   image_url: string | null
   prompt_used: string
   thumbnail_text: string | null
+  /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
+  thumbnail_concept_used?: string | null
   model_used?: string
   tier_at_generation?: 'standard' | 'pro'
   quota_remaining?: number
@@ -1328,9 +1330,15 @@ export async function predictCTR(params: {
 export async function generateThumbnail(params: {
   title: string
   niche?: string
+  /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
+  script?: string
   thumbnail_text_hint?: string
   model_tier?: 'standard' | 'pro'
   project_id?: string
+  /** Só gera o conceito/prompt (etapa 1); não gera imagem nem consome quota. */
+  concept_only?: boolean
+  /** Conceito já gerado na etapa 1; enviar ao gerar a imagem (etapa 2). */
+  thumbnail_concept_used?: string
 }): Promise<ThumbnailGenerateResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -1340,9 +1348,12 @@ export async function generateThumbnail(params: {
     body: JSON.stringify({
       title: params.title,
       niche: params.niche,
+      script: params.script,
       thumbnail_text_hint: params.thumbnail_text_hint,
       model_tier: params.model_tier ?? 'standard',
       project_id: params.project_id,
+      concept_only: params.concept_only ?? false,
+      thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
     }),
   })
   if (!response.ok) {

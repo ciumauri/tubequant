@@ -327,7 +327,7 @@ def call_nano_banana(
 
 
 def generate_thumbnail_image(
-    prompt_base: str,
+    visual_context: str,
     *,
     api_key: str,
     aspect_ratio: str = "16:9",
@@ -337,18 +337,20 @@ def generate_thumbnail_image(
 ) -> tuple[str, str, str]:
     """
     Gera thumbnail com fallback e sanitização de texto.
+    visual_context: descrição do elemento visual central (1 frase EN), extraída do roteiro ou do título.
     1. Sanitiza o texto de overlay (máx. 30 chars, 3-4 palavras).
     2. Se force_python_overlay: gera imagem SEM texto e carimba o texto via PIL (Safe Zone).
     3. Senão: tenta o motor do tier; se standard e falhar (ex.: plano pago Imagen), fallback para Nano Banana 2.
     Retorna (data_url, model_used_label, prompt_used).
     """
     clean_text = _sanitize_overlay_text(text_overlay) if text_overlay else ""
+    ctx = (visual_context or "").strip() or "Central visual based on the video topic."
 
     if force_python_overlay and clean_text:
         prompt_no_text = (
-            build_thumbnail_prompt_pro(prompt_base, None)
+            build_thumbnail_prompt_pro(ctx, None)
             if (tier or "standard").lower() == "pro"
-            else build_thumbnail_prompt_free(prompt_base, None)
+            else build_thumbnail_prompt_free(ctx, None)
         )
         try:
             url = _generate_via_imagen(
@@ -359,7 +361,7 @@ def generate_thumbnail_image(
             )
             label = "Imagen 4"
         except ImageGenerationError:
-            prompt_no_text = build_thumbnail_prompt_pro(prompt_base, None)
+            prompt_no_text = build_thumbnail_prompt_pro(ctx, None)
             url = generate_image_via_gemini(
                 prompt_no_text,
                 api_key=api_key,
@@ -373,7 +375,7 @@ def generate_thumbnail_image(
 
     use_pro = (tier or "standard").lower() == "pro"
     if use_pro:
-        final_prompt = build_thumbnail_prompt_pro(prompt_base, clean_text or None)
+        final_prompt = build_thumbnail_prompt_pro(ctx, clean_text or None)
         url = generate_image_via_gemini(
             final_prompt,
             api_key=api_key,
@@ -382,7 +384,7 @@ def generate_thumbnail_image(
         )
         return url, "Nano Banana 2", final_prompt
 
-    final_prompt = build_thumbnail_prompt_free(prompt_base, clean_text or None)
+    final_prompt = build_thumbnail_prompt_free(ctx, clean_text or None)
     try:
         url = _generate_via_imagen(
             final_prompt,
@@ -394,7 +396,7 @@ def generate_thumbnail_image(
     except ImageGenerationError as e:
         logger.warning("Imagen 4 falhou (%s), tentando fallback para Nano Banana 2...", getattr(e, "message", str(e)))
         try:
-            fallback_prompt = build_thumbnail_prompt_pro(prompt_base, clean_text or None)
+            fallback_prompt = build_thumbnail_prompt_pro(ctx, clean_text or None)
             url = generate_image_via_gemini(
                 fallback_prompt,
                 api_key=api_key,
@@ -428,34 +430,37 @@ def _sanitize_overlay_text(text: Optional[str], max_chars: int = 30, max_words: 
     return s[:max_chars] if len(s) > max_chars else s or "WATCH NOW"
 
 
-def _build_prompt_with_typography(prompt_base: str, short_thumb_text: str) -> str:
-    """Formato universal: Typography Integration. Texto sanitizado (máx. 30 chars, 3-4 palavras)."""
+def _build_prompt_with_typography(visual_context: str, short_thumb_text: str) -> str:
+    """Formato estável validado: Central Visual (contexto do roteiro) + Typography Integration."""
     text_clean = _sanitize_overlay_text(short_thumb_text)
+    central = (visual_context or "").strip() or "Central visual based on the video topic."
     return (
         f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
-        f"Central Visual: {prompt_base.strip()}. "
-        f'Typography Integration: Write the text "{text_clean}" in a massive, high-contrast bold yellow font with a thick black outline in the upper left corner. '
+        f"Central Visual: {central}. "
+        f'Typography Integration: Write the text "{text_clean}" in a massive, bold yellow font in the upper left corner. '
         "Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere."
     )
 
 
-def build_thumbnail_prompt_free(prompt_base: str, text_overlay: Optional[str] = None) -> str:
-    """Free tier: com overlay usa Typography Integration; sem overlay usa instrução de zero texto."""
+def build_thumbnail_prompt_free(visual_context: str, text_overlay: Optional[str] = None) -> str:
+    """Free tier: Central Visual (contexto extraído do roteiro/título); com/sem overlay."""
     if text_overlay and text_overlay.strip():
-        return _build_prompt_with_typography(prompt_base, text_overlay)
+        return _build_prompt_with_typography(visual_context, text_overlay)
+    central = (visual_context or "").strip() or "Central visual based on the video topic."
     return (
-        f"{prompt_base}. "
+        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: {central}. "
         "High contrast, viral YouTube thumbnail style, 8k resolution. "
         f"{_NO_TEXT_IN_IMAGE}"
     ).strip()
 
 
-def build_thumbnail_prompt_pro(prompt_base: str, text_overlay: Optional[str] = None) -> str:
-    """Pro tier: com overlay usa Typography Integration; sem overlay usa instrução de zero texto."""
+def build_thumbnail_prompt_pro(visual_context: str, text_overlay: Optional[str] = None) -> str:
+    """Pro tier: Central Visual (contexto extraído do roteiro/título); com/sem overlay."""
     if text_overlay and text_overlay.strip():
-        return _build_prompt_with_typography(prompt_base, text_overlay)
+        return _build_prompt_with_typography(visual_context, text_overlay)
+    central = (visual_context or "").strip() or "Central visual based on the video topic."
     return (
-        f"{prompt_base}. "
+        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: {central}. "
         "High-fidelity, cinematic composition, professional style transfer, "
         "photorealistic, 8k, dramatic lighting, viral YouTube thumbnail. "
         f"{_NO_TEXT_IN_IMAGE}"
