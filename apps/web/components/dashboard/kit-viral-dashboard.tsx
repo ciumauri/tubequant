@@ -616,6 +616,7 @@ export function KitViralDashboard() {
                 </div>
               )}
               {(kit?.generated_image_url || currentOverlayText) && (
+              <>
               <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
@@ -706,6 +707,7 @@ export function KitViralDashboard() {
                       </Button>
                     )}
                   </div>
+              </>
               )}
               {!kit?.generated_image_url && (
                 <>
