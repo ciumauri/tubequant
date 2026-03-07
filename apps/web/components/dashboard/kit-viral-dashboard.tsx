@@ -15,7 +15,6 @@ import {
   Square,
   Loader2,
   Film,
-  ListOrdered,
   Gauge,
   Eye,
   Zap,
@@ -182,22 +181,67 @@ function getCleanNarrationText(script: string): string {
   return clean
 }
 
-/** Uma linha do guia de edição: tempo estimado, trecho de narração, B-roll sugerido. */
-export interface EditingGuideRow {
+/** Uma linha do Guia Viral de Produção: tempo sync, narração, prompt B-roll. */
+export interface ViralProductionGuideRow {
   timeLabel: string
   narrationText: string
   suggestedVisual: string
 }
 
+const WPM = 155
+const WORDS_PER_SEC = WPM / 60
+
+function formatMMSS(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
 /**
- * Gera o guia de edição (time-code map) a partir do texto de narração limpo.
- * Estima tempo de fala em ~155 palavras/min; alinha B-roll com visual_scenes quando existir.
+ * Sincronia cirúrgica: divide o roteiro limpo em N blocos (N = número de cenas),
+ * cada bloco com ~igual quantidade de palavras; tempo baseado em 155 palavras/min.
+ * Uma linha = uma cena com seu prompt B-roll.
  */
-function getEditingGuide(
-  narrationText: string,
-  visualScenes?: Array<{ scene_prompt_en?: string }>,
-  wpm = 155
-): EditingGuideRow[] {
+function calculateSyncGuide(
+  cleanScript: string,
+  visualScenes: Array<{ scene_prompt_en?: string }>,
+  wpm = WPM
+): ViralProductionGuideRow[] {
+  if (!cleanScript?.trim() || !visualScenes?.length) return []
+  const words = cleanScript.trim().split(/\s+/).filter(Boolean)
+  const totalWords = words.length
+  if (totalWords === 0) return []
+
+  const numScenes = visualScenes.length
+  const wordsPerSec = wpm / 60
+  const guide: ViralProductionGuideRow[] = []
+  let currentTime = 0
+  let wordIdx = 0
+
+  for (let i = 0; i < numScenes; i++) {
+    const startIdx = wordIdx
+    const isLast = i === numScenes - 1
+    const endIdx = isLast ? totalWords : startIdx + Math.floor(totalWords / numScenes)
+    wordIdx = endIdx
+    const sceneWords = words.slice(startIdx, endIdx)
+    const sceneText = sceneWords.join(' ')
+    const wordCount = sceneWords.length
+    const durationSec = wordCount / wordsPerSec
+    const endTime = currentTime + durationSec
+    guide.push({
+      timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
+      narrationText: sceneText,
+      suggestedVisual: visualScenes[i]?.scene_prompt_en ?? '',
+    })
+    currentTime = endTime
+  }
+  return guide
+}
+
+/**
+ * Fallback quando não há visual_scenes: uma linha por frase, tempo ~155 wpm, B-roll vazio.
+ */
+function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProductionGuideRow[] {
   if (!narrationText || !narrationText.trim()) return []
   const sentences = narrationText
     .split(/(?<=[.!?])\s+/)
@@ -205,22 +249,19 @@ function getEditingGuide(
     .filter(Boolean)
   if (sentences.length === 0) return []
 
-  const rows: EditingGuideRow[] = []
+  const rows: ViralProductionGuideRow[] = []
   let startSec = 0
-  const formatMMSS = (sec: number) => {
-    const m = Math.floor(sec / 60)
-    const s = Math.floor(sec % 60)
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-  }
+  const wordsPerSec = wpm / 60
 
-  for (let i = 0; i < sentences.length; i++) {
-    const seg = sentences[i]
+  for (const seg of sentences) {
     const wordCount = seg.split(/\s+/).filter(Boolean).length
-    const durationSec = wordCount / wpm * 60
+    const durationSec = wordCount / wordsPerSec
     const endSec = startSec + durationSec
-    const timeLabel = `${formatMMSS(startSec)} - ${formatMMSS(endSec)}`
-    const suggestedVisual = visualScenes?.[i]?.scene_prompt_en ?? ''
-    rows.push({ timeLabel, narrationText: seg, suggestedVisual })
+    rows.push({
+      timeLabel: `${formatMMSS(startSec)} - ${formatMMSS(endSec)}`,
+      narrationText: seg,
+      suggestedVisual: '',
+    })
     startSec = endSec
   }
   return rows
@@ -558,11 +599,11 @@ export function KitViralDashboard() {
   const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, currentOverlayText ?? kit?.thumbnail_text)
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt
-  /** Guia de edição: tempo estimado por trecho (155 wpm) + B-roll quando há visual_scenes. */
-  const editingGuide = useMemo(
-    () => getEditingGuide(narrationText, kit?.visual_scenes, 155),
-    [narrationText, kit?.visual_scenes]
-  )
+  /** Guia Viral de Produção unificado: sync por cenas (155 wpm) ou fallback por frase. */
+  const viralProductionGuide = useMemo(() => {
+    if (kit?.visual_scenes?.length) return calculateSyncGuide(narrationText, kit.visual_scenes, WPM)
+    return getEditingGuideFallback(narrationText, WPM)
+  }, [narrationText, kit?.visual_scenes])
 
   if (!kit?.script && !kit?.formatted_script) {
     return (
@@ -1025,17 +1066,42 @@ export function KitViralDashboard() {
         </div>
       </div>
 
-      {/* Guia de Edição: time-code narração + B-roll (155 wpm) */}
-      {editingGuide.length > 0 && (
+      {/* Guia Viral de Produção: tabela unificada Tempo | Narração | B-Roll | Ação */}
+      {viralProductionGuide.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ListOrdered className="h-4 w-4" />
-              {t('kitViral.editingGuideTitle', 'Guia de Edição')}
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              {t('kitViral.editingGuideDesc', 'Tempo estimado de fala (~155 palavras/min). Use para cortar o vídeo no editor: narração vs. B-roll.')}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Film className="h-4 w-4" />
+                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+                </CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t('kitViral.viralProductionGuideDesc', 'Tempo ~155 palavras/min. Corte no editor no segundo exato; B-roll em estilo 8k, cinematográfico.')}
+                </p>
+              </div>
+              {(!kit.visual_scenes || kit.visual_scenes.length === 0) && (
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="gap-2 shrink-0"
+                  disabled={generatingVisualScript}
+                  onClick={handleGenerateVisualScript}
+                >
+                  {generatingVisualScript ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                    </>
+                  ) : (
+                    <>
+                      <Film className="h-4 w-4" />
+                      {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto rounded-lg border border-border">
@@ -1043,18 +1109,21 @@ export function KitViralDashboard() {
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
                     <th className="w-28 shrink-0 px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.editingGuideTime', 'Tempo est.')}
+                      {t('kitViral.viralProductionTime', 'Tempo (est.)')}
                     </th>
-                    <th className="px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.editingGuideNarration', 'Texto da narração (gatilho)')}
+                    <th className="min-w-[200px] px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.viralProductionNarration', 'O que a voz diz (Narração)')}
                     </th>
                     <th className="min-w-[240px] px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.editingGuideBroll', 'Visual sugerido (B-Roll)')}
+                      {t('kitViral.viralProductionBroll', 'O que mostrar (Prompt B-Roll)')}
+                    </th>
+                    <th className="w-28 shrink-0 px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.viralProductionAction', 'Ação')}
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {editingGuide.map((row, idx) => (
+                  {viralProductionGuide.map((row, idx) => (
                     <tr key={idx} className="border-b border-border last:border-0">
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
                         {row.timeLabel}
@@ -1062,8 +1131,29 @@ export function KitViralDashboard() {
                       <td className="max-w-[280px] px-3 py-2 text-foreground">
                         {row.narrationText}
                       </td>
-                      <td className="px-3 py-2 text-muted-foreground">
+                      <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
                         {row.suggestedVisual || '—'}
+                      </td>
+                      <td className="px-3 py-2">
+                        {row.suggestedVisual ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(row.suggestedVisual)
+                              setCopiedSceneIndex(idx)
+                              setTimeout(() => setCopiedSceneIndex(null), 2000)
+                            }}
+                          >
+                            <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <span className="whitespace-nowrap">
+                              {copiedSceneIndex === idx ? t('common.copied', 'Copiado!') : t('kitViral.copyPrompt', 'Copiar prompt')}
+                            </span>
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1073,102 +1163,6 @@ export function KitViralDashboard() {
           </CardContent>
         </Card>
       )}
-
-      {/* Motor F: Guia Visual de Cenas (Direção de Arte) */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Film className="h-4 w-4" />
-            {t('kitViral.sceneGuideTitle', 'Guia Visual de Cenas')}
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {t('kitViral.sceneGuideDesc', 'Direção de arte: uma cena a cada ~15s, prompts prontos para Midjourney/DALL·E.')}
-          </p>
-        </CardHeader>
-        <CardContent>
-          {kit.visual_scenes && kit.visual_scenes.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[600px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50">
-                    <th className="px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.sceneTime', 'Tempo (est.)')}
-                    </th>
-                    <th className="px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.sceneAudio', 'O que a voz diz')}
-                    </th>
-                    <th className="px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.scenePrompt', 'O que mostrar na tela (Prompt)')}
-                    </th>
-                    <th className="w-24 px-3 py-2 font-medium text-foreground">
-                      {t('kitViral.sceneAction', 'Ação')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {kit.visual_scenes.map((scene, idx) => (
-                    <tr key={idx} className="border-b border-border last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
-                        {scene.timestamp_estimated}
-                      </td>
-                      <td className="max-w-[200px] px-3 py-2 text-foreground">
-                        {scene.audio_segment}
-                      </td>
-                      <td className="max-w-[320px] px-3 py-2 text-foreground">
-                        {scene.scene_prompt_en}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(scene.scene_prompt_en)
-                            setCopiedSceneIndex(idx)
-                            setTimeout(() => setCopiedSceneIndex(null), 2000)
-                          }}
-                        >
-                          <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                          <span className="whitespace-nowrap">
-                            {copiedSceneIndex === idx ? t('common.copied', 'Copiado!') : t('kitViral.copyPrompt', 'Copiar prompt')}
-                          </span>
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border bg-muted/30 py-6">
-              <p className="text-sm text-muted-foreground text-center">
-                {t('kitViral.sceneGuideEmpty', 'Gere o guia de cenas a partir do roteiro. Cada linha terá um prompt em inglês para você colar no Midjourney ou DALL·E.')}
-              </p>
-              <Button
-                variant="default"
-                size="sm"
-                className="gap-2"
-                disabled={generatingVisualScript}
-                onClick={handleGenerateVisualScript}
-              >
-                {generatingVisualScript ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t('kitViral.generatingScenes', 'Gerando cenas...')}
-                  </>
-                ) : (
-                  <>
-                    <Film className="h-4 w-4" />
-                    {(kit.visual_scenes?.length ?? 0) > 0
-                      ? t('kitViral.regenerateSceneGuide', 'Regerar guia visual de cenas')
-                      : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
-                  </>
-                )}
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       {/* Checklist de Postagem */}
       <Card>
