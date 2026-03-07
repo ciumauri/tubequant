@@ -28,7 +28,6 @@ import {
   markAlertViewed,
   generateChannelNames,
   getOutlierFavorites,
-  analyzeCTR,
   LaunchLimitError,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
@@ -37,7 +36,6 @@ import {
   type LaunchLimitExceededError,
   type LaunchListItem,
   type OutlierFavoriteItem,
-  type CTRAdvisorResponse,
 } from '@/lib/api/starter'
 import { saveKitToStorage, loadKitFromStorage } from '@/components/dashboard/kit-viral-dashboard'
 
@@ -341,14 +339,6 @@ function MyLaunchPageContent() {
   const [selectedOutlierRef, setSelectedOutlierRef] = useState<Record<number, string>>({})
   /** Mapa dayNumber → estilo de gancho selecionado. */
   const [selectedHookStyle, setSelectedHookStyle] = useState<Record<number, HookStyle>>({})
-  /** Mapa dayNumber → título do CTR Advisor sendo analisado. */
-  const [ctrTitleDraft, setCtrTitleDraft] = useState<Record<number, string>>({})
-  /** Mapa dayNumber → resultado da análise CTR. */
-  const [ctrResults, setCtrResults] = useState<Record<number, CTRAdvisorResponse>>({})
-  /** Mapa dayNumber → loading do CTR Advisor. */
-  const [isAnalyzingCTR, setIsAnalyzingCTR] = useState<Record<number, boolean>>({})
-  /** Mapa dayNumber → índice da frase curta escolhida (0, 1 ou 2) para overlay da thumb. */
-  const [selectedShortThumbIndex, setSelectedShortThumbIndex] = useState<Record<number, number>>({})
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -425,28 +415,6 @@ function MyLaunchPageContent() {
     } catch { /* ignore */ }
   }, [launchId])
 
-  // Restaura título selecionado do CTR e resultado da análise (mesma lógica que o Kit Viral vai exibir)
-  useEffect(() => {
-    if (!launchId || !planDays?.length) return
-    try {
-      const draft: Record<number, string> = {}
-      const results: Record<number, CTRAdvisorResponse> = {}
-      planDays.forEach((planDay) => {
-        const day = planDay.day_number ?? planDay.day
-        if (day == null) return
-        const savedTitle = localStorage.getItem(`ctrSelectedTitle_${launchId}_${day}`)
-        if (savedTitle?.trim()) draft[day] = savedTitle.trim()
-        const savedResult = localStorage.getItem(`ctrResult_${launchId}_${day}`)
-        if (savedResult) {
-          try {
-            results[day] = JSON.parse(savedResult) as CTRAdvisorResponse
-          } catch { /* ignore */ }
-        }
-      })
-      if (Object.keys(draft).length > 0) setCtrTitleDraft(prev => ({ ...prev, ...draft }))
-      if (Object.keys(results).length > 0) setCtrResults(prev => ({ ...prev, ...results }))
-    } catch { /* ignore */ }
-  }, [launchId, planDays])
   const handleChannelNameChange = (value: string) => {
     setChannelName(value)
     if (launchId) localStorage.setItem(`channelName_${launchId}`, value)
@@ -472,40 +440,6 @@ function MyLaunchPageContent() {
     }
     setSelectedHookStyle(next)
     if (launchId) localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(next))
-  }
-
-  const handleAnalyzeCTR = async (dayNumber: number, titleFallback?: string) => {
-    const title = (ctrTitleDraft[dayNumber]?.trim() || titleFallback?.trim()) || ''
-    if (!title) return
-    setIsAnalyzingCTR(prev => ({ ...prev, [dayNumber]: true }))
-    try {
-      const result = await analyzeCTR({
-        title,
-        niche: nicheStatus?.selected_niche ?? '',
-        subniche: nicheStatus?.selected_subniche ?? undefined,
-        hook_style: selectedHookStyle[dayNumber],
-        reference_video_title: outlierFavorites.find(f => f.video_id === selectedOutlierRef[dayNumber])?.title ?? undefined,
-      })
-      setCtrResults(prev => ({ ...prev, [dayNumber]: result }))
-      if (launchId) {
-        try {
-          localStorage.setItem(`ctrResult_${launchId}_${dayNumber}`, JSON.stringify(result))
-        } catch { /* ignore */ }
-      }
-    } catch {
-      toast.error(t('dashboard.myLaunch.ctrError', 'Erro ao analisar CTR. Verifique sua chave de API.'))
-    } finally {
-      setIsAnalyzingCTR(prev => ({ ...prev, [dayNumber]: false }))
-    }
-  }
-
-  const handleUseCtrSuggestion = (dayNumber: number, improvedTitle: string) => {
-    setCtrTitleDraft(prev => ({ ...prev, [dayNumber]: improvedTitle }))
-    if (launchId) {
-      try {
-        localStorage.setItem(`ctrSelectedTitle_${launchId}_${dayNumber}`, improvedTitle)
-      } catch { /* ignore */ }
-    }
   }
 
   const handleLaunchSelect = (launch: LaunchListItem) => {
@@ -1519,12 +1453,6 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                           ? parseScriptBlocks(Array.isArray(v.script) ? v.script.join('\n') : String(v.script))
                                           : null
                                         const isModeled = v?.modeled === true
-                                        const ctrResult = ctrResults[task.day_number]
-                                        const shortThumbIdx = selectedShortThumbIndex[task.day_number] ?? 0
-                                        const shortThumbText = ctrResult
-                                          ? toShortOverlay(ctrResult.short_thumb_options?.[shortThumbIdx] ?? ctrResult.thumbnail_text)
-                                          : undefined
-                                        const isCTRAnalyzing = isAnalyzingCTR[task.day_number]
                                         const videoKit = typeof window !== 'undefined' && launchId ? loadKitFromStorage(launchId, task.day_number, num) : null
                                         return (
                                           <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
@@ -1596,113 +1524,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                   </>
                                                 )}
 
-                                                {/* ── CTR Advisor ── */}
-                                                {!isLocked && (
-                                                  <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
-                                                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">🎨 {t('dashboard.myLaunch.ctrAdvisor', 'Estratégia de Clique (CTR Advisor)')}</p>
-                                                    <div className="flex gap-2">
-                                                      <input
-                                                        type="text"
-                                                        value={ctrTitleDraft[task.day_number] ?? (v.title ?? '')}
-                                                        onChange={e => setCtrTitleDraft(prev => ({ ...prev, [task.day_number]: e.target.value }))}
-                                                        placeholder={t('dashboard.myLaunch.ctrTitlePlaceholder', 'Cole ou edite o título do vídeo...')}
-                                                        className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                                                      />
-                                                      <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() => handleAnalyzeCTR(task.day_number, (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim())}
-                                                        disabled={isCTRAnalyzing || !((ctrTitleDraft[task.day_number] ?? v.title ?? '').trim())}
-                                                      >
-                                                        {isCTRAnalyzing ? <Loader2 className="size-3.5 animate-spin" /> : t('dashboard.myLaunch.analyze', 'Analisar')}
-                                                      </Button>
-                                                    </div>
-
-                                                    {ctrResult && (
-                                                      <div className="space-y-2 pt-1">
-                                                        {/* Score gauge */}
-                                                        <div className="flex items-center gap-3">
-                                                          <div className="text-2xl font-bold text-brand leading-none">{ctrResult.score}</div>
-                                                          <div className="flex-1 space-y-1">
-                                                            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                                                              <div style={{ width: `${ctrResult.score}%` }} className="h-full bg-brand transition-all" />
-                                                            </div>
-                                                            <div className="flex justify-between text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                                                              <span>Clareza {ctrResult.clarity}/10</span>
-                                                              <span>Curiosidade {ctrResult.curiosity}/10</span>
-                                                              <span>Emoção {ctrResult.emotion}/10</span>
-                                                            </div>
-                                                          </div>
-                                                        </div>
-                                                        {/* Título do vídeo (sugerido) — acima do overlay */}
-                                                        <button
-                                                          type="button"
-                                                          onClick={() => handleUseCtrSuggestion(task.day_number, ctrResult.improved_title)}
-                                                          className="w-full text-left rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
-                                                        >
-                                                          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide block mb-0.5">{t('dashboard.myLaunch.videoTitleSuggested', 'Título do vídeo (sugerido)')}</span>
-                                                          <span className="font-medium text-foreground">{ctrResult.improved_title}</span>
-                                                          <span className="text-xs text-muted-foreground ml-2">(clique para usar)</span>
-                                                        </button>
-                                                        {/* Texto para overlay da thumb: mais compacto */}
-                                                        <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-2">
-                                                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                                                            {t('dashboard.myLaunch.textOverlayThumb', 'Texto para overlay da thumb (3-4 palavras)')}
-                                                          </p>
-                                                          <p className="text-center text-sm font-bold uppercase tracking-wide text-foreground">
-                                                            {shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text)}
-                                                          </p>
-                                                          <div className="flex flex-wrap gap-1.5">
-                                                            {(ctrResult.short_thumb_options?.length ? ctrResult.short_thumb_options : [ctrResult.thumbnail_text]).map((opt, idx) => {
-                                                              const sel = selectedShortThumbIndex[task.day_number] ?? 0
-                                                              const shortOpt = toShortOverlay(opt)
-                                                              return (
-                                                                <button
-                                                                  key={idx}
-                                                                  type="button"
-                                                                  onClick={() => setSelectedShortThumbIndex(prev => ({ ...prev, [task.day_number]: idx }))}
-                                                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${sel === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
-                                                                >
-                                                                  {shortOpt}
-                                                                </button>
-                                                              )
-                                                            })}
-                                                          </div>
-                                                        </div>
-                                                        {/* Conceito da Thumbnail: atualiza após Gerar thumbnail (conceito usado na geração); senão mostra do CTR */}
-                                                        {(() => {
-                                                          const conceptDisplay = (ctrResult?.thumbnail_concept ?? videoKit?.thumbnail_concept ?? v?.thumbnail_concept) || ''
-                                                          return (
-                                                            <div className="rounded-lg border border-border bg-muted/20 p-2 text-xs space-y-1.5">
-                                                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Conceito da Thumbnail</p>
-                                                              <p className="text-foreground">{conceptDisplay || '—'}</p>
-                                                              <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                size="sm"
-                                                                className="gap-1 h-7 text-[11px] px-2 mt-1"
-                                                                onClick={async () => {
-                                                                  const central = (conceptDisplay || '').trim() || 'Central visual based on the video topic.'
-                                                                  const shortText = ((shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text)) || 'WATCH NOW').trim().toUpperCase()
-                                                                  const toCopy = `Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: ${central}. Typography Integration: Write the text "${shortText}" in a massive, bold yellow font in the upper left corner. Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere.`
-                                                                  await navigator.clipboard.writeText(toCopy)
-                                                                  toast.success(t('common.copied', 'Copiado!'))
-                                                                }}
-                                                              >
-                                                                <Copy className="h-3 w-3" />
-                                                                {t('kitViral.copyTextForThumb', 'Copiar texto para thumb')}
-                                                              </Button>
-                                                            </div>
-                                                          )
-                                                        })()}
-                                                        <p className="text-xs text-muted-foreground">{ctrResult.feedback}</p>
-                                                      </div>
-                                                    )}
-                                                  </div>
-                                                )}
-
-                                                {/* Abrir no Kit Viral: demais ações (guia de cenas, thumbnail, ElevenLabs) ficam no Kit Viral */}
+                                                {/* CTR Advisor, título sugerido, overlay e conceito da thumb: só no Kit Viral */}
                                                 <Button
                                                   type="button"
                                                   variant="default"
@@ -1715,15 +1537,13 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                         script: scriptText,
                                                         formatted_script: scriptText,
                                                         narration_ready_text: scriptText,
-                                                        topic: (ctrTitleDraft[task.day_number] ?? v.title ?? '').trim() || (v.title ?? ''),
+                                                        topic: (v.title ?? '').trim(),
                                                         niche: nicheStatus?.selected_niche ?? '',
                                                         subniche: nicheStatus?.selected_subniche ?? '',
-                                                        thumbnail_concept: ctrResult?.thumbnail_concept ?? v?.thumbnail_concept,
-                                                        thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text),
-                                                        short_thumb_options: (ctrResult?.short_thumb_options ?? [ctrResult?.thumbnail_text].filter(Boolean)).slice(0, 3).map(o => toShortOverlay(o)),
-                                                        selected_thumb_option_index: shortThumbIdx,
-                                                        ctr_score: ctrResult?.score,
-                                                        ctr_suggestion: ctrResult?.feedback,
+                                                        thumbnail_concept: v?.thumbnail_concept ?? videoKit?.thumbnail_concept,
+                                                        thumbnail_text: videoKit?.thumbnail_text ?? toShortOverlay(v?.title),
+                                                        short_thumb_options: videoKit?.short_thumb_options ?? [],
+                                                        selected_thumb_option_index: 0,
                                                         visual_scenes: v?.visual_scenes ?? videoKit?.visual_scenes,
                                                         generated_image_url: v?.generated_image_url ?? videoKit?.generated_image_url,
                                                         generated_thumbnail_text: v?.generated_thumbnail_text ?? videoKit?.generated_thumbnail_text,
