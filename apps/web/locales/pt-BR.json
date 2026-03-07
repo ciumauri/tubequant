@@ -1020,6 +1020,7 @@
     "thumbSection": "Estratégia de Thumbnail",
     "suggestedColors": "Cores sugeridas",
     "copyThumbPrompt": "Copiar prompt da thumb",
+    "copyTextForThumb": "Copiar texto para thumb",
     "openMidjourney": "Abrir no Midjourney",
     "openDalle": "Abrir no DALL·E",
     "noThumbYet": "Use o CTR Advisor no Meu Lançamento com o título do vídeo para gerar sugestão de thumbnail. Ou descreva aqui o conceito e o texto em 3 palavras.",

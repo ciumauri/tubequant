@@ -42,6 +42,13 @@ import {
   type CTRAdvisorResponse,
 } from '@/lib/api/starter'
 import { saveKitToStorage, loadKitFromStorage } from '@/components/dashboard/kit-viral-dashboard'
+
+/** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
+function toShortOverlay(text: string | undefined, maxWords = 4): string {
+  if (!text || typeof text !== 'string') return 'WATCH NOW'
+  const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean).slice(0, maxWords)
+  return words.length ? words.join(' ') : 'WATCH NOW'
+}
 import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
@@ -322,6 +329,8 @@ function MyLaunchPageContent() {
   const [ctrResults, setCtrResults] = useState<Record<number, CTRAdvisorResponse>>({})
   /** Mapa dayNumber → loading do CTR Advisor. */
   const [isAnalyzingCTR, setIsAnalyzingCTR] = useState<Record<number, boolean>>({})
+  /** Mapa dayNumber → índice da frase curta escolhida (0, 1 ou 2) para overlay da thumb. */
+  const [selectedShortThumbIndex, setSelectedShortThumbIndex] = useState<Record<number, number>>({})
   /** Loading: "day-num" quando está gerando guia de cenas para o vídeo (day, num). */
   const [generatingScenesKey, setGeneratingScenesKey] = useState<string | null>(null)
   /** Loading: "day-num" quando está gerando thumbnail para o vídeo (day, num). */
@@ -1497,6 +1506,10 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                           : null
                                         const isModeled = v?.modeled === true
                                         const ctrResult = ctrResults[task.day_number]
+                                        const shortThumbIdx = selectedShortThumbIndex[task.day_number] ?? 0
+                                        const shortThumbText = ctrResult
+                                          ? toShortOverlay(ctrResult.short_thumb_options?.[shortThumbIdx] ?? ctrResult.thumbnail_text)
+                                          : undefined
                                         const isCTRAnalyzing = isAnalyzingCTR[task.day_number]
                                         const videoKit = typeof window !== 'undefined' && launchId ? loadKitFromStorage(launchId, task.day_number, num) : null
                                         const hasScenes = (videoKit?.visual_scenes?.length ?? 0) > 0
@@ -1574,7 +1587,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                 {/* ── CTR Advisor ── */}
                                                 {!isLocked && (
                                                   <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
-                                                    <p className="text-xs font-semibold text-foreground">🎨 {t('dashboard.myLaunch.ctrAdvisor', 'Estratégia de Clique (CTR Advisor)')}</p>
+                                                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">🎨 {t('dashboard.myLaunch.ctrAdvisor', 'Estratégia de Clique (CTR Advisor)')}</p>
                                                     <div className="flex gap-2">
                                                       <input
                                                         type="text"
@@ -1603,29 +1616,67 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                             <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                                                               <div style={{ width: `${ctrResult.score}%` }} className="h-full bg-brand transition-all" />
                                                             </div>
-                                                            <div className="flex justify-between text-xs text-muted-foreground">
+                                                            <div className="flex justify-between text-xs font-medium text-muted-foreground uppercase tracking-wide">
                                                               <span>Clareza {ctrResult.clarity}/10</span>
                                                               <span>Curiosidade {ctrResult.curiosity}/10</span>
                                                               <span>Emoção {ctrResult.emotion}/10</span>
                                                             </div>
                                                           </div>
                                                         </div>
-                                                        {/* Título melhorado */}
+                                                        {/* Título do vídeo (sugerido) — acima do overlay */}
                                                         <button
                                                           type="button"
                                                           onClick={() => handleUseCtrSuggestion(task.day_number, ctrResult.improved_title)}
-                                                          className="w-full text-left rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-sm hover:bg-brand/10 transition-colors"
+                                                          className="w-full text-left rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
                                                         >
-                                                          💡 <span className="font-medium">{ctrResult.improved_title}</span>
+                                                          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide block mb-0.5">{t('dashboard.myLaunch.videoTitleSuggested', 'Título do vídeo (sugerido)')}</span>
+                                                          <span className="font-medium text-foreground">{ctrResult.improved_title}</span>
                                                           <span className="text-xs text-muted-foreground ml-2">(clique para usar)</span>
                                                         </button>
-                                                        {/* Thumbnail concept */}
+                                                        {/* Texto para overlay da thumb: mais compacto */}
+                                                        <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-2">
+                                                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                                                            {t('dashboard.myLaunch.textOverlayThumb', 'Texto para overlay da thumb (3-4 palavras)')}
+                                                          </p>
+                                                          <p className="text-center text-sm font-bold uppercase tracking-wide text-foreground">
+                                                            {shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text)}
+                                                          </p>
+                                                          <div className="flex flex-wrap gap-1.5">
+                                                            {(ctrResult.short_thumb_options?.length ? ctrResult.short_thumb_options : [ctrResult.thumbnail_text]).map((opt, idx) => {
+                                                              const sel = selectedShortThumbIndex[task.day_number] ?? 0
+                                                              const shortOpt = toShortOverlay(opt)
+                                                              return (
+                                                                <button
+                                                                  key={idx}
+                                                                  type="button"
+                                                                  onClick={() => setSelectedShortThumbIndex(prev => ({ ...prev, [task.day_number]: idx }))}
+                                                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${sel === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                                                                >
+                                                                  {shortOpt}
+                                                                </button>
+                                                              )
+                                                            })}
+                                                          </div>
+                                                          <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="gap-1 h-7 text-[11px] px-2"
+                                                            onClick={async () => {
+                                                              const txt = shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text)
+                                                              const toCopy = `Typography Integration: Large bold text saying "${(txt || 'WATCH NOW').trim().toUpperCase()}".`
+                                                              await navigator.clipboard.writeText(toCopy)
+                                                              toast.success(t('common.copied', 'Copiado!'))
+                                                            }}
+                                                          >
+                                                            <Copy className="h-3 w-3" />
+                                                            {t('kitViral.copyTextForThumb', 'Copiar texto para thumb')}
+                                                          </Button>
+                                                        </div>
+                                                        {/* Conceito da Thumbnail */}
                                                         <div className="rounded-lg border border-border bg-muted/20 p-2 text-xs space-y-1">
-                                                          <p className="text-muted-foreground font-medium uppercase tracking-wide text-[10px]">Conceito da Thumbnail</p>
+                                                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Conceito da Thumbnail</p>
                                                           <p className="text-foreground">{ctrResult.thumbnail_concept}</p>
-                                                          <span className="mt-1 inline-block rounded bg-brand/10 px-2 py-0.5 text-brand font-bold text-[11px]">
-                                                            TEXTO: {ctrResult.improved_title}
-                                                          </span>
                                                         </div>
                                                         <p className="text-xs text-muted-foreground">{ctrResult.feedback}</p>
                                                       </div>
@@ -1635,7 +1686,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
 
                                                 {/* ── Ações: Cenas, Thumb, ElevenLabs ── */}
                                                 <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
-                                                  <p className="text-xs font-semibold text-foreground">
+                                                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                                                     {t('dashboard.myLaunch.videoActionsTitle', 'Kit do vídeo')}
                                                   </p>
                                                   <div className="flex flex-wrap gap-2">
@@ -1667,7 +1718,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                               subniche: nicheStatus?.selected_subniche ?? '',
                                                               visual_scenes: res.scenes,
                                                               ...(ctrResult && {
-                                                                thumbnail_text: ctrResult.improved_title,
+                                                                thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult.thumbnail_text),
+                                                                short_thumb_options: (ctrResult.short_thumb_options ?? [ctrResult.thumbnail_text]).slice(0, 3).map(o => toShortOverlay(o)),
+                                                                selected_thumb_option_index: shortThumbIdx,
                                                                 thumbnail_concept: ctrResult.thumbnail_concept,
                                                                 ctr_score: ctrResult.score,
                                                                 ctr_suggestion: ctrResult.feedback,
@@ -1709,7 +1762,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                           const res = await generateThumbnail({
                                                             title,
                                                             niche: nicheStatus?.selected_niche,
-                                                            thumbnail_text_hint: ctrResult?.improved_title ?? ctrResult?.thumbnail_text,
+                                                            thumbnail_text_hint: shortThumbText ?? ctrResult?.thumbnail_text,
                                                             model_tier: 'standard',
                                                             project_id: data?.content_plan_id ? `launch_${launchId}_day_${task.day_number}_v${num}` : undefined,
                                                           })
@@ -1726,11 +1779,13 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                               niche: nicheStatus?.selected_niche ?? '',
                                                               subniche: nicheStatus?.selected_subniche ?? '',
                                                               thumbnail_concept: ctrResult?.thumbnail_concept,
-                                                              thumbnail_text: ctrResult?.improved_title ?? ctrResult?.thumbnail_text,
+                                                              thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text),
+                                                              short_thumb_options: (ctrResult?.short_thumb_options ?? [ctrResult?.thumbnail_text].filter(Boolean)).slice(0, 3).map(o => toShortOverlay(o)),
+                                                              selected_thumb_option_index: shortThumbIdx,
                                                               ctr_score: ctrResult?.score,
                                                               ctr_suggestion: ctrResult?.feedback,
                                                               generated_image_url: res.image_url ?? undefined,
-                                                              generated_thumbnail_text: res.thumbnail_text ?? undefined,
+                                                              generated_thumbnail_text: toShortOverlay(res.thumbnail_text) !== 'WATCH NOW' ? toShortOverlay(res.thumbnail_text) : undefined,
                                                               generated_prompt_used: res.prompt_used ?? undefined,
                                                               thumbnail_model_used: res.model_used,
                                                               thumbnail_tier_at_generation: res.tier_at_generation as 'standard' | 'pro',
@@ -1788,7 +1843,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                             niche: nicheStatus?.selected_niche ?? '',
                                                             subniche: nicheStatus?.selected_subniche ?? '',
                                                             thumbnail_concept: ctrResult?.thumbnail_concept,
-                                                            thumbnail_text: ctrResult?.improved_title ?? ctrResult?.thumbnail_text,
+                                                            thumbnail_text: shortThumbText ?? toShortOverlay(ctrResult?.thumbnail_text),
+                                                            short_thumb_options: (ctrResult?.short_thumb_options ?? [ctrResult?.thumbnail_text].filter(Boolean)).slice(0, 3).map(o => toShortOverlay(o)),
+                                                            selected_thumb_option_index: shortThumbIdx,
                                                             ctr_score: ctrResult?.score,
                                                             ctr_suggestion: ctrResult?.feedback,
                                                           },

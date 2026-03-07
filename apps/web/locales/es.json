@@ -1015,6 +1015,7 @@
     "thumbSection": "Estrategia de miniatura",
     "suggestedColors": "Colores sugeridos",
     "copyThumbPrompt": "Copiar prompt de miniatura",
+    "copyTextForThumb": "Copiar texto para miniatura",
     "openMidjourney": "Abrir en Midjourney",
     "openDalle": "Abrir en DALL·E",
     "noThumbYet": "Usa el CTR Advisor en Mi Lanzamiento con el título del vídeo para obtener sugerencias de miniatura, o describe aquí el concepto y el texto en 3 palabras.",

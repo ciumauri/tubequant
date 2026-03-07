@@ -634,7 +634,11 @@ class TestGenerateThumbnail:
         mock_get_llm.return_value = mock_llm
         mock_quota.return_value = 0
         data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-        mock_gen_thumb.return_value = (data_url, "Imagen 4")
+        mock_gen_thumb.return_value = (
+            data_url,
+            "Imagen 4",
+            "Thumbnail prompt. Text overlay (position: upper left): WATCH NOW.",
+        )
         mock_overlay.side_effect = lambda url, text, **kw: url  # devolve a mesma URL
 
         response = client.post(

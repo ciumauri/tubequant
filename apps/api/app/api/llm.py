@@ -200,7 +200,11 @@ class CTRAdvisorResponse(BaseModel):
     emotion: int = Field(..., ge=0, le=10, description="Emoção: uso de palavras de poder")
     improved_title: str = Field(..., description="Versão melhorada do título")
     thumbnail_concept: str = Field(..., description="Elemento visual central sugerido para a thumbnail")
-    thumbnail_text: str = Field(..., description="Máximo 3 palavras para escrever na thumbnail")
+    thumbnail_text: str = Field(..., description="Frase curta padrão (3-4 palavras) para overlay")
+    short_thumb_options: List[str] = Field(
+        default_factory=list,
+        description="3 opções de gatilho de curiosidade (3-4 palavras cada), ex: VOCÊ NÃO SABIA!, O SEGREDO",
+    )
     feedback: str = Field(..., description="Explicação dos pontos fortes e fracos")
 
 
@@ -228,12 +232,13 @@ THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Nano Banana 2
 class ThumbnailGenerateRequest(BaseModel):
     title: str = Field(..., min_length=1, description="Título do vídeo (reference_video_title ou topic)")
     niche: Optional[str] = Field(None, description="Nicho do projeto")
-    thumbnail_text_hint: Optional[str] = Field(None, description="Sugestão de 3 palavras do CTR Advisor (opcional)")
+    thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
         "standard",
         description="'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer key + plano)",
     )
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
+    force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
 
 
 class ThumbnailGenerateResponse(BaseModel):
@@ -1212,36 +1217,30 @@ def generate_thumbnail(
             f"High-contrast YouTube thumbnail about: {title_clean}. "
             f"Niche: {niche}. Cinematic lighting, bold focal point, 8k resolution, viral style."
         )
+        # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
         if request_data.thumbnail_text_hint:
-            words = request_data.thumbnail_text_hint.upper().strip().split()[:5]
+            words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
             thumbnail_text = " ".join(words) if words else "WATCH NOW"
         else:
             thumbnail_text = "WATCH NOW"
 
-        prompt_en = (
-            build_thumbnail_prompt_pro(prompt_base, text_overlay=thumbnail_text)
-            if use_pro
-            else build_thumbnail_prompt_free(prompt_base, text_overlay=thumbnail_text)
-        )
-        image_url, model_label = generate_thumbnail_image(
-            prompt_en,
+        force_python_overlay = request_data.force_python_overlay is True
+        image_url, model_label, prompt_used = generate_thumbnail_image(
+            prompt_base,
             api_key=gemini_key,
             aspect_ratio="16:9",
             tier=tier_label,
+            text_overlay=thumbnail_text,
+            force_python_overlay=force_python_overlay,
         )
-        # Integrar texto na imagem (Safe Zone: evita zona morta do YouTube)
-        try:
-            image_url = apply_text_overlay_safe_zone(
-                image_url, thumbnail_text, position_mode="top_left"
-            )
-        except ImageGenerationError:
-            pass  # mantém imagem sem overlay em caso de falha no PIL
-
-        # Prompt completo para "Copiar prompt" (todas as instruções para reproduzir em outra API)
-        prompt_used = (
-            f"{prompt_en}\n\n"
-            f'Text overlay (position: upper left, style: large yellow bold): "{thumbnail_text}"'
-        )
+        # Quando não usou force_python_overlay, carimba o texto via PIL (Safe Zone)
+        if not force_python_overlay:
+            try:
+                image_url = apply_text_overlay_safe_zone(
+                    image_url, thumbnail_text, position_mode="top_left"
+                )
+            except ImageGenerationError:
+                pass
 
         record = ThumbnailHistory(
             user_id=current_user.id,
@@ -1879,6 +1878,40 @@ def _parse_ctr_json(content: str) -> dict:
     return json.loads(text.strip())  # noqa: S506
 
 
+def _generate_short_thumb_options_fallback(
+    llm_service,
+    user_id: str,
+    title: str,
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Optional[list[str]]:
+    """Gera 3 frases curtas (3-4 palavras) para overlay quando a IA não retornou short_thumb_options."""
+    if not (title or "").strip():
+        return None
+    prompt = f"""Para este título de vídeo: "{title.strip()[:200]}"
+Gere SOMENTE um JSON com exatamente 3 frases de 3 ou 4 palavras em MAIÚSCULAS, gatilhos de curiosidade para thumbnail (não use o título completo). Exemplo: ["O IMPACTO REAL", "VOCÊ NÃO SABIA", "MUDOU TUDO"].
+Retorne apenas: {{"options": ["frase1", "frase2", "frase3"]}}"""
+    try:
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="ctr_advisor",
+            max_tokens=150,
+            temperature=0.5,
+            provider=provider,
+            model=model,
+        )
+        raw = result.get("content") or ""
+        parsed = _parse_ctr_json(raw) if "{" in raw and "}" in raw else {}
+        opts = parsed.get("options") if isinstance(parsed.get("options"), list) else None
+        if opts and len(opts) >= 3:
+            return [str(o).strip().upper()[:50] for o in opts[:3]]
+        return None
+    except Exception:
+        return None
+
+
 @router.post("/ctr-advisor", response_model=CTRAdvisorResponse)
 def analyze_ctr(
     request_data: CTRAdvisorRequest,
@@ -1901,17 +1934,25 @@ def analyze_ctr(
         prompt = f"""Você é um especialista em CTR (taxa de cliques) do YouTube.
 Analise este título para o nicho "{niche_ctx}": "{request_data.title}"{reference_context}
 
+OBRIGATÓRIO — FRASES PARA OVERLAY DA THUMBNAIL (3-4 palavras):
+- O texto da thumbnail NUNCA é o título do vídeo. São GATILHOS DE CURIOSIDADE: 3 ou 4 palavras em MAIÚSCULAS.
+- Você DEVE preencher "thumbnail_text" (a melhor opção) e "short_thumb_options" com EXATAMENTE 3 opções DIFERENTES, cada uma com 3-4 palavras, relacionadas ao tema do título. Exemplos de estilo: "VOCÊ NÃO SABIA!", "O SEGREDO", "NUNCA VISTO", "ERRO FATAL", "ISSO MUDA TUDO", "O IMPACTO REAL", "MUDOU TUDO".
+- short_thumb_options é um array com 3 strings. Não pode vir vazio nem com menos de 3 itens.
+
 Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto antes ou depois):
 {{
   "score": <inteiro 0-100, nota geral de potencial viral>,
-  "clarity": <inteiro 0-10, o espectador entende o que vai ganhar?>,
-  "curiosity": <inteiro 0-10, o título esconde a entrega principal criando lacuna de curiosidade?>,
-  "emotion": <inteiro 0-10, uso de palavras de poder: Poderoso, Erro, Segredo, Finalmente, Nunca, Grátis>,
+  "clarity": <inteiro 0-10>,
+  "curiosity": <inteiro 0-10>,
+  "emotion": <inteiro 0-10>,
   "improved_title": "<versão melhorada do título, máximo 65 caracteres>",
-  "thumbnail_concept": "<elemento visual central sugerido, ex: seta vermelha apontando para gráfico caindo>",
-  "thumbnail_text": "<máximo 3 palavras em maiúsculas para escrever na thumbnail>",
+  "thumbnail_concept": "<descrição da cena visual central para a thumbnail, em inglês, sem texto na cena>",
+  "thumbnail_text": "<melhor opção: 3 ou 4 palavras em MAIÚSCULAS, gatilho de curiosidade>",
+  "short_thumb_options": ["<opção 1: 3-4 palavras>", "<opção 2: 3-4 palavras>", "<opção 3: 3-4 palavras>"],
   "feedback": "<1 parágrafo explicando pontos fortes e o que melhorar>"
-}}"""
+}}
+
+Exemplo de short_thumb_options para um título sobre aviões na cultura pop: ["O IMPACTO REAL", "VOCÊ NÃO SABIA", "MUDOU TUDO"]."""
 
         result = llm_service.generate_content(
             user_id=str(current_user.id),
@@ -1931,17 +1972,45 @@ Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto 
                 "score": 50, "clarity": 5, "curiosity": 5, "emotion": 5,
                 "improved_title": request_data.title,
                 "thumbnail_concept": "Elemento visual relacionado ao tema",
-                "thumbnail_text": "ASSISTA AGORA",
+                "thumbnail_text": "VOCÊ NÃO SABIA!",
+                "short_thumb_options": ["VOCÊ NÃO SABIA!", "O SEGREDO", "NUNCA VISTO"],
                 "feedback": result["content"][:400],
             }
 
         # Clamp dimensões (0-10) e calcula o score final como média delas em 0-100
-        # Assim o número exibido fica coerente com Clareza/Curiosidade/Emoção (ex.: 9,8,7 → 80)
         data["clarity"]   = max(0, min(10,  int(data.get("clarity", 5))))
         data["curiosity"] = max(0, min(10,  int(data.get("curiosity", 5))))
         data["emotion"]   = max(0, min(10,  int(data.get("emotion", 5))))
         data["score"]     = round((data["clarity"] + data["curiosity"] + data["emotion"]) / 3.0 * 10)
         data["score"]     = max(0, min(100, data["score"]))
+
+        # short_thumb_options: garantir 3 opções, cada uma com no máximo 4 palavras (gatilho curto)
+        def _trim_to_max_words(s: str, max_w: int = 4) -> str:
+            parts = (s or "").strip().upper().split()
+            return " ".join(parts[:max_w]) if parts else "VOCÊ NÃO SABIA!"
+
+        raw_opts = data.get("short_thumb_options")
+        if isinstance(raw_opts, list) and len(raw_opts) >= 3:
+            data["short_thumb_options"] = [_trim_to_max_words(str(o)) for o in raw_opts[:3]]
+        else:
+            # Fallback: gera 3 opções via LLM a partir do título para sempre exibir frases de 3-4 palavras
+            fallback_title = data.get("improved_title") or request_data.title
+            generated = _generate_short_thumb_options_fallback(
+                llm_service,
+                str(current_user.id),
+                fallback_title,
+                provider=request_data.provider,
+                model=request_data.model,
+            )
+            if generated and len(generated) >= 3:
+                data["short_thumb_options"] = [_trim_to_max_words(o) for o in generated[:3]]
+            else:
+                data["short_thumb_options"] = [
+                    _trim_to_max_words(data.get("thumbnail_text", "VOCÊ NÃO SABIA!")),
+                    "O SEGREDO",
+                    "NUNCA VISTO",
+                ]
+        data["thumbnail_text"] = _trim_to_max_words(data.get("thumbnail_text", data["short_thumb_options"][0]))
 
         return CTRAdvisorResponse(**data)
 

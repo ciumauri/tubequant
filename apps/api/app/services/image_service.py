@@ -327,67 +327,139 @@ def call_nano_banana(
 
 
 def generate_thumbnail_image(
-    prompt: str,
+    prompt_base: str,
     *,
     api_key: str,
     aspect_ratio: str = "16:9",
     tier: str = "standard",
-) -> tuple[str, str]:
+    text_overlay: Optional[str] = None,
+    force_python_overlay: bool = False,
+) -> tuple[str, str, str]:
     """
-    Gera thumbnail pelo motor selecionado.
-    tier "standard" → Imagen 4 Generate (25 RPD). tier "pro" → Nano Banana 2 (requer key + plano).
-    Retorna (data_url, model_used_label) para salvar no histórico.
+    Gera thumbnail com fallback e sanitização de texto.
+    1. Sanitiza o texto de overlay (máx. 30 chars, 3-4 palavras).
+    2. Se force_python_overlay: gera imagem SEM texto e carimba o texto via PIL (Safe Zone).
+    3. Senão: tenta o motor do tier; se standard e falhar (ex.: plano pago Imagen), fallback para Nano Banana 2.
+    Retorna (data_url, model_used_label, prompt_used).
     """
-    if (tier or "standard").lower() == "pro":
+    clean_text = _sanitize_overlay_text(text_overlay) if text_overlay else ""
+
+    if force_python_overlay and clean_text:
+        prompt_no_text = (
+            build_thumbnail_prompt_pro(prompt_base, None)
+            if (tier or "standard").lower() == "pro"
+            else build_thumbnail_prompt_free(prompt_base, None)
+        )
+        try:
+            url = _generate_via_imagen(
+                prompt_no_text,
+                api_key=api_key,
+                aspect_ratio=aspect_ratio,
+                model=MODEL_IMAGEN_4_GENERATE,
+            )
+            label = "Imagen 4"
+        except ImageGenerationError:
+            prompt_no_text = build_thumbnail_prompt_pro(prompt_base, None)
+            url = generate_image_via_gemini(
+                prompt_no_text,
+                api_key=api_key,
+                model=MODEL_NANO_BANANA_2,
+                aspect_ratio=aspect_ratio,
+            )
+            label = "Nano Banana 2"
+        url = apply_text_overlay_safe_zone(url, clean_text, position_mode="top_left")
+        prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{clean_text}\""
+        return url, label, prompt_used
+
+    use_pro = (tier or "standard").lower() == "pro"
+    if use_pro:
+        final_prompt = build_thumbnail_prompt_pro(prompt_base, clean_text or None)
         url = generate_image_via_gemini(
-            prompt,
+            final_prompt,
             api_key=api_key,
             model=MODEL_NANO_BANANA_2,
             aspect_ratio=aspect_ratio,
         )
-        return url, "Nano Banana 2"
-    # standard (ou free compat): Imagen 4 Generate
-    url = _generate_via_imagen(
-        prompt,
-        api_key=api_key,
-        aspect_ratio=aspect_ratio,
-        model=MODEL_IMAGEN_4_GENERATE,
-    )
-    return url, "Imagen 4"
+        return url, "Nano Banana 2", final_prompt
+
+    final_prompt = build_thumbnail_prompt_free(prompt_base, clean_text or None)
+    try:
+        url = _generate_via_imagen(
+            final_prompt,
+            api_key=api_key,
+            aspect_ratio=aspect_ratio,
+            model=MODEL_IMAGEN_4_GENERATE,
+        )
+        return url, "Imagen 4", final_prompt
+    except ImageGenerationError as e:
+        logger.warning("Imagen 4 falhou (%s), tentando fallback para Nano Banana 2...", getattr(e, "message", str(e)))
+        try:
+            fallback_prompt = build_thumbnail_prompt_pro(prompt_base, clean_text or None)
+            url = generate_image_via_gemini(
+                fallback_prompt,
+                api_key=api_key,
+                model=MODEL_NANO_BANANA_2,
+                aspect_ratio=aspect_ratio,
+            )
+            return url, "Nano Banana 2 (Fallback)", fallback_prompt
+        except Exception as e2:
+            raise ImageGenerationError(f"Falha total na geração: {e2}") from e2
 
 
-# Instrução rígida: a IA não deve desenhar NENHUM texto; referências a filmes/jogos devem ser só visuais (cores, formas), nunca palavras.
+# Quando NÃO há overlay: a IA não deve desenhar texto (referências só visuais).
 _NO_TEXT_IN_IMAGE = (
-    "CRITICAL: The image must contain ZERO text: no words, no letters, no labels, no captions, no logos with writing, "
-    "no titles, no names. All text will be added programmatically in the upper left. "
-    "Any pop culture references (movies, games, music) must be visual only: use colors, shapes, icons, silhouettes; "
-    "never draw actual text or words in the scene."
+    "The image must contain ZERO text: no words, no letters, no labels. "
+    "Pop culture references must be visual only: colors, shapes, icons; never actual text."
 )
 
 
+def _sanitize_overlay_text(text: Optional[str], max_chars: int = 30, max_words: int = 4) -> str:
+    """
+    Sanitização do texto de overlay: remove aspas e pontos, limita a max_chars e a max_words.
+    Garante texto curto e legível para qualquer IA (Gemini, GPT, Midjourney).
+    """
+    if not text or not str(text).strip():
+        return "WATCH NOW"
+    s = str(text).strip()
+    s = re.sub(r'["\'.]+', "", s)
+    s = re.sub(r"[^\w\s!?]", "", s)
+    words = s.upper().split()[:max_words]
+    s = " ".join(words) if words else "WATCH NOW"
+    return s[:max_chars] if len(s) > max_chars else s or "WATCH NOW"
+
+
+def _build_prompt_with_typography(prompt_base: str, short_thumb_text: str) -> str:
+    """Formato universal: Typography Integration. Texto sanitizado (máx. 30 chars, 3-4 palavras)."""
+    text_clean = _sanitize_overlay_text(short_thumb_text)
+    return (
+        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
+        f"Central Visual: {prompt_base.strip()}. "
+        f'Typography Integration: Write the text "{text_clean}" in a massive, high-contrast bold yellow font with a thick black outline in the upper left corner. '
+        "Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere."
+    )
+
+
 def build_thumbnail_prompt_free(prompt_base: str, text_overlay: Optional[str] = None) -> str:
-    """Prompt direto para tier Free: clareza e alto contraste. text_overlay = frase para overlay (não desenhar na IA)."""
-    out = (
+    """Free tier: com overlay usa Typography Integration; sem overlay usa instrução de zero texto."""
+    if text_overlay and text_overlay.strip():
+        return _build_prompt_with_typography(prompt_base, text_overlay)
+    return (
         f"{prompt_base}. "
         "High contrast, viral YouTube thumbnail style, 8k resolution. "
         f"{_NO_TEXT_IN_IMAGE}"
-    )
-    if text_overlay and text_overlay.strip():
-        out += " Leave the upper left area completely clear and empty for bold text overlay."
-    return out.strip()
+    ).strip()
 
 
 def build_thumbnail_prompt_pro(prompt_base: str, text_overlay: Optional[str] = None) -> str:
-    """Prompt Pro: high-fidelity, composition and style. text_overlay = frase para overlay (não desenhar na IA)."""
-    out = (
+    """Pro tier: com overlay usa Typography Integration; sem overlay usa instrução de zero texto."""
+    if text_overlay and text_overlay.strip():
+        return _build_prompt_with_typography(prompt_base, text_overlay)
+    return (
         f"{prompt_base}. "
         "High-fidelity, cinematic composition, professional style transfer, "
         "photorealistic, 8k, dramatic lighting, viral YouTube thumbnail. "
         f"{_NO_TEXT_IN_IMAGE}"
-    )
-    if text_overlay and text_overlay.strip():
-        out += " Keep the upper left corner completely clear and empty for a large text overlay."
-    return out.strip()
+    ).strip()
 
 
 def _data_url_to_image(data_url: str):

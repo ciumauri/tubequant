@@ -190,7 +190,8 @@ class TestCTRAdvisor:
         }
         response = client.post("/api/llm/ctr-advisor", json={"title": "Título qualquer", "niche": "finanças"})
         assert response.status_code == status.HTTP_200_OK
-        assert response.json()["score"] == 78
+        # score é calculado a partir de clarity+curiosity+emotion: (8+7+6)/3*10 = 70
+        assert response.json()["score"] == 70
 
     def test_ctr_advisor_fallback_quando_llm_retorna_texto_livre(self, client, mock_llm_service):
         mock_llm_service.generate_content.return_value = {
@@ -226,6 +227,7 @@ class TestCTRAdvisor:
         response = client.post("/api/llm/ctr-advisor", json={"title": "Título qualquer", "niche": "n"})
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
-        assert data["score"] == 100  # clampeado de 150
+        # score é recalculado a partir das dimensões clampeadas: (10+0+8)/3*10 = 60
+        assert data["score"] == 60
         assert data["clarity"] == 10  # clampeado de 15
         assert data["curiosity"] == 0  # clampeado de -1

@@ -1045,7 +1045,10 @@ export interface CTRAdvisorResponse {
   emotion: number
   improved_title: string
   thumbnail_concept: string
+  /** Frase curta (3-4 palavras) para overlay; gatilho de curiosidade. */
   thumbnail_text: string
+  /** 3 opções de frase curta para o usuário escolher. */
+  short_thumb_options?: string[]
   feedback: string
 }
 
