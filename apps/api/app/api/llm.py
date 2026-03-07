@@ -129,8 +129,10 @@ def get_clean_narration_text(script: str) -> str:
     # 8. Ponto e vírgula -> reticências para pausa dramática (documentário)
     clean_text = clean_text.replace(";", " ... ")
 
-    clean_text = re.sub(r"\s+", " ", clean_text)
-    return clean_text.strip()
+    clean_text = re.sub(r"\s+", " ", clean_text).strip()
+    # 9. Sem espaço antes do ponto final (tom "continua" no ElevenLabs)
+    clean_text = re.sub(r"\s+\.\s*$", ".", clean_text)
+    return clean_text
 
 
 def _sanitize_text(text: str) -> str:

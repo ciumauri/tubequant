@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,6 +15,7 @@ import {
   Square,
   Loader2,
   Film,
+  ListOrdered,
   Gauge,
   Eye,
   Zap,
@@ -176,7 +177,53 @@ function getCleanNarrationText(script: string): string {
   clean = clean.replace(/\b([A-Za-z]+)-(\d+)\b/g, '$1 $2')
   // 8. Ponto e vírgula -> reticências (pausa dramática)
   clean = clean.replace(/;/g, ' ... ').replace(/\s+/g, ' ').trim()
+  // 9. Sem espaço antes do ponto final (tom "continua" no ElevenLabs)
+  clean = clean.replace(/\s+\.\s*$/, '.')
   return clean
+}
+
+/** Uma linha do guia de edição: tempo estimado, trecho de narração, B-roll sugerido. */
+export interface EditingGuideRow {
+  timeLabel: string
+  narrationText: string
+  suggestedVisual: string
+}
+
+/**
+ * Gera o guia de edição (time-code map) a partir do texto de narração limpo.
+ * Estima tempo de fala em ~155 palavras/min; alinha B-roll com visual_scenes quando existir.
+ */
+function getEditingGuide(
+  narrationText: string,
+  visualScenes?: Array<{ scene_prompt_en?: string }>,
+  wpm = 155
+): EditingGuideRow[] {
+  if (!narrationText || !narrationText.trim()) return []
+  const sentences = narrationText
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (sentences.length === 0) return []
+
+  const rows: EditingGuideRow[] = []
+  let startSec = 0
+  const formatMMSS = (sec: number) => {
+    const m = Math.floor(sec / 60)
+    const s = Math.floor(sec % 60)
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
+
+  for (let i = 0; i < sentences.length; i++) {
+    const seg = sentences[i]
+    const wordCount = seg.split(/\s+/).filter(Boolean).length
+    const durationSec = wordCount / wpm * 60
+    const endSec = startSec + durationSec
+    const timeLabel = `${formatMMSS(startSec)} - ${formatMMSS(endSec)}`
+    const suggestedVisual = visualScenes?.[i]?.scene_prompt_en ?? ''
+    rows.push({ timeLabel, narrationText: seg, suggestedVisual })
+    startSec = endSec
+  }
+  return rows
 }
 
 /** Frase para overlay: sempre máx. 4 palavras. Fonte única = Meu Lançamento → Kit Viral (nunca regerar). */
@@ -511,6 +558,11 @@ export function KitViralDashboard() {
   const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, currentOverlayText ?? kit?.thumbnail_text)
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt
+  /** Guia de edição: tempo estimado por trecho (155 wpm) + B-roll quando há visual_scenes. */
+  const editingGuide = useMemo(
+    () => getEditingGuide(narrationText, kit?.visual_scenes, 155),
+    [narrationText, kit?.visual_scenes]
+  )
 
   if (!kit?.script && !kit?.formatted_script) {
     return (
@@ -972,6 +1024,55 @@ export function KitViralDashboard() {
           )}
         </div>
       </div>
+
+      {/* Guia de Edição: time-code narração + B-roll (155 wpm) */}
+      {editingGuide.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ListOrdered className="h-4 w-4" />
+              {t('kitViral.editingGuideTitle', 'Guia de Edição')}
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              {t('kitViral.editingGuideDesc', 'Tempo estimado de fala (~155 palavras/min). Use para cortar o vídeo no editor: narração vs. B-roll.')}
+            </p>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/50">
+                    <th className="w-28 shrink-0 px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.editingGuideTime', 'Tempo est.')}
+                    </th>
+                    <th className="px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.editingGuideNarration', 'Texto da narração (gatilho)')}
+                    </th>
+                    <th className="min-w-[240px] px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.editingGuideBroll', 'Visual sugerido (B-Roll)')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {editingGuide.map((row, idx) => (
+                    <tr key={idx} className="border-b border-border last:border-0">
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
+                        {row.timeLabel}
+                      </td>
+                      <td className="max-w-[280px] px-3 py-2 text-foreground">
+                        {row.narrationText}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {row.suggestedVisual || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Motor F: Guia Visual de Cenas (Direção de Arte) */}
       <Card>
