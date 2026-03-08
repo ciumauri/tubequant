@@ -130,33 +130,43 @@ export function MusicStudioDashboard() {
           <CardContent className="space-y-3">
             <ul className="flex flex-wrap gap-2">
               {kits.map((kit) => (
-                <li key={kit.id}>
-                  <button
-                    type="button"
+                <li
+                  key={kit.id}
+                  className={`
+                    flex items-center gap-2 rounded-lg border px-0 py-0 pr-1 text-sm transition-colors
+                    ${selectedId === kit.id
+                      ? 'border-primary bg-primary/10 text-foreground'
+                      : 'border-border bg-muted/30 text-foreground hover:bg-muted/50'
+                    }
+                  `}
+                >
+                  <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedId(kit.id)}
-                    className={`
-                      flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors
-                      ${selectedId === kit.id
-                        ? 'border-primary bg-primary/10 text-foreground'
-                        : 'border-border bg-muted/30 text-foreground hover:bg-muted/50'
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        setSelectedId(kit.id)
                       }
-                    `}
+                    }}
+                    className="flex flex-1 cursor-pointer items-center gap-2 rounded-l-lg px-3 py-2 text-left"
                   >
                     <span className="font-medium">{kit.album_title}</span>
                     <span className="text-muted-foreground">
                       ({kit.tracks.length} {t('musicStudio.tracks', 'faixas')})
                     </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={(e) => handleRemoveKit(e, kit.id)}
-                      aria-label={t('musicStudio.removeAlbum', 'Remover álbum da lista')}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={(e) => handleRemoveKit(e, kit.id)}
+                    aria-label={t('musicStudio.removeAlbum', 'Remover álbum da lista')}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
                 </li>
               ))}
             </ul>
