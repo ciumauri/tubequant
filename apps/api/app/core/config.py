@@ -77,6 +77,8 @@ class Settings(BaseSettings):
 
     # Suno (Music / Suno Master Studio) — docs.sunoapi.org
     suno_api_key: str = ""
+    # Callback URL obrigatório na API Suno; use polling via get_record_info se não tiver webhook
+    suno_callback_url: str = "https://example.com/suno-callback"
 
     @property
     def cors_origins_list(self) -> list[str]:
