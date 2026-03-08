@@ -7,6 +7,7 @@ import uuid
 
 from app.main import app
 from app.api.dependencies import get_current_user
+from app.api.rate_limit import rate_limit_generation
 from app.core.database import get_db
 from app.models.user import User
 
@@ -26,6 +27,9 @@ def client():
     # Override do get_db para retornar um mock
     mock_db = Mock()
     app.dependency_overrides[get_db] = lambda: mock_db
+
+    # Desativa rate limit em testes para evitar 429 ao rodar muitos testes seguidos
+    app.dependency_overrides[rate_limit_generation] = lambda request=None: None
     
     yield TestClient(app)
     
