@@ -402,18 +402,32 @@ function MyLaunchPageContent() {
     }
   }, [launchId])
 
-  // Carrega favoritos Outlier + restaura seleções de modelagem do localStorage
+  // Carrega favoritos Outlier + restaura seleções de modelagem do localStorage (só mantém refs que ainda estão nos favoritos)
   useEffect(() => {
     if (!launchId) return
     getOutlierFavorites(launchId)
-      .then(res => setOutlierFavorites(res ?? []))
+      .then(favorites => {
+        const list = favorites ?? []
+        setOutlierFavorites(list)
+        const favIds = new Set(list.map(f => f.video_id))
+        try {
+          const savedRefs = localStorage.getItem(`outlierRefs_${launchId}`)
+          const savedHooks = localStorage.getItem(`hookStyles_${launchId}`)
+          if (savedRefs) {
+            const parsed = JSON.parse(savedRefs) as Record<string, string>
+            const sanitized: Record<number, string> = {}
+            for (const [dayStr, videoId] of Object.entries(parsed)) {
+              if (favIds.has(videoId)) sanitized[Number(dayStr)] = videoId
+            }
+            setSelectedOutlierRef(sanitized)
+            if (Object.keys(sanitized).length !== Object.keys(parsed).length) {
+              localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(sanitized))
+            }
+          }
+          if (savedHooks) setSelectedHookStyle(JSON.parse(savedHooks))
+        } catch { /* ignore */ }
+      })
       .catch(() => {})
-    try {
-      const savedRefs  = localStorage.getItem(`outlierRefs_${launchId}`)
-      const savedHooks = localStorage.getItem(`hookStyles_${launchId}`)
-      if (savedRefs)  setSelectedOutlierRef(JSON.parse(savedRefs))
-      if (savedHooks) setSelectedHookStyle(JSON.parse(savedHooks))
-    } catch { /* ignore */ }
   }, [launchId])
 
   const handleChannelNameChange = (value: string) => {
@@ -778,9 +792,13 @@ function MyLaunchPageContent() {
 
   const handleGenerateDayIdeas = async (dayNumber: number) => {
     if (!data?.content_plan_id || generatingIdeasDay !== null) return
+    const modeling = _getModelingContext(dayNumber)
+    if (!modeling) {
+      toast.error(t('dashboard.myLaunch.selectRefVideoToGenerateIdeas', 'Selecione um vídeo de referência acima para gerar ideias.'))
+      return
+    }
     setGeneratingIdeasDay(dayNumber)
     try {
-      const modeling = _getModelingContext(dayNumber)
       await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling)
       await refreshPlanDays()
       const msg = modeling
@@ -1492,32 +1510,41 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                           <>
                                             {!isLocked && data?.content_plan_id ? (
                                               <>
-                                                <Button
-                                                  size="sm"
-                                                  variant={selectedOutlierRef[task.day_number] && selectedHookStyle[task.day_number] ? 'default' : 'outline'}
-                                                  className={!(selectedOutlierRef[task.day_number] && selectedHookStyle[task.day_number]) ? 'opacity-60 cursor-not-allowed' : ''}
-                                                  onClick={() => handleGenerateDayIdeas(task.day_number)}
-                                                  disabled={generatingIdeasDay !== null || !selectedOutlierRef[task.day_number] || !selectedHookStyle[task.day_number]}
-                                                >
-                                                  {generatingIdeasDay === task.day_number ? (
-                                                    <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingIdeas', 'Gerando ideias…')}</>
-                                                  ) : (
-                                                    <>{t('dashboard.myLaunch.generateModeledIdeas', 'Gerar ideias modeladas')}{(selectedOutlierRef[task.day_number] && selectedHookStyle[task.day_number]) ? ' 🎯' : ''}</>
-                                                  )}
-                                                </Button>
-                                                {(!selectedOutlierRef[task.day_number] || !selectedHookStyle[task.day_number]) && (
-                                                  <p className="text-xs text-muted-foreground mt-1">
-                                                    {!selectedOutlierRef[task.day_number] && !selectedHookStyle[task.day_number]
-                                                      ? t('dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas', 'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.')
-                                                      : !selectedOutlierRef[task.day_number]
-                                                        ? t('dashboard.myLaunch.selectRefVideoToGenerateIdeas', 'Selecione um vídeo de referência acima para gerar ideias.')
-                                                        : t('dashboard.myLaunch.selectHookStyleToGenerateIdeas', 'Selecione o estilo de gancho acima para gerar ideias.')}
-                                                  </p>
-                                                )}
+                                                {(() => {
+                                                  const refVideoId = selectedOutlierRef[task.day_number]
+                                                  const refStillInFavorites = refVideoId && outlierFavorites.some(f => f.video_id === refVideoId)
+                                                  const canGenerateModeled = Boolean(refStillInFavorites && selectedHookStyle[task.day_number])
+                                                  return (
+                                                    <>
+                                                      <Button
+                                                        size="sm"
+                                                        variant={canGenerateModeled ? 'default' : 'outline'}
+                                                        className={!canGenerateModeled ? 'opacity-60 cursor-not-allowed' : ''}
+                                                        onClick={() => handleGenerateDayIdeas(task.day_number)}
+                                                        disabled={generatingIdeasDay !== null || !canGenerateModeled}
+                                                      >
+                                                        {generatingIdeasDay === task.day_number ? (
+                                                          <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingIdeas', 'Gerando ideias…')}</>
+                                                        ) : (
+                                                          <>{t('dashboard.myLaunch.generateModeledIdeas', 'Gerar ideias modeladas')}{canGenerateModeled ? ' 🎯' : ''}</>
+                                                        )}
+                                                      </Button>
+                                                      {!canGenerateModeled && (
+                                                        <p className="text-xs text-muted-foreground mt-1">
+                                                          {!refStillInFavorites && !selectedHookStyle[task.day_number]
+                                                            ? t('dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas', 'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.')
+                                                            : !refStillInFavorites
+                                                              ? t('dashboard.myLaunch.selectRefVideoToGenerateIdeas', 'Selecione um vídeo de referência acima para gerar ideias.')
+                                                              : t('dashboard.myLaunch.selectHookStyleToGenerateIdeas', 'Selecione o estilo de gancho acima para gerar ideias.')}
+                                                        </p>
+                                                      )}
+                                                    </>
+                                                  )
+                                                })()}
                                               </>
-                                            ) : isLocked && (
+                                            ) : isLocked ? (
                                               <p className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.completePreviousToUnlock', 'Conclua a tarefa anterior para desbloquear.')}</p>
-                                            )}
+                                            ) : null}
                                           </>
                                         )}
                                       </TabsContent>
