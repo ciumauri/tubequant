@@ -1398,3 +1398,34 @@ export async function getThumbnailHistory(params?: {
   if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails')
   return response.json()
 }
+
+/**
+ * Gera e baixa o PDF do Guia Viral de Produção (SyncEngine + Estratégia de Thumbnail).
+ * Retorna o blob do PDF; o caller deve disparar o download (ex.: link com download attribute).
+ */
+export async function exportProductionGuide(params: {
+  script: string
+  scenes: VisualSceneItem[]
+  thumbnail_concept?: string
+  thumbnail_text?: string
+  dark_mode?: boolean
+}): Promise<Blob> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/export-production-guide`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      script: params.script,
+      scenes: params.scenes,
+      thumbnail_concept: params.thumbnail_concept ?? '',
+      thumbnail_text: params.thumbnail_text ?? '',
+      dark_mode: params.dark_mode ?? false,
+    }),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar PDF do guia')
+  }
+  return response.blob()
+}

@@ -26,7 +26,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
@@ -405,6 +405,7 @@ export function KitViralDashboard() {
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null)
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null)
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
   const [analyzingCTR, setAnalyzingCTR] = useState(false)
   const [ctrGaugeAnimated, setCtrGaugeAnimated] = useState<number | null>(null)
@@ -717,6 +718,44 @@ export function KitViralDashboard() {
     if (kit?.visual_scenes?.length) return calculateSyncGuide(narrationText, kit.visual_scenes, WPM)
     return getEditingGuideFallback(narrationText, WPM)
   }, [narrationText, kit?.visual_scenes])
+
+  /** Cenas no formato da API: visual_scenes do kit ou montadas a partir do guia (fallback). */
+  const scenesForExport = useMemo((): VisualSceneItem[] => {
+    if (kit?.visual_scenes?.length) return kit.visual_scenes
+    return viralProductionGuide.map((row) => ({
+      timestamp_estimated: row.timeLabel.replace(/\s+/g, ' ').trim(),
+      audio_segment: row.narrationText,
+      scene_prompt_en: row.suggestedVisual || '—',
+    }))
+  }, [kit?.visual_scenes, viralProductionGuide])
+
+  const handleExportPdf = async () => {
+    if (!narrationText?.trim()) {
+      toast.error(t('kitViral.exportPdfErrorNoData', 'Roteiro vazio. Gere o roteiro primeiro.'))
+      return
+    }
+    setExportingPdf(true)
+    try {
+      const blob = await exportProductionGuide({
+        script: narrationText,
+        scenes: scenesForExport,
+        thumbnail_concept: kit?.thumbnail_concept ?? '',
+        thumbnail_text: currentOverlayText ?? kit?.thumbnail_text ?? '',
+        dark_mode: false,
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `guia-viral-producao-${Date.now()}.pdf`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success(t('kitViral.exportPdfSuccess', 'PDF baixado!'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.exportPdfError', 'Falha ao gerar PDF.'))
+    } finally {
+      setExportingPdf(false)
+    }
+  }
 
   if (!kit?.script && !kit?.formatted_script) {
     return (
@@ -1174,27 +1213,48 @@ export function KitViralDashboard() {
                   {t('kitViral.viralProductionGuideDesc', 'Tempo ~155 palavras/min. Corte no editor no segundo exato; B-roll em estilo 8k, cinematográfico.')}
                 </p>
               </div>
-              {(!kit.visual_scenes || kit.visual_scenes.length === 0) && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(!kit.visual_scenes || kit.visual_scenes.length === 0) ? (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="gap-2"
+                    disabled={generatingVisualScript}
+                    onClick={handleGenerateVisualScript}
+                  >
+                    {generatingVisualScript ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                      </>
+                    ) : (
+                      <>
+                        <Film className="h-4 w-4" />
+                        {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                      </>
+                    )}
+                  </Button>
+                ) : null}
                 <Button
-                  variant="default"
+                  variant="outline"
                   size="sm"
-                  className="gap-2 shrink-0"
-                  disabled={generatingVisualScript}
-                  onClick={handleGenerateVisualScript}
+                  className="gap-2"
+                  disabled={exportingPdf}
+                  onClick={handleExportPdf}
                 >
-                  {generatingVisualScript ? (
+                  {exportingPdf ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                      {t('kitViral.exportingPdf', 'Gerando PDF...')}
                     </>
                   ) : (
                     <>
-                      <Film className="h-4 w-4" />
-                      {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                      <Download className="h-4 w-4" />
+                      {t('kitViral.exportPdf', 'Exportar PDF')}
                     </>
                   )}
                 </Button>
-              )}
+              </div>
             </div>
           </CardHeader>
           <CardContent>

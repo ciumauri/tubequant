@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -280,6 +281,15 @@ class VisualScriptRequest(BaseModel):
 
 class VisualScriptResponse(BaseModel):
     scenes: List[VisualSceneItem] = Field(..., description="Lista de cenas com timestamp, áudio e prompt visual")
+
+
+class ExportProductionGuideRequest(BaseModel):
+    """Body para gerar o PDF do Guia Viral de Produção (dados do SyncEngine + thumbnail)."""
+    script: str = Field(..., min_length=1, description="Roteiro limpo para cálculo de tempo")
+    scenes: List[VisualSceneItem] = Field(..., description="Cenas com scene_prompt_en (B-Roll)")
+    thumbnail_concept: Optional[str] = Field("", description="Conceito/prompt da thumbnail para a seção final")
+    thumbnail_text: Optional[str] = Field("", description="Texto de impacto (overlay) da capa")
+    dark_mode: Optional[bool] = Field(False, description="True = tema escuro (tela); False = P&B minimalista para impressão")
 
 
 # Motor E: Standard = Imagen 4 (25 RPD), Pro = Nano Banana 2 (requer plano + API key)
@@ -1046,6 +1056,7 @@ def generate_video_script(
 
 {RETENTION_COPYWRITER_RULES}
 {retention_extra}
+{modeling_block}
 
 ESTILO DE GANCHO SOLICITADO: {hook_style_label}
 Template de referência: {hook_template}
@@ -1215,6 +1226,42 @@ Output the JSON array of scenes now:"""
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error generating visual script: {str(e)}",
         )
+
+
+@router.post("/export-production-guide")
+def export_production_guide(
+    request_data: ExportProductionGuideRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera PDF do Guia Viral de Produção (The Game do Lançamento).
+    Usa dados unificados do SyncEngine (tempo | narração | B-Roll) e inclui
+    seção final com Estratégia de Thumbnail (prompt + texto de impacto).
+    """
+    from app.services.script_sync import calculate_sync_guide
+    from app.services.production_guide_pdf import build_production_guide_pdf
+
+    clean_script = (request_data.script or "").strip()
+    visual_prompts = [s.scene_prompt_en for s in request_data.scenes]
+    if not clean_script or not visual_prompts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="script e scenes (com scene_prompt_en) são obrigatórios.",
+        )
+    sync_guide = calculate_sync_guide(clean_script, visual_prompts)
+    pdf_bytes = build_production_guide_pdf(
+        sync_guide=sync_guide,
+        thumbnail_concept=request_data.thumbnail_concept or "",
+        thumbnail_text=request_data.thumbnail_text or "",
+        title="Guia Viral de Produção",
+        subtitle="The Game do Lançamento",
+        dark_mode=request_data.dark_mode or False,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=guia-viral-producao.pdf"},
+    )
 
 
 # Geração de thumbnail: só modelo de imagem (Nano Banana). Sem chamar LLM de texto (evita consumir cota Gemini 2.5 Flash).
