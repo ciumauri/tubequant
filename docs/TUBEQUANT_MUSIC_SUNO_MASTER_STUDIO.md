@@ -302,6 +302,64 @@ Atualizado conforme o que já foi implementado no código.
 | **6. Frontend** (MusicStudioMixer, MusicBatchPlayer, rota, client, i18n) | ✅ Feito | `/dashboard/music-studio`, mixer + player, `lib/api/music.ts`, i18n pt-BR/en/es |
 | **7. Testes** (domain, API, mocks) | ✅ Feito | test_music_domain.py, test_music_api.py (generate-audio-prompt, generate com wait, generate-music-kit mockados) |
 | **7. Testes** (use case GenerateMusicKit com mocks, frontend) | ⏳ Pendente | test_use_case_generate_music_kit.py; testes do mixer e player |
+| **10. Import & Remix** (Audio-to-Audio) | ⏳ Pendente | Ver sec. 10 abaixo |
+
+---
+
+## 10. Import & Remix (Audio-to-Audio / Releitura Inteligente)
+
+Funcionalidade que diferencia ferramentas profissionais: o usuário **importa um MP3** e o TubeQuant gera um **cover/remix em outro ritmo** usando o áudio como referência (Style Transfer). A API Suno suporta upload de arquivo e geração com referência.
+
+### 10.1 Fluxo Backend
+
+1. **Upload do MP3:** Enviar o arquivo para o endpoint de upload da API Suno (ex.: `api/v1/upload` ou equivalente em docs.sunoapi.org).
+2. **Obter ID do áudio:** A API retorna um `audio_id` (ou `upload_id`) que serve como “semente” rítmica/melódica.
+3. **Geração com referência:** Chamar o generate passando esse ID no parâmetro de referência (ex.: `audio_id` / `reference_audio_id`), junto com o prompt gerado por `build_suno_prompt`.
+
+### 10.2 Domain: StyleConfig e Prompt Builder
+
+- **Novo campo em StyleConfig:** `reference_audio_id: str | None`. Se presente, o prompt deve priorizar **textura e instrumentação** e menos “estrutura”, pois a estrutura virá do áudio importado.
+- **Prompt Builder adaptado:** Com `reference_audio_id`, focar em tags de transformação (ex.: “heavy synth instrumentals”, “bossa nova rhythm”) em vez de descrever estrutura do zero.
+- **Presets de transformação:** Dicionário no domain (ex.: `_REMIX_PRESETS`) mapeando preset_id → lista de tags para injetar no prompt quando o modo for “remix”.
+
+### 10.3 Presets “The Remix Game” (one-click)
+
+| Preset ID | Nome na UI | Tags / lógica do prompt | Vibe do resultado |
+|-----------|------------|--------------------------|-------------------|
+| `acoustic_soul` | Acoustic Soul | Remove batidas, violão nylon, piano Rhodes | Intimista, voz em destaque, elegante |
+| `cyberpunk_drift` | Cyberpunk Drift | Synth agressivo, baixo distorcido, Phonk | Energético, futurista, “som de carro” |
+| `bossa_nova_lounge` | Bossa Nova Lounge | Ritmo jazz brasileiro, vassourinha, flauta | Relaxante, sofisticado |
+| `mandelao_808` | Mandelão 808 | Sub-bass, 808 pesados, agudos estalados | Funk pesado, “paredão” |
+| `lofi_study_mix` | Lofi Study Mix | Low-pass, chuva, crackle de vinil | Nostálgico, calmo, canais Dark |
+
+Implementação no backend: `_REMIX_PRESETS = { "cyberpunk_drift": [...], "bossa_nova_lounge": [...], ... }`. Ao selecionar um preset, o sistema força essas tags no `build_suno_prompt` (em modo remix).
+
+### 10.4 Infra: SunoClient
+
+- **Método `upload_audio(file_bytes, content_type)`** (ou equivalente): POST para o endpoint de upload da API; retorna `audio_id`.
+- **Método `create_task`** (ou novo método `create_remix_task`): aceitar parâmetro opcional `reference_audio_id` / `audio_id` e incluir no payload da API para geração com referência.
+
+### 10.5 API
+
+- **POST /api/music/upload-audio:** Recebe multipart/form-data (arquivo MP3/WAV); chama Suno upload; retorna `{ "audio_id": "..." }`.
+- **POST /api/music/generate-remix:** Body: `audio_id`, `remix_preset` (ou `genre_base`), opcional `influence` (0–100, fidelidade à melodia). Fluxo: build prompt (com preset) → create_task com reference_audio_id → retorna task_id ou, com wait, tracks.
+
+### 10.6 Frontend: “The Remix Station”
+
+- **Componente MusicRemixDropzone:**
+  - Área de arrastar e soltar (ou file input) para MP3/WAV.
+  - Após seleção: exibir nome do arquivo, status “Pronto para Remixar”, botão Remover.
+  - **Slider “Fidelidade à melodia original”** (0–100%): influência do áudio original (acima de 70% mantém voz e notas; abaixo usa mais “vibe” e ritmo).
+  - **Botão “GERAR REMIX PROFISSIONAL”:** dispara upload (se ainda não fez), depois chama generate-remix com audio_id e preset selecionado.
+- **Presets one-click:** Após o arquivo ser carregado, exibir 5 cards (Acoustic Soul, Cyberpunk Drift, Bossa Nova Lounge, Mandelão 808, Lofi Study Mix). Usuário clica em um preset e pode gerar o remix com um clique.
+- Integração na página do Music Studio: aba ou seção “Import & Remix” ao lado do mixer principal, ou sub-rota `/dashboard/music-studio/remix`.
+
+### 10.7 Ordem de implementação (Import & Remix)
+
+1. **Domain:** `reference_audio_id` em StyleConfig; `_REMIX_PRESETS` e lógica em `prompt_builder` para modo remix/preset.
+2. **Infra:** `upload_audio` e extensão de `create_task` (ou `create_remix_task`) com `reference_audio_id` no payload (conforme doc Suno).
+3. **API:** `POST /upload-audio`, `POST /generate-remix`; testes com mock.
+4. **Frontend:** `MusicRemixDropzone`, presets, `lib/api/music.ts` (uploadAudio, generateRemix), i18n.
 
 ---
 
