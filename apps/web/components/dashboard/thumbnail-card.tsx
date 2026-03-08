@@ -139,9 +139,9 @@ export function ThumbnailCard({
             {isGenerating ? (
               <RefreshCw className="h-4 w-4 animate-spin" />
             ) : (
-              <RefreshCw className="h-4 w-4" />
+              <ImageIcon className="h-4 w-4" />
             )}
-            REGENERAR VIRAL
+            {showImage ? 'REGENERAR VIRAL' : 'GERAR VIRAL'}
           </Button>
         </div>
       </div>

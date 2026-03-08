@@ -129,9 +129,8 @@ describe('KitViralDashboard', () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
       expect(screen.getByRole('heading', { name: /Roteiro/i })).toBeInTheDocument()
-      const copyBtns = screen.getAllByRole('button', { name: /Copiar texto limpo/i })
-      expect(copyBtns.length).toBeGreaterThan(0)
-      fireEvent.click(copyBtns[0])
+      const copyScriptBtn = screen.getByRole('button', { name: /Copiar roteiro/i })
+      fireEvent.click(copyScriptBtn)
       await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled())
     })
 

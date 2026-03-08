@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
@@ -408,6 +408,24 @@ export function KitViralDashboard() {
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
 
+  /** Refs para igualar altura: card da esquerda = altura da coluna da direita */
+  const rightColRef = useRef<HTMLDivElement>(null)
+  const leftCardWrapRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const right = rightColRef.current
+    const left = leftCardWrapRef.current
+    if (!right || !left) return
+    const syncHeight = () => {
+      const h = right.offsetHeight
+      if (h > 0) left.style.height = `${h}px`
+    }
+    syncHeight()
+    const ro = new ResizeObserver(syncHeight)
+    ro.observe(right)
+    return () => ro.disconnect()
+  }, [kit])
+
   const searchParams = useSearchParams()
   const launchIdParam = searchParams.get('launch_id') ?? undefined
   const dayParam = searchParams.get('day')
@@ -663,52 +681,12 @@ export function KitViralDashboard() {
         </Link>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Coluna Esquerda: Script & Áudio */}
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Mic className="h-4 w-4" />
-                  {t('kitViral.audioSection', 'Áudio (ElevenLabs)')}
-                </CardTitle>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 gap-1 text-xs"
-                  onClick={() => copyToClipboard(narrationText, 'narration')}
-                >
-                  <Copy className="h-3 w-3" />
-                  {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {kit.audio_url ? (
-                <>
-                  <audio controls className="h-10 w-full rounded-lg bg-muted" src={kit.audio_url} />
-                  <a
-                    href={kit.audio_url}
-                    download="narracao-tubequant.mp3"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
-                  >
-                    <Download className="h-4 w-4" />
-                    {t('kitViral.downloadNarration', 'Download Narração')}
-                  </a>
-                </>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {t('kitViral.audioHint', 'Cole o texto acima no ElevenLabs ou Play.ht para gerar o áudio. Use o botão "Copiar texto limpo" para copiar só o texto de narração.')}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        {/* Esquerda: altura fixada via JS à altura da coluna direita; scroll só no roteiro */}
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <div ref={leftCardWrapRef} className="min-h-0 overflow-hidden flex flex-col">
+            <Card className="flex min-h-0 flex-1 flex-col overflow-hidden h-full">
+            <CardHeader className="shrink-0 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <FileText className="h-4 w-4" />
@@ -718,23 +696,65 @@ export function KitViralDashboard() {
                   variant="outline"
                   size="sm"
                   className="h-8 gap-1 text-xs"
-                  onClick={() => copyToClipboard(narrationText, 'script')}
+                  onClick={() => copyToClipboard(scriptDisplay, 'script')}
                 >
                   <Copy className="h-3 w-3" />
-                  {copied === 'script' ? t('common.copied', 'Copiado!') : t('kitViral.copyClean', 'Copiar texto limpo')}
+                  {copied === 'script' ? t('common.copied', 'Copiado!') : t('kitViral.copyScript', 'Copiar roteiro')}
                 </Button>
               </div>
             </CardHeader>
-            <CardContent>
-              <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground">
+            <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
+              {/* Roteiro: altura fixa para scroll; scroll sempre visível quando há overflow */}
+              <pre
+                className="min-h-0 flex-1 shrink overflow-x-hidden overflow-y-scroll whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground"
+                style={{ minHeight: 0 }}
+              >
                 {scriptDisplay}
               </pre>
+              {/* Áudio (ElevenLabs): bloco na parte de baixo do roteiro */}
+              <div className="shrink-0 space-y-3 rounded-lg border border-border bg-card p-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <Mic className="h-4 w-4" />
+                    {t('kitViral.audioSection', 'Áudio (ElevenLabs)')}
+                  </h4>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1 text-xs"
+                    onClick={() => copyToClipboard(narrationText, 'narration')}
+                  >
+                    <Copy className="h-3 w-3" />
+                    {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
+                  </Button>
+                </div>
+                {kit.audio_url ? (
+                  <div className="space-y-2">
+                    <audio controls className="h-10 w-full rounded-lg bg-muted" src={kit.audio_url} />
+                    <a
+                      href={kit.audio_url}
+                      download="narracao-tubequant.mp3"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                    >
+                      <Download className="h-4 w-4" />
+                      {t('kitViral.downloadNarration', 'Download Narração')}
+                    </a>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {t('kitViral.audioHint', 'Cole o texto acima no ElevenLabs ou Play.ht para gerar o áudio. Use o botão "Copiar texto limpo" para copiar só o texto de narração.')}
+                  </p>
+                )}
+              </div>
             </CardContent>
-          </Card>
+            </Card>
+          </div>
         </div>
 
-        {/* Coluna Direita: Estratégia Visual (Motor E) + Geração com IA (Nano Banana) */}
-        <div className="space-y-4">
+        {/* Direita: altura natural; a esquerda recebe essa altura via ref + useLayoutEffect */}
+        <div ref={rightColRef} className="flex flex-col gap-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -743,6 +763,54 @@ export function KitViralDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {/* Modelo de geração no topo: define o motor antes do preview e do botão Gerar. */}
+              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('kitViral.thumbModelLabel', 'Modelo de geração')}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setThumbnailModelTier('standard')}
+                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                      thumbnailModelTier === 'standard'
+                        ? 'border-brand bg-brand/10 text-foreground'
+                        : 'border-border bg-surface hover:bg-muted/50'
+                    }`}
+                  >
+                    <span className="font-medium">{t('kitViral.standardImagen4', 'Standard (Imagen 4 - Grátis)')}</span>
+                    {thumbnailQuota && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {thumbnailQuota.free.remaining}/{thumbnailQuota.free.limit} {t('kitViral.quotaToday', 'hoje')}
+                      </p>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThumbnailModelTier('pro')}
+                    disabled={!thumbnailQuota?.pro?.available}
+                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                      thumbnailModelTier === 'pro'
+                        ? 'border-amber-500 bg-amber-500/10 text-foreground'
+                        : thumbnailQuota?.pro?.available
+                          ? 'border-border bg-surface hover:bg-muted/50'
+                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                    }`}
+                  >
+                    <span className="font-medium">{t('kitViral.proNanoBanana2', 'Pro (Nano Banana 2 - Requer Key)')}</span>
+                    {thumbnailQuota && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit} {t('kitViral.quotaToday', 'hoje')}
+                      </p>
+                    )}
+                    {!thumbnailQuota?.pro?.available && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+                      </p>
+                    )}
+                  </button>
+                </div>
+              </div>
               <ThumbnailCard
                 imageUrl={kit?.generated_image_url}
                 isGenerating={generatingThumbnail}
@@ -751,7 +819,8 @@ export function KitViralDashboard() {
                 isLoading={!kit}
                 onDownload={() => {}}
               />
-              {currentOverlayText && (
+              {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
+              {currentOverlayText && kit?.generated_image_url && (
                 <div className="space-y-1">
                   <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
                     {currentOverlayText}
@@ -761,47 +830,103 @@ export function KitViralDashboard() {
                   </p>
                 </div>
               )}
-              {(kit?.generated_image_url || currentOverlayText) && (
-              <>
+              {/* Uma única linha de ações: prompt + Refazer Pro (se couber) + Midjourney + DALL-E */}
               <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1 text-xs"
-                      onClick={() => copyToClipboard(thumbPromptToCopy, 'thumb')}
-                    >
-                      <Copy className="h-3 w-3" />
-                      {t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
-                    </Button>
-                    {(kit.thumbnail_tier_at_generation === 'standard' || kit.thumbnail_tier_at_generation === 'free') && thumbnailQuota?.pro?.available && (
-                      <Button
-                        variant="default"
-                        size="sm"
-                        className="gap-1.5 border-amber-500/50 bg-amber-500/20 text-amber-700 hover:bg-amber-500/30 dark:text-amber-300"
-                        onClick={() => handleGenerateThumbnail(true)}
-                        disabled={generatingThumbnail}
-                      >
-                        {generatingThumbnail ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1 text-xs"
+                  onClick={() => copyToClipboard(thumbPromptToCopy, 'thumb')}
+                >
+                  <Copy className="h-3 w-3" />
+                  {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
+                </Button>
+                {kit?.generated_image_url && (kit.thumbnail_tier_at_generation === 'standard' || kit.thumbnail_tier_at_generation === 'free') && thumbnailQuota?.pro?.available && (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="gap-1.5 border-amber-500/50 bg-amber-500/20 text-amber-700 hover:bg-amber-500/30 dark:text-amber-300"
+                    onClick={() => handleGenerateThumbnail(true)}
+                    disabled={generatingThumbnail}
+                  >
+                    {generatingThumbnail ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Zap className="h-3.5 w-3.5" />
+                    )}
+                    {t('kitViral.redoWithNanoBananaPro', 'Refazer com Nano Banana Pro')}
+                  </Button>
+                )}
+                <a href={MIDJOURNEY_PREFIX} target="_blank" rel="noopener noreferrer">
+                  <Button variant="ghost" size="sm" className="gap-1 text-xs">
+                    <ExternalLink className="h-3 w-3" />
+                    {t('kitViral.openMidjourney', 'Abrir no Midjourney')}
+                  </Button>
+                </a>
+                <a href={DALLE_PREFIX} target="_blank" rel="noopener noreferrer">
+                  <Button variant="ghost" size="sm" className="gap-1 text-xs">
+                    <ExternalLink className="h-3 w-3" />
+                    {t('kitViral.openDalle', 'Abrir no DALL·E')}
+                  </Button>
+                </a>
+              </div>
+              {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
+              {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url) && (
+                <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
+                  <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <Gauge className="h-4 w-4" />
+                    {t('kitViral.ctrAdvisorTitle', 'CTR Advisor')}
+                  </h4>
+                  {/* Parte 1: Texto para overlay (pills ou texto) + Copiar texto para thumb */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
+                    </p>
+                    {shortThumbOptions && shortThumbOptions.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {shortThumbOptions.map((opt, idx) => {
+                          const shortOpt = toShortOverlay(opt) || opt.trim()
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => {
+                                const updated: KitViralPayload = {
+                                  ...kit!,
+                                  short_thumb_options: shortThumbOptions.map(o => toShortOverlay(o) || o.trim()),
+                                  selected_thumb_option_index: idx,
+                                  thumbnail_text: shortOpt,
+                                  updated_at: new Date().toISOString(),
+                                }
+                                saveKitToStorage(updated, kitContext ?? undefined)
+                                setKit(updated)
+                              }}
+                              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                                selectedIndex === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                              }`}
+                            >
+                              {shortOpt}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {currentOverlayText ? (
+                          <span className="text-lg font-bold uppercase tracking-wide text-foreground">
+                            {toShortOverlay(currentOverlayText) || currentOverlayText}
+                          </span>
                         ) : (
-                          <Zap className="h-3.5 w-3.5" />
+                          <span className="text-muted-foreground">—</span>
                         )}
-                        {t('kitViral.redoWithNanoBananaPro', 'Refazer com Nano Banana Pro')}
-                      </Button>
+                      </div>
                     )}
                   </div>
-                  {kit.thumbnail_model_used && (
-                    <p className="text-xs text-muted-foreground">
-                      {t('kitViral.modelUsed', 'Modelo')}: {kit.thumbnail_model_used}
-                    </p>
-                  )}
-
-                  {/* Motor G: Simulador de CTR */}
-                  <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
-                    <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Gauge className="h-4 w-4" />
+                  {/* Parte 2: Análise de Performance (Analisar CTR ou gauge) */}
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <p className="text-xs font-medium text-muted-foreground">
                       {t('kitViral.ctrTitle', 'Análise de Performance (CTR)')}
-                    </h4>
+                    </p>
                     {analyzingCTR ? (
                       <div className="flex flex-col items-center gap-2 py-4">
                         <Loader2 className="h-8 w-8 animate-spin text-brand" />
@@ -809,7 +934,6 @@ export function KitViralDashboard() {
                       </div>
                     ) : kit.ctr_score != null && ctrGaugeAnimated != null ? (
                       <>
-                        {/* Gauge semicírculo 0-100: nota no centro, animação de 0 → score */}
                         <div className="flex flex-col items-center">
                           <CTRGauge value={gaugeDisplayValue} />
                           <CTRStatusBadge statusKey={kit.ctr_status_key ?? 'potencial'} t={t} />
@@ -853,162 +977,7 @@ export function KitViralDashboard() {
                       </Button>
                     )}
                   </div>
-              </>
-              )}
-              {!kit?.generated_image_url && (
-                <>
-                  {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText) && (
-                    <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
-                      </p>
-                      <p className="text-center text-xl font-bold uppercase tracking-wide text-foreground">
-                        {currentOverlayText ? (toShortOverlay(currentOverlayText) || currentOverlayText) : '—'}
-                      </p>
-                      {shortThumbOptions && shortThumbOptions.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
-                          {shortThumbOptions.map((opt, idx) => {
-                            const shortOpt = toShortOverlay(opt) || opt.trim()
-                            return (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => {
-                                  const updated: KitViralPayload = {
-                                    ...kit!,
-                                    short_thumb_options: shortThumbOptions.map(o => toShortOverlay(o) || o.trim()),
-                                    selected_thumb_option_index: idx,
-                                    thumbnail_text: shortOpt,
-                                    updated_at: new Date().toISOString(),
-                                  }
-                                  saveKitToStorage(updated, kitContext ?? undefined)
-                                  setKit(updated)
-                                }}
-                                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                                  selectedIndex === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                                }`}
-                              >
-                                {shortOpt}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        {currentOverlayText && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-1 text-xs"
-                            onClick={() => copyToClipboard(copyTextForThumbFormat(currentOverlayText), 'thumb')}
-                          >
-                            <Copy className="h-3 w-3" />
-                            {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyTextForThumb', 'Copiar texto para thumb')}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {/* Motor E: seletor Standard (Imagen 4) / Pro (Nano Banana 2) */}
-                  <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      {t('kitViral.thumbModelLabel', 'Modelo de geração')}
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setThumbnailModelTier('standard')}
-                        className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                          thumbnailModelTier === 'standard'
-                            ? 'border-brand bg-brand/10 text-foreground'
-                            : 'border-border bg-surface hover:bg-muted/50'
-                        }`}
-                      >
-                        <span className="font-medium">{t('kitViral.standardImagen4', 'Standard (Imagen 4 - Grátis)')}</span>
-                        {thumbnailQuota && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {thumbnailQuota.free.remaining}/{thumbnailQuota.free.limit} {t('kitViral.quotaToday', 'hoje')}
-                          </p>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setThumbnailModelTier('pro')}
-                        disabled={!thumbnailQuota?.pro?.available}
-                        className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                          thumbnailModelTier === 'pro'
-                            ? 'border-amber-500 bg-amber-500/10 text-foreground'
-                            : thumbnailQuota?.pro?.available
-                              ? 'border-border bg-surface hover:bg-muted/50'
-                              : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                        }`}
-                      >
-                        <span className="font-medium">{t('kitViral.proNanoBanana2', 'Pro (Nano Banana 2 - Requer Key)')}</span>
-                        {thumbnailQuota && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit} {t('kitViral.quotaToday', 'hoje')}
-                          </p>
-                        )}
-                        {!thumbnailQuota?.pro?.available && (
-                          <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                            {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
-                          </p>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <Button
-                    variant="default"
-                    size="lg"
-                    className="w-full gap-2"
-                    onClick={() => handleGenerateThumbnail()}
-                  >
-                    <ImageIcon className="h-5 w-5" />
-                    {kit.generated_image_url
-                      ? t('kitViral.regenerateThumbnailViral', 'Regerar Thumbnail Viral com IA')
-                      : t('kitViral.generateThumbnailViral', 'Gerar Thumbnail Viral com IA')}
-                  </Button>
-                  {(kit.thumbnail_concept || kit.thumbnail_colors) && (
-                    <>
-                      {kit.thumbnail_concept && (
-                        <p className="text-sm text-muted-foreground">{kit.thumbnail_concept}</p>
-                      )}
-                      {kit.thumbnail_colors && (
-                        <p className="text-xs text-muted-foreground">
-                          {t('kitViral.suggestedColors', 'Cores sugeridas')}: {kit.thumbnail_colors}
-                        </p>
-                      )}
-                    </>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1 text-xs"
-                      onClick={() => copyToClipboard(thumbPromptToCopy, 'thumb')}
-                    >
-                      <Copy className="h-3 w-3" />
-                      {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
-                    </Button>
-                    <a href={MIDJOURNEY_PREFIX} target="_blank" rel="noopener noreferrer">
-                      <Button variant="ghost" size="sm" className="gap-1 text-xs">
-                        <ExternalLink className="h-3 w-3" />
-                        {t('kitViral.openMidjourney', 'Abrir no Midjourney')}
-                      </Button>
-                    </a>
-                    <a href={DALLE_PREFIX} target="_blank" rel="noopener noreferrer">
-                      <Button variant="ghost" size="sm" className="gap-1 text-xs">
-                        <ExternalLink className="h-3 w-3" />
-                        {t('kitViral.openDalle', 'Abrir no DALL·E')}
-                      </Button>
-                    </a>
-                  </div>
-                  {!kit.thumbnail_concept && !kit.thumbnail_text && (
-                    <p className="text-xs text-muted-foreground">
-                      {t('kitViral.thumbGenerateHint', 'Usa o título/tópico e o nicho do kit. Configure o Gemini nas configurações de LLM para gerar a imagem (BYOK).')}
-                    </p>
-                  )}
-                </>
+                </div>
               )}
             </CardContent>
           </Card>
