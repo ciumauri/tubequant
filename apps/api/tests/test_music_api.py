@@ -120,6 +120,33 @@ def test_generate_music_200_with_wait_mocked(client: TestClient):
     assert len(data.get("tracks", [])) == 2
 
 
+def test_build_kit_zip_200_returns_zip(client: TestClient):
+    """POST /api/music/build-kit-zip retorna application/zip com YOUTUBE_READY e SEO (mock de download)."""
+    import zipfile
+    import io
+    # ZIP mínimo: só os .txt (evita chamar URLs reais)
+    with patch("app.api.music.build_kit_zip") as mock_build:
+        fake_zip = io.BytesIO()
+        with zipfile.ZipFile(fake_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("YOUTUBE_READY.txt", b"Descricao viral")
+            zf.writestr("SEO.txt", b"Titulo e tags")
+        mock_build.return_value = fake_zip.getvalue()
+        response = client.post(
+            "/api/music/build-kit-zip",
+            json={
+                "tracks": [{"title": "A", "audio_url": "https://example.com/a.mp3"}],
+                "youtube_ready_txt": "Descricao viral",
+                "seo_txt": "Titulo e tags",
+                "album_title": "Meu Album",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers.get("content-type", "").startswith("application/zip")
+    assert "attachment" in (response.headers.get("content-disposition") or "")
+    assert ".zip" in (response.headers.get("content-disposition") or "")
+    assert len(response.content) > 0
+
+
 def test_generate_audio_prompt_401_without_auth():
     """Sem autenticação retorna 401."""
     app.dependency_overrides[get_db] = lambda: Mock()

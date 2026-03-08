@@ -6,6 +6,7 @@ import pytest
 
 from app.music.domain.style_config import StyleConfig
 from app.music.domain.prompt_builder import build_suno_prompt
+from app.music.domain.description_viral import generate_viral_description, generate_seo_txt
 
 
 class TestStyleConfig:
@@ -103,3 +104,27 @@ class TestPromptBuilder:
         config = StyleConfig(genre_base="EDM", energy=90, nostalgia=80)
         prompt = build_suno_prompt(config)
         assert ", ," not in prompt
+
+
+class TestDescriptionViral:
+    def test_generate_viral_description_includes_tracklist_and_timestamps(self):
+        tracks = [
+            {"title": "Track One", "duration": 120},
+            {"title": "Track Two", "duration": 195.5},
+        ]
+        out = generate_viral_description(tracks, album_title="My Album", style_name="Lofi")
+        assert "My Album" in out
+        assert "Lofi" in out
+        assert "TRACKLIST" in out
+        assert "0:00" in out
+        assert "Track One" in out
+        assert "Track Two" in out
+        assert "2:00" in out or "5:15" in out  # segundo timestamp
+        assert "44.1kHz" in out
+        assert "INSCREVA-SE" in out or "INSCREVA" in out
+
+    def test_generate_seo_txt_includes_title_and_tags(self):
+        out = generate_seo_txt("Deep Focus", "Lofi")
+        assert "Deep Focus" in out
+        assert "Lofi" in out
+        assert "TAGS" in out or "tags" in out.lower()

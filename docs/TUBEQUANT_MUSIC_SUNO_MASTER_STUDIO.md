@@ -297,7 +297,7 @@ Atualizado conforme o que já foi implementado no código.
 | **2.4 Títulos por faixa via Gemini** | ⏳ Pendente | Opcional; hoje usa título retornado pelo Suno |
 | **2.5 generate_viral_description** (YOUTUBE_READY.txt + SEO.txt) | ✅ Feito | `description_viral.py`: timestamps, gatilhos, SEO |
 | **4. Integração Suno** | ✅ Feito | docs.sunoapi.org, /api/v1/generate + record-info |
-| **5. Exportação ZIP** (MP3s + capa + SEO.txt + YOUTUBE_READY) | ⏳ Pendente | Montagem do ZIP no backend |
+| **5. Exportação ZIP** (MP3s + SEO.txt + YOUTUBE_READY) | ✅ Feito | `kit_zip.build_kit_zip`, `POST /api/music/build-kit-zip`; capa (Nano Banana 2) opcional ⏳ |
 | **6. GenerateMusicKitUseCase** | ✅ Feito | Orquestra batch Suno + descrição viral + SEO; ZIP pendente |
 | **6. Frontend** (MusicStudioMixer, MusicBatchPlayer, rota, client, i18n) | ⏳ Pendente | Mesa de Som, player, lib/api/music.ts |
 | **7. Testes** (domain, API, mocks) | ✅ Feito | test_music_domain.py, test_music_api.py (generate-audio-prompt, generate com wait, generate-music-kit mockados) |

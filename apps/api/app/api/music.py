@@ -2,9 +2,10 @@
 API endpoints para TubeQuant Music — Suno Master Studio.
 Geração de prompt técnico e integração Suno (create task + polling).
 """
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -13,8 +14,9 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
 from app.music.domain import StyleConfig, build_suno_prompt
-from app.music.application.use_cases import GenerateAudioPromptUseCase
+from app.music.application.use_cases import GenerateAudioPromptUseCase, GenerateMusicKitUseCase
 from app.music.infrastructure.suno_client import SunoClient, SunoAPIError
+from app.music.infrastructure.kit_zip import build_kit_zip
 
 
 router = APIRouter(prefix="/api/music", tags=["music"])
@@ -147,3 +149,98 @@ def get_generate_record_info(
     except SunoAPIError as e:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=e.detail or str(e))
     return {"task_id": info.get("task_id"), "status": info.get("status"), "tracks": info.get("suno_data", [])}
+
+
+class GenerateMusicKitRequest(BaseModel):
+    """Body para gerar kit completo: batch de faixas + YOUTUBE_READY.txt + SEO.txt."""
+    genre_base: str = Field(..., min_length=1, description="Gênero principal (ex.: Lofi Hip Hop, Funk)")
+    energy: int = Field(50, ge=0, le=100)
+    nostalgia: int = Field(30, ge=0, le=100)
+    era: Optional[str] = None
+    genre_fusion: Optional[str] = None
+    instrumental: bool = True
+    num_tracks: int = Field(5, ge=1, le=10, description="Quantidade de faixas (cada tarefa Suno = 2 faixas)")
+    album_title: str = Field("Mix 2026", max_length=80)
+    model: str = Field("V4", description="V4, V4_5, V4_5PLUS, V4_5ALL, V5")
+
+
+@router.post("/generate-music-kit")
+def generate_music_kit(
+    body: GenerateMusicKitRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera kit de canal de música: N faixas via Suno (batch), descrição viral (YOUTUBE_READY.txt)
+    e SEO.txt. Pode levar vários minutos (polling de múltiplas tarefas Suno).
+    """
+    if not (settings.suno_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+        )
+    try:
+        config = StyleConfig(
+            genre_base=body.genre_base,
+            energy=body.energy,
+            nostalgia=body.nostalgia,
+            era=body.era,
+            genre_fusion=body.genre_fusion,
+            instrumental=body.instrumental,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    use_case = GenerateMusicKitUseCase()
+    try:
+        result = use_case.execute(
+            config,
+            num_tracks=body.num_tracks,
+            album_title=(body.album_title or "Mix 2026").strip()[:80],
+            model=body.model,
+        )
+    except SunoAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY if "conectar" in str(e).lower() else status.HTTP_400_BAD_REQUEST,
+            detail=e.detail or str(e),
+        )
+    return result
+
+
+class BuildKitZipRequest(BaseModel):
+    """Body para montar e baixar o ZIP do kit (MP3s + SEO.txt + YOUTUBE_READY.txt)."""
+    tracks: list[dict[str, Any]] = Field(..., description="Lista de faixas com audio_url e opcionalmente title")
+    youtube_ready_txt: str = Field("", description="Conteúdo do YOUTUBE_READY.txt")
+    seo_txt: str = Field("", description="Conteúdo do SEO.txt")
+    album_title: str = Field("Mix 2026", max_length=80, description="Nome do álbum (usado no nome do arquivo ZIP)")
+
+
+@router.post("/build-kit-zip")
+def build_kit_zip_endpoint(
+    body: BuildKitZipRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Monta um ZIP com as faixas (baixadas das URLs), YOUTUBE_READY.txt e SEO.txt.
+    Retorna application/zip para download. Pode levar alguns segundos se houver muitas faixas.
+    """
+    try:
+        zip_bytes = build_kit_zip(
+            tracks=body.tracks,
+            youtube_ready_txt=body.youtube_ready_txt,
+            seo_txt=body.seo_txt,
+            album_title=(body.album_title or "Mix 2026").strip()[:80],
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Erro ao montar o ZIP: {e!s}",
+        )
+    filename = "kit_producao.zip"
+    if body.album_title and body.album_title.strip():
+        safe = "".join(c for c in body.album_title.strip()[:50] if c.isalnum() or c in " _-")
+        if safe:
+            filename = f"{safe}.zip"
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
