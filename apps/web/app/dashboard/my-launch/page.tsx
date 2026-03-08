@@ -28,6 +28,7 @@ import {
   markAlertViewed,
   generateChannelNames,
   getOutlierFavorites,
+  toggleOutlierFavorite,
   LaunchLimitError,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
@@ -56,7 +57,7 @@ import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
-import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp, Copy } from 'lucide-react'
+import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp, Copy, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -440,6 +441,42 @@ function MyLaunchPageContent() {
     }
     setSelectedHookStyle(next)
     if (launchId) localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(next))
+  }
+
+  const [removingOutlierId, setRemovingOutlierId] = useState<string | null>(null)
+  const handleRemoveOutlierFavorite = async (fav: OutlierFavoriteItem) => {
+    if (!launchId || removingOutlierId) return
+    setRemovingOutlierId(fav.video_id)
+    try {
+      const res = await toggleOutlierFavorite(launchId, fav.video_id, {
+        title: fav.title,
+        title_translated: fav.title_translated,
+        thumbnail_url: fav.thumbnail_url,
+        channel_title: fav.channel_title,
+        view_count_text: fav.view_count_text,
+        published_time_text: fav.published_time_text,
+      })
+      if (!res.is_favorited) {
+        setOutlierFavorites(prev => prev.filter(f => f.video_id !== fav.video_id))
+        setSelectedOutlierRef(prev => {
+          const next = { ...prev }
+          let changed = false
+          for (const [dayStr, videoId] of Object.entries(next)) {
+            if (videoId === fav.video_id) {
+              delete next[Number(dayStr)]
+              changed = true
+            }
+          }
+          if (changed && launchId) localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(next))
+          return next
+        })
+        toast.success(t('dashboard.myLaunch.outlierRemoved', 'Vídeo removido dos favoritos e da referência.'))
+      }
+    } catch {
+      toast.error(t('dashboard.myLaunch.outlierRemoveFailed', 'Não foi possível remover o vídeo dos favoritos.'))
+    } finally {
+      setRemovingOutlierId(null)
+    }
   }
 
   const handleLaunchSelect = (launch: LaunchListItem) => {
@@ -1324,24 +1361,50 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                           const titleTooltip = fav.title_translated && fav.title
                                             ? `${fav.title_translated} (Original: ${fav.title})`
                                             : (fav.title ?? fav.video_id)
+                                          const isRemoving = removingOutlierId === fav.video_id
                                           return (
-                                            <button
+                                            <div
                                               key={fav.video_id}
-                                              type="button"
-                                              onClick={() => handleSelectOutlierRef(task.day_number, fav)}
-                                              title={titleTooltip}
                                               className={cn(
-                                                'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors max-w-[200px]',
+                                                'group/card relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors max-w-[200px]',
                                                 selectedOutlierRef[task.day_number] === fav.video_id
                                                   ? 'border-brand bg-brand/10 text-brand'
                                                   : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
                                               )}
                                             >
-                                              {fav.thumbnail_url && (
-                                                <img src={fav.thumbnail_url} alt="" className="size-7 rounded shrink-0 object-cover" />
-                                              )}
-                                              <span className="truncate">{displayTitle}</span>
-                                            </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSelectOutlierRef(task.day_number, fav)}
+                                                title={titleTooltip}
+                                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                              >
+                                                {fav.thumbnail_url && (
+                                                  <img src={fav.thumbnail_url} alt="" className="size-7 shrink-0 rounded object-cover" />
+                                                )}
+                                                <span className="truncate">{displayTitle}</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                aria-label={t('dashboard.myLaunch.removeFromFavorites', 'Remover dos favoritos')}
+                                                onClick={(e) => {
+                                                  e.stopPropagation()
+                                                  handleRemoveOutlierFavorite(fav)
+                                                }}
+                                                disabled={isRemoving}
+                                                className={cn(
+                                                  'absolute right-1 top-1/2 flex -translate-y-1/2 items-center justify-center rounded p-0.5 transition-opacity',
+                                                  'opacity-0 hover:opacity-100 focus:opacity-100 group-hover/card:opacity-100',
+                                                  'text-muted-foreground hover:bg-destructive/20 hover:text-destructive',
+                                                  isRemoving && 'opacity-100'
+                                                )}
+                                              >
+                                                {isRemoving ? (
+                                                  <Loader2 className="size-3.5 animate-spin" />
+                                                ) : (
+                                                  <X className="size-3.5" />
+                                                )}
+                                              </button>
+                                            </div>
                                           )
                                         })}
                                       </div>

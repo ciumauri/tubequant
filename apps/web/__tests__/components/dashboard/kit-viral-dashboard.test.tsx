@@ -159,7 +159,7 @@ describe('KitViralDashboard', () => {
       })
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      const btn = screen.getByRole('button', { name: /Gerar Thumbnail Viral com IA/i })
+      const btn = screen.getByRole('button', { name: /GERAR VIRAL/i })
       fireEvent.click(btn)
       await waitFor(() => expect(mockGenerateThumbnail).toHaveBeenCalledWith(expect.objectContaining({ title: 'Test Topic', niche: 'Tech' })))
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Thumbnail gerada|sucesso/)))
@@ -286,10 +286,10 @@ describe('KitViralDashboard', () => {
 
     it('renders scene guide table and copy scene prompt', async () => {
       render(<KitViralDashboard />)
-      await waitFor(() => expect(screen.getByText(/Guia Visual de Cenas/i)).toBeInTheDocument())
-      expect(screen.getByText('Hello')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument())
+      // Guia usa scene_prompt_en na coluna B-roll; narração vem do script dividido (não de audio_segment)
       expect(screen.getByText('A person')).toBeInTheDocument()
-      // Copy button for the scene row with "A person" (scene prompt column)
+      expect(screen.getByText('A landscape')).toBeInTheDocument()
       const rowWithPerson = screen.getByText('A person').closest('tr')
       expect(rowWithPerson).toBeInTheDocument()
       const copyBtn = rowWithPerson?.querySelector('button')
