@@ -26,7 +26,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
@@ -69,6 +69,10 @@ export interface KitViralPayload {
   extracted_thumb_why?: string
   /** @deprecated use short_thumb_options */
   extracted_thumb_options?: string[]
+  /** Fingerprint do roteiro usado na última extração do CTR Advisor (para re-extrair quando o script mudar). */
+  extracted_from_script_id?: string
+  /** Quando a extração falha para este script, não ficar em loading eternamente. */
+  extraction_failed_for_script_id?: string
   /** Motor G: nota 0-100 do Simulador de CTR. */
   ctr_score?: number
   /** flop_risk | potencial | viral_ready */
@@ -456,6 +460,53 @@ export function KitViralDashboard() {
       .catch(() => setThumbnailHistory([]))
   }, [kit?.script, kit?.formatted_script, kit?.generated_image_url])
 
+  const [extractingOverlay, setExtractingOverlay] = useState(false)
+  // Extrai as 3 palavras do roteiro para o CTR Advisor quando: não há opções OU o roteiro mudou (outro vídeo/script)
+  useEffect(() => {
+    const script = (kit?.script || kit?.formatted_script || '').trim()
+    const scriptId = script.length >= 80 ? script.slice(0, 400) : ''
+    const hasNoExtractedOptions = !(kit?.short_thumb_options?.length || kit?.extracted_thumb_options?.length)
+    const scriptChanged = scriptId && kit?.extracted_from_script_id !== scriptId
+    const alreadyFailed = scriptId && kit?.extraction_failed_for_script_id === scriptId
+    const shouldExtract = script.length >= 80 && (hasNoExtractedOptions || scriptChanged) && !alreadyFailed && !extractingOverlay && kit
+    if (!shouldExtract) return
+    setExtractingOverlay(true)
+    extractThumbnailText(script, false, kit.language)
+      .then((res) => {
+        const rawMain = (res.thumb_overlay_text || '').trim().toUpperCase() || undefined
+        const main = rawMain ? (toShortOverlay(rawMain, 3) || rawMain) : undefined
+        const rawOpts = res.options?.length
+          ? [main, ...(res.options || []).map((o) => (o || '').trim().toUpperCase()).filter(Boolean)]
+          : main ? [main] : []
+        const uniqueOpts = Array.from(new Set(rawOpts.map((o) => toShortOverlay(o, 3) || o).filter(Boolean))) as string[]
+        const updated: KitViralPayload = {
+          ...kit,
+          thumbnail_text: main,
+          short_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
+          extracted_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
+          extracted_thumb_overlay_text: main,
+          extracted_thumb_why: res.why ?? undefined,
+          extracted_from_script_id: scriptId,
+          extraction_failed_for_script_id: undefined,
+          selected_thumb_option_index: 0,
+          updated_at: new Date().toISOString(),
+        }
+        saveKitToStorage(updated, kitContext ?? undefined)
+        setKit(updated)
+        if (uniqueOpts.length) {
+          toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
+        }
+      })
+      .catch(() => {
+        toast.error(t('kitViral.overlayExtractError', 'Não foi possível preparar o kit. Tente novamente.'))
+        const failed: KitViralPayload = { ...kit, extraction_failed_for_script_id: scriptId, updated_at: new Date().toISOString() }
+        saveKitToStorage(failed, kitContext ?? undefined)
+        setKit(failed)
+      })
+      .finally(() => setExtractingOverlay(false))
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- scriptId drives re-extract when script changes; kit in body for latest ref
+  }, [kit?.script, kit?.formatted_script, kit?.extracted_from_script_id, kit?.extraction_failed_for_script_id, kit?.short_thumb_options?.length, kit?.extracted_thumb_options?.length, extractingOverlay])
+
   useEffect(() => {
     if (ctrGaugeAnimated == null) return
     const duration = 1000
@@ -561,19 +612,20 @@ export function KitViralDashboard() {
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier,
       })
+      const thumbText = res.thumbnail_text ?? undefined
       const updated: KitViralPayload = {
         ...kit!,
         generated_image_url: res.image_url ?? undefined,
-        generated_thumbnail_text: isShortOverlay(res.thumbnail_text) ? res.thumbnail_text : (toShortOverlay(res.thumbnail_text) || undefined),
+        generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
         generated_prompt_used: res.prompt_used ?? undefined,
-        thumbnail_tier_at_generation: (res.tier_at_generation as 'standard' | 'pro') ?? undefined,
+        thumbnail_tier_at_generation: (res.tier_at_generation as 'standard' | 'pro' | null) ?? undefined,
         thumbnail_model_used: res.model_used ?? undefined,
         updated_at: new Date().toISOString(),
       }
       saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
       if (res.quota_remaining != null && thumbnailQuota) {
-        const isStandard = tier === 'standard' || tier === 'free'
+        const isStandard = tier !== 'pro'
         setThumbnailQuota({
           ...thumbnailQuota,
           free: { ...thumbnailQuota.free, remaining: isStandard ? res.quota_remaining! : thumbnailQuota.free.remaining, used: isStandard ? thumbnailQuota.free.limit - res.quota_remaining! : thumbnailQuota.free.used },
@@ -644,6 +696,31 @@ export function KitViralDashboard() {
             {t('kitViral.goToGenerator', 'Ir para Gerador de Conteúdo')}
           </Button>
         </Link>
+      </div>
+    )
+  }
+
+  const scriptForReady = (kit?.script || kit?.formatted_script || '').trim()
+  const scriptIdForReady = scriptForReady.length >= 80 ? scriptForReady.slice(0, 400) : ''
+  const hasOptions = Boolean(kit?.short_thumb_options?.length || kit?.extracted_thumb_options?.length)
+  const scriptChangedForReady = scriptIdForReady && kit?.extracted_from_script_id !== scriptIdForReady
+  const alreadyFailedForThisScript = scriptIdForReady && kit?.extraction_failed_for_script_id === scriptIdForReady
+  const needsExtraction = scriptForReady.length >= 80 && (!hasOptions || scriptChangedForReady) && !alreadyFailedForThisScript
+  const showLoadingKit = (needsExtraction || extractingOverlay)
+
+  if (showLoadingKit) {
+    return (
+      <div
+        data-slot="kit-viral-loading"
+        className="flex min-h-[60vh] flex-col items-center justify-center gap-4 rounded-xl border border-border bg-surface-raised p-12 text-center"
+      >
+        <Loader2 className="h-12 w-12 animate-spin text-brand" aria-hidden />
+        <p className="text-sm font-medium text-foreground">
+          {t('kitViral.preparingKit', 'Preparando seu kit...')}
+        </p>
+        <p className="text-xs text-muted-foreground max-w-sm">
+          {t('kitViral.preparingKitDesc', 'Aguarde, a página será carregada em instantes.')}
+        </p>
       </div>
     )
   }
@@ -1015,7 +1092,7 @@ export function KitViralDashboard() {
                         alt=""
                         className="h-20 w-full object-cover sm:h-24"
                       />
-                      <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 text-left">
+                      <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-1.5 text-left">
                         <span className="text-[10px] font-medium text-white">
                           {item.model_used}
                           {item.ctr_score != null ? ` · ${item.ctr_score}%` : ''}

@@ -316,6 +316,7 @@ class ThumbnailGenerateResponse(BaseModel):
 class ExtractThumbnailTextRequest(BaseModel):
     script: str = Field(..., min_length=100, description="Roteiro completo para extrair o texto de overlay")
     more_urgency: bool = Field(default=False, description="Regenerar com mais urgência e menos formalidade (botão Regenerar)")
+    language: Optional[str] = Field(default=None, description="Idioma do roteiro (en, pt-BR, etc.). Se informado, overlay e options saem no mesmo idioma.")
 
 
 class ExtractThumbnailTextResponse(BaseModel):
@@ -633,15 +634,20 @@ def generate_video_ideas_impl(
     if existing_titles:
         avoid_context = "\nNÃO repita temas ou títulos já usados nestes dias anteriores:\n" + "\n".join(f"- {t}" for t in existing_titles[:30])
     modeling_context = ""
+    base_instruction = f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
     if reference_video_title:
         modeling_context = (
-            f"\nMODELAGEM ATIVADA: Use '{reference_video_title}' como referência de estrutura."
-            f"\nMantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho ou Contra-intuição),"
-            f" mas adapte os {count} temas ao nicho {niche}. NÃO copie o assunto original."
+            f"\n\nMODELAGEM OBRIGATÓRIA — Vídeo de referência: \"{reference_video_title}\"."
+            f"\n- As {count} ideias DEVEM ser da MESMA FAMÍLIA TEMÁTICA do vídeo de referência (ex.: se o referência é sobre construir riqueza, as ideias devem ser sobre finanças, renda, investimento; se é sobre aviões, sobre aviação)."
+            f"\n- O vídeo de referência DEFINE o tema; NÃO troque pelo nicho do canal. Mantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho, Contra-intuição)."
+            f"\n- Varie o ângulo em cada ideia (formatos ou subtemas distintos), mas todas no mesmo universo temático do referência."
+        )
+        base_instruction = (
+            f"Gere {count} ideias virais para {content_type} MODELADAS no vídeo de referência \"{reference_video_title}\"."
         )
     prompt = (
         f"{language_instruction}\n\n"
-        f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
+        f"{base_instruction}"
         f"{day_context}{avoid_context}{modeling_context}\n\n"
         f"Regras:\n"
         f"- Cada ideia deve ser UNICA e DIFERENTE (angulos, temas ou formatos distintos).\n"
@@ -1573,11 +1579,38 @@ def _parse_ctr_predict_json(content: str) -> dict:
         return {}
 
 
-def _build_extract_thumb_prompt(script: str, more_urgency: bool = False, is_retry: bool = False) -> str:
+def _script_looks_english(script: str) -> bool:
+    """Heuristic: script is mostly ASCII and has common English words."""
+    if not script or len(script) < 100:
+        return False
+    sample = script[:2000].lower()
+    try:
+        sample.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    en_markers = (" the ", " and ", " you ", " your ", " that ", " this ", " with ", " for ", " are ", " was ")
+    return sum(1 for m in en_markers if m in sample) >= 2
+
+
+def _build_extract_thumb_prompt(
+    script: str,
+    more_urgency: bool = False,
+    is_retry: bool = False,
+    language: Optional[str] = None,
+) -> str:
     extra = ""
     if more_urgency or is_retry:
         extra = "\n\nCRITICAL: Generate with MORE URGENCY and LESS formality. No corporate tone. If this is a retry, do NOT use: Indústria, Economize, Milhares, Eficiência, Gestão, Fornecedor. Use punchy, visceral phrases only."
-    return f"""{EXTRACT_THUMB_TEXT_SYSTEM}{extra}
+    use_english = (
+        (language and (language.lower().startswith("en") or language.upper() == "EN"))
+        or (not language and _script_looks_english(script))
+    )
+    lang_instruction = ""
+    if use_english:
+        lang_instruction = """
+
+IMPORTANT — SCRIPT LANGUAGE: The script is in ENGLISH. You MUST output thumb_overlay_text and ALL 3 options in ENGLISH only (same language as the script). Use CAPS. Examples: question = "BROKE FOR GOOD?", relief = "DEBT FREE NOW", secret = "THEY HIDE THIS". Keep the same structure (question / relief / secret) but in English."""
+    return f"""{EXTRACT_THUMB_TEXT_SYSTEM}{extra}{lang_instruction}
 
 SCRIPT:
 ---
@@ -1602,10 +1635,11 @@ def extract_thumbnail_text(
         llm_service = get_llm_service(db)
         script = request_data.script[:8000]
         more_urgency = getattr(request_data, "more_urgency", False) or False
+        language = getattr(request_data, "language", None) or None
 
         for attempt in range(2):
             is_retry = attempt == 1
-            prompt = _build_extract_thumb_prompt(script, more_urgency=more_urgency, is_retry=is_retry)
+            prompt = _build_extract_thumb_prompt(script, more_urgency=more_urgency, is_retry=is_retry, language=language)
 
             result = llm_service.generate_content(
                 user_id=str(current_user.id),

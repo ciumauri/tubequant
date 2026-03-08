@@ -1641,6 +1641,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                         topic: (v.title ?? '').trim(),
                                                         niche: nicheStatus?.selected_niche ?? '',
                                                         subniche: nicheStatus?.selected_subniche ?? '',
+                                                        language: data?.target_market === 'GLOBAL' ? 'en-US' : 'pt-BR',
                                                         thumbnail_concept: v?.thumbnail_concept ?? videoKit?.thumbnail_concept,
                                                         thumbnail_text: videoKit?.thumbnail_text ?? toShortOverlay(v?.title),
                                                         short_thumb_options: videoKit?.short_thumb_options ?? [],
