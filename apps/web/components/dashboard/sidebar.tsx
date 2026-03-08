@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Compass,
   Radio,
+  Music2,
   Settings,
   ChevronLeft,
   ChevronRight,
@@ -57,6 +58,7 @@ const navGroupsBase: NavGroupBase[] = [
       { icon: Compass,         page: 'explorar-nichos' },   // pesquisa de nichos
       { icon: Search,          page: 'channel-discovery' }, // descoberta de canais
       { icon: Radio,           page: 'rastreador-canais' }, // monitorar canais
+      { icon: Music2,          page: 'music-studio' },       // Suno Master Studio
       { icon: TrendingUp,      page: 'channel-stats' },     // estatísticas
       { icon: BarChart3,       page: 'insights' },          // análise avançada
       { icon: Trophy,          page: 'ranking' },           // panorama do mercado
@@ -82,6 +84,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'content-plans': '/dashboard/content-plans',
   'gerador-conteudo': '/dashboard/gerador-conteudo',
   'kit-viral': '/dashboard/kit-viral',
+  'music-studio': '/dashboard/music-studio',
   'keyword-analyzer': '/dashboard/keyword-analyzer',
   'explorar-nichos': '/dashboard/explorar-nichos',
   'rastreador-canais': '/dashboard/rastreador-canais',

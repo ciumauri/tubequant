@@ -299,7 +299,7 @@ Atualizado conforme o que já foi implementado no código.
 | **4. Integração Suno** | ✅ Feito | docs.sunoapi.org, /api/v1/generate + record-info |
 | **5. Exportação ZIP** (MP3s + SEO.txt + YOUTUBE_READY) | ✅ Feito | `kit_zip.build_kit_zip`, `POST /api/music/build-kit-zip`; capa (Nano Banana 2) opcional ⏳ |
 | **6. GenerateMusicKitUseCase** | ✅ Feito | Orquestra batch Suno + descrição viral + SEO; ZIP pendente |
-| **6. Frontend** (MusicStudioMixer, MusicBatchPlayer, rota, client, i18n) | ⏳ Pendente | Mesa de Som, player, lib/api/music.ts |
+| **6. Frontend** (MusicStudioMixer, MusicBatchPlayer, rota, client, i18n) | ✅ Feito | `/dashboard/music-studio`, mixer + player, `lib/api/music.ts`, i18n pt-BR/en/es |
 | **7. Testes** (domain, API, mocks) | ✅ Feito | test_music_domain.py, test_music_api.py (generate-audio-prompt, generate com wait, generate-music-kit mockados) |
 | **7. Testes** (use case GenerateMusicKit com mocks, frontend) | ⏳ Pendente | test_use_case_generate_music_kit.py; testes do mixer e player |
 

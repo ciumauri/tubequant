@@ -2,6 +2,7 @@
 API endpoints para TubeQuant Music — Suno Master Studio.
 Geração de prompt técnico e integração Suno (create task + polling).
 """
+import json
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,6 +14,7 @@ from app.api.dependencies import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
+from app.models.music_kit import MusicKit
 from app.music.domain import StyleConfig, build_suno_prompt
 from app.music.application.use_cases import GenerateAudioPromptUseCase, GenerateMusicKitUseCase
 from app.music.infrastructure.suno_client import SunoClient, SunoAPIError
@@ -168,10 +170,11 @@ class GenerateMusicKitRequest(BaseModel):
 def generate_music_kit(
     body: GenerateMusicKitRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Gera kit de canal de música: N faixas via Suno (batch), descrição viral (YOUTUBE_READY.txt)
-    e SEO.txt. Pode levar vários minutos (polling de múltiplas tarefas Suno).
+    e SEO.txt. Persiste o kit na conta do usuário para listar em GET /api/music/kits.
     """
     if not (settings.suno_api_key or "").strip():
         raise HTTPException(
@@ -202,7 +205,79 @@ def generate_music_kit(
             status_code=status.HTTP_502_BAD_GATEWAY if "conectar" in str(e).lower() else status.HTTP_400_BAD_REQUEST,
             detail=e.detail or str(e),
         )
-    return result
+    # Persistir kit na conta do usuário
+    album_title = (body.album_title or "Mix 2026").strip()[:256]
+    kit = MusicKit(
+        user_id=current_user.id,
+        album_title=album_title,
+        task_ids=json.dumps(result.get("task_ids") or []),
+        tracks=json.dumps(result.get("tracks") or []),
+        youtube_ready_txt=result.get("youtube_ready_txt") or "",
+        seo_txt=result.get("seo_txt") or "",
+    )
+    db.add(kit)
+    db.commit()
+    db.refresh(kit)
+    # Incluir id e created_at no retorno para o frontend
+    out = dict(result)
+    out["id"] = str(kit.id)
+    out["created_at"] = kit.created_at.isoformat() if kit.created_at else None
+    return out
+
+
+@router.get("/kits")
+def list_music_kits(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista os kits de música da conta do usuário (gerados via Suno Master Studio).
+    Ordenado por created_at decrescente.
+    """
+    rows = (
+        db.query(MusicKit)
+        .filter(MusicKit.user_id == current_user.id)
+        .order_by(MusicKit.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    kits = []
+    for r in rows:
+        tracks = []
+        if r.tracks:
+            try:
+                tracks = json.loads(r.tracks)
+            except (TypeError, ValueError):
+                pass
+        kits.append({
+            "id": str(r.id),
+            "album_title": r.album_title,
+            "tracks": tracks,
+            "youtube_ready_txt": r.youtube_ready_txt or "",
+            "seo_txt": r.seo_txt or "",
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        })
+    return {"kits": kits}
+
+
+@router.delete("/kits/{kit_id}")
+def delete_music_kit(
+    kit_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remove um kit da conta do usuário (só o dono pode remover)."""
+    try:
+        from uuid import UUID
+        uid = UUID(kit_id)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kit não encontrado.")
+    kit = db.query(MusicKit).filter(MusicKit.id == uid, MusicKit.user_id == current_user.id).first()
+    if not kit:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kit não encontrado.")
+    db.delete(kit)
+    db.commit()
+    return {"ok": True}
 
 
 class BuildKitZipRequest(BaseModel):

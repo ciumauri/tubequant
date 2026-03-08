@@ -33,6 +33,7 @@ import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
 import { KitViralDashboard } from '@/components/dashboard/kit-viral-dashboard'
+import { MusicStudioDashboard } from '@/components/dashboard/music-studio-dashboard'
 import { KeywordAnalyzer } from '@/components/dashboard/keyword-analyzer'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
@@ -123,6 +124,8 @@ function PageContent() {
     }
     case 'kit-viral':
       return <KitViralDashboard />
+    case 'music-studio':
+      return <MusicStudioDashboard />
     case 'explorar-nichos':
       return <ExplorarNichos />
     case 'rastreador-canais':

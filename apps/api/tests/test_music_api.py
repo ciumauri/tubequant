@@ -93,6 +93,31 @@ def test_generate_music_kit_200_returns_tracks_and_txt(client: TestClient):
     assert "tracks" in data
     assert "youtube_ready_txt" in data
     assert "seo_txt" in data
+    assert "id" in data
+    assert data["id"]  # uuid do kit persistido
+
+
+def test_list_music_kits_200_empty(client: TestClient):
+    """GET /api/music/kits retorna 200 e lista de kits (vazia com mock db)."""
+    mock_db = Mock()
+    mock_query = Mock()
+    mock_filter = Mock()
+    mock_order = Mock()
+    mock_limit = Mock()
+    mock_limit.all.return_value = []
+    mock_order.limit.return_value = mock_limit
+    mock_filter.order_by.return_value = mock_order
+    mock_query.filter.return_value = mock_filter
+    mock_db.query.return_value = mock_query
+    app.dependency_overrides[get_db] = lambda: mock_db
+    try:
+        response = client.get("/api/music/kits")
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+    assert response.status_code == 200
+    data = response.json()
+    assert "kits" in data
+    assert data["kits"] == []
 
 
 def test_generate_music_200_with_wait_mocked(client: TestClient):

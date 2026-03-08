@@ -14,6 +14,7 @@ from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
 from app.models.hybrid_config import HybridConfig
 from app.models.cpm_config import CPMConfig, CountryInfo
 from app.models.thumbnail_history import ThumbnailHistory
+from app.models.music_kit import MusicKit
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
@@ -21,5 +22,5 @@ __all__ = [
     "SubnicheScore", "VideoFormat", "ContentPlan", "UserProgress",
     "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo", "YouTubeCategory",
     "LLMProvider", "UserLLMConfig", "LLMUsageLog", "HybridConfig",
-    "CPMConfig", "CountryInfo", "ThumbnailHistory",
+    "CPMConfig", "CountryInfo", "ThumbnailHistory", "MusicKit",
 ]
