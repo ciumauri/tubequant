@@ -5,7 +5,7 @@ Geração de prompt técnico e integração Suno (create task + polling).
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
 from app.models.music_kit import MusicKit
-from app.music.domain import StyleConfig, build_suno_prompt
+from app.music.domain import StyleConfig, build_suno_prompt, get_remix_preset_tags
 from app.music.application.use_cases import GenerateAudioPromptUseCase, GenerateMusicKitUseCase
 from app.music.infrastructure.suno_client import SunoClient, SunoAPIError
 from app.music.infrastructure.kit_zip import build_kit_zip
@@ -278,6 +278,105 @@ def delete_music_kit(
     db.delete(kit)
     db.commit()
     return {"ok": True}
+
+
+REMIX_PRESET_IDS = frozenset({"acoustic_soul", "cyberpunk_drift", "bossa_nova_lounge", "mandelao_808", "lofi_study_mix"})
+
+
+@router.post("/upload-audio")
+async def upload_audio_for_remix(
+    file: UploadFile = File(..., description="Arquivo de áudio MP3/WAV (até 8 min)"),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Envia um áudio para usar como referência em um remix/cover.
+    Retorna upload_url para passar em POST /generate-remix.
+    """
+    if not (settings.suno_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+        )
+    if not file.filename or not file.filename.lower().endswith((".mp3", ".wav", ".m4a")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Envie um arquivo de áudio (MP3, WAV ou M4A).",
+        )
+    content = await file.read()
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo muito grande (máx. 50MB).")
+    client = SunoClient(
+        api_key=settings.suno_api_key,
+        callback_url=settings.suno_callback_url or "https://example.com/suno-callback",
+    )
+    try:
+        upload_url = client.upload_audio_file(content, filename=file.filename or "audio.mp3")
+    except SunoAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=e.detail or str(e),
+        )
+    return {"upload_url": upload_url}
+
+
+class GenerateRemixRequest(BaseModel):
+    """Body para gerar remix/cover a partir de um áudio enviado."""
+    upload_url: str = Field(..., description="URL retornada por POST /upload-audio")
+    remix_preset: str = Field(..., description="Preset: acoustic_soul, cyberpunk_drift, bossa_nova_lounge, mandelao_808, lofi_study_mix")
+    influence: int = Field(65, ge=0, le=100, description="Fidelidade à melodia original (0–100), mapeado para audioWeight")
+    title: str = Field("TubeQuant Remix", max_length=80)
+    model: str = Field("V4", description="V4, V4_5, V4_5PLUS, V4_5ALL, V5")
+    wait: bool = Field(False, description="Se True, aguarda conclusão e retorna tracks")
+
+
+@router.post("/generate-remix")
+def generate_remix(
+    body: GenerateRemixRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera um cover/remix do áudio em outro estilo usando o preset escolhido.
+    Requer upload_url de POST /upload-audio.
+    """
+    if not (settings.suno_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+        )
+    preset = (body.remix_preset or "").strip().lower().replace(" ", "_")
+    if preset not in REMIX_PRESET_IDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"remix_preset inválido. Use: {', '.join(sorted(REMIX_PRESET_IDS))}.",
+        )
+    config = StyleConfig(genre_base="", remix_preset=preset, instrumental=True)
+    style_prompt = build_suno_prompt(config)
+    audio_weight = body.influence / 100.0
+    client = SunoClient(
+        api_key=settings.suno_api_key,
+        callback_url=settings.suno_callback_url or "https://example.com/suno-callback",
+    )
+    try:
+        task_id = client.create_cover_task(
+            upload_url=body.upload_url,
+            style=style_prompt,
+            title=(body.title or "TubeQuant Remix").strip()[:80],
+            instrumental=True,
+            model=body.model,
+            audio_weight=audio_weight,
+        )
+    except SunoAPIError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=e.detail or str(e),
+        )
+    if not body.wait:
+        return {"task_id": task_id, "message": "Tarefa de remix criada. Use GET /api/music/generate/record-info?taskId=... para consultar."}
+    try:
+        info = client.wait_for_completion(task_id, max_wait_seconds=300, poll_interval=10)
+    except SunoAPIError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=e.detail or str(e))
+    return {"task_id": task_id, "status": info.get("status"), "tracks": info.get("suno_data", [])}
 
 
 class BuildKitZipRequest(BaseModel):

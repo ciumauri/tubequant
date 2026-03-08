@@ -5,7 +5,7 @@ Lógica pura: prompt contém tags de fidelidade, energy/nostalgia e instrumental
 import pytest
 
 from app.music.domain.style_config import StyleConfig
-from app.music.domain.prompt_builder import build_suno_prompt
+from app.music.domain.prompt_builder import build_suno_prompt, get_remix_preset_tags
 from app.music.domain.description_viral import generate_viral_description, generate_seo_txt
 
 
@@ -99,6 +99,19 @@ class TestPromptBuilder:
         config = StyleConfig(genre_base="Trap", energy=60, nostalgia=10)
         prompt = build_suno_prompt(config)
         assert "sub-bass" in prompt or "hi-hats" in prompt or "punchy kick" in prompt
+
+    def test_prompt_remix_preset_uses_preset_tags(self):
+        config = StyleConfig(genre_base="", remix_preset="cyberpunk_drift", instrumental=True)
+        prompt = build_suno_prompt(config)
+        assert "phonk" in prompt.lower() or "synthwave" in prompt.lower()
+        assert "no vocals" in prompt
+        assert "44.1kHz" in prompt or "high-fidelity" in prompt
+
+    def test_get_remix_preset_tags(self):
+        tags = get_remix_preset_tags("mandelao_808")
+        assert "808" in " ".join(tags).lower() or "funk" in " ".join(tags).lower()
+        assert get_remix_preset_tags("") == []
+        assert get_remix_preset_tags("invalid_preset") == []
 
     def test_prompt_no_double_commas(self):
         config = StyleConfig(genre_base="EDM", energy=90, nostalgia=80)

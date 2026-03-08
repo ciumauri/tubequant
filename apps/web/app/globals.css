@@ -116,3 +116,100 @@
 button:not(:disabled) {
   cursor: pointer;
 }
+
+/* ----- Music Studio: Rack de Áudio / Estúdio de Produção ----- */
+.music-card-premium {
+  background: linear-gradient(145deg, #0f172a 0%, #020617 100%);
+  border: 1px solid rgba(34, 197, 94, 0.15);
+  box-shadow: 0 0 25px rgba(0, 0, 0, 0.5), inset 0 0 10px rgba(34, 197, 94, 0.05);
+}
+
+.music-card-remix {
+  border: 1px solid rgba(34, 197, 94, 0.2);
+  box-shadow: 0 0 20px rgba(34, 197, 94, 0.08);
+  animation: music-remix-pulse 2.5s ease-in-out infinite;
+}
+
+@keyframes music-remix-pulse {
+  0%, 100% { box-shadow: 0 0 20px rgba(34, 197, 94, 0.08); }
+  50% { box-shadow: 0 0 28px rgba(34, 197, 94, 0.18); }
+}
+
+/* Slider Energia: verde → amarelo → fogo quando > 80% */
+.slider-energy::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%);
+}
+.slider-energy::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%);
+}
+
+.slider-nostalgia::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #3b82f6 0%, #a855f7 100%);
+}
+.slider-nostalgia::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #3b82f6 0%, #a855f7 100%);
+}
+
+.slider-energy::-webkit-slider-thumb,
+.slider-nostalgia::-webkit-slider-thumb {
+  appearance: none;
+  height: 20px;
+  width: 20px;
+  background: #fff;
+  border: 2px solid #22c55e;
+  border-radius: 50%;
+  box-shadow: 0 0 12px #22c55e;
+  margin-top: -6px;
+  cursor: pointer;
+}
+.slider-energy::-moz-range-thumb,
+.slider-nostalgia::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  background: #fff;
+  border: 2px solid #22c55e;
+  border-radius: 50%;
+  box-shadow: 0 0 12px #22c55e;
+  cursor: pointer;
+}
+
+/* Audio Visualizer (barras) */
+.audio-visualizer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 40px;
+}
+.audio-visualizer .bar {
+  width: 4px;
+  min-height: 8px;
+  background: #22c55e;
+  border-radius: 2px;
+  box-shadow: 0 0 10px #22c55e;
+  animation: equalize 1s ease-in-out infinite;
+}
+@keyframes equalize {
+  0%, 100% { transform: scaleY(0.4); transform-origin: bottom; }
+  50% { transform: scaleY(1); transform-origin: bottom; }
+}
+
+/* Result reveal com glitch */
+.result-reveal {
+  animation: glitch-appear 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  border: 1px solid rgba(34, 197, 94, 0.5);
+  box-shadow: 0 0 20px rgba(34, 197, 94, 0.25);
+}
+@keyframes glitch-appear {
+  0% { transform: scale(0.96); opacity: 0; filter: hue-rotate(90deg); }
+  50% { transform: scale(1.02); filter: hue-rotate(-90deg); }
+  100% { transform: scale(1); opacity: 1; filter: hue-rotate(0deg); }
+}

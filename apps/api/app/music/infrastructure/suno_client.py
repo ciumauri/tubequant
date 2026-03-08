@@ -1,6 +1,7 @@
 """
 Cliente HTTP para a API Suno (docs.sunoapi.org).
 Geração de música: create_task + get_record_info para polling.
+Upload e Cover: upload_audio_file (file-stream) + create_cover_task (upload-cover).
 """
 import logging
 import time
@@ -13,6 +14,10 @@ logger = logging.getLogger(__name__)
 SUNO_BASE_URL = "https://api.sunoapi.org"
 CREATE_TASK_PATH = "/api/v1/generate"
 RECORD_INFO_PATH = "/api/v1/generate/record-info"
+UPLOAD_COVER_PATH = "/api/v1/generate/upload-cover"
+# File upload (stream) pode estar em outro host conforme doc Suno
+FILE_UPLOAD_BASE = "https://api.sunoapi.org"
+FILE_STREAM_UPLOAD_PATH = "/api/file-stream-upload"
 
 # Limites de caracteres por modelo (Custom Mode)
 STYLE_MAX_V4 = 200
@@ -168,3 +173,87 @@ class SunoClient:
                 )
             time.sleep(poll_interval)
         raise SunoAPIError(f"Timeout aguardando conclusão da tarefa Suno (task_id={task_id})")
+
+    def upload_audio_file(self, file_bytes: bytes, filename: str = "audio.mp3") -> str:
+        """
+        Envia áudio para o serviço de upload da Suno. Retorna a URL do arquivo (uploadUrl)
+        para usar em create_cover_task. Requer SUNO_API_KEY.
+        """
+        if not self.api_key:
+            raise SunoAPIError("SUNO_API_KEY não configurada.")
+        url = f"{FILE_UPLOAD_BASE.rstrip('/')}{FILE_STREAM_UPLOAD_PATH}"
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        try:
+            with httpx.Client(timeout=60.0) as client:
+                files = {"file": (filename, file_bytes)}
+                data = {"uploadPath": "music/remix"}
+                resp = client.post(url, files=files, data=data, headers=headers)
+        except httpx.HTTPError as e:
+            logger.exception("Suno upload_audio_file HTTP error")
+            raise SunoAPIError(f"Falha ao enviar áudio para Suno: {e}") from e
+        result = resp.json() if resp.content else {}
+        code = result.get("code", result.get("success", resp.status_code))
+        if resp.status_code != 200 or (isinstance(code, int) and code != 200):
+            raise SunoAPIError(
+                result.get("msg", "Erro no upload do áudio"),
+                code=code if isinstance(code, int) else None,
+                detail=result.get("msg"),
+            )
+        data_block = result.get("data") or result
+        upload_url = data_block.get("downloadUrl") or data_block.get("uploadUrl") or data_block.get("url")
+        if not upload_url:
+            raise SunoAPIError("Resposta do upload sem URL do arquivo.", detail=result.get("msg"))
+        return upload_url
+
+    def create_cover_task(
+        self,
+        *,
+        upload_url: str,
+        style: str,
+        title: str = "TubeQuant Remix",
+        instrumental: bool = True,
+        model: str = "V4",
+        prompt: str = "",
+        custom_mode: bool = True,
+        audio_weight: float = 0.65,
+    ) -> str:
+        """
+        Cria tarefa de cover/remix a partir de um áudio enviado (uploadUrl).
+        Retorna task_id. Use get_record_info / wait_for_completion para o resultado.
+        """
+        if not self.api_key:
+            raise SunoAPIError("SUNO_API_KEY não configurada.")
+        style_limit = STYLE_MAX_V4_5 if model.upper() in ("V4_5", "V4_5PLUS", "V4_5ALL", "V5") else STYLE_MAX_V4
+        title_limit = TITLE_MAX_V4_5 if model.upper() in ("V4_5", "V4_5PLUS", "V5") else TITLE_MAX_V4
+        payload: dict[str, Any] = {
+            "uploadUrl": upload_url,
+            "customMode": custom_mode,
+            "instrumental": instrumental,
+            "callBackUrl": self.callback_url,
+            "model": model.upper(),
+            "style": (style or "instrumental").strip()[:style_limit],
+            "title": (title or "TubeQuant Remix").strip()[:title_limit],
+            "audioWeight": max(0.0, min(1.0, audio_weight)),
+        }
+        if not instrumental and (prompt or "").strip():
+            payload["prompt"] = (prompt or "").strip()[:5000]
+        url = f"{self.base_url}{UPLOAD_COVER_PATH}"
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.post(url, json=payload, headers=self._headers())
+        except httpx.HTTPError as e:
+            logger.exception("Suno create_cover_task HTTP error")
+            raise SunoAPIError(f"Falha ao conectar na API Suno: {e}") from e
+        data = resp.json() if resp.content else {}
+        code = data.get("code", resp.status_code)
+        if code != 200:
+            raise SunoAPIError(
+                data.get("msg", "Erro ao criar tarefa de cover Suno"),
+                code=code,
+                detail=data.get("msg"),
+            )
+        task_data = data.get("data") or {}
+        task_id = task_data.get("taskId")
+        if not task_id:
+            raise SunoAPIError("Resposta Suno sem taskId", code=code)
+        return task_id

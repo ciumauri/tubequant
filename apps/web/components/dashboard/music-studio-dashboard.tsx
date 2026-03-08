@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { MusicStudioMixer } from '@/components/dashboard/music-studio-mixer'
 import { MusicBatchPlayer } from '@/components/dashboard/music-batch-player'
+import { MusicRemixDropzone } from '@/components/dashboard/music-remix-dropzone'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { getMusicKits, deleteMusicKit, type MusicKitFromApi } from '@/lib/api/music'
+import { getMusicKits, deleteMusicKit, type MusicKitFromApi, type MusicTrack } from '@/lib/api/music'
 import type { MusicKitResult } from '@/components/dashboard/music-studio-mixer'
 import { Disc3, Trash2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,6 +15,7 @@ import { toast } from '@/lib/utils/toast'
 
 export function MusicStudioDashboard() {
   useLocale()
+  const remixSectionRef = useRef<HTMLDivElement>(null)
   const [kits, setKits] = useState<MusicKitFromApi[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loadingKits, setLoadingKits] = useState(true)
@@ -56,15 +58,42 @@ export function MusicStudioDashboard() {
     }
   }
 
+  const handleRemixGenerated = (tracks: MusicKitFromApi['tracks'], title: string) => {
+    const remixKit: MusicKitFromApi = {
+      id: `remix-${Date.now()}`,
+      album_title: title,
+      tracks,
+      youtube_ready_txt: '',
+      seo_txt: '',
+      created_at: null,
+    }
+    setKits((prev) => [remixKit, ...prev])
+    setSelectedId(remixKit.id)
+  }
+
+  const handleRemixThis = (track: MusicTrack) => {
+    remixSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    toast.info(
+      t('musicStudio.remixThisHint', 'Baixe a faixa e arraste o arquivo na Estação de Remix para criar uma nova versão.')
+    )
+  }
+
   const handleRemoveKit = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation()
+    const isRemix = id.startsWith('remix-')
+    if (isRemix) {
+      setKits((prev) => {
+        const next = prev.filter((k) => k.id !== id)
+        if (selectedId === id) setSelectedId(next.length > 0 ? next[0].id : null)
+        return next
+      })
+      return
+    }
     try {
       await deleteMusicKit(id)
       setKits((prev) => {
         const next = prev.filter((k) => k.id !== id)
-        if (selectedId === id) {
-          setSelectedId(next.length > 0 ? next[0].id : null)
-        }
+        if (selectedId === id) setSelectedId(next.length > 0 ? next[0].id : null)
         return next
       })
       toast.success(t('musicStudio.albumRemoved', 'Álbum removido da sua conta.'))
@@ -76,6 +105,10 @@ export function MusicStudioDashboard() {
   return (
     <div className="flex flex-col gap-8">
       <MusicStudioMixer onKitGenerated={handleKitGenerated} />
+
+      <div ref={remixSectionRef} id="music-studio-remix-station">
+        <MusicRemixDropzone onRemixGenerated={handleRemixGenerated} />
+      </div>
 
       {loadingKits ? (
         <Card>
@@ -137,6 +170,7 @@ export function MusicStudioDashboard() {
           youtubeReadyTxt={selectedKit.youtube_ready_txt}
           seoTxt={selectedKit.seo_txt}
           albumTitle={selectedKit.album_title}
+          onRemixThis={handleRemixThis}
         />
       )}
     </div>

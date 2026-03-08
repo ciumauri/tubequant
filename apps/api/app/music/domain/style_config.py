@@ -24,6 +24,10 @@ class StyleConfig:
     """Segundo gênero para fusão (ex.: Bossa Nova + Trap)."""
     instrumental: bool = True
     """Se True, injeta 'no vocals' e termos para mix instrumental."""
+    reference_audio_id: Optional[str] = None
+    """Quando presente (upload URL ou ID), geração é cover/remix; prompt foca em textura/instrumentação."""
+    remix_preset: Optional[str] = None
+    """Preset de transformação (ex.: acoustic_soul, cyberpunk_drift). Força tags do preset no prompt."""
 
     def __post_init__(self) -> None:
         if not 0 <= self.energy <= 100:

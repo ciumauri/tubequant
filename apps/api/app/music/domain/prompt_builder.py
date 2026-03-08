@@ -76,6 +76,30 @@ _NOSTALGIA_TAGS = [
     "melancholic chord progression",
 ]
 
+# Presets "The Remix Game" — transformação one-click (upload + cover)
+_REMIX_PRESETS: dict[str, list[str]] = {
+    "acoustic_soul": [
+        "acoustic soul", "nylon guitar", "rhodes piano", "intimate", "no heavy drums",
+        "vocal forward", "elegant", "warm room reverb",
+    ],
+    "cyberpunk_drift": [
+        "aggressive synthwave", "distorted 808", "phonk elements", "high energy",
+        "dark atmosphere", "gritty textures", "dystopian vibe",
+    ],
+    "bossa_nova_lounge": [
+        "bossa nova rhythm", "nylon guitar solo", "soft percussion", "sophisticated",
+        "jazz brasileiro", "brushed snare", "flute", "lounge",
+    ],
+    "mandelao_808": [
+        "brazilian funk", "heavy sub-bass", "aggressive 808", "club master",
+        "vocal chops", "high-energy funk beat", "paredão",
+    ],
+    "lofi_study_mix": [
+        "lofi hip hop", "low-pass filter", "vinyl crackle", "rain ambience",
+        "study beats", "chill", "nostalgic", "dark lofi",
+    ],
+}
+
 # Eras conhecidas
 _ERA_TAGS: dict[str, list[str]] = {
     "1970s": ["1970s warm analog", "tape saturation", "vintage console"],
@@ -111,13 +135,43 @@ def _era_tags(era: str | None) -> list[str]:
     return [f"{era.strip()} sound signature"]
 
 
+def get_remix_preset_tags(preset_id: str | None) -> list[str]:
+    """Retorna tags do preset de remix. Lista vazia se preset inválido."""
+    if not preset_id or not preset_id.strip():
+        return []
+    key = preset_id.strip().lower().replace(" ", "_")
+    return list(_REMIX_PRESETS.get(key, []))
+
+
 def build_suno_prompt(config: StyleConfig) -> str:
     """
     Monta o prompt técnico completo para a API Suno v4.
     Aplica: fidelidade (sempre), espacialidade (por gênero), instrumentação implícita no gênero,
     regras de energia e nostalgia, era, e 'no vocals' se instrumental.
+    Se remix_preset estiver definido, prioriza as tags do preset (modo cover/remix).
     """
     parts: list[str] = []
+
+    # 0. Modo Remix: preset define as tags de transformação
+    if config.remix_preset and config.remix_preset.strip():
+        preset_tags = get_remix_preset_tags(config.remix_preset)
+        if preset_tags:
+            parts.extend(preset_tags)
+            parts.extend(_FIDELITY_TAGS)
+            if config.instrumental:
+                parts.append("no vocals")
+                parts.append("instrumental only")
+            seen: set[str] = set()
+            unique: list[str] = []
+            for p in parts:
+                t = p.strip().lower()
+                if t and t not in seen:
+                    seen.add(t)
+                    unique.append(p.strip())
+            result = ", ".join(unique)
+            while ", ," in result:
+                result = result.replace(", ,", ",")
+            return result.strip().strip(",").strip()
 
     # 1. Gênero base (e fusão se houver)
     genre_part = config.genre_base.strip() if config.genre_base else "instrumental"

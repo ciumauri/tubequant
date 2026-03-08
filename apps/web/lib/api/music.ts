@@ -121,6 +121,59 @@ export async function deleteMusicKit(kitId: string): Promise<void> {
   }
 }
 
+export const REMIX_PRESETS = [
+  { id: 'acoustic_soul', labelKey: 'musicStudio.remixPreset.acousticSoul' },
+  { id: 'cyberpunk_drift', labelKey: 'musicStudio.remixPreset.cyberpunkDrift' },
+  { id: 'bossa_nova_lounge', labelKey: 'musicStudio.remixPreset.bossaNovaLounge' },
+  { id: 'mandelao_808', labelKey: 'musicStudio.remixPreset.mandelao808' },
+  { id: 'lofi_study_mix', labelKey: 'musicStudio.remixPreset.lofiStudyMix' },
+] as const
+
+export interface UploadAudioResponse {
+  upload_url: string
+}
+
+export async function uploadAudioForRemix(file: File): Promise<UploadAudioResponse> {
+  const form = new FormData()
+  form.append('file', file)
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
+  const res = await fetch(`${getApiBaseUrl()}/api/music/upload-audio`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function generateRemix(body: {
+  upload_url: string
+  remix_preset: string
+  influence?: number
+  title?: string
+  wait?: boolean
+}): Promise<{ task_id: string; status?: string; tracks?: MusicTrack[]; message?: string }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/music/generate-remix`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      upload_url: body.upload_url,
+      remix_preset: body.remix_preset,
+      influence: body.influence ?? 65,
+      title: body.title ?? 'TubeQuant Remix',
+      wait: body.wait ?? false,
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
 export async function buildKitZip(body: {
   tracks: MusicTrack[]
   youtube_ready_txt: string
