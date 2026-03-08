@@ -284,4 +284,25 @@ Testes devem ser previstos desde a implementação, seguindo o padrão já usado
 
 ---
 
+## 9. Status de implementação
+
+Atualizado conforme o que já foi implementado no código.
+
+| Item | Status | Observação |
+|------|--------|------------|
+| **0. Padrão domain** (domain, application, infrastructure, API) | ✅ Feito | `music/domain`, `music/application/use_cases`, `music/infrastructure/suno_client`, `api/music.py` |
+| **2.1 Prompt técnico** (camadas, energia/nostalgia, gêneros) | ✅ Feito | `prompt_builder.py` + _SPATIAL_BY_GENRE (Lofi, Funk, Phonk, Trap, EDM, etc.) |
+| **2.2 Chamada API Suno** (create_task, record-info, wait) | ✅ Feito | `SunoClient` + `POST /generate`, `GET /generate/record-info` |
+| **2.3 Endpoint /generate-music-kit** (batch, metadata) | ✅ Feito | Batch N faixas, tracklist, `youtube_ready_txt`, `seo_txt`. Capa Nano Banana 2 ⏳ pendente |
+| **2.4 Títulos por faixa via Gemini** | ⏳ Pendente | Opcional; hoje usa título retornado pelo Suno |
+| **2.5 generate_viral_description** (YOUTUBE_READY.txt + SEO.txt) | ✅ Feito | `description_viral.py`: timestamps, gatilhos, SEO |
+| **4. Integração Suno** | ✅ Feito | docs.sunoapi.org, /api/v1/generate + record-info |
+| **5. Exportação ZIP** (MP3s + capa + SEO.txt + YOUTUBE_READY) | ⏳ Pendente | Montagem do ZIP no backend |
+| **6. GenerateMusicKitUseCase** | ✅ Feito | Orquestra batch Suno + descrição viral + SEO; ZIP pendente |
+| **6. Frontend** (MusicStudioMixer, MusicBatchPlayer, rota, client, i18n) | ⏳ Pendente | Mesa de Som, player, lib/api/music.ts |
+| **7. Testes** (domain, API, mocks) | ✅ Feito | test_music_domain.py, test_music_api.py (generate-audio-prompt, generate com wait, generate-music-kit mockados) |
+| **7. Testes** (use case GenerateMusicKit com mocks, frontend) | ⏳ Pendente | test_use_case_generate_music_kit.py; testes do mixer e player |
+
+---
+
 *Documento criado para guiar a implementação do TubeQuant Music / Suno Master Studio. Seguir o padrão domain (sec. 0) e incluir testes (sec. 7) desde o início. Atualizar este doc conforme decisões de API (Suno), estrutura de pastas e nomes de endpoints forem definidos.*

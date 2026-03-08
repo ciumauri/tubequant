@@ -2,7 +2,7 @@
 Testes de API para TubeQuant Music — Suno Master Studio.
 """
 import uuid
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,6 +68,56 @@ def test_generate_audio_prompt_422_invalid_energy(client: TestClient):
         json={"genre_base": "Jazz", "energy": 101, "nostalgia": 0},
     )
     assert response.status_code == 422
+
+
+def test_generate_music_kit_200_returns_tracks_and_txt(client: TestClient):
+    """POST /api/music/generate-music-kit com mock do use case retorna tracks, youtube_ready_txt, seo_txt.
+    Mock obrigatório para não chamar API Suno (evita travamento/timeout)."""
+    fake_result = {
+        "tracks": [{"title": "Fake Track", "audio_url": "https://example.com/1.mp3", "duration": 180}],
+        "youtube_ready_txt": "🚀 Mix 2026 - Lofi\n\n...",
+        "seo_txt": "TÍTULO SUGERIDO\n...",
+        "task_ids": ["task-1"],
+    }
+    with patch("app.api.music.settings") as mock_settings:
+        mock_settings.suno_api_key = "fake-key"
+        mock_settings.suno_callback_url = "https://example.com/cb"
+        with patch("app.api.music.GenerateMusicKitUseCase") as mock_uc:
+            mock_uc.return_value.execute.return_value = fake_result
+            response = client.post(
+                "/api/music/generate-music-kit",
+                json={"genre_base": "Lofi", "num_tracks": 2, "album_title": "Test Album"},
+            )
+    assert response.status_code == 200
+    data = response.json()
+    assert "tracks" in data
+    assert "youtube_ready_txt" in data
+    assert "seo_txt" in data
+
+
+def test_generate_music_200_with_wait_mocked(client: TestClient):
+    """POST /api/music/generate com wait=true usa mock do SunoClient para não travar (sem chamada real)."""
+    with patch("app.api.music.settings") as mock_settings:
+        mock_settings.suno_api_key = "fake-key"
+        mock_settings.suno_callback_url = "https://example.com/cb"
+        with patch("app.api.music.SunoClient") as mock_client_class:
+            mock_client_class.return_value.create_task.return_value = "task-123"
+            mock_client_class.return_value.wait_for_completion.return_value = {
+                "status": "SUCCESS",
+                "suno_data": [
+                    {"title": "Track 1", "audio_url": "https://ex.com/1.mp3", "image_url": "https://ex.com/1.jpg", "duration": 120},
+                    {"title": "Track 2", "audio_url": "https://ex.com/2.mp3", "image_url": "https://ex.com/2.jpg", "duration": 130},
+                ],
+            }
+            response = client.post(
+                "/api/music/generate",
+                json={"genre_base": "Lofi", "instrumental": True, "wait": True},
+            )
+    assert response.status_code == 200
+    data = response.json()
+    assert data.get("task_id") == "task-123"
+    assert data.get("status") == "SUCCESS"
+    assert len(data.get("tracks", [])) == 2
 
 
 def test_generate_audio_prompt_401_without_auth():
