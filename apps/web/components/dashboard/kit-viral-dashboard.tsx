@@ -58,6 +58,10 @@ export interface KitViralPayload {
   updated_at?: string
   /** Motor F: guia de cenas (timestamp, áudio, prompt visual). */
   visual_scenes?: VisualSceneItem[]
+  /** Script usado na última geração do guia visual (para não regerar ao reabrir o mesmo kit). */
+  visual_scenes_from_script_id?: string
+  /** Falha na geração do guia para este script; não ficar em loading. */
+  visual_scenes_failed_for_script_id?: string
   /** Thumbnail gerada pela IA (Nano Banana). */
   generated_image_url?: string
   generated_thumbnail_text?: string
@@ -507,6 +511,38 @@ export function KitViralDashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- scriptId drives re-extract when script changes; kit in body for latest ref
   }, [kit?.script, kit?.formatted_script, kit?.extracted_from_script_id, kit?.extraction_failed_for_script_id, kit?.short_thumb_options?.length, kit?.extracted_thumb_options?.length, extractingOverlay])
 
+  // Gera guia visual de cenas na primeira abertura (ou quando o script mudou); persiste no kit
+  const [generatingVisualScriptAuto, setGeneratingVisualScriptAuto] = useState(false)
+  useEffect(() => {
+    const script = (kit?.script || kit?.formatted_script || '').trim()
+    const scriptIdVs = script.length >= 50 ? script.slice(0, 400) : ''
+    const hasVisualScenes = Boolean(kit?.visual_scenes?.length)
+    const visualScriptChanged = scriptIdVs && kit?.visual_scenes_from_script_id !== scriptIdVs
+    const visualAlreadyFailed = scriptIdVs && kit?.visual_scenes_failed_for_script_id === scriptIdVs
+    const shouldGenerateVisual = script.length >= 50 && (!hasVisualScenes || visualScriptChanged) && !visualAlreadyFailed && !generatingVisualScriptAuto && kit
+    if (!shouldGenerateVisual) return
+    setGeneratingVisualScriptAuto(true)
+    generateVisualScript(script)
+      .then((res) => {
+        const updated: KitViralPayload = {
+          ...kit,
+          visual_scenes: res.scenes,
+          visual_scenes_from_script_id: scriptIdVs,
+          visual_scenes_failed_for_script_id: undefined,
+          updated_at: new Date().toISOString(),
+        }
+        saveKitToStorage(updated, kitContext ?? undefined)
+        setKit(updated)
+      })
+      .catch(() => {
+        const failed: KitViralPayload = { ...kit, visual_scenes_failed_for_script_id: scriptIdVs, updated_at: new Date().toISOString() }
+        saveKitToStorage(failed, kitContext ?? undefined)
+        setKit(failed)
+      })
+      .finally(() => setGeneratingVisualScriptAuto(false))
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- kit in body for latest ref
+  }, [kit?.script, kit?.formatted_script, kit?.visual_scenes?.length, kit?.visual_scenes_from_script_id, kit?.visual_scenes_failed_for_script_id, generatingVisualScriptAuto])
+
   useEffect(() => {
     if (ctrGaugeAnimated == null) return
     const duration = 1000
@@ -647,12 +683,19 @@ export function KitViralDashboard() {
   }
 
   const handleGenerateVisualScript = async () => {
-    const scriptToUse = kit?.script || kit?.formatted_script || ''
+    const scriptToUse = (kit?.script || kit?.formatted_script || '').trim()
     if (!scriptToUse || scriptToUse.length < 50) return
     setGeneratingVisualScript(true)
     try {
       const res = await generateVisualScript(scriptToUse)
-      const updated: KitViralPayload = { ...kit!, visual_scenes: res.scenes, updated_at: new Date().toISOString() }
+      const scriptIdVs = scriptToUse.slice(0, 400)
+      const updated: KitViralPayload = {
+        ...kit!,
+        visual_scenes: res.scenes,
+        visual_scenes_from_script_id: scriptIdVs,
+        visual_scenes_failed_for_script_id: undefined,
+        updated_at: new Date().toISOString(),
+      }
       saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
       toast.success(t('kitViral.sceneGuideSuccess', 'Guia visual de cenas gerado!'))
@@ -702,11 +745,16 @@ export function KitViralDashboard() {
 
   const scriptForReady = (kit?.script || kit?.formatted_script || '').trim()
   const scriptIdForReady = scriptForReady.length >= 80 ? scriptForReady.slice(0, 400) : ''
+  const scriptIdForVisual = scriptForReady.length >= 50 ? scriptForReady.slice(0, 400) : ''
   const hasOptions = Boolean(kit?.short_thumb_options?.length || kit?.extracted_thumb_options?.length)
   const scriptChangedForReady = scriptIdForReady && kit?.extracted_from_script_id !== scriptIdForReady
   const alreadyFailedForThisScript = scriptIdForReady && kit?.extraction_failed_for_script_id === scriptIdForReady
   const needsExtraction = scriptForReady.length >= 80 && (!hasOptions || scriptChangedForReady) && !alreadyFailedForThisScript
-  const showLoadingKit = (needsExtraction || extractingOverlay)
+  const hasVisualScenes = Boolean(kit?.visual_scenes?.length)
+  const visualScriptChanged = scriptIdForVisual && kit?.visual_scenes_from_script_id !== scriptIdForVisual
+  const visualFailedForScript = scriptIdForVisual && kit?.visual_scenes_failed_for_script_id === scriptIdForVisual
+  const needsVisualScenes = scriptForReady.length >= 50 && (!hasVisualScenes || visualScriptChanged) && !visualFailedForScript
+  const showLoadingKit = (needsExtraction || extractingOverlay || needsVisualScenes || generatingVisualScriptAuto)
 
   if (showLoadingKit) {
     return (
