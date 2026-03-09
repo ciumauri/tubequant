@@ -772,7 +772,7 @@ export function KitViralDashboard() {
         <p className="mb-6 max-w-md text-sm text-muted-foreground">
           {t('kitViral.emptyDesc', 'Gere um roteiro no Gerador de Conteúdo e clique em "Abrir Central do Kit" para ver seu Kit Viral aqui.')}
         </p>
-        <Link href="/dashboard/gerador-conteudo">
+        <Link href="/dashboard/content-generator">
           <Button variant="default" className="gap-2">
             <FileText className="h-4 w-4" />
             {t('kitViral.goToGenerator', 'Ir para Gerador de Conteúdo')}
@@ -837,7 +837,7 @@ export function KitViralDashboard() {
             </span>
           </div>
         </div>
-        <Link href="/dashboard/gerador-conteudo">
+        <Link href="/dashboard/content-generator">
           <Button variant="outline" size="sm" className="gap-2">
             <RefreshCw className="h-4 w-4" />
             {t('kitViral.newVariation', 'Gerar nova variação')}

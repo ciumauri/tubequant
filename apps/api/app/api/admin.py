@@ -17,13 +17,13 @@ from app.schemas.user import AdminUserResponse
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-# Page IDs editáveis (mesma lista de sidebar_modules.ALL_PAGE_IDS para consistência).
+# Page IDs editáveis (mesma lista de sidebar_modules.ALL_PAGE_IDS para consistência). Inglês.
 ADMIN_SIDEBAR_PAGE_IDS = [
-    "dashboard", "my-launches", "keyword-analyzer", "niches", "explorar-nichos",
+    "dashboard", "my-launches", "keyword-analyzer", "niches", "explore-niches",
     "channel-stats", "insights", "ranking",
-    "banco-titulos", "channel-discovery", "rastreador-canais", "gerador-conteudo",
+    "title-bank", "channel-discovery", "channel-tracker", "content-generator",
     "music-studio", "earnings-estimator",
-    "billing", "configuracoes", "ajuda",
+    "billing", "settings", "help",
 ]
 
 

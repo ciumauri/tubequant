@@ -710,7 +710,7 @@ export function ChannelDiscovery() {
                               <li key={i} className="flex items-center justify-between gap-2 rounded border border-amber-500/20 bg-surface px-2 py-1.5 text-sm">
                                 <span className="min-w-0 truncate text-foreground">{title}</span>
                                 <Button asChild size="sm" variant="ghost" className="shrink-0">
-                                  <Link href={`/dashboard/gerador-conteudo?title=${encodeURIComponent(title)}&channel=${encodeURIComponent(modelResult.channel_title)}&hook_style=descoberta`}>
+                                  <Link href={`/dashboard/content-generator?title=${encodeURIComponent(title)}&channel=${encodeURIComponent(modelResult.channel_title)}&hook_style=descoberta`}>
                                     {t('pages.channelDiscovery.generateScript', 'Gerar Roteiro')}
                                   </Link>
                                 </Button>
@@ -733,7 +733,7 @@ export function ChannelDiscovery() {
                           <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-surface px-3 py-2">
                             <span className="text-sm text-foreground">{title}</span>
                             <Button asChild size="sm" variant="outline">
-                              <Link href={`/dashboard/gerador-conteudo?title=${encodeURIComponent(title)}&hook_style=descoberta`}>
+                              <Link href={`/dashboard/content-generator?title=${encodeURIComponent(title)}&hook_style=descoberta`}>
                                 {t('pages.channelDiscovery.generateScript', 'Gerar Roteiro')}
                               </Link>
                             </Button>

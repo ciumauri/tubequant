@@ -132,7 +132,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
               {t('pages.llm.noConfigDesc', 'Configure um provedor LLM para gerar conteúdo')}
             </p>
             <Button asChild size="sm">
-              <Link href="/dashboard/configuracoes">{t('pages.llm.goToSettings', 'Configurar LLM')}</Link>
+              <Link href="/dashboard/settings">{t('pages.llm.goToSettings', 'Configurar LLM')}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -148,7 +148,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
             {t('pages.llm.noConfigDesc', 'Configure um provedor de IA em Configurações para usar o gerador de scripts, títulos e ideias.')}
           </p>
           <Button asChild className="mt-6">
-            <Link href="/dashboard/configuracoes">{t('pages.llm.goToSettings', 'Ir para Configurações')}</Link>
+            <Link href="/dashboard/settings">{t('pages.llm.goToSettings', 'Ir para Configurações')}</Link>
           </Button>
         </div>
       </div>

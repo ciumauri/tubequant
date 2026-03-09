@@ -56,7 +56,7 @@ jest.mock('@/components/dashboard/outlier-table', () => ({
   ),
 }));
 
-jest.mock('@/components/dashboard/explorar-nichos', () => ({
+jest.mock('@/components/dashboard/explore-niches', () => ({
   ExplorarNichos: () => <div data-testid="explorar-nichos">Explorar Nichos</div>,
 }));
 
@@ -304,7 +304,7 @@ describe('DashboardShell', () => {
   });
 
   it('uses pageFromUrl when pathname matches PATH_TO_PAGE and syncs to navigation', () => {
-    mockUsePathname.mockReturnValue('/dashboard/explorar-nichos');
+    mockUsePathname.mockReturnValue('/dashboard/explore-niches');
     const mockNavigateTo = jest.fn();
     mockUseNavigation.mockReturnValue({
       currentPage: 'dashboard',

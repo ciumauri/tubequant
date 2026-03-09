@@ -103,7 +103,7 @@ function PageContent() {
       return <ContentPlans />
     case 'keyword-analyzer':
       return <KeywordAnalyzer />
-    case 'gerador-conteudo': {
+    case 'content-generator': {
       const initialTitle = searchParams?.get('title') ?? undefined
       const initialChannel = searchParams?.get('channel') ?? undefined
       const initialHookStyle = searchParams?.get('hook_style') ?? undefined
@@ -126,11 +126,11 @@ function PageContent() {
       return <KitViralDashboard />
     case 'music-studio':
       return <MusicStudioDashboard />
-    case 'explorar-nichos':
+    case 'explore-niches':
       return <ExplorarNichos />
-    case 'rastreador-canais':
+    case 'channel-tracker':
       return <RastreadorCanais />
-    case 'banco-titulos':
+    case 'title-bank':
       return <BancoTitulos />
     case 'channel-discovery':
       return <ChannelDiscovery />
@@ -142,9 +142,9 @@ function PageContent() {
       return <InsightsDashboard />
     case 'earnings-estimator':
       return <EarningsEstimatorPage />
-    case 'ajuda':
+    case 'help':
       return <AjudaPage />
-    case 'configuracoes':
+    case 'settings':
       return <Configuracoes />
     case 'llm-configs':
       return <LLMConfigs />

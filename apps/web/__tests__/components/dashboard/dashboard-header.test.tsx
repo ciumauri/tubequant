@@ -38,7 +38,7 @@ describe('DashboardHeader', () => {
       logout: jest.fn(),
     } as any)
     mockUseNavigation.mockReturnValue(mockNavigation)
-    mockUsePathname.mockReturnValue('/dashboard/rastreador-canais')
+    mockUsePathname.mockReturnValue('/dashboard/channel-tracker')
   })
 
   it('renders header correctly', () => {

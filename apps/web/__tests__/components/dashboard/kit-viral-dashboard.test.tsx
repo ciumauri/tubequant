@@ -109,10 +109,10 @@ describe('KitViralDashboard', () => {
     expect(screen.getByRole('link', { name: /Ir para Gerador de Conteúdo/i })).toBeInTheDocument()
   })
 
-  it('shows link to gerador-conteudo in empty state', () => {
+  it('shows link to content-generator in empty state', () => {
     render(<KitViralDashboard />)
     const link = screen.getByRole('link', { name: /Ir para Gerador de Conteúdo/i })
-    expect(link).toHaveAttribute('href', '/dashboard/gerador-conteudo')
+    expect(link).toHaveAttribute('href', '/dashboard/content-generator')
   })
 
   describe('with kit in storage', () => {
@@ -209,7 +209,7 @@ describe('KitViralDashboard', () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
       const link = screen.getByRole('link', { name: /Gerar nova variação/i })
-      expect(link).toHaveAttribute('href', '/dashboard/gerador-conteudo')
+      expect(link).toHaveAttribute('href', '/dashboard/content-generator')
     })
 
     it('shows country badge from language', async () => {

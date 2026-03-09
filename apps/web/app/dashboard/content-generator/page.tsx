@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 
-export default function GeradorConteudoPage() {
+export default function ContentGeneratorPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
 

@@ -14,12 +14,13 @@ router = APIRouter(prefix="/api/sidebar-modules", tags=["sidebar-modules"])
 
 # Todos os page_ids que podem aparecer no menu (creator + ferramentas + config + support).
 # Itens de admin (admin-users, admin-scrapers, admin-modules) não entram aqui; admin sempre vê o grupo Admin.
+# Rotas padronizadas em inglês.
 ALL_PAGE_IDS = [
-    "dashboard", "my-launches", "keyword-analyzer", "niches", "explorar-nichos",
+    "dashboard", "my-launches", "keyword-analyzer", "niches", "explore-niches",
     "channel-stats", "insights", "ranking",
-    "banco-titulos", "channel-discovery", "rastreador-canais", "gerador-conteudo",
+    "title-bank", "channel-discovery", "channel-tracker", "content-generator",
     "music-studio", "earnings-estimator",
-    "billing", "configuracoes", "ajuda",
+    "billing", "settings", "help",
 ]
 
 

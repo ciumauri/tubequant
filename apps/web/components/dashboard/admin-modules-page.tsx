@@ -18,11 +18,11 @@ import { t } from '@/lib/i18n/translate'
 import { PAGE_TITLES, type PageId } from './navigation-context'
 
 const SIDEBAR_PAGE_IDS: PageId[] = [
-  'dashboard', 'my-launches', 'keyword-analyzer', 'niches', 'explorar-nichos',
+  'dashboard', 'my-launches', 'keyword-analyzer', 'niches', 'explore-niches',
   'channel-stats', 'insights', 'ranking',
-  'banco-titulos', 'channel-discovery', 'rastreador-canais', 'gerador-conteudo',
+  'title-bank', 'channel-discovery', 'channel-tracker', 'content-generator',
   'music-studio', 'earnings-estimator',
-  'billing', 'configuracoes', 'ajuda',
+  'billing', 'settings', 'help',
 ]
 
 const VISIBILITY_OPTIONS: { value: SidebarVisibility; labelKey: string; fallback: string }[] = [
