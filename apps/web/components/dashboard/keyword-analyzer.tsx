@@ -313,7 +313,7 @@ export function KeywordAnalyzer() {
   const handleKeywordClickGoToVideos = (keyword: string) => {
     const params = new URLSearchParams({ q: keyword, country: globalMode ? 'US' : country, global: globalMode ? '1' : '0' })
     if (launchId) params.append('launch_id', launchId)
-    router.push(`/dashboard/videos?${params.toString()}`)
+    router.push(`/dashboard/video-explorer?${params.toString()}`)
   }
 
   // Quando resultados chegam, enriquece favoritos salvos que ainda não têm frequency/trends_score

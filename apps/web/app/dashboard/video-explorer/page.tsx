@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 
-export default function VideosPage() {
+export default function VideoExplorerPage() {
   const { user, isLoading } = useAuth()
   const router = useRouter()
 

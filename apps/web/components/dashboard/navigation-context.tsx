@@ -8,11 +8,10 @@ export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | '
 /** pathname → PageId (rotas em inglês). */
 export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard': 'dashboard',
-  '/dashboard/videos': 'niches',
+  '/dashboard/video-explorer': 'niches',
   '/dashboard/starter-wizard': 'starter-wizard',
   '/dashboard/my-launch': 'my-launch',
   '/dashboard/my-launches': 'my-launches',
-  '/dashboard/niches': 'niches',
   '/dashboard/content-plans': 'content-plans',
   '/dashboard/content-generator': 'content-generator',
   '/dashboard/kit-viral': 'kit-viral',

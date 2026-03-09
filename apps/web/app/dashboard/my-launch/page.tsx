@@ -1181,7 +1181,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                   }
                                 }}
                                 keywordHref={launchId ? `/dashboard/keyword-analyzer?launch_id=${launchId}` : '/dashboard/keyword-analyzer'}
-                                explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
+                                explorerHref={launchId ? `/dashboard/video-explorer?launch_id=${launchId}` : '/dashboard/video-explorer'}
                                 t={t}
                               />
                             )}
@@ -1823,7 +1823,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               task.task_id !== 'day_6_optimize' && (
                               <div className="mt-3">
                                 {task.action_route ? (
-                                  <Link href={task.action_route === '/dashboard/videos' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
+                                  <Link href={task.action_route === '/dashboard/video-explorer' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
                                     <Button type="button" variant="outline" size="sm">
                                       {task.action_label}
                                     </Button>

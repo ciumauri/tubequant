@@ -82,11 +82,11 @@ const adminNavGroupBase: NavGroupBase = {
 
 const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
-  videos: '/dashboard/videos',
+  videos: '/dashboard/video-explorer',
   'starter-wizard': '/dashboard/starter-wizard',
   'my-launch': '/dashboard/my-launch',
   'my-launches': '/dashboard/my-launches',
-  niches: '/dashboard/videos',
+  niches: '/dashboard/video-explorer',
   'content-plans': '/dashboard/content-plans',
   'content-generator': '/dashboard/content-generator',
   'kit-viral': '/dashboard/kit-viral',

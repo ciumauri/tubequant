@@ -16,6 +16,8 @@ const nextConfig = {
       { source: '/dashboard/ajuda', destination: '/dashboard/help', permanent: true },
       { source: '/dashboard/configuracoes', destination: '/dashboard/settings', permanent: true },
       { source: '/dashboard/llm-configs', destination: '/dashboard/settings', permanent: true },
+      { source: '/dashboard/videos', destination: '/dashboard/video-explorer', permanent: true },
+      { source: '/dashboard/niches', destination: '/dashboard/video-explorer', permanent: true },
     ];
   },
   // Encaminha /api/* para o backend (NEXT_PUBLIC_API_URL no Vercel). Assim o front sempre chama a mesma origem.
