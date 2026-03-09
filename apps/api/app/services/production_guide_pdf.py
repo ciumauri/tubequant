@@ -2,8 +2,12 @@
 Gera PDF do Guia Viral de Produção (dados do SyncEngine + Estratégia de Thumbnail).
 Layout minimalista: P&B para impressão (default) ou Dark Mode style para tela.
 Inclui seção final com Estratégia de Thumbnail (Prompt + Texto de Impacto) para não esquecer da capa.
+
+Cada célula da tabela é um Paragraph explícito para preservar a ordem do texto na extração
+(cópia/leitura do PDF), evitando que Narração e B-Roll se misturem.
 """
 
+import html
 from io import BytesIO
 from typing import Any
 
@@ -14,9 +18,42 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
+# Caracteres que a Helvetica padrão não renderiza (saem como quadrado preto) → substituir por ASCII
+_UNSAFE_FOR_PDF = str.maketrans(
+    {
+        "\u2010": "-",   # HYPHEN
+        "\u2011": "-",   # NON-BREAKING HYPHEN
+        "\u2012": "-",   # FIGURE DASH
+        "\u2013": "-",   # EN DASH –
+        "\u2014": "-",   # EM DASH —
+        "\u2015": "-",   # HORIZONTAL BAR
+        "\u2212": "-",   # MINUS SIGN −
+        "\u00ad": "-",   # SOFT HYPHEN
+    }
+)
+
+
+def _pdf_safe(s: str) -> str:
+    """Normaliza texto para evitar quadrados pretos no PDF (traços/hífens Unicode → ASCII)."""
+    if not s:
+        return ""
+    return s.translate(_UNSAFE_FOR_PDF)
+
+
+def _escape_para(s: str) -> str:
+    """Escapa texto para uso dentro de Paragraph (evita que <>& quebrem o XML)."""
+    if not s:
+        return ""
+    return html.escape(_pdf_safe(s), quote=True)
+
+
+# Placeholder para campo vazio: hífen ASCII para evitar quadrado preto (em dash não renderiza em algumas fontes)
+_EMPTY = "-"
+
+
 def _wrap(text: str, max_chars: int = 80) -> str:
     if not text or len(text) <= max_chars:
-        return text or "—"
+        return text or _EMPTY
     parts = []
     current = ""
     for word in text.split():
@@ -92,19 +129,50 @@ def build_production_guide_pdf(
 
     story = []
 
-    # Título e subtítulo
-    story.append(Paragraph(title, heading1))
-    story.append(Paragraph(subtitle, body))
+    # Título e subtítulo (normalizados para evitar quadrado preto com traços Unicode)
+    story.append(Paragraph(_escape_para(title), heading1))
+    story.append(Paragraph(_escape_para(subtitle), body))
     story.append(Spacer(1, 0.8 * cm))
 
-    # Tabela: Tempo | Narração | B-Roll (dados do SyncEngine)
+    # Estilo para células da tabela (uma Paragraph por célula = ordem correta na extração do PDF)
+    cell_style = ParagraphStyle(
+        name="GuideCell",
+        parent=body,
+        fontSize=8,
+        leading=10,
+        textColor=text_secondary,
+        spaceBefore=0,
+        spaceAfter=0,
+    )
+    header_style = ParagraphStyle(
+        name="GuideHeader",
+        parent=body,
+        fontName="Helvetica-Bold",
+        fontSize=9,
+        textColor=text_primary,
+        spaceBefore=0,
+        spaceAfter=0,
+    )
+
+    # Tabela: Tempo | Narração | B-Roll — cada célula é um Paragraph para extração limpa
     if sync_guide:
-        table_data = [["Tempo (est.)", "O que a voz diz (Narração)", "O que mostrar (Prompt B-Roll)"]]
+        table_data = [
+            [
+                Paragraph(_escape_para("Tempo (est.)"), header_style),
+                Paragraph(_escape_para("O que a voz diz (Narração)"), header_style),
+                Paragraph(_escape_para("O que mostrar (Prompt B-Roll)"), header_style),
+            ]
+        ]
         for row in sync_guide:
-            ts = (row.get("timestamp") or "—").strip()
-            nar = _wrap((row.get("narration") or "—").strip(), 70)
-            pr = _wrap((row.get("prompt") or "—").strip(), 60)
-            table_data.append([ts, nar, pr])
+            ts = (row.get("timestamp") or _EMPTY).strip()
+            nar = _wrap((row.get("narration") or _EMPTY).strip(), 70)
+            pr = _wrap((row.get("prompt") or _EMPTY).strip(), 60)
+            # Quebras de linha como <br/> e escape para não misturar colunas na extração
+            table_data.append([
+                Paragraph(_escape_para(ts), cell_style),
+                Paragraph(_escape_para(nar).replace("\n", "<br/>"), cell_style),
+                Paragraph(_escape_para(pr).replace("\n", "<br/>"), cell_style),
+            ])
 
         t = Table(table_data, colWidths=[3.2 * cm, 7 * cm, 6.3 * cm])
         t.setStyle(
@@ -144,7 +212,7 @@ def build_production_guide_pdf(
     story.append(Paragraph("<b>Prompt (conceito visual):</b>", body))
     story.append(
         Paragraph(
-            _wrap(thumbnail_concept or "—", 90).replace("\n", "<br/>"),
+            _escape_para(_wrap(thumbnail_concept or _EMPTY, 90)).replace("\n", "<br/>"),
             body,
         )
     )
@@ -152,7 +220,7 @@ def build_production_guide_pdf(
     story.append(Paragraph("<b>Texto de impacto (overlay):</b>", body))
     story.append(
         Paragraph(
-            (thumbnail_text or "—").replace("\n", "<br/>"),
+            _escape_para(thumbnail_text or _EMPTY).replace("\n", "<br/>"),
             body,
         )
     )
