@@ -31,8 +31,8 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
     const f = e.target.files?.[0]
     if (!f) return
     const ext = f.name.toLowerCase().split('.').pop()
-    if (!['mp3', 'wav', 'm4a'].includes(ext || '')) {
-      toast.error(t('musicStudio.remixInvalidFile', 'Envie um arquivo MP3, WAV ou M4A.'))
+    if (!['mp3', 'wav', 'm4a', 'flac'].includes(ext || '')) {
+      toast.error(t('musicStudio.remixInvalidFile', 'Envie um arquivo MP3, WAV, M4A ou FLAC.'))
       return
     }
     setFile(f)
@@ -91,7 +91,7 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
           {t('musicStudio.remixStationTitle', 'Estação de Remix')}
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          {t('musicStudio.remixSubtitle', 'Suba um MP3/WAV e transforme em outro ritmo com um clique.')}
+          {t('musicStudio.remixSubtitle', 'Suba um MP3, WAV, M4A ou FLAC e transforme em outro ritmo com um clique.')}
         </p>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -113,12 +113,12 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
               {t('musicStudio.remixImportTitle', 'Importar áudio de referência')}
             </h3>
             <p className="text-xs text-muted-foreground mt-2 text-center max-w-sm">
-              {t('musicStudio.remixImportHint', 'MP3 ou WAV (voz ou melodia) para transformar em um novo ritmo.')}
+              {t('musicStudio.remixImportHint', 'MP3, WAV, M4A ou FLAC (voz ou melodia) para transformar em um novo ritmo.')}
             </p>
             <input
               ref={inputRef}
               type="file"
-              accept=".mp3,.wav,.m4a"
+              accept=".mp3,.wav,.m4a,.flac"
               className="hidden"
               onChange={handleFileChange}
             />

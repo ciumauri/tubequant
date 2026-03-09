@@ -3,6 +3,7 @@ API endpoints para TubeQuant Music — Suno Master Studio.
 Geração de prompt técnico e integração Suno (create task + polling).
 """
 import json
+import logging
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -283,13 +284,19 @@ def delete_music_kit(
 REMIX_PRESET_IDS = frozenset({"acoustic_soul", "cyberpunk_drift", "bossa_nova_lounge", "mandelao_808", "lofi_study_mix"})
 
 
+# Limites Suno: até 8 min (geral), stream recomendado 1–10MB, obrigatório >10MB; URL até 100MB.
+UPLOAD_AUDIO_MAX_BYTES = 100 * 1024 * 1024  # 100MB (alinhado ao limite Suno para upload)
+ALLOWED_AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".flac")
+
+
 @router.post("/upload-audio")
 async def upload_audio_for_remix(
-    file: UploadFile = File(..., description="Arquivo de áudio MP3/WAV (até 8 min)"),
+    file: UploadFile = File(..., description="Arquivo de áudio MP3/WAV/FLAC/M4A (recomendado MP3, até 8 min)"),
     current_user: User = Depends(get_current_user),
 ):
     """
-    Envia um áudio para usar como referência em um remix/cover.
+    Envia um áudio para usar como referência em um remix/cover (File Stream / multipart).
+    Formatos: MP3 (recomendado), WAV, M4A, FLAC. Duração máxima recomendada: 8 minutos.
     Retorna upload_url para passar em POST /generate-remix.
     """
     if not (settings.suno_api_key or "").strip():
@@ -297,14 +304,17 @@ async def upload_audio_for_remix(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
         )
-    if not file.filename or not file.filename.lower().endswith((".mp3", ".wav", ".m4a")):
+    if not file.filename or not file.filename.lower().endswith(ALLOWED_AUDIO_EXTENSIONS):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Envie um arquivo de áudio (MP3, WAV ou M4A).",
+            detail="Envie um arquivo de áudio: MP3 (recomendado), WAV, M4A ou FLAC.",
         )
     content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Arquivo muito grande (máx. 50MB).")
+    if len(content) > UPLOAD_AUDIO_MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Arquivo muito grande (máx. {UPLOAD_AUDIO_MAX_BYTES // (1024*1024)}MB).",
+        )
     client = SunoClient(
         api_key=settings.suno_api_key,
         callback_url=settings.suno_callback_url or "https://example.com/suno-callback",
@@ -312,9 +322,11 @@ async def upload_audio_for_remix(
     try:
         upload_url = client.upload_audio_file(content, filename=file.filename or "audio.mp3")
     except SunoAPIError as e:
+        msg = (e.detail or str(e) or "Erro no upload do áudio (verifique SUNO_API_KEY e formato do ficheiro).").strip()
+        logging.getLogger(__name__).warning("Suno upload_audio_file failed: %s", msg, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=e.detail or str(e),
+            detail=msg or "Erro no upload do áudio.",
         )
     return {"upload_url": upload_url}
 

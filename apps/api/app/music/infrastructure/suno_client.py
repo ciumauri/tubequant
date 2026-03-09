@@ -15,8 +15,8 @@ SUNO_BASE_URL = "https://api.sunoapi.org"
 CREATE_TASK_PATH = "/api/v1/generate"
 RECORD_INFO_PATH = "/api/v1/generate/record-info"
 UPLOAD_COVER_PATH = "/api/v1/generate/upload-cover"
-# File upload (stream) pode estar em outro host conforme doc Suno
-FILE_UPLOAD_BASE = "https://api.sunoapi.org"
+# File upload (stream) usa host próprio (docs.sunoapi.org/file-upload-api/upload-file-stream)
+FILE_UPLOAD_BASE = "https://sunoapiorg.redpandaai.co"
 FILE_STREAM_UPLOAD_PATH = "/api/file-stream-upload"
 
 # Limites de caracteres por modelo (Custom Mode)
@@ -176,33 +176,59 @@ class SunoClient:
 
     def upload_audio_file(self, file_bytes: bytes, filename: str = "audio.mp3") -> str:
         """
-        Envia áudio para o serviço de upload da Suno. Retorna a URL do arquivo (uploadUrl)
-        para usar em create_cover_task. Requer SUNO_API_KEY.
+        Envia áudio via File Stream (multipart/form-data) para a Suno.
+        Recomendado para 1–10MB; obrigatório para ficheiros >10MB. Limite geral ~8 min.
+        Retorna a URL do arquivo (uploadUrl) para use em create_cover_task.
         """
         if not self.api_key:
             raise SunoAPIError("SUNO_API_KEY não configurada.")
         url = f"{FILE_UPLOAD_BASE.rstrip('/')}{FILE_STREAM_UPLOAD_PATH}"
         headers = {"Authorization": f"Bearer {self.api_key}"}
+        timeout = 90.0 if len(file_bytes) > 10 * 1024 * 1024 else 60.0
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=timeout) as client:
                 files = {"file": (filename, file_bytes)}
-                data = {"uploadPath": "music/remix"}
+                data = {"uploadPath": "music/remix", "fileName": filename}
                 resp = client.post(url, files=files, data=data, headers=headers)
         except httpx.HTTPError as e:
             logger.exception("Suno upload_audio_file HTTP error")
             raise SunoAPIError(f"Falha ao enviar áudio para Suno: {e}") from e
-        result = resp.json() if resp.content else {}
+
+        try:
+            result = resp.json() if resp.content else {}
+        except Exception:
+            result = {}
+            if resp.content:
+                logger.warning("Suno upload response not JSON: status=%s body=%s", resp.status_code, resp.text[:500])
+
+        def _err_msg(fallback: str = "Erro no upload do áudio") -> str:
+            for key in ("msg", "message", "error", "detail", "error_message", "errMsg"):
+                val = result.get(key)
+                if val and isinstance(val, str) and val.strip():
+                    return val.strip()
+            if isinstance(result.get("data"), dict):
+                for key in ("msg", "message", "error", "detail"):
+                    val = result["data"].get(key)
+                    if val and isinstance(val, str) and val.strip():
+                        return val.strip()
+            if resp.text and len(resp.text) < 500:
+                return resp.text.strip()
+            if resp.text:
+                return f"{fallback} (HTTP {resp.status_code}; resposta: {resp.text[:200].strip()!r})"
+            return f"{fallback} (HTTP {resp.status_code})"
+
         code = result.get("code", result.get("success", resp.status_code))
         if resp.status_code != 200 or (isinstance(code, int) and code != 200):
-            raise SunoAPIError(
-                result.get("msg", "Erro no upload do áudio"),
-                code=code if isinstance(code, int) else None,
-                detail=result.get("msg"),
-            )
+            msg = _err_msg()
+            logger.warning("Suno upload_audio_file failed: status=%s code=%s result=%s body=%s", resp.status_code, code, result, resp.text[:300] if resp.text else "")
+            raise SunoAPIError(msg, code=code if isinstance(code, int) else None, detail=msg)
+
         data_block = result.get("data") or result
         upload_url = data_block.get("downloadUrl") or data_block.get("uploadUrl") or data_block.get("url")
         if not upload_url:
-            raise SunoAPIError("Resposta do upload sem URL do arquivo.", detail=result.get("msg"))
+            msg = _err_msg("Resposta do upload sem URL do arquivo.")
+            logger.warning("Suno upload response missing URL: result=%s", result)
+            raise SunoAPIError("Resposta do upload sem URL do arquivo.", detail=msg)
         return upload_url
 
     def create_cover_task(
