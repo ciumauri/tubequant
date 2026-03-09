@@ -37,10 +37,16 @@ class PlaywrightConfig(BaseModel):
     priority: int = 3
 
 
+class SunoAPIConfig(BaseModel):
+    enabled: bool = False
+    api_key: Optional[str] = None
+
+
 class HybridConfigRequest(BaseModel):
     youtube_api: YouTubeAPIConfig = YouTubeAPIConfig()
     ytdlp: YTDLPConfig = YTDLPConfig()
     playwright: PlaywrightConfig = PlaywrightConfig()
+    suno_api: SunoAPIConfig = SunoAPIConfig()
 
 
 class SourceTestResponse(BaseModel):
@@ -63,6 +69,8 @@ def get_config(
     try:
         service = get_hybrid_service(db, current_user)
         config = service.get_config()
+        if "suno_api" not in config:
+            config["suno_api"] = {"enabled": False, "api_key": None}
         return config
     except Exception as e:
         logger.error(f"Erro ao buscar configuração: {e}")
@@ -99,7 +107,11 @@ def save_config(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="API key do YouTube é muito curta ou inválida"
             )
-        
+        if config.suno_api.enabled and (not config.suno_api.api_key or len((config.suno_api.api_key or "").strip()) < 10):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Chave da API Suno é obrigatória e deve ter pelo menos 10 caracteres quando Suno está habilitado"
+            )
         service = get_hybrid_service(db, current_user)
         result = service.save_config(config.model_dump())
         logger.info(f"Resultado do salvamento: {result}")

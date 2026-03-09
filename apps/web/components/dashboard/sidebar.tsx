@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 import {
   LayoutDashboard,
@@ -28,6 +28,7 @@ import {
   Rocket,
   CreditCard,
   Wrench,
+  LayoutList,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -37,6 +38,7 @@ import { useAuth } from '@/lib/contexts/auth-context'
 import { PAGE_TITLES, type PageId } from './navigation-context'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { getSidebarModules, type SidebarModulesMap } from '@/lib/api/sidebar-modules'
 
 type NavItem = { icon: typeof Rocket; page: PageId }
 type NavGroupBase = { groupKey: string; items: NavItem[] }
@@ -72,7 +74,10 @@ const navGroupsBase: NavGroupBase[] = [
 
 const adminNavGroupBase: NavGroupBase = {
   groupKey: 'admin',
-  items: [{ icon: Shield, page: 'admin-users' }],
+  items: [
+    { icon: Shield, page: 'admin-users' },
+    { icon: LayoutList, page: 'admin-modules' },
+  ],
 }
 
 const PAGE_ROUTES: Record<PageId, string> = {
@@ -98,16 +103,47 @@ const PAGE_ROUTES: Record<PageId, string> = {
   ajuda: '/dashboard/ajuda',
   'admin-scrapers': '/dashboard/admin-scrapers',
   'admin-users': '/dashboard/admin-users',
+  'admin-modules': '/dashboard/admin-modules',
   configuracoes: '/dashboard/configuracoes',
   'llm-configs': '/dashboard/configuracoes',
   billing: '/dashboard/billing',
+}
+
+function filterNavGroupsByVisibility(
+  groups: NavGroupBase[],
+  visibility: SidebarModulesMap,
+  isAdmin: boolean
+): NavGroupBase[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        const vis = visibility[item.page] ?? 'active'
+        if (vis === 'hidden') return false
+        if (vis === 'test') return isAdmin
+        return true
+      }),
+    }))
+    .filter((g) => g.items.length > 0)
 }
 
 export function Sidebar() {
   const { collapsed, mobileOpen, mounted, toggle, closeMobile } = useSidebar()
   const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
-  const navGroupsToShow: NavGroupBase[] = [...navGroupsBase, ...(isAdmin ? [adminNavGroupBase] : [])]
+  const [visibilityMap, setVisibilityMap] = useState<SidebarModulesMap>({})
+
+  useEffect(() => {
+    getSidebarModules()
+      .then(setVisibilityMap)
+      .catch(() => setVisibilityMap({}))
+  }, [])
+
+  const filteredBase = filterNavGroupsByVisibility(navGroupsBase, visibilityMap, isAdmin)
+  const navGroupsToShow: NavGroupBase[] = [
+    ...filteredBase,
+    ...(isAdmin ? [adminNavGroupBase] : []),
+  ]
 
   return (
     <>

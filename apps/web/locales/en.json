@@ -869,6 +869,19 @@
     "allOption": "All",
     "deleteUserTitle": "Delete user"
   },
+  "adminModules": {
+    "title": "Menu modules (sidebar)",
+    "description": "Set who sees each item: Active (everyone), Test (admin only) or Hidden. Use Test for features in development.",
+    "visibilityActive": "Active (everyone)",
+    "visibilityTest": "Test (admin only)",
+    "visibilityHidden": "Hidden",
+    "loadError": "Failed to load modules",
+    "loading": "Loading…",
+    "saveButton": "Save",
+    "saving": "Saving…",
+    "saveSuccess": "Module visibility saved.",
+    "saveError": "Failed to save"
+  },
   "channelStats": {
     "loadingChannel": "Loading channel...",
     "noSimilarChannel": "No similar channel found (same niche in tracker).",
@@ -923,7 +936,10 @@
     "priorityHint": "The system will try sources in priority order. If one fails, it will automatically try the next. Drag to reorder.",
     "sourceYouTubeApi": "YouTube Data API",
     "sourceYtdlp": "yt-dlp",
-    "sourcePlaywright": "Playwright"
+    "sourcePlaywright": "Playwright",
+    "sourceSunoApi": "Suno API (BYOK)",
+    "sunoApiKeyLabel": "Suno API key",
+    "sunoApiHint": "Use your own Suno API key for Music Studio and Remix. If disabled, the server key is used."
   },
   "llmGen": {
     "fillTopicNiche": "Fill in topic and niche",

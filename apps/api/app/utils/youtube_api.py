@@ -80,6 +80,29 @@ def get_youtube_api_key_for_channel(db: Session, channel_id: str) -> Optional[st
         return None
 
 
+def get_user_suno_api_key(db: Session, user: User) -> Optional[str]:
+    """
+    Obtém a API key da Suno configurada pelo usuário (BYOK) em Configuração de Dados Híbridos.
+    Retorna None se não configurada ou desabilitada.
+    """
+    try:
+        config = db.query(HybridConfig).filter(HybridConfig.user_id == user.id).first()
+        if not config:
+            return None
+        config_data = json.loads(config.config_json)
+        suno_config = config_data.get("suno_api", {})
+        if suno_config.get("enabled", False):
+            api_key = suno_config.get("api_key")
+            if api_key and len(api_key.strip()) >= 10:
+                return api_key.strip()
+        return None
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error("Erro ao obter API key Suno do usuário %s: %s", user.id, e)
+        return None
+
+
 def validate_user_youtube_api_key(db: Session, user: User) -> str:
     """
     Valida e retorna a API key do YouTube do usuário.

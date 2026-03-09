@@ -18,7 +18,7 @@ from app.shared.exceptions import (
     ValidationError,
     NotEligibleError,
 )
-from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music
+from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music, sidebar_modules
 
 logger = logging.getLogger(__name__)
 _root_path = (settings.root_path or "").strip() or ""
@@ -81,6 +81,7 @@ app.include_router(infrastructure.router)
 app.include_router(starter.router)
 app.include_router(admin_scraper.router)
 app.include_router(admin.router)
+app.include_router(sidebar_modules.router)
 app.include_router(hybrid_config.router)
 app.include_router(llm.router)
 app.include_router(music.router)

@@ -15,6 +15,7 @@ from app.api.dependencies import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
+from app.utils.youtube_api import get_user_suno_api_key
 from app.models.music_kit import MusicKit
 from app.music.domain import StyleConfig, build_suno_prompt, get_remix_preset_tags
 from app.music.application.use_cases import GenerateAudioPromptUseCase, GenerateMusicKitUseCase
@@ -23,6 +24,12 @@ from app.music.infrastructure.kit_zip import build_kit_zip
 
 
 router = APIRouter(prefix="/api/music", tags=["music"])
+
+
+def _suno_api_key(db: Session, user: User) -> str:
+    """Chave Suno: BYOK do usuário (Configuração de Dados Híbridos) ou variável de ambiente."""
+    key = (get_user_suno_api_key(db, user) or (settings.suno_api_key or "").strip()).strip()
+    return key or ""
 
 
 class GenerateAudioPromptRequest(BaseModel):
@@ -79,16 +86,18 @@ class GenerateMusicRequest(BaseModel):
 def generate_music(
     body: GenerateMusicRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Cria tarefa de geração na API Suno (2 faixas por request).
     Com wait=true, faz polling até concluir e retorna as URLs de áudio e capa.
-    Requer SUNO_API_KEY configurada.
+    Usa chave Suno da Configuração de Dados Híbridos (BYOK) ou SUNO_API_KEY do servidor.
     """
-    if not (settings.suno_api_key or "").strip():
+    api_key = _suno_api_key(db, current_user)
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+            detail="Suno não configurado. Configure em Configuração de Dados Híbridos (Suno) ou defina SUNO_API_KEY no servidor.",
         )
     if body.prompt and body.prompt.strip():
         prompt = body.prompt.strip()
@@ -111,7 +120,7 @@ def generate_music(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         prompt = build_suno_prompt(config)
     client = SunoClient(
-        api_key=settings.suno_api_key,
+        api_key=api_key,
         callback_url=settings.suno_callback_url or "https://example.com/suno-callback",
     )
     try:
@@ -139,14 +148,16 @@ def generate_music(
 def get_generate_record_info(
     taskId: str,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Consulta status e resultado de uma tarefa Suno (polling).
     Retorna status (PENDING, SUCCESS, ...) e tracks quando SUCCESS.
     """
-    if not (settings.suno_api_key or "").strip():
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="SUNO_API_KEY não configurada.")
-    client = SunoClient(api_key=settings.suno_api_key, callback_url=settings.suno_callback_url or "")
+    api_key = _suno_api_key(db, current_user)
+    if not api_key:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Suno não configurado. Configure em Configuração de Dados Híbridos (Suno) ou SUNO_API_KEY no servidor.")
+    client = SunoClient(api_key=api_key, callback_url=settings.suno_callback_url or "")
     try:
         info = client.get_record_info(taskId)
     except SunoAPIError as e:
@@ -177,11 +188,13 @@ def generate_music_kit(
     Gera kit de canal de música: N faixas via Suno (batch), descrição viral (YOUTUBE_READY.txt)
     e SEO.txt. Persiste o kit na conta do usuário para listar em GET /api/music/kits.
     """
-    if not (settings.suno_api_key or "").strip():
+    api_key = _suno_api_key(db, current_user)
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+            detail="Suno não configurado. Configure em Configuração de Dados Híbridos (Suno) ou SUNO_API_KEY no servidor.",
         )
+    client = SunoClient(api_key=api_key, callback_url=settings.suno_callback_url or "https://example.com/suno-callback")
     try:
         config = StyleConfig(
             genre_base=body.genre_base,
@@ -193,7 +206,7 @@ def generate_music_kit(
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    use_case = GenerateMusicKitUseCase()
+    use_case = GenerateMusicKitUseCase(suno_client=client)
     try:
         result = use_case.execute(
             config,
@@ -293,16 +306,18 @@ ALLOWED_AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".flac")
 async def upload_audio_for_remix(
     file: UploadFile = File(..., description="Arquivo de áudio MP3/WAV/FLAC/M4A (recomendado MP3, até 8 min)"),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Envia um áudio para usar como referência em um remix/cover (File Stream / multipart).
     Formatos: MP3 (recomendado), WAV, M4A, FLAC. Duração máxima recomendada: 8 minutos.
     Retorna upload_url para passar em POST /generate-remix.
     """
-    if not (settings.suno_api_key or "").strip():
+    api_key = _suno_api_key(db, current_user)
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+            detail="Suno não configurado. Configure em Configuração de Dados Híbridos (Suno) ou SUNO_API_KEY no servidor.",
         )
     if not file.filename or not file.filename.lower().endswith(ALLOWED_AUDIO_EXTENSIONS):
         raise HTTPException(
@@ -316,7 +331,7 @@ async def upload_audio_for_remix(
             detail=f"Arquivo muito grande (máx. {UPLOAD_AUDIO_MAX_BYTES // (1024*1024)}MB).",
         )
     client = SunoClient(
-        api_key=settings.suno_api_key,
+        api_key=api_key,
         callback_url=settings.suno_callback_url or "https://example.com/suno-callback",
     )
     try:
@@ -345,15 +360,17 @@ class GenerateRemixRequest(BaseModel):
 def generate_remix(
     body: GenerateRemixRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Gera um cover/remix do áudio em outro estilo usando o preset escolhido.
     Requer upload_url de POST /upload-audio.
     """
-    if not (settings.suno_api_key or "").strip():
+    api_key = _suno_api_key(db, current_user)
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Suno não configurado. Defina SUNO_API_KEY no servidor.",
+            detail="Suno não configurado. Configure em Configuração de Dados Híbridos (Suno) ou SUNO_API_KEY no servidor.",
         )
     preset = (body.remix_preset or "").strip().lower().replace(" ", "_")
     if preset not in REMIX_PRESET_IDS:
@@ -365,7 +382,7 @@ def generate_remix(
     style_prompt = build_suno_prompt(config)
     audio_weight = body.influence / 100.0
     client = SunoClient(
-        api_key=settings.suno_api_key,
+        api_key=api_key,
         callback_url=settings.suno_callback_url or "https://example.com/suno-callback",
     )
     try:

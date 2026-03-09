@@ -386,6 +386,10 @@ class HybridDataService:
                     "playwright": {
                         "enabled": False,
                         "use_proxy": False
+                    },
+                    "suno_api": {
+                        "enabled": False,
+                        "api_key": None
                     }
                 }
         except Exception as e:

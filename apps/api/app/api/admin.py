@@ -1,5 +1,5 @@
 """
-API de administração: listagem e exclusão de usuários.
+API de administração: listagem e exclusão de usuários, configuração de módulos do sidebar.
 Acesso restrito a role ADMIN.
 """
 
@@ -11,10 +11,20 @@ from app.core.database import get_db
 from app.api.dependencies import get_current_user, get_current_admin_user
 from pydantic import BaseModel
 from app.models.user import User, UserRole, SubscriptionPlan
+from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+# Page IDs editáveis (mesma lista de sidebar_modules.ALL_PAGE_IDS para consistência).
+ADMIN_SIDEBAR_PAGE_IDS = [
+    "dashboard", "my-launches", "keyword-analyzer", "niches", "explorar-nichos",
+    "channel-stats", "insights", "ranking",
+    "banco-titulos", "channel-discovery", "rastreador-canais", "gerador-conteudo",
+    "music-studio", "earnings-estimator",
+    "billing", "configuracoes", "ajuda",
+]
 
 
 @router.get("/users", summary="Listar usuários")
@@ -82,3 +92,32 @@ def delete_user(
         )
     repo.soft_delete(user)
     return None
+
+
+class SidebarModulesUpdate(BaseModel):
+    modules: dict[str, str]  # page_id -> "hidden" | "test" | "active"
+
+
+@router.put("/sidebar-modules", response_model=dict[str, str])
+def update_sidebar_modules(
+    body: SidebarModulesUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Atualiza a visibilidade dos módulos do sidebar. Requer ADMIN."""
+    valid = {"hidden", "test", "active"}
+    for page_id, vis in body.modules.items():
+        if page_id not in ADMIN_SIDEBAR_PAGE_IDS:
+            continue
+        if vis not in valid:
+            continue
+        row = db.query(SidebarModuleVisibility).filter(SidebarModuleVisibility.page_id == page_id).first()
+        if row:
+            row.visibility = vis
+        else:
+            db.add(SidebarModuleVisibility(page_id=page_id, visibility=vis))
+    db.commit()
+    # Retornar estado atual
+    rows = db.query(SidebarModuleVisibility).filter(SidebarModuleVisibility.page_id.in_(ADMIN_SIDEBAR_PAGE_IDS)).all()
+    by_page = {r.page_id: r.visibility for r in rows}
+    return {pid: by_page.get(pid, "active") for pid in ADMIN_SIDEBAR_PAGE_IDS}

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff } from 'lucide-react'
+import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff, Music2 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/utils/toast'
 import { t } from '@/lib/i18n/translate'
@@ -23,6 +23,8 @@ import {
   type HybridConfig,
   type SourcesStatus
 } from '@/lib/api/hybrid-config'
+
+const SUNO_CONFIG_DEFAULT = { enabled: false, api_key: undefined as string | undefined }
 
 // Usar os tipos locais para compatibilidade
 type LocalSourceStatus = {
@@ -65,7 +67,8 @@ export function HybridDataConfigPage() {
         playwright: {
           ...data.playwright,
           priority: data.playwright.priority ?? 3
-        }
+        },
+        suno_api: data.suno_api ?? SUNO_CONFIG_DEFAULT
       }
       setConfig(configWithDefaults)
     } catch (error) {
@@ -321,6 +324,58 @@ export function HybridDataConfigPage() {
             </div>
           </div>
         </SourceCard>
+
+        <div
+          className="rounded-xl border border-border bg-surface/50 p-5"
+          data-slot="hybrid-source-suno"
+        >
+          <div className="flex items-center gap-2">
+            <Music2 className="size-4 text-foreground" />
+            <span className="text-sm font-medium text-foreground">{t('hybridData.sourceSunoApi', 'Suno API (BYOK)')}</span>
+          </div>
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="suno-enabled" className="min-w-0">
+                {t('hybridData.enableSource', 'Habilitar {{source}}').replace('{{source}}', t('hybridData.sourceSunoApi', 'Suno API (BYOK)'))}
+              </Label>
+              <Switch
+                id="suno-enabled"
+                checked={config.suno_api.enabled}
+                onCheckedChange={(enabled) =>
+                  setConfig((prev) => prev ? { ...prev, suno_api: { ...prev.suno_api, enabled } } : null)
+                }
+              />
+            </div>
+            {config.suno_api.enabled && (
+              <div className="space-y-2">
+                <Label htmlFor="suno-api-key">{t('hybridData.sunoApiKeyLabel', 'Chave da API Suno')}</Label>
+                <div className="relative">
+                  <input
+                    id="suno-api-key"
+                    type={showApiKey ? 'text' : 'password'}
+                    value={config.suno_api.api_key ?? ''}
+                    onChange={(e) =>
+                      setConfig((prev) => prev ? { ...prev, suno_api: { ...prev.suno_api, api_key: e.target.value } } : null)
+                    }
+                    placeholder="sk-..."
+                    className="w-full rounded-md border border-border bg-surface p-2 pr-10 font-mono text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey(!showApiKey)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+                    tabIndex={-1}
+                  >
+                    {showApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t('hybridData.sunoApiHint', 'Use sua própria chave da API Suno para Music Studio e Remix. Se desativado, usa a chave do servidor.')}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
         </div>
       </div>
 
