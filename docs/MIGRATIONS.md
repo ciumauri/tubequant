@@ -33,3 +33,7 @@ cd apps/api && alembic revision -m "descricao_da_mudanca"
 ```
 
 Edite o arquivo em `apps/api/alembic/versions/` e depois rode `alembic upgrade head`.
+
+## Migrations relevantes
+
+- **035_sidebar_module_visibility** — Cria a tabela `sidebar_module_visibility` (page_id, visibility) usada pela tela Admin → Módulos do menu. Ver `docs/ADMIN_SIDEBAR_MODULES.md`.

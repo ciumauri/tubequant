@@ -81,6 +81,18 @@ O TubeQuant já trunca `style` e `title` conforme o modelo. Se o preset gerar um
 
 ---
 
+## BYOK Suno (chave do usuário)
+
+O usuário pode usar a **própria chave da API Suno** (BYOK — Bring Your Own Key) em vez da chave do servidor.
+
+- **Onde configurar:** **Configurações** → **Configuração de Dados Híbridos**. Na seção **Suno API (BYOK)**:
+  - Ative o switch "Habilitar Suno API (BYOK)".
+  - Cole a chave da API (ex.: `sk-...`) no campo "Chave da API Suno".
+- **Comportamento:** Quando habilitado, o backend usa `get_user_suno_api_key()` (armazenado em `HybridConfig.config_json.suno_api`) para todas as chamadas de Music Studio e Remix (upload-audio, generate-remix, etc.). Se o usuário não tiver configurado ou desativar, a API usa a variável de ambiente `SUNO_API_KEY` do servidor.
+- **Backend:** `app/utils/youtube_api.py` → `get_user_suno_api_key(db, user)`; `app/api/music.py` → `_suno_api_key(db, current_user)`.
+
+---
+
 ## Variáveis de ambiente
 
 ```env
@@ -88,6 +100,8 @@ SUNO_API_KEY=your_api_key
 # Opcional: URL que a Suno chama quando o cover termina. Se vazio/example.com, use polling.
 SUNO_CALLBACK_URL=https://sua-api.com/webhooks/suno
 ```
+
+`SUNO_API_KEY` é usada como fallback quando o usuário não configurou BYOK Suno nas configurações.
 
 ---
 

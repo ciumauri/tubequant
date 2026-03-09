@@ -346,7 +346,8 @@ export function ComponentName({ className, variant, ...props }: ComponentNamePro
 
 **Páginas Implementadas:**
 - ✅ `/dashboard/earnings-estimator` - Estimativa de ganhos avançada
-- ✅ `/dashboard/hybrid-data-config` - Configuração de dados híbridos
+- ✅ `/dashboard/hybrid-data-config` - Configuração de dados híbridos (YouTube API, yt-dlp, Playwright, **BYOK Suno** — ver `apps/api/docs/SUNO_API_FLUXO.md`)
+- ✅ `/dashboard/admin-modules` - Admin: visibilidade dos módulos do sidebar (ativo/teste/oculto) — ver `docs/ADMIN_SIDEBAR_MODULES.md`
 - ⏳ `/dashboard/channel-comparison` - Comparação avançada (pendente)
 - ⏳ `/dashboard/growth-projection` - Projeções de crescimento (pendente)
 - ⏳ `/dashboard/infrastructure` - Status da infraestrutura (pendente)
