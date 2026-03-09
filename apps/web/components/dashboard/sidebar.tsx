@@ -27,6 +27,7 @@ import {
   Sparkles,
   Rocket,
   CreditCard,
+  Wrench,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -52,17 +53,22 @@ const navGroupsBase: NavGroupBase[] = [
   {
     groupKey: 'creator',
     items: [
-      { icon: LayoutDashboard, page: 'dashboard' },         // visão geral
-      { icon: Sparkles,        page: 'gerador-conteudo' },  // criação de conteúdo (uso diário)
-      { icon: BookOpen,        page: 'banco-titulos' },    // inspiração de títulos
-      { icon: Compass,         page: 'explorar-nichos' },   // pesquisa de nichos
-      { icon: Search,          page: 'channel-discovery' }, // descoberta de canais
-      { icon: Radio,           page: 'rastreador-canais' }, // monitorar canais
-      { icon: Music2,          page: 'music-studio' },       // Suno Master Studio
-      { icon: TrendingUp,      page: 'channel-stats' },     // estatísticas
-      { icon: BarChart3,       page: 'insights' },          // análise avançada
-      { icon: Trophy,          page: 'ranking' },           // panorama do mercado
-      { icon: DollarSign,      page: 'earnings-estimator' }, // estimativas de receita
+      { icon: LayoutDashboard, page: 'dashboard' },
+      { icon: BookOpen,        page: 'banco-titulos' },
+      { icon: Compass,         page: 'explorar-nichos' },
+      { icon: TrendingUp,      page: 'channel-stats' },
+      { icon: BarChart3,       page: 'insights' },
+      { icon: Trophy,          page: 'ranking' },
+    ],
+  },
+  {
+    groupKey: 'ferramentas',
+    items: [
+      { icon: Search,          page: 'channel-discovery' },
+      { icon: Radio,           page: 'rastreador-canais' },
+      { icon: Sparkles,        page: 'gerador-conteudo' },
+      { icon: Music2,          page: 'music-studio' },
+      { icon: DollarSign,      page: 'earnings-estimator' },
     ],
   },
   { groupKey: 'config',  items: [{ icon: CreditCard, page: 'billing' }, { icon: Settings, page: 'configuracoes' }] },
