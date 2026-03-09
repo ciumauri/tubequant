@@ -69,7 +69,7 @@ export function TestimonialsSection() {
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Criadores que estão
-            <span className="text-primary">
+            <span className="text-brand">
               {' '}transformando seus canais
             </span>
           </h2>
@@ -95,10 +95,10 @@ export function TestimonialsSection() {
           {testimonials.map((testimonial, index) => (
             <div
               key={index}
-              className="bg-card rounded-xl p-6 border border-border hover:shadow-lg transition-shadow duration-300"
+              className="card-neon bg-card rounded-xl p-6 border hover:shadow-[var(--neon-glow-strong)] transition-all duration-300"
             >
               {/* Quote Icon */}
-              <Quote className="w-8 h-8 text-primary mb-4 opacity-20" />
+              <Quote className="w-8 h-8 text-brand mb-4 opacity-20" />
 
               {/* Content */}
               <p className="text-muted-foreground mb-6 leading-relaxed">
@@ -123,7 +123,7 @@ export function TestimonialsSection() {
                     <div className="text-sm text-muted-foreground">{testimonial.role}</div>
                   </div>
                 </div>
-                <div className="text-primary font-semibold text-sm">
+                <div className="text-brand font-semibold text-sm">
                   {testimonial.growth}
                 </div>
               </div>
@@ -132,7 +132,7 @@ export function TestimonialsSection() {
         </div>
 
         {/* Social Proof - tema dark: fundo primary, botões em contraste fixo (não somem no hover) */}
-        <div className="bg-primary rounded-2xl p-8 text-primary-foreground text-center dark:bg-primary dark:text-primary-foreground">
+        <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground text-center border-primary/50 shadow-[var(--neon-glow-strong)] dark:bg-primary dark:text-primary-foreground">
           <h3 className="text-2xl font-bold mb-4">
             Pronto para transformar seu canal?
           </h3>

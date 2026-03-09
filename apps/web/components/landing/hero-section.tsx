@@ -20,7 +20,7 @@ export function HeroSection() {
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16 sm:pt-24 sm:pb-20">
         <div className="text-center">
           {/* Badge */}
-          <div className="inline-flex items-center px-4 py-2 bg-primary/10 text-primary rounded-full text-sm font-medium mb-8">
+          <div className="inline-flex items-center px-4 py-2 bg-primary/10 text-brand rounded-full text-sm font-medium mb-8 border border-primary/20">
             <TrendingUp className="w-4 h-4 mr-2" />
             🚀 Ferramenta #1 para Criadores YouTube
           </div>
@@ -28,7 +28,7 @@ export function HeroSection() {
           {/* Main Heading */}
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground mb-6">
             <span className="block">Transforme seu Canal</span>
-            <span className="block text-primary">
+            <span className="block text-brand">
               com Dados Inteligentes
             </span>
           </h1>
@@ -51,7 +51,7 @@ export function HeroSection() {
             </Link>
             <Link 
               href="#pricing"
-              className="inline-flex items-center justify-center px-8 py-4 bg-background text-foreground font-semibold rounded-lg shadow-md hover:shadow-lg border border-border hover:border-accent transform hover:-translate-y-1 transition-all duration-200"
+              className="inline-flex items-center justify-center px-8 py-4 bg-background text-foreground font-semibold rounded-lg shadow-md hover:shadow-[var(--neon-glow)] border hover:border-[var(--neon-border)] transform hover:-translate-y-1 transition-all duration-200"
             >
               Ver Planos
             </Link>
@@ -80,7 +80,7 @@ export function HeroSection() {
 
         {/* Email Capture */}
         <div className="mt-16 max-w-md mx-auto">
-          <div className="bg-card rounded-xl shadow-lg p-6 border border-border">
+          <div className="card-neon bg-card rounded-xl shadow-lg p-6 border">
             <h3 className="text-lg font-semibold text-foreground mb-2">
               Receba Análise Gratuita
             </h3>
