@@ -111,27 +111,27 @@ export function MusicStudioMixer({ onKitGenerated }: MusicStudioMixerProps) {
   }
 
   return (
-    <Card className="music-card-premium relative overflow-hidden rounded-xl border-border/80">
-      <div className="absolute right-3 top-3 flex items-center gap-1.5 rounded border border-emerald-500/40 bg-black/60 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-emerald-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+    <Card className="music-card-premium relative overflow-hidden rounded-xl">
+      <div className="absolute right-3 top-3 flex items-center gap-1.5 rounded border border-primary/40 bg-primary/15 dark:bg-black/60 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-brand">
+        <span className="h-1.5 w-1.5 rounded-full bg-brand ring-2 ring-primary/30" />
         SUNO v4 ENGINE / HI-FI ACTIVE
       </div>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-foreground">
-          <Zap className="size-6 text-emerald-400" />
+          <Zap className="size-6 text-brand" />
           {t('musicStudio.title', 'SUNO MASTER STUDIO')}
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           {t('musicStudio.subtitle', 'Estação de produção — batch de faixas + descrição viral (Suno v4)')}
         </p>
         <div className="flex flex-wrap gap-3 pt-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+          <span className="flex items-center gap-1 text-brand">
             <Check className="size-3.5" /> 44.1kHz
           </span>
-          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+          <span className="flex items-center gap-1 text-brand">
             <Check className="size-3.5" /> Wide Stereo
           </span>
-          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+          <span className="flex items-center gap-1 text-brand">
             <Check className="size-3.5" /> Suno v4 Active
           </span>
         </div>
@@ -146,7 +146,7 @@ export function MusicStudioMixer({ onKitGenerated }: MusicStudioMixerProps) {
               <select
                 value={genre_base}
                 onChange={(e) => setGenre_base(e.target.value)}
-                className="w-full max-w-xs rounded-lg border border-input bg-background px-3 py-2 text-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full max-w-xs rounded-lg border border-input bg-background px-3 py-2 text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
               >
                 {GENRES.map((g) => (
                   <option key={g} value={g}>{g}</option>
@@ -197,7 +197,7 @@ export function MusicStudioMixer({ onKitGenerated }: MusicStudioMixerProps) {
                   type="checkbox"
                   checked={instrumental}
                   onChange={(e) => setInstrumental(e.target.checked)}
-                  className="rounded border-input accent-emerald-500"
+                  className="rounded border-input accent-primary"
                 />
                 {t('musicStudio.instrumental', 'Instrumental (sem vocais)')}
               </label>
@@ -225,7 +225,7 @@ export function MusicStudioMixer({ onKitGenerated }: MusicStudioMixerProps) {
                 onChange={(e) => setAlbum_title(e.target.value)}
                 placeholder="Mix 2026"
                 maxLength={80}
-                className="w-full max-w-md rounded-lg border border-input bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full max-w-md rounded-lg border border-input bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
 
@@ -249,7 +249,7 @@ export function MusicStudioMixer({ onKitGenerated }: MusicStudioMixerProps) {
             <Button
               onClick={handleGenerate}
               disabled={loading}
-              className="w-full bg-emerald-600 font-semibold text-white hover:bg-emerald-500 focus:ring-emerald-500"
+              className="w-full bg-primary font-semibold text-primary-foreground hover:bg-primary/90 focus:ring-primary"
             >
               {loading ? (
                 <>

@@ -69,7 +69,7 @@ interface UsageStats {
 
 function SettingsSection({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
+    <div className="card-neon flex flex-col gap-4 rounded-xl border bg-surface-raised p-6">
       <div>
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         <p className="mt-0.5 text-xs text-foreground-subtle">{description}</p>
@@ -393,7 +393,7 @@ export function LLMConfigs() {
   if (loading) {
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16">
+        <div className="card-neon flex flex-col items-center justify-center rounded-xl border bg-surface-raised py-16">
           <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
           <p className="mt-3 text-sm text-foreground-subtle">{t('pages.llm.loadingConfig', 'Carregando configurações...')}</p>
         </div>

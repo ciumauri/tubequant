@@ -376,7 +376,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
           <div className="space-y-6">
             {recommendations && (
               <>
-                <div className="rounded-lg border border-border bg-surface-raised p-6">
+                <div className="card-neon rounded-lg border bg-surface-raised p-6">
                   <h3 className="font-semibold text-lg mb-2">
                     {nichesToShow.length > 0
                       ? t('starterExt.nichesAvailable', '{{count}} nichos disponíveis (com score e RPM do banco)').replace('{{count}}', String(nichesToShow.length))
@@ -405,7 +405,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                           setSelectedNiche(typeof niche.id === 'number' ? niche.id : Number(niche.id))
                         }
                         className={cn(
-                          'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
+                          'card-neon cursor-pointer rounded-xl border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/30',
                           selectedNiche === Number(niche.id) && 'ring-2 ring-brand bg-primary-glow'
                         )}
                       >
@@ -482,7 +482,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
                     onClick={() => setSelectedSubniche(sub.id)}
                     onKeyDown={(e) => e.key === 'Enter' && setSelectedSubniche(sub.id)}
                     className={cn(
-                      'cursor-pointer rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20',
+                      'card-neon cursor-pointer rounded-xl border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/30',
                       selectedSubniche === sub.id && 'ring-2 ring-brand bg-primary-glow'
                     )}
                   >
@@ -514,7 +514,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
         ]
         const formatList = formats.length > 0
           ? formats.map((f, idx) => (
-              <div key={f.id ?? idx} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
+              <div key={f.id ?? idx} className="card-neon rounded-xl border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/30">
                 <div className="flex items-start gap-3">
                   <div className="text-2xl">🎬</div>
                   <div>
@@ -527,7 +527,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               </div>
             ))
           : defaultFormats.map((format, idx) => (
-              <div key={idx} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/20">
+              <div key={idx} className="card-neon rounded-xl border bg-surface-raised p-4 transition-all duration-300 hover:shadow-md hover:border-brand/30">
                 <div className="flex items-start gap-3">
                   <div className="text-2xl">{format.icon}</div>
                   <div>
@@ -543,7 +543,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
               {t('starterExt.nicheChosenMessage', 'Seu nicho já foi escolhido. Confira os formatos recomendados e, ao clicar no botão abaixo, seu plano de 21 dias (10 dias com 3 vídeos por dia) será gerado e você será levado ao Meu Lançamento.')}
             </p>
             {(exampleChannelsWithName.length > 0 || exampleChannels.length > 0 || rpmBenchmark != null) && (
-              <div className="rounded-xl border border-border bg-surface-raised p-4">
+              <div className="card-neon rounded-xl border bg-surface-raised p-4">
                 {rpmBenchmark != null && rpmBenchmark > 0 && (
                   <div className="text-sm text-foreground-subtle mb-2">
                     <span className="font-medium text-foreground">{t('starterExt.typicalRpm', 'RPM típico neste nicho:')}</span>{' '}
@@ -631,7 +631,7 @@ export function StarterWizard(props?: { testInitialState?: StarterWizardTestStat
 
       {/* Current Step */}
       <div
-        className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 w-full min-w-0"
+        className="card-neon rounded-xl border bg-surface-raised p-5 transition-all duration-300 w-full min-w-0"
         data-slot="starter-wizard-step"
       >
         <div className="flex items-center gap-2">

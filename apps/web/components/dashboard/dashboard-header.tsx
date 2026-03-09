@@ -71,7 +71,7 @@ export function DashboardHeader() {
   return (
     <header
       data-slot="header"
-      className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 md:px-6"
+      className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 md:px-6 shadow-[0_1px_0_var(--neon-border)]"
     >
       <div data-slot="header-left" className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-glow text-brand">

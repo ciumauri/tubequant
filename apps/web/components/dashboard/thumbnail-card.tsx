@@ -49,7 +49,7 @@ export function ThumbnailCard({
   const showEmpty = !showSkeleton && !showGenerating && !imageUrl
 
   return (
-    <div className="relative w-full max-w-2xl mx-auto overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+    <div className="card-neon relative w-full max-w-2xl mx-auto overflow-hidden rounded-xl border bg-card shadow-xl">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
         <div className="flex items-center gap-2">

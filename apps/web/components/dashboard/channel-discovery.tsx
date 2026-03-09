@@ -558,7 +558,7 @@ export function ChannelDiscovery() {
             </div>
           ) : (
             <>
-              <div className="rounded-xl border border-border bg-surface-raised p-5">
+              <div className="card-neon rounded-xl border bg-surface-raised p-5">
                 <label className="mb-2 block text-sm font-medium text-foreground">
                   {t('pages.channelDiscovery.modelUrlLabel', 'URL ou ID do canal')}
                 </label>
@@ -592,7 +592,7 @@ export function ChannelDiscovery() {
               {modelResult && (
                 <div className="space-y-6">
                   {/* Card do canal com métricas claras */}
-                  <div className="overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm">
+                  <div className="card-neon overflow-hidden rounded-xl border bg-surface-raised shadow-sm">
                     <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:gap-6">
                       <div className="flex items-center gap-4">
                         {modelResult.channel_thumbnail_url && (
@@ -664,7 +664,7 @@ export function ChannelDiscovery() {
                   </div>
 
                   {modelResult.pillars.length > 0 && (
-                    <div className="rounded-xl border border-border bg-surface-raised p-5">
+                    <div className="card-neon rounded-xl border bg-surface-raised p-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <h3 className="text-sm font-semibold text-foreground">
                           {t('pages.channelDiscovery.pillarsTitle', 'Top 3 assuntos (por views)')}
@@ -749,7 +749,7 @@ export function ChannelDiscovery() {
                     const threshold = 2 * avgViews;
                     const channelTitle = modelResult.channel_title || '—';
                     return (
-                      <div className="rounded-xl border border-border bg-surface-raised p-5">
+                      <div className="card-neon rounded-xl border bg-surface-raised p-5">
                         <h3 className="mb-4 text-sm font-semibold text-foreground">
                           {t('pages.channelDiscovery.topVideosTitle', 'Vídeos mais vistos (amostra)')}
                         </h3>
@@ -763,7 +763,7 @@ export function ChannelDiscovery() {
                             return (
                               <div
                                 key={v.id}
-                                className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80"
+                                className="card-neon group flex flex-col overflow-hidden rounded-xl border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80"
                               >
                                 <a
                                   href={`${YOUTUBE_WATCH}${v.id}`}
@@ -830,7 +830,7 @@ export function ChannelDiscovery() {
       {/* Filtros, nichos e resultados (ocultos na aba Modelar Canal) */}
       {activeTab !== 'model' && (
         <>
-      <div className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:border-brand/20">
+      <div className="card-neon rounded-xl border bg-surface-raised p-5 transition-all duration-300 hover:border-brand/30">
         <div className="grid gap-4 md:grid-cols-4">
           {activeTab === 'search' && (
             <div className="md:col-span-2">
@@ -880,7 +880,7 @@ export function ChannelDiscovery() {
       {/* Nichos: input + grid do banco */}
       {activeTab === 'niches' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-border bg-muted/20 p-4">
+          <div className="card-neon rounded-xl border bg-muted/20 p-4">
             <label className="mb-2 block text-sm font-medium text-foreground">
               {t('pages.channelDiscovery.typeNicheLabel', 'Digite um nicho')}
             </label>
@@ -917,7 +917,7 @@ export function ChannelDiscovery() {
             ) : (
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {nichesFromDb.map(({ niche, subniches }) => (
-                  <div key={niche.id} className="rounded-xl border border-border bg-surface-raised p-4 transition-all duration-300 hover:border-brand/20">
+                  <div key={niche.id} className="card-neon rounded-xl border bg-surface-raised p-4 transition-all duration-300 hover:border-brand/30">
                     <button
                       type="button"
                       onClick={() => handleGetRecommendations(niche.name)}
@@ -972,7 +972,7 @@ export function ChannelDiscovery() {
             {state.results.map((channel: ChannelResult) => (
               <div
                 key={channel.channel_id}
-                className="rounded-xl border border-border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/20"
+                className="card-neon rounded-xl border bg-surface-raised p-5 transition-all duration-300 hover:shadow-lg hover:border-brand/30"
               >
                 <div className="flex gap-4">
                   <img

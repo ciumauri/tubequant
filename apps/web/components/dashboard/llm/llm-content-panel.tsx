@@ -111,7 +111,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
     return (
       <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
         {pageHeader}
-        <div className="flex items-center justify-center rounded-xl border border-border bg-surface-raised py-12">
+        <div className="card-neon flex items-center justify-center rounded-xl border bg-surface-raised py-12">
           <div className="flex flex-col items-center gap-3">
             <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             <p className="text-sm text-foreground-subtle">{t('pages.llm.loadingConfig', 'Carregando configurações...')}</p>
@@ -141,7 +141,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
     return (
       <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
         {pageHeader}
-        <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
+        <div className="card-neon rounded-xl border bg-surface-raised p-8 text-center">
           <Settings className="mx-auto size-10 text-foreground-subtle" />
           <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.llm.noConfigTitle', 'Nenhuma configuração LLM')}</h3>
           <p className="mt-1 text-sm text-foreground-subtle">
@@ -239,7 +239,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
     <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
       {pageHeader}
 
-      <div className="rounded-xl border border-border bg-surface-raised p-5 sm:p-6">
+      <div className="card-neon rounded-xl border bg-surface-raised p-5 sm:p-6">
         {tabsContent}
       </div>
 

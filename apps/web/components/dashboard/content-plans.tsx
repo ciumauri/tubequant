@@ -333,7 +333,7 @@ export function ContentPlans() {
       {/* Fluxo leigo: plano de 21 dias, Shorts, tempo, Gerar — tudo na mesma página */}
       {showQuickCreate && plans.length > 0 && (
         <div
-          className="rounded-xl border border-brand/30 bg-primary-glow p-5 transition-all duration-300"
+          className="card-neon rounded-xl border border-brand/30 bg-primary-glow p-5 transition-all duration-300"
           data-slot="content-plans-quick-create"
         >
           <div className="flex items-center gap-2">

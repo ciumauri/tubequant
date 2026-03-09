@@ -143,7 +143,7 @@ function SettingsSection({ title, description, children }: SettingsSectionProps)
   return (
     <div
       data-slot="settings-section"
-      className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6"
+      className="card-neon flex flex-col gap-4 rounded-xl border bg-surface-raised p-6"
     >
       <div>
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>

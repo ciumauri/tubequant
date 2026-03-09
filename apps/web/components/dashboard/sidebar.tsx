@@ -123,7 +123,7 @@ export function Sidebar() {
       <aside
         data-slot="sidebar"
         className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300',
+          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar sidebar-neon-edge transition-all duration-300',
           'max-md:hidden',
           mounted ? (collapsed ? 'w-[68px]' : 'w-[280px]') : 'w-[280px]'
         )}
@@ -134,7 +134,7 @@ export function Sidebar() {
       <aside
         data-slot="sidebar-mobile"
         className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-300 md:hidden',
+          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar sidebar-neon-edge transition-transform duration-300 md:hidden',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >

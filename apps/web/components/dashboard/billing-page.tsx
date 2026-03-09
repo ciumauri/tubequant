@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { CreditCard, Loader2, Zap } from 'lucide-react'
+import { CreditCard, Loader2, Zap, Shield, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { createCheckoutSession, type PlanName } from '@/lib/api/billing'
@@ -17,6 +17,7 @@ const PLANS = [
     period: '/ mês',
     copy: 'Valide seu primeiro canal. Ideal para iniciantes.',
     slots: '1 canal',
+    features: ['1 canal no radar', 'Keyword Analyzer', 'Starter Wizard'],
     featured: false,
   },
   {
@@ -26,6 +27,7 @@ const PLANS = [
     period: '/ mês',
     copy: 'O MAIS VENDIDO: 3 Canais. 1 p/ Brasil + 2 p/ Gringa. Triplique seu faturamento.',
     slots: '3 canais',
+    features: ['3 canais (Brasil + gringa)', 'Todas as ferramentas Creator', 'Suno Master Studio', 'Suporte prioritário'],
     featured: true,
   },
   {
@@ -35,6 +37,7 @@ const PLANS = [
     period: '/ mês',
     copy: 'Escala Máxima. 10 Canais. Suporte para faturar alto em dólar.',
     slots: '10 canais',
+    features: ['10 canais', 'Tudo do Creator', 'Insights avançados', 'Suporte dedicado'],
     featured: false,
   },
 ]
@@ -57,47 +60,70 @@ export function BillingPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">
-          {t('billing.title', 'Planos e preços')}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('billing.subtitle', 'Escolha o plano ideal e libere mais slots para faturar em dólar.')}
-        </p>
-      </div>
+    <div className="mx-auto max-w-5xl space-y-12 pb-12">
+      {/* Hero / Landing header */}
+      <section className="relative overflow-hidden rounded-2xl border bg-card p-8 text-center sm:p-10 md:p-12 card-neon">
+        <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
+        <div className="relative">
+          <div className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-xs font-medium text-brand mb-6">
+            <Zap className="size-3.5" />
+            {t('billing.badge', 'Planos TubeQuant')}
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+            {t('billing.title', 'Planos e preços')}
+          </h1>
+          <p className="mx-auto mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
+            {t('billing.subtitle', 'Escolha o plano ideal e libere mais slots para faturar em dólar.')}
+          </p>
+        </div>
+      </section>
 
-      <div className="grid gap-6 sm:grid-cols-3">
+      {/* Plan cards */}
+      <section className="grid gap-6 sm:grid-cols-3">
         {PLANS.map((plan) => (
           <div
             key={plan.id}
             className={cn(
-              'relative flex flex-col rounded-2xl border bg-card p-6 shadow-sm transition-shadow hover:shadow-md',
+              'relative flex flex-col rounded-2xl border bg-card p-6 shadow-sm transition-all duration-300 card-neon',
               plan.featured
-                ? 'border-primary ring-2 ring-primary/20 dark:ring-primary/30'
-                : 'border-border'
+                ? 'ring-2 ring-primary/30 shadow-[var(--neon-glow-strong)] border-primary/50'
+                : 'hover:border-primary/30 hover:shadow-[var(--neon-glow-strong)]'
             )}
           >
             {plan.featured && (
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                <span className="rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground">
+              <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-10">
+                <span className="rounded-full border border-primary/40 bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground shadow-[0_0_12px_var(--primary-glow)]">
                   {t('billing.mostPopular', 'O MAIS VENDIDO')}
                 </span>
               </div>
             )}
             <div className="flex items-center gap-2">
-              <Zap className="size-5 text-primary" />
+              <div className={cn(
+                'flex h-9 w-9 items-center justify-center rounded-lg',
+                plan.featured ? 'bg-primary text-primary-foreground' : 'bg-primary/15 text-brand'
+              )}>
+                <Zap className="size-5" />
+              </div>
               <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
             </div>
-            <p className="mt-2 text-2xl font-bold text-foreground">
+            <p className="mt-4 text-3xl font-bold tracking-tight text-foreground">
               {plan.price}
               <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">{plan.copy}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{plan.slots}</p>
-            <div className="mt-6 flex-1" />
+            <p className="mt-1 text-xs font-medium text-brand">{plan.slots}</p>
+            <p className="mt-3 text-sm text-muted-foreground">{plan.copy}</p>
+            {plan.features && plan.features.length > 0 && (
+              <ul className="mt-4 space-y-2 flex-1">
+                {plan.features.map((f, i) => (
+                  <li key={i} className="flex items-center gap-2 text-sm text-foreground">
+                    <Check className="size-4 shrink-0 text-brand" />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            )}
             <Button
-              className="w-full gap-2"
+              className="mt-6 w-full gap-2 font-semibold"
               variant={plan.featured ? 'default' : 'outline'}
               onClick={() => handleCheckout(plan.id)}
               disabled={!!loadingPlan}
@@ -111,11 +137,20 @@ export function BillingPage() {
             </Button>
           </div>
         ))}
-      </div>
+      </section>
 
-      <p className="text-center text-xs text-muted-foreground">
-        {t('billing.securePayment', 'Pagamento seguro processado pelo Stripe.')}
-      </p>
+      {/* Trust footer */}
+      <footer className="flex flex-col items-center gap-4 rounded-xl border bg-muted/20 p-6 text-center card-neon">
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Shield className="size-4" />
+          <span className="text-sm font-medium">
+            {t('billing.securePayment', 'Pagamento seguro processado pelo Stripe.')}
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground max-w-md">
+          {t('billing.trustCopy', 'Cancele quando quiser. Seus dados protegidos. Fature em dólar com os mesmos recursos dos grandes criadores.')}
+        </p>
+      </footer>
     </div>
   )
 }

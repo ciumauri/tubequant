@@ -78,7 +78,7 @@ function VideoCard({
 
   const ModelarIcon = Sparkles
   return (
-    <div className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80">
+    <div className="card-neon group flex flex-col overflow-hidden rounded-xl border bg-surface-raised transition-colors hover:border-brand/40 hover:bg-surface-raised/80">
       <a
         href={`${YOUTUBE_WATCH}${v.video_id}`}
         target="_blank"
@@ -426,7 +426,7 @@ export function VideoSearchLive({
   return (
     <div className="min-w-0 space-y-4">
       {/* Filtros */}
-      <div className="rounded-lg border border-border bg-muted/30 p-4 sm:p-5">
+      <div className="card-neon rounded-lg border bg-muted/30 p-4 sm:p-5">
         <p className="mb-3 text-sm font-medium text-foreground">
           {t('pages.videos.filters', 'Filtros')}
         </p>
@@ -554,7 +554,7 @@ export function VideoSearchLive({
       </div>
 
       {/* Toggle Modo Global: OFF = Brasil, ON = EUA/UK, CPM em dólar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+      <div className="card-neon flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 px-4 py-3">
         <Globe className="size-4 text-muted-foreground" />
         <span className="text-sm font-medium text-foreground">
           {t('pages.keywordAnalyzer.globalMode', 'Modo Global')}

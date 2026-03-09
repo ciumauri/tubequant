@@ -761,7 +761,7 @@ export function KitViralDashboard() {
     return (
       <div
         data-slot="kit-viral-empty"
-        className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised p-12 text-center"
+        className="card-neon flex flex-col items-center justify-center rounded-xl border bg-surface-raised p-12 text-center"
       >
         <div className="mb-4 rounded-full bg-muted p-4">
           <FileText className="h-10 w-10 text-muted-foreground" />
@@ -799,7 +799,7 @@ export function KitViralDashboard() {
     return (
       <div
         data-slot="kit-viral-loading"
-        className="flex min-h-[60vh] flex-col items-center justify-center gap-4 rounded-xl border border-border bg-surface-raised p-12 text-center"
+        className="card-neon flex min-h-[60vh] flex-col items-center justify-center gap-4 rounded-xl border bg-surface-raised p-12 text-center"
       >
         <Loader2 className="h-12 w-12 animate-spin text-brand" aria-hidden />
         <p className="text-sm font-medium text-foreground">

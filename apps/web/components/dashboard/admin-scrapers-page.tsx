@@ -266,7 +266,7 @@ export function AdminScrapersPage() {
       )}
 
       {lastResult && (
-        <div className="rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm">
+        <div className="card-neon rounded-lg border bg-muted/50 px-4 py-3 text-sm">
           <p className="font-medium text-foreground">{t('adminExt.lastRunNow', 'Última execução (agora)')}</p>
           <p className="mt-1 text-muted-foreground">
             <strong>{lastResult.name}</strong>: status <strong>{lastResult.status === 'success' ? t('adminExt.statusSuccess', 'sucesso') : lastResult.status === 'failed' ? t('adminExt.statusFailed', 'falha') : lastResult.status === 'skipped' ? t('adminExt.statusSkipped', 'ignorado') : lastResult.status}</strong>, {t('adminExt.itemsCount', '{{count}} itens').replace('{{count}}', String(lastResult.items))}. {lastResult.message}

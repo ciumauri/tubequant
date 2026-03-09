@@ -84,10 +84,10 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
   }
 
   return (
-    <Card className="music-card-remix overflow-hidden rounded-xl border-emerald-500/20">
+    <Card className="music-card-remix overflow-hidden rounded-xl">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
-          <RefreshCw className="size-5 text-emerald-400" />
+          <RefreshCw className="size-5 text-brand" />
           {t('musicStudio.remixStationTitle', 'Estação de Remix')}
         </CardTitle>
         <p className="text-sm text-muted-foreground">
@@ -101,14 +101,14 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
             tabIndex={0}
             onClick={() => inputRef.current?.click()}
             onKeyDown={(e) => e.key === 'Enter' && inputRef.current?.click()}
-            className="relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-emerald-500/30 bg-muted/20 py-12 transition-all hover:border-emerald-500/50 hover:bg-muted/30 cursor-pointer"
+            className="relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary/30 bg-muted/20 py-12 transition-all hover:border-primary/50 hover:bg-muted/30 cursor-pointer"
           >
             <div className="audio-visualizer mb-4 opacity-60">
               {[...Array(11)].map((_, i) => (
                 <div key={i} className="bar" style={{ animationDelay: `-${(i * 0.1) % 1}s` }} />
               ))}
             </div>
-            <Upload className="size-10 text-emerald-400/90 mb-2" />
+            <Upload className="size-10 text-brand mb-2" />
             <h3 className="text-lg font-semibold text-foreground">
               {t('musicStudio.remixImportTitle', 'Importar áudio de referência')}
             </h3>
@@ -173,7 +173,7 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
                     className={`
                       rounded-lg border px-3 py-2 text-sm transition-colors
                       ${selectedPreset === preset.id
-                        ? 'border-emerald-500/50 bg-emerald-500/10 text-foreground'
+                        ? 'border-primary/50 bg-primary/10 text-foreground'
                         : 'border-border bg-muted/30 text-foreground hover:bg-muted/50'
                       }
                     `}
@@ -187,7 +187,7 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
             <Button
               onClick={handleGenerateRemix}
               disabled={loading || !selectedPreset}
-              className="w-full bg-emerald-600 font-semibold text-white hover:bg-emerald-500"
+              className="w-full bg-primary font-semibold text-primary-foreground hover:bg-primary/90"
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">

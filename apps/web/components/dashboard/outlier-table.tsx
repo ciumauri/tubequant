@@ -59,7 +59,7 @@ function OutlierTableRoot({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-slot="outlier-table"
-      className="overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm transition-shadow duration-300 hover:shadow-md"
+      className="card-neon overflow-hidden rounded-xl bg-surface-raised transition-shadow duration-300 hover:shadow-[var(--neon-glow-strong)]"
     >
       {children}
     </div>

@@ -20,7 +20,7 @@ function SummaryCard({ title, value, icon: Icon, accentColor, accentBg }: Summar
   return (
     <div
       data-slot="summary-card"
-      className="group relative overflow-hidden rounded-xl border border-border bg-surface-raised p-5 transition-colors hover:border-brand/20"
+      className="card-neon group relative overflow-hidden rounded-xl bg-surface-raised p-5 transition-all hover:shadow-[var(--neon-glow-strong)]"
     >
       <div className="flex items-start justify-between">
         <div data-slot="summary-card-content" className="flex flex-col gap-1">
@@ -73,7 +73,7 @@ export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
           <div
             key={i}
             data-slot="summary-card"
-            className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+            className="card-neon flex items-center gap-4 rounded-xl bg-surface-raised p-5"
           >
             <Loader2 className="size-6 animate-spin text-foreground-subtle" />
             <span className="text-sm text-foreground-subtle">{t('dashboard.summaryLoading', 'Carregando...')}</span>
@@ -85,7 +85,7 @@ export function SummaryCards({ refreshTrigger = 0 }: SummaryCardsProps) {
 
   if (error) {
     return (
-      <div data-slot="summary-cards" className="rounded-xl border border-border bg-surface-raised p-5">
+      <div data-slot="summary-cards" className="card-neon rounded-xl bg-surface-raised p-5">
         <p className="text-sm text-foreground-subtle">{error}</p>
       </div>
     )

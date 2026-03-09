@@ -161,7 +161,7 @@ export function ExplorarNichos() {
       <div data-slot="niche-stats" className="grid gap-4 sm:grid-cols-3">
         <div
           data-slot="niche-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-glow">
             <Flame className="size-5 text-success" />
@@ -173,7 +173,7 @@ export function ExplorarNichos() {
         </div>
         <div
           data-slot="niche-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-info/10">
             <BarChart3 className="size-5 text-info" />
@@ -185,7 +185,7 @@ export function ExplorarNichos() {
         </div>
         <div
           data-slot="niche-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-warning/10">
             <ArrowUpRight className="size-5 text-warning" />
@@ -247,7 +247,7 @@ export function ExplorarNichos() {
           <div
             key={niche.id}
             data-slot="niche-card"
-            className="group relative overflow-hidden rounded-xl border border-border bg-surface-raised p-5 transition-colors hover:border-primary/20"
+            className="card-neon group relative overflow-hidden rounded-xl border bg-surface-raised p-5 transition-colors hover:border-primary/30"
           >
             {niche.hot && niche.total_channels > 0 && (
               <div className="absolute right-4 top-4">
@@ -342,7 +342,7 @@ export function ExplorarNichos() {
       )}
 
       {!loading && !error && filteredNiches.length === 0 && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface-raised py-12">
+        <div className="card-neon flex flex-col items-center gap-3 rounded-xl border bg-surface-raised py-12">
           <Search className="size-8 text-foreground-subtle" />
           <p className="text-sm text-foreground-subtle text-center">
             {t('pages.explorarNichos.noNicheForSearch', 'Nenhum nicho encontrado com essa busca.')}

@@ -90,11 +90,11 @@ export function MusicBatchPlayer({ tracks, youtubeReadyTxt, seoTxt, albumTitle, 
   if (tracks.length === 0) return null
 
   return (
-    <Card className="result-reveal overflow-hidden rounded-xl border-emerald-500/20 shadow-[0_0_20px_rgba(34,197,94,0.15)]">
+    <Card className="result-reveal overflow-hidden rounded-xl">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50">
         <div className="flex flex-wrap items-center gap-3">
           <CardTitle className="flex items-center gap-2 text-lg">
-            <Music className="size-5 text-emerald-400" />
+            <Music className="size-5 text-brand" />
             {t('musicStudio.tracklist', 'Faixas geradas')}
           </CardTitle>
           <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-amber-400">
@@ -107,7 +107,7 @@ export function MusicBatchPlayer({ tracks, youtubeReadyTxt, seoTxt, albumTitle, 
           size="sm"
           onClick={handleDownloadZip}
           disabled={downloadingZip}
-          className="border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+          className="border-primary/30 text-brand hover:bg-primary/10"
         >
           {downloadingZip ? (
             <Loader2 className="mr-2 size-4 animate-spin" />
@@ -129,7 +129,7 @@ export function MusicBatchPlayer({ tracks, youtubeReadyTxt, seoTxt, albumTitle, 
                   type="button"
                   onClick={() => handlePlayPause(i, track.audio_url, track.duration)}
                   disabled={!track.audio_url}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 disabled:opacity-50"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-brand hover:bg-primary/25 disabled:opacity-50"
                   aria-label={playingIndex === i ? t('musicStudio.pause', 'Pausar') : t('musicStudio.play', 'Reproduzir')}
                 >
                   {playingIndex === i ? <Pause className="size-4" /> : <Play className="size-4" />}
@@ -148,7 +148,7 @@ export function MusicBatchPlayer({ tracks, youtubeReadyTxt, seoTxt, albumTitle, 
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="text-emerald-500 hover:bg-emerald-500/10 hover:text-emerald-400"
+                      className="text-brand hover:bg-primary/10"
                       onClick={() => onRemixThis(track)}
                     >
                       <RefreshCw className="mr-1 size-3.5" />
@@ -160,7 +160,7 @@ export function MusicBatchPlayer({ tracks, youtubeReadyTxt, seoTxt, albumTitle, 
                       href={track.audio_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-emerald-500 hover:underline"
+                      className="text-xs text-brand hover:underline"
                     >
                       {t('musicStudio.downloadTrack', 'Download')}
                     </a>
@@ -183,7 +183,7 @@ export function MusicBatchPlayer({ tracks, youtubeReadyTxt, seoTxt, albumTitle, 
                     onMouseUp={handleSeekEnd}
                     onTouchStart={handleSeekStart}
                     onTouchEnd={handleSeekEnd}
-                    className="h-2 w-full flex-1 cursor-pointer appearance-none rounded-full bg-muted [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-emerald-500 [&::-webkit-slider-thumb]:shadow-[0_0_8px_rgba(34,197,94,0.5)]"
+                    className="h-2 w-full flex-1 cursor-pointer appearance-none rounded-full bg-muted [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:ring-2 [&::-webkit-slider-thumb]:ring-primary/30"
                     aria-label={t('musicStudio.seek', 'Posição da faixa')}
                   />
                   <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">

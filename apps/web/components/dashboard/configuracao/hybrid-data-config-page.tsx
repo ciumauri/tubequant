@@ -158,7 +158,7 @@ export function HybridDataConfigPage() {
     return (
       <div className="flex flex-col gap-6">
         <div
-          className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface-raised py-16"
+          className="card-neon flex flex-col items-center justify-center rounded-xl border bg-surface-raised py-16"
           data-slot="hybrid-data-loading"
         >
           <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
@@ -172,7 +172,7 @@ export function HybridDataConfigPage() {
     return (
       <div className="flex flex-col gap-6">
         <div
-          className="rounded-xl border border-border bg-surface-raised p-6"
+          className="card-neon rounded-xl border bg-surface-raised p-6"
           data-slot="hybrid-data-error"
         >
           <Alert variant="destructive">
@@ -187,7 +187,7 @@ export function HybridDataConfigPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-6" data-slot="hybrid-data-config-page">
-      <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
+      <div className="card-neon flex flex-col gap-4 rounded-xl border bg-surface-raised p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h3 className="text-sm font-semibold text-foreground">{t('hybridData.configTitle', 'Configuração de Dados Híbridos')}</h3>

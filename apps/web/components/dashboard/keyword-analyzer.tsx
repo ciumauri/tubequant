@@ -378,7 +378,7 @@ export function KeywordAnalyzer() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <div className="rounded-xl border border-border bg-surface-raised p-4 sm:p-6">
+      <div className="card-neon rounded-xl border bg-surface-raised p-4 sm:p-6">
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <h2 className="mb-1 text-xl font-semibold text-foreground">
@@ -584,7 +584,7 @@ export function KeywordAnalyzer() {
               </p>
             </div>
           )}
-          <div className="overflow-hidden rounded-xl border border-border">
+          <div className="card-neon overflow-hidden rounded-xl border">
             <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-3">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-foreground">
