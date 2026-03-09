@@ -43,18 +43,12 @@ type NavGroupBase = { groupKey: string; items: NavItem[] }
 
 const navGroupsBase: NavGroupBase[] = [
   {
-    groupKey: 'starter',
-    items: [
-      { icon: Rocket,    page: 'my-launches' },
-      { icon: BarChart2, page: 'keyword-analyzer' },
-      { icon: Compass,   page: 'niches' },
-    ],
-  },
-  {
     groupKey: 'creator',
     items: [
+      { icon: Rocket,          page: 'my-launches' },
+      { icon: BarChart2,       page: 'keyword-analyzer' },
+      { icon: Compass,         page: 'niches' },
       { icon: LayoutDashboard, page: 'dashboard' },
-      { icon: BookOpen,        page: 'banco-titulos' },
       { icon: Compass,         page: 'explorar-nichos' },
       { icon: TrendingUp,      page: 'channel-stats' },
       { icon: BarChart3,       page: 'insights' },
@@ -64,6 +58,7 @@ const navGroupsBase: NavGroupBase[] = [
   {
     groupKey: 'ferramentas',
     items: [
+      { icon: BookOpen,        page: 'banco-titulos' },
       { icon: Search,          page: 'channel-discovery' },
       { icon: Radio,           page: 'rastreador-canais' },
       { icon: Sparkles,        page: 'gerador-conteudo' },
@@ -165,9 +160,12 @@ function SidebarContent({
 }) {
   useLocale()
   const pathname = usePathname()
-  const { closeMobile } = useSidebar()
+  const { closeMobile, mobileOpen } = useSidebar()
   const isOnChannelPage = pathname?.startsWith('/dashboard/channel/')
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['starter', 'pro'])
+  const noSubmenuGroupKeys = new Set(['creator'])
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(() =>
+    navGroups.map((g) => g.groupKey)
+  )
 
   const toggleGroup = (groupKey: string) => {
     setExpandedGroups((prev) =>
@@ -204,34 +202,43 @@ function SidebarContent({
         {navGroups.map((group) => {
           const groupLabel = t(`nav.groups.${group.groupKey}`, group.groupKey)
           const isExpanded = expandedGroups.includes(group.groupKey)
+          const noSubmenu = noSubmenuGroupKeys.has(group.groupKey)
 
           return (
             <div key={group.groupKey} className="space-y-2">
               {!collapsed && (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.groupKey)}
-                  className={cn(
-                    'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                    'hover:bg-accent hover:text-foreground',
-                    'text-muted-foreground'
-                  )}
-                >
-                  <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
-                    {groupLabel}
-                  </span>
-                  {isExpanded ? (
-                    <ChevronUp className="size-4" />
-                  ) : (
-                    <ChevronDown className="size-4" />
-                  )}
-                </button>
+                noSubmenu ? (
+                  <div className="px-3 py-1.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider opacity-70 text-muted-foreground">
+                      {groupLabel}
+                    </span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.groupKey)}
+                    className={cn(
+                      'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                      'hover:bg-accent hover:text-foreground',
+                      'text-muted-foreground'
+                    )}
+                  >
+                    <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
+                      {groupLabel}
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp className="size-4" />
+                    ) : (
+                      <ChevronDown className="size-4" />
+                    )}
+                  </button>
+                )
               )}
 
               <div className={cn(
                 'space-y-1',
-                !collapsed && isExpanded && 'px-2'
+                !collapsed && (noSubmenu || isExpanded) && 'px-2'
               )}>
                 {group.items.map((item) => {
                   const itemLabel = t(`nav.pages.${item.page}.title`, PAGE_TITLES[item.page].title)
@@ -240,7 +247,7 @@ function SidebarContent({
                     ? item.page === 'channel-stats'
                     : pathname === route
 
-                  if (!collapsed && !isExpanded) return null
+                  if (!collapsed && !noSubmenu && !isExpanded) return null
 
                   return (
                     <Link
@@ -248,7 +255,7 @@ function SidebarContent({
                       href={route}
                       data-slot="sidebar-nav-item"
                       data-active={isActive ? '' : undefined}
-                      onClick={() => closeMobile()}
+                      onClick={() => mobileOpen && closeMobile()}
                       className={cn(
                         'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 text-left',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
