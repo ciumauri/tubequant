@@ -26,6 +26,7 @@ from app.pro.application.use_cases import (
     GetScrapedSubnichesUseCase,
 )
 from app.core.database import get_db
+from app.utils.youtube_api import get_user_youtube_api_key
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -234,10 +235,12 @@ def refresh_dashboard(
     """
     Executa scraper + analyzer manualmente para os canais do usuário.
     Atualiza vídeos, métricas, VPH e outliers sem aguardar o job agendado.
+    Usa a API key do YouTube da Configuração de Dados Híbridos do usuário, se configurada.
     """
     from app.pro.application.use_cases import RunDashboardRefreshUseCase
+    youtube_api_key = get_user_youtube_api_key(db, current_user)
     use_case = RunDashboardRefreshUseCase(db)
-    return use_case.execute(current_user.id)
+    return use_case.execute(current_user.id, youtube_api_key=youtube_api_key)
 
 
 @router.get("/outliers", response_model=list[OutlierVideoItem])

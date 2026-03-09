@@ -18,6 +18,7 @@ from app.core.database import SessionLocal
 from app.repositories.channel_repository import ChannelRepository
 from app.repositories.video_repository import VideoRepository
 from app.services.youtube_videos import fetch_channel_videos
+from app.utils.youtube_api import get_youtube_api_key_for_channel
 
 MAX_VIDEOS_PER_CHANNEL = 50
 
@@ -37,8 +38,11 @@ def main():
         errors = []
 
         for channel in channels:
+            api_key = get_youtube_api_key_for_channel(db, channel.id)
             try:
-                items = fetch_channel_videos(channel.id, max_results=MAX_VIDEOS_PER_CHANNEL)
+                items = fetch_channel_videos(
+                    channel.id, api_key=api_key, max_results=MAX_VIDEOS_PER_CHANNEL
+                )
             except Exception as e:
                 errors.append(f"{channel.id}: {e}")
                 continue

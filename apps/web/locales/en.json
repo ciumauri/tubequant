@@ -450,6 +450,8 @@
       "exportCsv": "Export CSV",
       "noTitlesFound": "No titles found",
       "noTitlesWithFilters": "No titles found with the current filters",
+      "noTitlesHint": "Titles come from channels you added in Channel Tracker (viral videos). Use \"Refresh data\" on the Dashboard or wait for the next processing run.",
+      "addChannelsHint": "Add channels in Channel Tracker to start seeing titles here.",
       "copyError": "Error copying",
       "copyTitle": "Copy title"
     },

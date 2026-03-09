@@ -452,6 +452,8 @@
       "exportCsv": "Exportar CSV",
       "noTitlesFound": "Nenhum título encontrado",
       "noTitlesWithFilters": "Nenhum título encontrado com os Filtros atuais",
+      "noTitlesHint": "Os títulos vêm dos canais que você adicionou no Rastreador de Canais (vídeos que viralizaram). Use \"Atualizar dados\" no Dashboard ou aguarde o próximo processamento.",
+      "addChannelsHint": "Adicione canais no Rastreador de Canais para começar a ver títulos aqui.",
       "copyError": "Erro ao copiar",
       "copyTitle": "Copiar título"
     },

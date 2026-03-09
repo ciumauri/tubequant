@@ -246,11 +246,11 @@ def test_dashboard_outliers_titles_lista_vazia(client, auth_headers):
 
 
 def test_dashboard_outliers_titles_retorna_titulos(client, user_with_channel, auth_headers_dashboard, db_session):
-    """GET /api/dashboard/outliers/titles retorna só outliers com título longo (min_vph padrão 1000)."""
+    """GET /api/dashboard/outliers/titles retorna outliers com título longo (sem min_vph por padrão)."""
     user, channel, video = user_with_channel
     video.is_outlier = True
     video.title = "Título longo para passar no filtro de 5 caracteres"
-    video.last_vph = 1500.0  # endpoint /outliers/titles usa min_vph=1000 por padrão
+    video.last_vph = 1500.0
     db_session.commit()
 
     response = client.get("/api/dashboard/outliers/titles", headers=auth_headers_dashboard)

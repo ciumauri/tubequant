@@ -7,6 +7,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from app.models.user import User
 from app.models.hybrid_config import HybridConfig
+from app.models.channel import UserChannel
 
 
 def get_user_youtube_api_key(db: Session, user: User) -> Optional[str]:
@@ -46,6 +47,36 @@ def get_user_youtube_api_key(db: Session, user: User) -> Optional[str]:
         import logging
         logger = logging.getLogger(__name__)
         logger.error(f"Erro ao obter API key do usuário {user.id}: {e}")
+        return None
+
+
+def get_youtube_api_key_for_channel(db: Session, channel_id: str) -> Optional[str]:
+    """
+    Obtém uma API key do YouTube para uso ao processar um canal (ex.: worker de scrapers).
+    Retorna a chave do primeiro usuário que rastreia o canal e tem a key configurada em
+    Configuração de Dados Híbridos. Se nenhum tiver, retorna None (caller usa env/settings).
+    """
+    try:
+        user_ids = [
+            row[0] for row in db.query(UserChannel.user_id).filter(
+                UserChannel.channel_id == channel_id
+            ).distinct().all()
+        ]
+        for user_id in user_ids:
+            config = db.query(HybridConfig).filter(HybridConfig.user_id == user_id).first()
+            if not config:
+                continue
+            config_data = json.loads(config.config_json)
+            youtube_config = config_data.get("youtube_api", {})
+            if youtube_config.get("enabled", False):
+                api_key = youtube_config.get("api_key")
+                if api_key and len(api_key.strip()) >= 10:
+                    return api_key.strip()
+        return None
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error(f"Erro ao obter API key para canal {channel_id}: {e}")
         return None
 
 

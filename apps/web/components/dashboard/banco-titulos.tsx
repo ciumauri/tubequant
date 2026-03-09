@@ -153,14 +153,19 @@ export function BancoTitulos() {
 
       {/* Lista de Títulos */}
       {!loading && !error && filteredTitles.length === 0 && (
-        <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
+        <div className="rounded-xl border border-border bg-surface-raised p-8 text-center card-neon">
           <Sparkles className="mx-auto size-8 text-foreground-subtle" />
           <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.bancoTitulos.noTitlesFound', 'Nenhum título encontrado')}</h3>
-          <p className="mt-1 text-xs text-foreground-subtle">
+          <p className="mt-1 text-xs text-foreground-subtle max-w-md mx-auto">
             {titles.length === 0 && !loading
               ? t('pages.bancoTitulos.noTitlesWithFilters', 'Nenhum título encontrado com os Filtros atuais')
-              : 'Aguarde o próximo processamento de outliers para ver títulos aqui'}
+              : t('pages.bancoTitulos.noTitlesHint', 'Os títulos vêm dos canais que você adicionou no Rastreador de Canais (vídeos que viralizaram). Use "Atualizar dados" no Dashboard ou aguarde o próximo processamento.')}
           </p>
+          {channels.length === 0 && (
+            <p className="mt-3 text-xs text-brand font-medium">
+              {t('pages.bancoTitulos.addChannelsHint', 'Adicione canais no Rastreador de Canais para começar a ver títulos aqui.')}
+            </p>
+          )}
         </div>
       )}
 
