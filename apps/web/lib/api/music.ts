@@ -154,6 +154,7 @@ export async function generateRemix(body: {
   remix_preset: string
   influence?: number
   title?: string
+  model?: string
   wait?: boolean
 }): Promise<{ task_id: string; status?: string; tracks?: MusicTrack[]; message?: string }> {
   const res = await fetch(`${getApiBaseUrl()}/api/music/generate-remix`, {
@@ -164,6 +165,7 @@ export async function generateRemix(body: {
       remix_preset: body.remix_preset,
       influence: body.influence ?? 65,
       title: body.title ?? 'TubeQuant Remix',
+      model: body.model ?? 'V5',
       wait: body.wait ?? false,
     }),
   })

@@ -14,6 +14,14 @@ import {
 } from '@/lib/api/music'
 import { toast } from '@/lib/utils/toast'
 
+const REMIX_MODELS = [
+  { id: 'V5', labelKey: 'musicStudio.modelV5', label: 'V5 (recomendado)' },
+  { id: 'V4_5PLUS', labelKey: 'musicStudio.modelV45Plus', label: 'V4.5 Plus' },
+  { id: 'V4_5', labelKey: 'musicStudio.modelV45', label: 'V4.5' },
+  { id: 'V4_5ALL', labelKey: 'musicStudio.modelV45All', label: 'V4.5 All (áudio até 1 min)' },
+  { id: 'V4', labelKey: 'musicStudio.modelV4', label: 'V4' },
+] as const
+
 export interface MusicRemixDropzoneProps {
   onRemixGenerated?: (tracks: MusicTrack[], title: string) => void
 }
@@ -23,6 +31,7 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
   const [file, setFile] = useState<File | null>(null)
   const [influence, setInfluence] = useState(65)
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null)
+  const [selectedModel, setSelectedModel] = useState<string>('V5')
   const [uploadUrl, setUploadUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -68,6 +77,7 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
         remix_preset: selectedPreset,
         influence,
         title: `Remix ${selectedPreset.replace(/_/g, ' ')}`,
+        model: selectedModel,
         wait: true,
       })
       if (result.tracks && result.tracks.length > 0) {
@@ -182,6 +192,27 @@ export function MusicRemixDropzone({ onRemixGenerated }: MusicRemixDropzoneProps
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="remix-model" className="mb-1 block text-sm font-medium text-foreground">
+                {t('musicStudio.remixModelLabel', 'Modelo Suno')}
+              </label>
+              <select
+                id="remix-model"
+                value={selectedModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+                className="w-full rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {REMIX_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {t(m.labelKey, m.label)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">
+                {t('musicStudio.remixModelHint', 'V5 costuma ser mais estável no cover. V4.5 All aceita áudio até 1 minuto.')}
+              </p>
             </div>
 
             <Button

@@ -337,7 +337,7 @@ class GenerateRemixRequest(BaseModel):
     remix_preset: str = Field(..., description="Preset: acoustic_soul, cyberpunk_drift, bossa_nova_lounge, mandelao_808, lofi_study_mix")
     influence: int = Field(65, ge=0, le=100, description="Fidelidade à melodia original (0–100), mapeado para audioWeight")
     title: str = Field("TubeQuant Remix", max_length=80)
-    model: str = Field("V4", description="V4, V4_5, V4_5PLUS, V4_5ALL, V5")
+    model: str = Field("V5", description="V4, V4_5, V4_5PLUS, V4_5ALL, V5 (default V5 para upload-cover)")
     wait: bool = Field(False, description="Se True, aguarda conclusão e retorna tracks")
 
 
@@ -378,9 +378,11 @@ def generate_remix(
             audio_weight=audio_weight,
         )
     except SunoAPIError as e:
+        msg = (e.detail or str(e) or "Erro ao criar tarefa de cover na Suno.").strip()
+        logging.getLogger(__name__).warning("Suno create_cover_task failed: %s", msg)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=e.detail or str(e),
+            detail=msg,
         )
     if not body.wait:
         return {"task_id": task_id, "message": "Tarefa de remix criada. Use GET /api/music/generate/record-info?taskId=... para consultar."}

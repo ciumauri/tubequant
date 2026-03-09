@@ -251,14 +251,18 @@ class SunoClient:
             raise SunoAPIError("SUNO_API_KEY não configurada.")
         style_limit = STYLE_MAX_V4_5 if model.upper() in ("V4_5", "V4_5PLUS", "V4_5ALL", "V5") else STYLE_MAX_V4
         title_limit = TITLE_MAX_V4_5 if model.upper() in ("V4_5", "V4_5PLUS", "V5") else TITLE_MAX_V4
+        style_val = (style or "instrumental").strip()[:style_limit]
+        title_val = (title or "TubeQuant Remix").strip()[:title_limit]
+        if (style or "").strip() and len((style or "").strip()) > style_limit:
+            logger.info("Suno create_cover_task: style truncado a %d chars (model=%s)", style_limit, model)
         payload: dict[str, Any] = {
             "uploadUrl": upload_url,
             "customMode": custom_mode,
             "instrumental": instrumental,
             "callBackUrl": self.callback_url,
             "model": model.upper(),
-            "style": (style or "instrumental").strip()[:style_limit],
-            "title": (title or "TubeQuant Remix").strip()[:title_limit],
+            "style": style_val,
+            "title": title_val,
             "audioWeight": max(0.0, min(1.0, audio_weight)),
         }
         if not instrumental and (prompt or "").strip():
@@ -270,14 +274,20 @@ class SunoClient:
         except httpx.HTTPError as e:
             logger.exception("Suno create_cover_task HTTP error")
             raise SunoAPIError(f"Falha ao conectar na API Suno: {e}") from e
-        data = resp.json() if resp.content else {}
+        try:
+            data = resp.json() if resp.content else {}
+        except Exception:
+            data = {}
         code = data.get("code", resp.status_code)
         if code != 200:
-            raise SunoAPIError(
-                data.get("msg", "Erro ao criar tarefa de cover Suno"),
-                code=code,
-                detail=data.get("msg"),
+            msg = (
+                data.get("msg") or data.get("message") or resp.text[:300]
+                if getattr(resp, "text", None) else "Erro ao criar tarefa de cover Suno"
             )
+            if not isinstance(msg, str) or not msg.strip():
+                msg = f"Erro ao criar tarefa de cover Suno (code={code}, status HTTP={resp.status_code})"
+            logger.warning("Suno create_cover_task failed: code=%s status=%s msg=%s data=%s", code, resp.status_code, msg, data)
+            raise SunoAPIError(msg.strip(), code=code if isinstance(code, int) else None, detail=msg.strip())
         task_data = data.get("data") or {}
         task_id = task_data.get("taskId")
         if not task_id:
