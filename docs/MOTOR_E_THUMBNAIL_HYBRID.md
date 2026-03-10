@@ -1,13 +1,14 @@
-# Motor E: Geração de Thumbnail (Híbrido Standard / Pro)
+# Motor E: Geração de Thumbnail (Híbrido Standard / Pro / Cloudflare)
 
-O **Motor E** gera thumbnails para YouTube usando dois modelos de imagem: **Standard (Imagen 4)** como padrão e **Pro (Nano Banana 2)** para usuários com plano e API key configurada.
+O **Motor E** gera thumbnails para YouTube usando três opções: **Standard (Imagen 4)**, **Pro (Nano Banana 2)** e **Cloudflare (Workers AI)**. Com storage configurado, as imagens são salvas no servidor e o utilizador pode baixá-las.
 
 ---
 
 ## Objetivo
 
 - **Standard (Imagen 4 – Grátis):** 25 requisições/dia no plano Basic da API Google. Bom para fotos e ilustrações limpas.
-- **Pro (Nano Banana 2 – Requer Key):** Melhor para composição e transferência de estilo (fazer a thumb parecer com a de outro canal). Usa a cota da API do usuário (até 100/dia no TubeQuant; no Ultra da Google pode chegar a 1000/dia).
+- **Pro (Nano Banana 2 – Requer Key):** Melhor para composição e transferência de estilo. Usa a cota da API do usuário (até 100/dia no TubeQuant).
+- **Cloudflare (Workers AI):** Geração via Worker próprio; não exige API key Gemini. Imagens podem ser salvas em storage local e baixadas. Ver **docs/CLOUDFLARE_IMAGE_STORAGE_PREVIEWS.md**.
 
 O histórico de qual motor foi usado em cada geração é salvo no banco para comparação no Simulador de CTR (Motor G).
 
@@ -34,9 +35,9 @@ Retorna `(data_url, model_used_label)` para persistir no histórico (`"Imagen 4"
 ### Endpoints (llm.py)
 
 - **POST** `/api/llm/generate-thumbnail`  
-  - Body: `ThumbnailGenerateRequest` → `title`, `niche`, `thumbnail_text_hint`, `model_tier` (`"standard"` | `"pro"`), `project_id`.  
-  - Resposta: `image_url`, `prompt_used`, `thumbnail_text`, `model_used`, `tier_at_generation`, `quota_remaining`.  
-  - Exige API key Gemini (config de LLM). Pro exige plano Creator/Pro/Enterprise.
+  - Body: `ThumbnailGenerateRequest` → `title`, `niche`, `thumbnail_text_hint`, `model_tier` (`"standard"` | `"pro"` | `"cloudflare"`), `project_id`.  
+  - Resposta: `image_url`, `download_url` (se storage ativo), `prompt_used`, `thumbnail_text`, `model_used`, `tier_at_generation`, `quota_remaining`.  
+  - Standard/Pro exige API key Gemini; Cloudflare usa Worker próprio. Pro exige plano Creator/Pro/Enterprise.
 
 - **GET** `/api/llm/thumbnail-quota`  
   - Retorna `free` (Standard: used, limit 25, remaining) e `pro` (used, limit 100, remaining, available).

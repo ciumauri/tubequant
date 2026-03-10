@@ -1,0 +1,14 @@
+{
+  "name": "tubequant-cloudflare-image-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker para geração de imagens (Workers AI). Deploy: npm run deploy",
+  "scripts": {
+    "deploy": "bash deploy.sh",
+    "deploy:raw": "wrangler deploy",
+    "secret": "bash secret.sh"
+  },
+  "devDependencies": {
+    "wrangler": "^3.91.0"
+  }
+}

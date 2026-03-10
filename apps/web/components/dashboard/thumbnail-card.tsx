@@ -1,10 +1,15 @@
 'use client'
 
-import { ImageIcon, Wand2, RefreshCw } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { ImageIcon, Wand2, RefreshCw, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { getStoredToken } from '@/lib/api/auth'
+import { API_BASE_URL } from '@/lib/api/config'
 
 export interface ThumbnailCardProps {
   imageUrl: string | null | undefined
+  /** Path para download quando a imagem foi salva no storage (ex: /api/llm/generated-image/xxx). Requer auth. */
+  downloadUrl?: string | null
   isGenerating: boolean
   onRegenerate: () => void
   modelLabel?: string
@@ -37,15 +42,70 @@ function downloadImage(url: string, filename = 'thumbnail-tubequant.png') {
 
 export function ThumbnailCard({
   imageUrl,
+  downloadUrl,
   isGenerating,
   onRegenerate,
   modelLabel = 'Gemini (Nano Banana)',
   isLoading = false,
   onDownload,
 }: ThumbnailCardProps) {
+  const handleDownload = async () => {
+    if (downloadUrl) {
+      const token = getStoredToken()
+      if (!token) return
+      try {
+        const res = await fetch(`${API_BASE_URL}${downloadUrl}`, { headers: { Authorization: `Bearer ${token}` } })
+        if (!res.ok) return
+        const blob = await res.blob()
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = `thumbnail-${Date.now()}.jpg`
+        a.click()
+        URL.revokeObjectURL(a.href)
+        onDownload?.()
+      } catch {
+        // fallback: se imageUrl for data URL, baixar direto
+        if (imageUrl?.startsWith('data:')) downloadImage(imageUrl)
+      }
+    } else if (imageUrl?.startsWith('data:')) {
+      downloadImage(imageUrl)
+      onDownload?.()
+    }
+  }
+  const [blobPreviewUrl, setBlobPreviewUrl] = useState<string | null>(null)
+  const pathToFetch = downloadUrl || (imageUrl?.startsWith('/') ? imageUrl : null)
+  useEffect(() => {
+    if (!pathToFetch || !imageUrl || imageUrl.startsWith('data:')) {
+      setBlobPreviewUrl(null)
+      return () => {}
+    }
+    const token = getStoredToken()
+    if (!token) return () => {}
+    let cancelled = false
+    let blobUrl: string | null = null
+    fetch(`${API_BASE_URL}${pathToFetch}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!cancelled && blob) {
+          blobUrl = URL.createObjectURL(blob)
+          setBlobPreviewUrl(blobUrl)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }, [pathToFetch, imageUrl])
+
+  const displaySrc = imageUrl?.startsWith('data:')
+    ? imageUrl
+    : blobPreviewUrl || (imageUrl?.startsWith('/') ? undefined : imageUrl)
   const showSkeleton = isLoading && !imageUrl && !isGenerating
   const showGenerating = isGenerating
-  const showImage = !showGenerating && imageUrl
+  const hasPreview = imageUrl?.startsWith('data:') ? true : !!blobPreviewUrl
+  const showImage = !showGenerating && imageUrl && hasPreview
+  const showLoadingPath = !showGenerating && imageUrl?.startsWith('/') && !blobPreviewUrl
   const showEmpty = !showSkeleton && !showGenerating && !imageUrl
 
   return (
@@ -82,10 +142,14 @@ export function ThumbnailCard({
               Aplicando regras &quot;The Game&quot;...
             </p>
           </div>
+        ) : showLoadingPath ? (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0f172a]/90">
+            <RefreshCw className="h-8 w-8 text-brand animate-spin" />
+          </div>
         ) : showImage ? (
           <>
             <img
-              src={imageUrl}
+              src={displaySrc}
               alt="Thumbnail gerada"
               className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
@@ -120,13 +184,10 @@ export function ThumbnailCard({
               variant="outline"
               size="sm"
               className="gap-1.5"
-              onClick={() => {
-                downloadImage(imageUrl!)
-                onDownload?.()
-              }}
+              onClick={handleDownload}
             >
-              <ImageIcon className="h-4 w-4" />
-              Baixar PNG
+              <Download className="h-4 w-4" />
+              {downloadUrl ? 'Baixar imagem' : 'Baixar PNG'}
             </Button>
           )}
           <Button

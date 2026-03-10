@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     # Callback URL obrigatório na API Suno; use polling via get_record_info se não tiver webhook
     suno_callback_url: str = "https://example.com/suno-callback"
 
+    # Cloudflare Image Worker (opcional) — geração de imagens via Workers AI (~100k/dia free)
+    # workers/cloudflare-image no repo; deploy com wrangler; ref: github.com/syednomishah/cloudflare-image-worker
+    cloudflare_image_worker_url: str = ""
+    cloudflare_image_worker_api_key: str = ""
+
+    # Storage de imagens geradas (thumb e cenas). Diretório local; se vazio, não salva (só retorna data URL).
+    # Ex.: storage/generated. A API serve em GET /api/llm/generated-image/{id} (id = nome do arquivo).
+    generated_images_storage_path: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

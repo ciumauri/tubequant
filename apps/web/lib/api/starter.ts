@@ -1339,7 +1339,7 @@ export async function generateThumbnail(params: {
   /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
   script?: string
   thumbnail_text_hint?: string
-  model_tier?: 'standard' | 'pro'
+  model_tier?: 'standard' | 'pro' | 'cloudflare'
   project_id?: string
   /** Só gera o conceito/prompt (etapa 1); não gera imagem nem consome quota. */
   concept_only?: boolean
@@ -1365,6 +1365,28 @@ export async function generateThumbnail(params: {
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
     throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar thumbnail')
+  }
+  return response.json()
+}
+
+/**
+ * Gera imagem a partir de um prompt (Cloudflare Workers AI).
+ * Retorna image_url (data URL ou preview) e download_url (para salvar no disco, se storage ativo).
+ */
+export async function generateImage(params: { prompt: string }): Promise<{
+  image_url: string
+  download_url?: string | null
+}> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt: params.prompt }),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar imagem')
   }
   return response.json()
 }

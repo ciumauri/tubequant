@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -21,6 +21,13 @@ from app.services.image_service import (
     generate_thumbnail_image,
     ImageGenerationError,
 )
+from app.services.cloudflare_image_service import generate_image_cloudflare_worker
+from app.services.generated_image_storage import (
+    data_url_to_bytes,
+    get_generated_image_path,
+    save_generated_image,
+)
+from app.core.config import settings
 from app.core.database import get_db
 
 router = APIRouter(prefix="/api/llm")
@@ -305,7 +312,7 @@ class ThumbnailGenerateRequest(BaseModel):
     thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
         "standard",
-        description="'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer key + plano)",
+        description="'standard' = Imagen 4 (25/dia) | 'pro' = Nano Banana 2 (requer plano) | 'cloudflare' = Workers AI (storage + download)",
     )
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
     force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
@@ -314,13 +321,24 @@ class ThumbnailGenerateRequest(BaseModel):
 
 
 class ThumbnailGenerateResponse(BaseModel):
-    image_url: Optional[str] = Field(None, description="URL da imagem gerada (Imagen 4 ou Nano Banana 2)")
+    image_url: Optional[str] = Field(None, description="Data URL ou URL da imagem (preview)")
+    download_url: Optional[str] = Field(None, description="Path para download (GET /api/llm/generated-image/{id}); só se storage ativo")
     prompt_used: str = Field(..., description="Prompt em inglês enviado ao gerador")
     thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
     thumbnail_concept_used: Optional[str] = Field(None, description="Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo")
-    model_used: str = Field("Imagen 4", description="Modelo usado: Imagen 4 | Nano Banana 2")
-    tier_at_generation: str = Field("standard", description="standard | pro")
+    model_used: str = Field("Imagen 4", description="Modelo usado: Imagen 4 | Nano Banana 2 | Cloudflare Workers AI")
+    tier_at_generation: str = Field("standard", description="standard | pro | cloudflare")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
+
+
+class GenerateImageRequest(BaseModel):
+    """Geração de imagem via Cloudflare Image Worker (Workers AI). Requer CLOUDFLARE_IMAGE_WORKER_* no .env."""
+    prompt: str = Field(..., min_length=1, max_length=2000, description="Prompt em texto para gerar a imagem")
+
+
+class GenerateImageResponse(BaseModel):
+    image_url: str = Field(..., description="Data URL da imagem (preview) ou URL de download se storage ativo")
+    download_url: Optional[str] = Field(None, description="URL para download (GET /api/llm/generated-image/{id}); só preenchido se storage ativo")
 
 
 class ExtractThumbnailTextRequest(BaseModel):
@@ -1341,6 +1359,68 @@ def _fallback_visual_from_title(title: str, llm_service, user_id: str) -> str:
         return f"Dramatic scene about: {title.strip()[:200]}"
 
 
+@router.get("/generated-image/{image_id}", response_class=FileResponse)
+def get_generated_image(
+    image_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Download de imagem gerada (thumb ou cena) salva no storage.
+    Requer autenticação; só retorna arquivos do próprio usuário.
+    """
+    path = get_generated_image_path(image_id, current_user.id)
+    if not path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Imagem não encontrada.")
+    media_type = "image/png" if image_id.lower().endswith(".png") else "image/jpeg"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=path.name,
+        headers={"Content-Disposition": f'attachment; filename="{path.name}"'},
+    )
+
+
+@router.post("/generate-image", response_model=GenerateImageResponse)
+def generate_image(
+    request_data: GenerateImageRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
+    Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
+    """
+    if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Geração de imagem via Cloudflare não configurada. "
+                "Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY. "
+                "Veja workers/cloudflare-image/README.md para deploy do worker."
+            ),
+        )
+    data_url = generate_image_cloudflare_worker(request_data.prompt.strip())
+    if not data_url:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Falha ao gerar imagem no Cloudflare Image Worker. Verifique a URL e a API key.",
+        )
+    download_url = None
+    if (settings.generated_images_storage_path or "").strip():
+        try:
+            raw_bytes, ext = data_url_to_bytes(data_url)
+            image_id = save_generated_image(
+                raw_bytes,
+                current_user.id,
+                prefix="scene",
+                extension=ext,
+            )
+            if image_id:
+                download_url = f"/api/llm/generated-image/{image_id}"
+        except Exception:
+            pass
+    return GenerateImageResponse(image_url=data_url, download_url=download_url)
+
+
 @router.post("/generate-thumbnail", response_model=ThumbnailGenerateResponse)
 def generate_thumbnail(
     request_data: ThumbnailGenerateRequest,
@@ -1358,7 +1438,8 @@ def generate_thumbnail(
         plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
         raw_tier = (request_data.model_tier or "standard").lower()
         use_pro = raw_tier == "pro"
-        tier_label = "pro" if use_pro else "standard"
+        use_cloudflare = raw_tier == "cloudflare"
+        tier_label = "cloudflare" if use_cloudflare else ("pro" if use_pro else "standard")
 
         title_clean = (request_data.title or "").strip()[:500]
         # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
@@ -1393,7 +1474,61 @@ def generate_thumbnail(
                 quota_remaining=None,
             )
 
-        # Etapa 2: gerar imagem (exige chave Gemini e quota)
+        # Etapa 2: gerar imagem
+        if use_cloudflare:
+            if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Geração com Cloudflare não configurada. Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
+                )
+            prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
+            data_url = generate_image_cloudflare_worker(prompt_used)
+            if not data_url:
+                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
+            try:
+                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+            except ImageGenerationError:
+                image_url = data_url
+            model_label = "Cloudflare Workers AI"
+            if (settings.generated_images_storage_path or "").strip():
+                try:
+                    raw_bytes, ext = data_url_to_bytes(image_url)
+                    image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
+                    if image_id:
+                        image_url = f"/api/llm/generated-image/{image_id}"
+                except Exception:
+                    pass
+            download_url = None
+            if (settings.generated_images_storage_path or "").strip():
+                try:
+                    raw_bytes, ext = data_url_to_bytes(image_url)
+                    image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
+                    if image_id:
+                        download_url = f"/api/llm/generated-image/{image_id}"
+                except Exception:
+                    pass
+            record = ThumbnailHistory(
+                user_id=current_user.id,
+                project_id=request_data.project_id,
+                image_url=download_url or image_url,
+                model_used=model_label,
+                real_model_used=None,
+                prompt_text=prompt_used,
+                ctr_score=None,
+                tier_at_generation=tier_label,
+            )
+            db.add(record)
+            db.commit()
+            return ThumbnailGenerateResponse(
+                image_url=image_url,
+                download_url=download_url,
+                prompt_used=prompt_used,
+                thumbnail_text=thumbnail_text,
+                thumbnail_concept_used=visual_context.strip(),
+                model_used=model_label,
+                tier_at_generation=tier_label,
+                quota_remaining=None,
+            )
         gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
         if not gemini_key:
             raise HTTPException(
@@ -1439,11 +1574,22 @@ def generate_thumbnail(
             except ImageGenerationError:
                 pass
 
+        # Salvar no storage se configurado (usuário pode baixar depois)
+        download_url = None
+        if (settings.generated_images_storage_path or "").strip() and image_url and image_url.startswith("data:"):
+            try:
+                raw_bytes, ext = data_url_to_bytes(image_url)
+                image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
+                if image_id:
+                    download_url = f"/api/llm/generated-image/{image_id}"
+            except Exception:
+                pass
+
         real_model_used = "Nano Banana 2" if "Fallback" in (model_label or "") else None
         record = ThumbnailHistory(
             user_id=current_user.id,
             project_id=request_data.project_id,
-            image_url=image_url,
+            image_url=download_url or image_url,
             model_used=model_label,
             real_model_used=real_model_used,
             prompt_text=prompt_used,
@@ -1457,6 +1603,7 @@ def generate_thumbnail(
 
         return ThumbnailGenerateResponse(
             image_url=image_url,
+            download_url=download_url,
             prompt_used=prompt_used,
             thumbnail_text=thumbnail_text,
             thumbnail_concept_used=visual_context.strip(),

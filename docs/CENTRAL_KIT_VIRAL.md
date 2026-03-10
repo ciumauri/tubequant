@@ -26,7 +26,7 @@ Em vez do usuário baixar um arquivo e procurar outro, a **Central do Kit Viral*
 **Arquivo:** `apps/web/components/dashboard/kit-viral-dashboard.tsx`
 
 - **Storage:** dados do kit em `sessionStorage` sob a chave `tubequant_kit_viral` (`KIT_VIRAL_STORAGE_KEY`).
-- **Payload (`KitViralPayload`):** `script`, `formatted_script`, `narration_ready_text`, `niche`, `subniche`, `language`, `topic`, `thumbnail_concept`, `thumbnail_text`, `thumbnail_colors`, `audio_url` (opcional), `visual_scenes` (Motor F, opcional), `updated_at`.
+- **Payload (`KitViralPayload`):** `script`, `formatted_script`, `narration_ready_text`, `niche`, `subniche`, `language`, `topic`, `thumbnail_concept`, `thumbnail_text`, `thumbnail_colors`, `audio_url` (opcional), `visual_scenes` (Motor F, opcional), `generated_image_url`, `generated_image_download_url`, `scene_previews` (previews das cenas do Guia de Produção), `updated_at`.
 
 **Funções exportadas:**
 
@@ -54,9 +54,9 @@ Em vez do usuário baixar um arquivo e procurar outro, a **Central do Kit Viral*
 #### Coluna direita: Estratégia visual (Motor E – híbrido)
 
 - **Geração de thumbnail com IA:**
-  - Seletor **Standard (Imagen 4 - Grátis)** (25/dia) / **Pro (Nano Banana 2 - Requer Key)** (100/dia). Ver **docs/MOTOR_E_THUMBNAIL_HYBRID.md**.
-  - Botão **"Gerar Thumbnail Viral com IA"**; após gerar, **"Refazer com Nano Banana Pro"** se a última foi Standard.
-  - Exibição do modelo usado e quota restante.
+  - Seletor **Standard (Imagen 4)** / **Pro (Nano Banana 2)** / **Cloudflare (Workers AI)**. Ver **docs/MOTOR_E_THUMBNAIL_HYBRID.md** e **docs/CLOUDFLARE_IMAGE_STORAGE_PREVIEWS.md**.
+  - Botão **"Gerar Thumbnail Viral com IA"**; **"Baixar imagem"** quando a thumb foi salva no storage.
+  - Exibição do modelo usado e quota restante (Standard/Pro).
 - **Preview de thumb:** frase de impacto (`thumbnail_text`), conceito (`thumbnail_concept`), cores sugeridas (`thumbnail_colors`).
 - **Ações:** Copiar prompt da thumb, Abrir no Midjourney, Abrir no DALL·E, Download Thumbnail.
 - **Simulador de CTR (Motor G):** análise thumb + título (nota 0–100, dicas). Ver **docs/MOTOR_G_CTR_PREDICTOR.md**.
@@ -108,7 +108,7 @@ O payload já está preparado com `thumbnail_concept`, `thumbnail_text` e `thumb
 
 ## Motor F: Guia Visual de Cenas (Scene Visualizer)
 
-Na Central do Kit Viral há uma seção **"Guia Visual de Cenas"** (Direção de Arte). O usuário clica em **"Gerar guia visual de cenas"**; o front chama `POST /api/llm/generate-visual-script` com o roteiro do kit. A IA devolve uma lista de cenas (~15–20s cada) com `timestamp_estimated`, `audio_segment` e `scene_prompt_en` (prompt em inglês para Midjourney/DALL·E). O resultado é salvo em `kit.visual_scenes` e exibido em tabela com botão **"Copiar prompt"** por linha. Ver **docs/MOTOR_F_SCENE_VISUALIZER.md**.
+Na Central do Kit Viral há uma seção **"Guia Viral de Produção"** (tempo, narração, prompt B-Roll). O usuário clica em **"Gerar guia visual de cenas"**; o front chama `POST /api/llm/generate-visual-script` com o roteiro do kit. A IA devolve cenas com `timestamp_estimated`, narração e prompt B-Roll. A tabela inclui a coluna **"Preview"**: por linha é possível **"Gerar imagem"** (Cloudflare Worker); a preview fica visível na tabela e pode ser baixada. As previews são guardadas em `kit.scene_previews` (sessionStorage). Ver **docs/CLOUDFLARE_IMAGE_STORAGE_PREVIEWS.md**.
 
 ---
 

@@ -1,7 +1,6 @@
 /**
- * Prompts de ouro e paleta por nicho para o ImageFactory (Puter).
- * Uso: thumbnails e imagens de cena no Kit Viral com estilo consistente por nicho.
- * Puter é carregado via script (js.puter.com/v2/) e acessado em window.puter.
+ * Paleta e prompts base por nicho para o Kit Viral.
+ * Uso: estilos de UI (getNicheStyle) e templates de prompt para thumbnails/cenas.
  */
 
 export type NicheSlug = 'curiosidades' | 'negocios' | 'terror' | 'default'
@@ -18,7 +17,7 @@ export interface NicheConfig {
   colors: NicheStyle
 }
 
-/** Configuração por nicho: prompt base para txt2img + cores para legendas/UI. */
+/** Configuração por nicho: prompt base para imagens + cores para legendas/UI. */
 export const NICHE_CONFIGS: Record<NicheSlug, NicheConfig> = {
   curiosidades: {
     prompt:
@@ -62,29 +61,6 @@ export const NICHE_CONFIGS: Record<NicheSlug, NicheConfig> = {
   },
 }
 
-/**
- * IDs de modelo válidos no Puter (https://puter.com/puterai/image/models).
- * Usar o ID completo com provedor, ex.: togetherai:black-forest-labs/flux.1-schnell
- */
-export const PUTER_IMAGE_MODELS = {
-  fluxSchnell: 'togetherai:black-forest-labs/flux.1-schnell',
-  dallE3: 'openai:openai/dall-e-3',
-} as const
-
-/** Opções para o seletor de modelo Puter (id = valor da API, label = exibição). */
-export const PUTER_IMAGE_MODEL_OPTIONS: Array<{ id: string; label: string }> = [
-  { id: 'openai:openai/dall-e-3', label: 'DALL·E 3 (OpenAI)' },
-  { id: 'openai:openai/gpt-image-1.5', label: 'GPT Image 1.5 (OpenAI)' },
-  { id: 'openai:openai/gpt-image-1', label: 'GPT Image 1 (OpenAI)' },
-  { id: 'google:google/gemini-3-pro-image-preview', label: 'Gemini 3 Pro Image (Google)' },
-  { id: 'google:google/gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (Google)' },
-  { id: 'togetherai:black-forest-labs/flux.2-pro', label: 'Flux 2 Pro (Together)' },
-  { id: 'togetherai:black-forest-labs/flux.1-pro', label: 'Flux 1 Pro (Together)' },
-  { id: 'togetherai:black-forest-labs/flux.1-schnell', label: 'Flux 1 Schnell (Together)' },
-  { id: 'togetherai:google/imagen-4.0-ultra', label: 'Imagen 4 Ultra (Google/Together)' },
-  { id: 'togetherai:ideogram/ideogram-3.0', label: 'Ideogram 3.0 (Together)' },
-]
-
 /** Mapeia nome de nicho (do kit/API) para slug usado em NICHE_CONFIGS. */
 export function nicheToSlug(nicheName: string | undefined): NicheSlug {
   if (!nicheName || typeof nicheName !== 'string') return 'default'
@@ -95,83 +71,11 @@ export function nicheToSlug(nicheName: string | undefined): NicheSlug {
   return 'default'
 }
 
-export interface GenerateSceneResult {
-  imageUrl: string | null
-  style: NicheStyle
-  font: string
-}
-
-/** Acesso ao Puter no browser (carregado via script). */
-function getPuter(): typeof window.puter | undefined {
-  if (typeof window === 'undefined') return undefined
-  return window.puter
-}
-
 /**
- * Opções para geração de cena (Puter txt2img).
- * overlayText: se informado, acrescenta ao prompt sugestão de texto na imagem (ex.: neon) — Flux lida bem com texto.
- */
-export interface GenerateSceneOptions {
-  aspect_ratio?: string
-  model?: string
-  quality?: string
-  /** Texto para aparecer na imagem (ex.: "SECRET"); o prompt ganha sufixo estilo neon/bold. */
-  overlayText?: string
-}
-
-/**
- * ImageFactory: gera imagem de cena via Puter.ai (txt2img) usando o template do nicho.
- * Requer script https://js.puter.com/v2/ no layout (PuterInit).
+ * Retorna a paleta do nicho para aplicar em legendas, barras de progresso e UI do vídeo.
+ * Ex.: legenda usa style.primary; fundo de barra style.secondary; texto destaque style.accent; font-family: style.font.
  */
 export const ImageFactory = {
-  async generateScene(
-    subject: string,
-    nicheName?: string,
-    options?: GenerateSceneOptions
-  ): Promise<GenerateSceneResult> {
-    const slug = nicheToSlug(nicheName)
-    const config = NICHE_CONFIGS[slug] ?? NICHE_CONFIGS.default
-    let finalPrompt = config.prompt.replace(/\{subject\}/g, subject.trim())
-    if (options?.overlayText?.trim()) {
-      finalPrompt += ` with a large neon sign that says "${options.overlayText.trim()}" written in bold letters.`
-    }
-
-    const puter = getPuter()
-    if (!puter?.ai?.txt2img) {
-      return {
-        imageUrl: null,
-        style: config.colors,
-        font: config.colors.font,
-      }
-    }
-
-    try {
-      const defaultModel =
-        slug === 'negocios' ? PUTER_IMAGE_MODELS.dallE3 : PUTER_IMAGE_MODELS.fluxSchnell
-      const result = await puter.ai.txt2img(finalPrompt, {
-        model: options?.model ?? defaultModel,
-        aspect_ratio: options?.aspect_ratio ?? '16:9',
-        quality: options?.quality ?? 'high',
-      })
-      const url = result?.src ?? result?.url ?? (result as HTMLImageElement)?.src ?? null
-      return {
-        imageUrl: typeof url === 'string' ? url : null,
-        style: config.colors,
-        font: config.colors.font,
-      }
-    } catch {
-      return {
-        imageUrl: null,
-        style: config.colors,
-        font: config.colors.font,
-      }
-    }
-  },
-
-  /**
-   * Retorna a paleta do nicho para aplicar em legendas, barras de progresso e UI do vídeo.
-   * Ex.: legenda usa style.primary; fundo de barra style.secondary; texto destaque style.accent; font-family: style.font.
-   */
   getNicheStyle(nicheName: string | undefined): NicheStyle {
     const slug = nicheToSlug(nicheName)
     const config = NICHE_CONFIGS[slug] ?? NICHE_CONFIGS.default
