@@ -665,24 +665,45 @@ class HybridLLMService:
     ) -> Dict[str, Any]:
         """
         Gera conteúdo com análise de imagem (Gemini Vision). Requer LLM primário Gemini.
-        Faz download da imagem em image_url e envia para o modelo.
+        Aceita image_url como URL HTTP(s) ou data URL (data:image/...;base64,...).
         """
-        import httpx
-
-        try:
-            with httpx.Client(timeout=30.0) as client:
-                resp = client.get(image_url)
-            resp.raise_for_status()
-            image_bytes = resp.content
-        except Exception as e:
-            logger.error(f"Failed to fetch image for vision: {e}")
-            raise ValueError(f"Não foi possível baixar a imagem: {e}") from e
+        import base64
+        import re
 
         mime_type = "image/jpeg"
-        if image_url.lower().endswith(".png"):
-            mime_type = "image/png"
-        elif image_url.lower().endswith(".webp"):
-            mime_type = "image/webp"
+        image_bytes: bytes
+
+        if (image_url or "").strip().startswith("data:"):
+            # Data URL (base64) — evita "URL too long" e não precisa de fetch
+            match = re.match(r"data:([^;]+)(?:;base64)?,(.+)", image_url.strip(), re.DOTALL)
+            if not match:
+                raise ValueError("Data URL de imagem inválida.")
+            mime_type = (match.group(1) or "image/jpeg").strip().lower()
+            if mime_type not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+                mime_type = "image/jpeg"
+            b64 = match.group(2)
+            try:
+                image_bytes = base64.b64decode(b64, validate=True)
+            except Exception as e:
+                logger.error(f"Failed to decode base64 image for vision: {e}")
+                raise ValueError("Imagem em base64 inválida.") from e
+            if not image_bytes:
+                raise ValueError("Imagem vazia.")
+        else:
+            # URL HTTP(s) — download
+            import httpx
+            try:
+                with httpx.Client(timeout=30.0) as client:
+                    resp = client.get(image_url)
+                resp.raise_for_status()
+                image_bytes = resp.content
+            except Exception as e:
+                logger.error(f"Failed to fetch image for vision: {e}")
+                raise ValueError(f"Não foi possível baixar a imagem: {e}") from e
+            if image_url.lower().endswith(".png"):
+                mime_type = "image/png"
+            elif image_url.lower().endswith(".webp"):
+                mime_type = "image/webp"
 
         config = self.get_primary_llm_config(user_id)
         if not config:

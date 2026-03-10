@@ -314,6 +314,7 @@ class ThumbnailGenerateRequest(BaseModel):
         description="'pro' = Gemini Pro (Nano Banana 2, requer plano) | 'cloudflare' = TubeQuant AI (Workers AI, storage + download)",
     )
     model: Optional[str] = Field(None, description="ID do modelo Workers AI quando model_tier=cloudflare (ex.: @cf/black-forest-labs/flux-1-schnell)")
+    aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
     force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
     concept_only: Optional[bool] = Field(False, description="Se True, só gera o conceito/prompt (sem consumir quota de imagem)")
@@ -335,6 +336,7 @@ class GenerateImageRequest(BaseModel):
     """Geração de imagem via Cloudflare Image Worker (Workers AI). Requer CLOUDFLARE_IMAGE_WORKER_* no .env."""
     prompt: str = Field(..., min_length=1, max_length=2000, description="Prompt em texto para gerar a imagem")
     model: Optional[str] = Field(None, description="ID do modelo Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Se vazio, o worker usa o padrão.")
+    aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
 
 
 class GenerateImageResponse(BaseModel):
@@ -1402,6 +1404,7 @@ def generate_image(
     data_url = generate_image_cloudflare_worker(
         request_data.prompt.strip(),
         model=request_data.model,
+        aspect_ratio=request_data.aspect_ratio or "16:9",
     )
     if not data_url:
         raise HTTPException(
@@ -1484,14 +1487,20 @@ def generate_thumbnail(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Geração com Cloudflare não configurada. Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
                 )
-            prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
-            data_url = generate_image_cloudflare_worker(prompt_used, model=request_data.model)
+            # Gera cena SEM texto no prompt; o texto é carimbado depois com PIL (evita duplicar/sobrepor)
+            prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
+            data_url = generate_image_cloudflare_worker(
+                prompt_no_text,
+                model=request_data.model,
+                aspect_ratio=request_data.aspect_ratio or "16:9",
+            )
             if not data_url:
                 raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
             try:
                 image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
             except ImageGenerationError:
                 image_url = data_url
+            prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
             model_label = "TubeQuant AI"
             if (settings.generated_images_storage_path or "").strip():
                 try:

@@ -26,9 +26,20 @@ export default {
 
     try {
       const body = await request.json()
-      const { prompt, model: modelId } = body || {}
+      const { prompt, model: modelId, width: w, height: h, aspect_ratio: aspectRatio } = body || {}
 
       if (!prompt) return json({ error: 'Prompt is required' }, 400)
+
+      // Proporções comuns (width x height). Default 16:9 para vídeo.
+      const RATIOS = { '16:9': [1024, 576], '9:16': [576, 1024], '1:1': [1024, 1024] }
+      let width = typeof w === 'number' && w >= 256 && w <= 2048 ? Math.round(w) : null
+      let height = typeof h === 'number' && h >= 256 && h <= 2048 ? Math.round(h) : null
+      if ((!width || !height) && typeof aspectRatio === 'string' && RATIOS[aspectRatio]) {
+        ;[width, height] = RATIOS[aspectRatio]
+      }
+      if (!width || !height) {
+        ;[width, height] = RATIOS['16:9']
+      }
 
       // Lista completa de modelos Workers AI (text-to-image, img2img, inpainting):
       // @cf/stabilityai/stable-diffusion-xl-base-1.0
@@ -59,7 +70,8 @@ export default {
         ? modelId.trim()
         : '@cf/black-forest-labs/flux-1-schnell'
 
-      const result = await env.AI.run(chosen, { prompt })
+      const inputs = { prompt, width, height }
+      const result = await env.AI.run(chosen, inputs)
 
       return new Response(result, {
         headers: { 'Content-Type': 'image/jpeg' },

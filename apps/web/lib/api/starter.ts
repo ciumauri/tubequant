@@ -1342,6 +1342,8 @@ export async function generateThumbnail(params: {
   model_tier?: 'pro' | 'cloudflare'
   /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
   model?: string
+  /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
+  aspect_ratio?: '16:9' | '9:16' | '1:1'
   project_id?: string
   /** Só gera o conceito/prompt (etapa 1); não gera imagem nem consome quota. */
   concept_only?: boolean
@@ -1361,6 +1363,7 @@ export async function generateThumbnail(params: {
     thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
   }
   if (params.model?.trim()) body.model = params.model.trim()
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
   const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -1378,14 +1381,17 @@ export async function generateThumbnail(params: {
  * model = ID do Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Opcional; o worker usa padrão se omitido.
  * Retorna image_url (data URL ou preview) e download_url (para salvar no disco, se storage ativo).
  */
-export async function generateImage(params: { prompt: string; model?: string }): Promise<{
-  image_url: string
-  download_url?: string | null
-}> {
+export async function generateImage(params: {
+  prompt: string
+  model?: string
+  /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
+  aspect_ratio?: '16:9' | '9:16' | '1:1'
+}): Promise<{ image_url: string; download_url?: string | null }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const body: { prompt: string; model?: string } = { prompt: params.prompt }
+  const body: { prompt: string; model?: string; aspect_ratio?: string } = { prompt: params.prompt }
   if (params.model?.trim()) body.model = params.model.trim()
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
   const response = await fetch(`${API_BASE_URL}/api/llm/generate-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

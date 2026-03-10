@@ -206,6 +206,13 @@ export interface ViralProductionGuideRow {
 const WPM = 155
 const WORDS_PER_SEC = WPM / 60
 
+/** Proporções para thumbnail e imagens de cenas (vídeo, Shorts, quadrado). */
+const ASPECT_RATIO_OPTIONS: { id: '16:9' | '9:16' | '1:1'; label: string }[] = [
+  { id: '16:9', label: '16:9 (vídeo)' },
+  { id: '9:16', label: '9:16 (Shorts)' },
+  { id: '1:1', label: '1:1 (quadrado)' },
+]
+
 /** Modelos Workers AI para geração de imagens de cenas (B-Roll). ID = valor enviado à API. */
 const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [ 
   { id: '@cf/stabilityai/stable-diffusion-xl-base-1.0', label: 'Stable Diffusion XL' },
@@ -432,6 +439,7 @@ export function KitViralDashboard() {
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
+  const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9')
   /** Índice da preview em destaque (modal); null = fechado. */
   const [previewModalIndex, setPreviewModalIndex] = useState<number | null>(null)
   /** Item da galeria em preview (modal); null = fechado. */
@@ -712,6 +720,7 @@ export function KitViralDashboard() {
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier as 'pro' | 'cloudflare',
         model: tier === 'cloudflare' ? sceneImageModel : undefined,
+        aspect_ratio: sceneImageAspectRatio,
         project_id: thumbnailProjectId,
       })
       const thumbText = res.thumbnail_text ?? undefined
@@ -751,7 +760,7 @@ export function KitViralDashboard() {
     if (!prompt?.trim() || !kit) return
     setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
     try {
-      const res = await generateImage({ prompt: prompt.trim(), model: sceneImageModel })
+      const res = await generateImage({ prompt: prompt.trim(), model: sceneImageModel, aspect_ratio: sceneImageAspectRatio })
       const preview = { image_url: res.image_url, download_url: res.download_url ?? undefined }
       setKit((prev) => {
         if (!prev) return prev
@@ -977,6 +986,12 @@ export function KitViralDashboard() {
             🚀 {t('kitViral.headerTitle', 'Seu Kit Viral está Pronto!')}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Link
+              href="/dashboard/content-generator"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"
+            >
+              {t('kitViral.generateNewVariation', 'Gerar nova variação')}
+            </Link>
             {kitContext && (
               <span className="inline-flex items-center rounded-full border border-border bg-surface-raised px-3 py-1 text-xs font-medium text-foreground" title={t('kitViral.kitFromLaunch', 'Kit deste vídeo do Meu Lançamento')}>
                 {t('kitViral.kitVideoLabel', 'Kit')}: {t('kitViral.dayShort', 'Dia')} {kitContext.dayNumber} · {kitContext.videoIndex === 1 ? t('kitViral.video1Short', '1º vídeo') : kitContext.videoIndex === 2 ? t('kitViral.video2Short', '2º vídeo') : t('kitViral.video3Short', '3º vídeo')}
@@ -1129,22 +1144,41 @@ export function KitViralDashboard() {
                   </button>
                 </div>
                 {thumbnailModelTier === 'cloudflare' && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
-                    <span className="text-xs text-muted-foreground">
-                      {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
-                    </span>
-                    <Select value={sceneImageModel} onValueChange={setSceneImageModel}>
-                      <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CLOUDFLARE_SCENE_MODELS.map((m) => (
-                          <SelectItem key={m.id} value={m.id} className="text-xs">
-                            {m.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-border pt-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
+                      </span>
+                      <Select value={sceneImageModel} onValueChange={setSceneImageModel}>
+                        <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CLOUDFLARE_SCENE_MODELS.map((m) => (
+                            <SelectItem key={m.id} value={m.id} className="text-xs">
+                              {m.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {t('kitViral.aspectRatio', 'Proporção:')}
+                      </span>
+                      <Select value={sceneImageAspectRatio} onValueChange={(v) => setSceneImageAspectRatio(v as '16:9' | '9:16' | '1:1')}>
+                        <SelectTrigger className="h-8 w-[140px] rounded-md border-border bg-surface text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {ASPECT_RATIO_OPTIONS.map((r) => (
+                            <SelectItem key={r.id} value={r.id} className="text-xs">
+                              {r.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 )}
               </div>

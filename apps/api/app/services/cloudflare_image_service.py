@@ -11,15 +11,26 @@ import httpx
 from app.core.config import settings
 
 
+# Proporções comuns para vídeo/thumbnail (width, height). Default 16:9.
+ASPECT_RATIO_DIMENSIONS: dict[str, tuple[int, int]] = {
+    "16:9": (1024, 576),
+    "9:16": (576, 1024),
+    "1:1": (1024, 1024),
+}
+
+
 def generate_image_cloudflare_worker(
     prompt: str,
     *,
     model: Optional[str] = None,
+    aspect_ratio: Optional[str] = None,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
     proxy_url: Optional[str] = None,
 ) -> Optional[str]:
     """
     Gera imagem via Cloudflare Image Worker. Retorna data URL (data:image/jpeg;base64,...)
-    ou None em caso de falha. model = ID do Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell).
+    ou None em caso de falha. aspect_ratio = "16:9" | "9:16" | "1:1" (default 16:9).
     """
     url = (settings.cloudflare_image_worker_url or "").strip().rstrip("/")
     api_key = (settings.cloudflare_image_worker_api_key or "").strip()
@@ -29,6 +40,17 @@ def generate_image_cloudflare_worker(
     payload: dict = {"prompt": prompt}
     if model and (model := model.strip()):
         payload["model"] = model
+    if width is not None and height is not None and 256 <= width <= 2048 and 256 <= height <= 2048:
+        payload["width"] = width
+        payload["height"] = height
+    elif aspect_ratio and aspect_ratio.strip() in ASPECT_RATIO_DIMENSIONS:
+        w, h = ASPECT_RATIO_DIMENSIONS[aspect_ratio.strip()]
+        payload["width"] = w
+        payload["height"] = h
+    else:
+        w, h = ASPECT_RATIO_DIMENSIONS["16:9"]
+        payload["width"] = w
+        payload["height"] = h
 
     proxies = None
     if (proxy_url or getattr(settings, "proxy_url", None) or "").strip():
