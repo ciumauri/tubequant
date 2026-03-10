@@ -73,12 +73,9 @@ export function nicheToSlug(nicheName: string | undefined): NicheSlug {
 
 /**
  * Retorna a paleta do nicho para aplicar em legendas, barras de progresso e UI do vídeo.
- * Ex.: legenda usa style.primary; fundo de barra style.secondary; texto destaque style.accent; font-family: style.font.
  */
-export const ImageFactory = {
-  getNicheStyle(nicheName: string | undefined): NicheStyle {
-    const slug = nicheToSlug(nicheName)
-    const config = NICHE_CONFIGS[slug] ?? NICHE_CONFIGS.default
-    return config.colors
-  },
+export function getNicheStyle(nicheName: string | undefined): NicheStyle {
+  const slug = nicheToSlug(nicheName)
+  const config = NICHE_CONFIGS[slug] ?? NICHE_CONFIGS.default
+  return config.colors
 }

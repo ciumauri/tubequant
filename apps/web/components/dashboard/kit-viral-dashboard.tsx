@@ -29,7 +29,7 @@ import { generateVisualScript, generateThumbnail, generateImage, predictCTR, get
 import { API_BASE_URL } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
-import { ImageFactory } from '@/lib/puter/image-templates'
+import { getNicheStyle } from '@/lib/niche-style'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
 
@@ -810,7 +810,7 @@ export function KitViralDashboard() {
   }, [kit?.visual_scenes, viralProductionGuide])
 
   /** Paleta do nicho para identidade visual (legendas / borda da thumb). */
-  const nicheStyle = useMemo(() => ImageFactory.getNicheStyle(kit?.niche), [kit?.niche])
+  const nicheStyle = useMemo(() => getNicheStyle(kit?.niche), [kit?.niche])
 
   const handleExportPdf = async () => {
     if (!narrationText?.trim()) {

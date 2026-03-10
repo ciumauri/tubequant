@@ -1113,9 +1113,6 @@
     "regeneratePhrases": "Regenerate phrases",
     "standardImagen4": "Standard (Imagen 4 - Free)",
     "proNanoBanana2": "Pro (Nano Banana 2 - Requires Key)",
-    "puterFlux": "Puter (Flux – in browser)",
-    "puterUserCredits": "Your Puter account credits",
-    "puterModelSelect": "Image model (Puter)",
     "redoWithNanoBananaPro": "Redo with Nano Banana Pro",
     "thumbModelLabel": "Generation model",
     "modelUsed": "Model",
@@ -1131,7 +1128,7 @@
     "refazerCena": "Regenerate scene",
     "generatingImage": "Generating...",
     "sceneImageGenerated": "Image generated! URL copied.",
-    "sceneImageError": "Puter not available or generation failed."
+    "sceneImageError": "Failed to generate image."
   },
   "musicStudio": {
     "title": "SUNO MASTER STUDIO",
