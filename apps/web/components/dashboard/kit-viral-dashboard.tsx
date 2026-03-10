@@ -440,6 +440,10 @@ export function KitViralDashboard() {
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
   /** Índice da preview em destaque (modal); null = fechado. */
   const [previewModalIndex, setPreviewModalIndex] = useState<number | null>(null)
+  /** Item da galeria em preview (modal); null = fechado. */
+  const [galleryPreviewItem, setGalleryPreviewItem] = useState<ThumbnailHistoryItem | null>(null)
+  /** URL resolvida para exibir imagem da galeria no modal (path → fetch + blob URL). */
+  const [galleryPreviewImageUrl, setGalleryPreviewImageUrl] = useState<string | null>(null)
 
   /** Refs para igualar altura: card da esquerda = altura da coluna da direita */
   const rightColRef = useRef<HTMLDivElement>(null)
@@ -479,15 +483,55 @@ export function KitViralDashboard() {
     setKit(loadKitFromStorage())
   }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex])
 
+  /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
+  const thumbnailProjectId = kitContext
+    ? getKitStorageKey(kitContext.launchId, kitContext.dayNumber, kitContext.videoIndex)
+    : KIT_VIRAL_STORAGE_KEY
+
   useEffect(() => {
     if (!kit?.script && !kit?.formatted_script) return
     getThumbnailQuota()
       .then(setThumbnailQuota)
       .catch(() => setThumbnailQuota(null))
-    getThumbnailHistory({ limit: 12 })
+    getThumbnailHistory({ project_id: thumbnailProjectId, limit: 3 })
       .then((r) => setThumbnailHistory(r.items || []))
       .catch(() => setThumbnailHistory([]))
-  }, [kit?.script, kit?.formatted_script, kit?.generated_image_url])
+  }, [thumbnailProjectId, kit?.script, kit?.formatted_script, kit?.generated_image_url])
+
+  const galleryPreviewBlobUrlRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!galleryPreviewItem?.image_url) {
+      setGalleryPreviewImageUrl(null)
+      return
+    }
+    const url = galleryPreviewItem.image_url
+    if (url.startsWith('/')) {
+      const token = getStoredToken()
+      if (!token) {
+        setGalleryPreviewImageUrl(null)
+        return
+      }
+      fetch(`${API_BASE_URL}${url}`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((blob) => {
+          if (blob) {
+            if (galleryPreviewBlobUrlRef.current) URL.revokeObjectURL(galleryPreviewBlobUrlRef.current)
+            galleryPreviewBlobUrlRef.current = URL.createObjectURL(blob)
+            setGalleryPreviewImageUrl(galleryPreviewBlobUrlRef.current)
+          } else setGalleryPreviewImageUrl(null)
+        })
+        .catch(() => setGalleryPreviewImageUrl(null))
+      return () => {
+        if (galleryPreviewBlobUrlRef.current) {
+          URL.revokeObjectURL(galleryPreviewBlobUrlRef.current)
+          galleryPreviewBlobUrlRef.current = null
+        }
+        setGalleryPreviewImageUrl(null)
+      }
+    }
+    setGalleryPreviewImageUrl(url)
+    return () => {}
+  }, [galleryPreviewItem?.id, galleryPreviewItem?.image_url])
 
   const [extractingOverlay, setExtractingOverlay] = useState(false)
   // Extrai as 3 palavras do roteiro para o CTR Advisor quando: não há opções OU o roteiro mudou (outro vídeo/script)
@@ -674,6 +718,7 @@ export function KitViralDashboard() {
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier as 'pro' | 'cloudflare',
         model: tier === 'cloudflare' ? sceneImageModel : undefined,
+        project_id: thumbnailProjectId,
       })
       const thumbText = res.thumbnail_text ?? undefined
       const updated: KitViralPayload = {
@@ -694,7 +739,7 @@ export function KitViralDashboard() {
           pro: { ...thumbnailQuota.pro, remaining: res.quota_remaining!, used: thumbnailQuota.pro.limit - res.quota_remaining! },
         })
       }
-      getThumbnailHistory({ limit: 12 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
+      getThumbnailHistory({ project_id: thumbnailProjectId, limit: 3 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
       if (res.image_url) {
         toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
       } else {
@@ -765,6 +810,34 @@ export function KitViralDashboard() {
       const a = document.createElement('a')
       a.href = preview.image_url
       a.download = `scene-${rowIndex + 1}.png`
+      a.click()
+    }
+  }
+
+  const handleDownloadGalleryItem = async (item: ThumbnailHistoryItem) => {
+    if (!item?.image_url) return
+    if (item.image_url.startsWith('/')) {
+      const token = getStoredToken()
+      if (!token) return
+      try {
+        const r = await fetch(`${API_BASE_URL}${item.image_url}`, { headers: { Authorization: `Bearer ${token}` } })
+        if (!r.ok) return
+        const blob = await r.blob()
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = `thumb-${item.id}-${Date.now()}.jpg`
+        a.click()
+        URL.revokeObjectURL(a.href)
+      } catch {
+        const a = document.createElement('a')
+        a.href = item.image_url
+        a.download = `thumb-${item.id}.png`
+        a.click()
+      }
+    } else {
+      const a = document.createElement('a')
+      a.href = item.image_url
+      a.download = `thumb-${item.id}.png`
       a.click()
     }
   }
@@ -1242,19 +1315,7 @@ export function KitViralDashboard() {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => {
-                        const isPath = item.image_url?.startsWith('/')
-                        const updated: KitViralPayload = {
-                          ...kit!,
-                          generated_image_url: item.image_url,
-                          generated_image_download_url: isPath ? item.image_url : undefined,
-                          thumbnail_model_used: item.model_used ?? undefined,
-                          thumbnail_tier_at_generation: (item.tier_at_generation as KitViralPayload['thumbnail_tier_at_generation']) ?? undefined,
-                          updated_at: new Date().toISOString(),
-                        }
-                        saveKitToStorage(updated, kitContext ?? undefined)
-                        setKit(updated)
-                      }}
+                      onClick={() => setGalleryPreviewItem(item)}
                       className="group relative overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
                     >
                       {item.image_url?.startsWith('data:') ? (
@@ -1488,6 +1549,43 @@ export function KitViralDashboard() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Modal de preview da galeria (clique na miniatura para abrir) */}
+      <Dialog
+        open={galleryPreviewItem !== null}
+        onOpenChange={(open) => !open && setGalleryPreviewItem(null)}
+        title={galleryPreviewItem != null ? t('kitViral.galleryPreview', 'Preview da thumbnail') : undefined}
+        showCloseButton={true}
+        className="max-w-4xl w-full"
+      >
+        {galleryPreviewItem != null && (
+          <div className="space-y-3">
+            <div className="flex min-h-[40vh] items-center justify-center rounded-lg border border-border bg-muted/20">
+              {(galleryPreviewImageUrl || galleryPreviewItem.image_url?.startsWith('data:')) ? (
+                <img
+                  src={galleryPreviewImageUrl || galleryPreviewItem.image_url}
+                  alt=""
+                  className="max-h-[70vh] w-full max-w-full rounded-lg object-contain"
+                />
+              ) : (
+                <div className="flex items-center justify-center gap-2 text-muted-foreground">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                  <span className="text-sm">{t('kitViral.loading', 'A carregar...')}</span>
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => galleryPreviewItem && handleDownloadGalleryItem(galleryPreviewItem)}>
+                <Download className="h-4 w-4 mr-1" />
+                {t('common.download', 'Baixar')}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setGalleryPreviewItem(null)}>
+                {t('common.close', 'Fechar')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
 
       {/* Modal de preview da cena (clique na miniatura para abrir) */}
       <Dialog
