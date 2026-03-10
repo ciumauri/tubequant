@@ -299,10 +299,9 @@ class ExportProductionGuideRequest(BaseModel):
     dark_mode: Optional[bool] = Field(False, description="True = tema escuro (tela); False = P&B minimalista para impressão")
 
 
-# Motor E: Standard = Imagen 4 (25 RPD), Pro = Nano Banana 2 (requer plano + API key)
+# Motor E: apenas Gemini Pro e TubeQuant AI (Cloudflare Worker)
 THUMBNAIL_PRO_PLANS = (SubscriptionPlan.CREATOR.value, SubscriptionPlan.PRO.value, SubscriptionPlan.ENTERPRISE.value)
-THUMBNAIL_QUOTA_STANDARD_PER_DAY = 25   # Imagen 4 Generate
-THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Nano Banana 2
+THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Gemini Pro (Nano Banana 2)
 
 
 class ThumbnailGenerateRequest(BaseModel):
@@ -311,8 +310,8 @@ class ThumbnailGenerateRequest(BaseModel):
     script: Optional[str] = Field(None, description="Roteiro do vídeo para extrair elemento visual central (gera thumb única por conteúdo)")
     thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
-        "standard",
-        description="'standard' = Imagen 4 (25/dia) | 'pro' = Nano Banana 2 (requer plano) | 'cloudflare' = Workers AI (storage + download)",
+        "pro",
+        description="'pro' = Gemini Pro (Nano Banana 2, requer plano) | 'cloudflare' = TubeQuant AI (Workers AI, storage + download)",
     )
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
     force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
@@ -326,14 +325,15 @@ class ThumbnailGenerateResponse(BaseModel):
     prompt_used: str = Field(..., description="Prompt em inglês enviado ao gerador")
     thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
     thumbnail_concept_used: Optional[str] = Field(None, description="Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo")
-    model_used: str = Field("Imagen 4", description="Modelo usado: Imagen 4 | Nano Banana 2 | Cloudflare Workers AI")
-    tier_at_generation: str = Field("standard", description="standard | pro | cloudflare")
+    model_used: str = Field("Gemini Pro", description="Modelo usado: Gemini Pro | TubeQuant AI")
+    tier_at_generation: str = Field("pro", description="pro | cloudflare")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
 
 
 class GenerateImageRequest(BaseModel):
     """Geração de imagem via Cloudflare Image Worker (Workers AI). Requer CLOUDFLARE_IMAGE_WORKER_* no .env."""
     prompt: str = Field(..., min_length=1, max_length=2000, description="Prompt em texto para gerar a imagem")
+    model: Optional[str] = Field(None, description="ID do modelo Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Se vazio, o worker usa o padrão.")
 
 
 class GenerateImageResponse(BaseModel):
@@ -1398,7 +1398,10 @@ def generate_image(
                 "Veja workers/cloudflare-image/README.md para deploy do worker."
             ),
         )
-    data_url = generate_image_cloudflare_worker(request_data.prompt.strip())
+    data_url = generate_image_cloudflare_worker(
+        request_data.prompt.strip(),
+        model=request_data.model,
+    )
     if not data_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1429,17 +1432,16 @@ def generate_thumbnail(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Motor E híbrido: Standard = Imagen 4 (25 RPD, grátis). Pro = Nano Banana 2 (requer key + plano).
-    Salva no histórico qual motor foi usado para comparar no Simulador de CTR.
+    Motor E: apenas Gemini Pro e TubeQuant AI. Salva no histórico qual motor foi usado.
     """
     try:
         llm_service = get_llm_service(db)
         user_id_str = str(current_user.id)
         plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
-        raw_tier = (request_data.model_tier or "standard").lower()
-        use_pro = raw_tier == "pro"
+        raw_tier = (request_data.model_tier or "pro").lower()
         use_cloudflare = raw_tier == "cloudflare"
-        tier_label = "cloudflare" if use_cloudflare else ("pro" if use_pro else "standard")
+        use_pro = not use_cloudflare  # apenas pro e cloudflare
+        tier_label = "cloudflare" if use_cloudflare else "pro"
 
         title_clean = (request_data.title or "").strip()[:500]
         # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
@@ -1489,7 +1491,7 @@ def generate_thumbnail(
                 image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
             except ImageGenerationError:
                 image_url = data_url
-            model_label = "Cloudflare Workers AI"
+            model_label = "TubeQuant AI"
             if (settings.generated_images_storage_path or "").strip():
                 try:
                     raw_bytes, ext = data_url_to_bytes(image_url)
@@ -1539,29 +1541,21 @@ def generate_thumbnail(
             if plan not in THUMBNAIL_PRO_PLANS:
                 raise HTTPException(
                     status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Modelo Pro (Nano Banana 2) requer assinatura Creator, Pro ou Ultra. Faça upgrade para desbloquear.",
+                    detail="Gemini Pro requer assinatura Creator, Pro ou Ultra. Faça upgrade para desbloquear.",
                 )
             used_today = _thumbnail_quota_used_today(db, user_id_str, "pro")
             if used_today >= THUMBNAIL_QUOTA_PRO_PER_DAY:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Limite diário do modelo Pro atingido ({THUMBNAIL_QUOTA_PRO_PER_DAY}/dia). Tente amanhã.",
+                    detail=f"Limite diário do Gemini Pro atingido ({THUMBNAIL_QUOTA_PRO_PER_DAY}/dia). Tente amanhã ou use TubeQuant AI.",
                 )
             quota_limit = THUMBNAIL_QUOTA_PRO_PER_DAY
-        else:
-            used_today = _thumbnail_quota_used_today(db, user_id_str, "standard")
-            if used_today >= THUMBNAIL_QUOTA_STANDARD_PER_DAY:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Limite do Imagen 4 (25/dia) atingido. Use o modelo Pro (Nano Banana 2) com sua API key para mais gerações.",
-                )
-            quota_limit = THUMBNAIL_QUOTA_STANDARD_PER_DAY
         force_python_overlay = request_data.force_python_overlay is True or bool(thumbnail_text and thumbnail_text != "WATCH NOW")
         image_url, model_label, prompt_used = generate_thumbnail_image(
             visual_context.strip(),
             api_key=gemini_key,
             aspect_ratio="16:9",
-            tier=tier_label,
+            tier="pro",
             text_overlay=thumbnail_text,
             force_python_overlay=force_python_overlay,
         )
@@ -1646,20 +1640,15 @@ def get_thumbnail_quota(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Retorna quota de geração: standard = Imagen 4 (25/dia), pro = Nano Banana 2 (100/dia, requer plano + key)."""
+    """Retorna quota do Gemini Pro (100/dia). TubeQuant AI não tem cota no endpoint."""
     user_id_str = str(current_user.id)
-    standard_used = _thumbnail_quota_used_today(db, user_id_str, "standard")
     pro_used = _thumbnail_quota_used_today(db, user_id_str, "pro")
     plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
     can_use_pro = plan in THUMBNAIL_PRO_PLANS
     llm_service = get_llm_service(db)
     has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
     return {
-        "free": {
-            "used": standard_used,
-            "limit": THUMBNAIL_QUOTA_STANDARD_PER_DAY,
-            "remaining": THUMBNAIL_QUOTA_STANDARD_PER_DAY - standard_used,
-        },
+        "free": {"used": 0, "limit": 0, "remaining": 0},
         "pro": {
             "used": pro_used,
             "limit": THUMBNAIL_QUOTA_PRO_PER_DAY,

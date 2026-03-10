@@ -25,18 +25,27 @@ export default {
     }
 
     try {
-      const { prompt } = await request.json()
+      const body = await request.json()
+      const { prompt, model: modelId } = body || {}
 
       if (!prompt) return json({ error: 'Prompt is required' }, 400)
 
-      // Modelos disponíveis (troque o ID abaixo se quiser):
-      // "@cf/blackforestlabs/ux-1-schnell"
-      // "@cf/bytedance/stable-diffusion-xl-lightning"
-      // "@cf/lykon/dreamshaper-8-lcm"
-      // "@cf/stabilityai/stable-diffusion-xl-base-1.0"
-      const result = await env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
-        prompt,
-      })
+      const ALLOWED = [
+        '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+        '@cf/lykon/dreamshaper-8-lcm',
+        '@cf/bytedance/stable-diffusion-xl-lightning',
+        '@cf/black-forest-labs/flux-1-schnell',
+        '@cf/leonardo/phoenix-1.0',
+        '@cf/leonardo/lucid-origin',
+        '@cf/black-forest-labs/flux-2-dev',
+        '@cf/black-forest-labs/flux-2-klein-4b',
+        '@cf/black-forest-labs/flux-2-klein-9b',
+      ]
+      const chosen = (typeof modelId === 'string' && modelId.trim() && ALLOWED.includes(modelId.trim()))
+        ? modelId.trim()
+        : '@cf/black-forest-labs/flux-1-schnell'
+
+      const result = await env.AI.run(chosen, { prompt })
 
       return new Response(result, {
         headers: { 'Content-Type': 'image/jpeg' },

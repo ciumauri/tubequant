@@ -20,7 +20,9 @@ import {
   Lightbulb,
   AlertTriangle,
 } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card'
+import { Dialog } from '@/components/ui/dialog'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
@@ -89,7 +91,7 @@ export interface KitViralPayload {
   ctr_suggestion?: string
   ctr_tips?: string[]
   /** Motor E: tier e modelo usados na última geração (standard = Imagen 4, pro = Nano Banana 2). */
-  thumbnail_tier_at_generation?: 'standard' | 'pro' | 'cloudflare' | 'free'
+  thumbnail_tier_at_generation?: 'pro' | 'cloudflare'
   thumbnail_model_used?: string
   /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. */
   scene_previews?: Array<{ image_url: string; download_url?: string | null } | null>
@@ -204,6 +206,19 @@ export interface ViralProductionGuideRow {
 
 const WPM = 155
 const WORDS_PER_SEC = WPM / 60
+
+/** Modelos Workers AI para geração de imagens de cenas (B-Roll). ID = valor enviado à API. */
+const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [
+  { id: '@cf/black-forest-labs/flux-1-schnell', label: 'Flux 1 Schnell (recomendado)' },
+  { id: '@cf/black-forest-labs/flux-2-dev', label: 'Flux 2 Dev' },
+  { id: '@cf/black-forest-labs/flux-2-klein-4b', label: 'Flux 2 Klein 4B' },
+  { id: '@cf/black-forest-labs/flux-2-klein-9b', label: 'Flux 2 Klein 9B' },
+  { id: '@cf/stabilityai/stable-diffusion-xl-base-1.0', label: 'Stable Diffusion XL' },
+  { id: '@cf/lykon/dreamshaper-8-lcm', label: 'Dreamshaper 8 LCM' },
+  { id: '@cf/bytedance/stable-diffusion-xl-lightning', label: 'SDXL Lightning' },
+  { id: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix' },
+  { id: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid' },
+]
 
 function formatMMSS(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -416,10 +431,14 @@ export function KitViralDashboard() {
   const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
   const gaugeAnimationRef = useRef<number | null>(null)
   const gaugeValueRef = useRef(0)
-  const [thumbnailModelTier, setThumbnailModelTier] = useState<'standard' | 'pro' | 'cloudflare'>('standard')
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('pro')
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
-  const [generatingSceneImageIndex, setGeneratingSceneImageIndex] = useState<number | null>(null)
+  /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
+  const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
+  const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
+  /** Índice da preview em destaque (modal); null = fechado. */
+  const [previewModalIndex, setPreviewModalIndex] = useState<number | null>(null)
 
   /** Refs para igualar altura: card da esquerda = altura da coluna da direita */
   const rightColRef = useRef<HTMLDivElement>(null)
@@ -652,7 +671,7 @@ export function KitViralDashboard() {
         niche: kit?.niche,
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
-        model_tier: tier as 'standard' | 'pro' | 'cloudflare',
+        model_tier: tier as 'pro' | 'cloudflare',
       })
       const thumbText = res.thumbnail_text ?? undefined
       const updated: KitViralPayload = {
@@ -661,18 +680,16 @@ export function KitViralDashboard() {
         generated_image_download_url: (res as { download_url?: string }).download_url ?? undefined,
         generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
         generated_prompt_used: res.prompt_used ?? undefined,
-        thumbnail_tier_at_generation: (res.tier_at_generation as 'standard' | 'pro' | null) ?? undefined,
+        thumbnail_tier_at_generation: (res.tier_at_generation as 'pro' | 'cloudflare' | null) ?? undefined,
         thumbnail_model_used: res.model_used ?? undefined,
         updated_at: new Date().toISOString(),
       }
       saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
-      if (res.quota_remaining != null && thumbnailQuota) {
-        const isStandard = tier !== 'pro'
+      if (res.quota_remaining != null && thumbnailQuota && tier === 'pro') {
         setThumbnailQuota({
           ...thumbnailQuota,
-          free: { ...thumbnailQuota.free, remaining: isStandard ? res.quota_remaining! : thumbnailQuota.free.remaining, used: isStandard ? thumbnailQuota.free.limit - res.quota_remaining! : thumbnailQuota.free.used },
-          pro: { ...thumbnailQuota.pro, remaining: tier === 'pro' ? res.quota_remaining! : thumbnailQuota.pro.remaining, used: tier === 'pro' ? thumbnailQuota.pro.limit - res.quota_remaining! : thumbnailQuota.pro.used },
+          pro: { ...thumbnailQuota.pro, remaining: res.quota_remaining!, used: thumbnailQuota.pro.limit - res.quota_remaining! },
         })
       }
       getThumbnailHistory({ limit: 12 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
@@ -691,46 +708,33 @@ export function KitViralDashboard() {
 
   const handleGenerateSceneImage = async (prompt: string, rowIndex: number) => {
     if (!prompt?.trim() || !kit) return
-    setGeneratingSceneImageIndex(rowIndex)
+    setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
     try {
-      const res = await generateImage({ prompt: prompt.trim() })
+      const res = await generateImage({ prompt: prompt.trim(), model: sceneImageModel })
       const preview = { image_url: res.image_url, download_url: res.download_url ?? undefined }
-      const prevPreviews = kit.scene_previews ?? []
-      const nextPreviews = [...prevPreviews]
-      while (nextPreviews.length <= rowIndex) nextPreviews.push(null)
-      nextPreviews[rowIndex] = preview
-      const updated: KitViralPayload = {
-        ...kit,
-        scene_previews: nextPreviews,
-        updated_at: new Date().toISOString(),
-      }
-      saveKitToStorage(updated, kitContext ?? undefined)
-      setKit(updated)
-      if (res.download_url) {
-        const token = getStoredToken()
-        if (token) {
-          const r = await fetch(`${API_BASE_URL}${res.download_url}`, { headers: { Authorization: `Bearer ${token}` } })
-          if (r.ok) {
-            const blob = await r.blob()
-            const a = document.createElement('a')
-            a.href = URL.createObjectURL(blob)
-            a.download = `scene-${rowIndex + 1}-${Date.now()}.jpg`
-            a.click()
-            URL.revokeObjectURL(a.href)
-          }
+      setKit((prev) => {
+        if (!prev) return prev
+        const prevPreviews = prev.scene_previews ?? []
+        const nextPreviews = [...prevPreviews]
+        while (nextPreviews.length <= rowIndex) nextPreviews.push(null)
+        nextPreviews[rowIndex] = preview
+        const updated: KitViralPayload = {
+          ...prev,
+          scene_previews: nextPreviews,
+          updated_at: new Date().toISOString(),
         }
-        toast.success(t('kitViral.sceneImageSavedDownload', 'Imagem gerada e salva; download iniciado.'))
-      } else if (res.image_url) {
-        const a = document.createElement('a')
-        a.href = res.image_url
-        a.download = `scene-${rowIndex + 1}-${Date.now()}.png`
-        a.click()
-        toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada!'))
-      }
+        saveKitToStorage(updated, kitContext ?? undefined)
+        return updated
+      })
+      toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada!'))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t('kitViral.sceneImageError', 'Falha ao gerar imagem.'))
     } finally {
-      setGeneratingSceneImageIndex(null)
+      setGeneratingSceneImageIndices((prev) => {
+        const next = new Set(prev)
+        next.delete(rowIndex)
+        return next
+      })
     }
   }
 
@@ -1024,22 +1028,6 @@ export function KitViralDashboard() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setThumbnailModelTier('standard')}
-                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'standard'
-                        ? 'border-primary bg-primary/10 text-foreground'
-                        : 'border-border bg-surface hover:bg-muted/50'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.standardImagen4', 'Standard (Imagen 4)')}</span>
-                    {thumbnailQuota && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {thumbnailQuota.free.remaining}/{thumbnailQuota.free.limit} {t('kitViral.quotaToday', 'hoje')}
-                      </p>
-                    )}
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setThumbnailModelTier('pro')}
                     disabled={!thumbnailQuota?.pro?.available}
                     className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
@@ -1050,7 +1038,7 @@ export function KitViralDashboard() {
                           : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
                     }`}
                   >
-                    <span className="font-medium">{t('kitViral.proNanoBanana2', 'Pro (Nano Banana 2 - Requer Key)')}</span>
+                    <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
                     {thumbnailQuota && (
                       <p className="mt-1 text-xs text-muted-foreground">
                         {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit} {t('kitViral.quotaToday', 'hoje')}
@@ -1071,7 +1059,7 @@ export function KitViralDashboard() {
                         : 'border-border bg-surface hover:bg-muted/50'
                     }`}
                   >
-                    <span className="font-medium">{t('kitViral.cloudflareWorkers', 'Cloudflare (Workers AI)')}</span>
+                    <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
                     </p>
@@ -1083,7 +1071,7 @@ export function KitViralDashboard() {
                 downloadUrl={kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)}
                 isGenerating={generatingThumbnail}
                 onRegenerate={() => handleGenerateThumbnail()}
-                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Cloudflare Workers AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
+                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Tubequant AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
                 isLoading={!kit}
                 onDownload={() => {}}
               />
@@ -1109,22 +1097,6 @@ export function KitViralDashboard() {
                   <Copy className="h-3 w-3" />
                   {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                 </Button>
-                {kit?.generated_image_url && (kit.thumbnail_tier_at_generation === 'standard' || kit.thumbnail_tier_at_generation === 'free') && thumbnailQuota?.pro?.available && (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="gap-1.5 border-amber-500/50 bg-amber-500/20 text-amber-700 hover:bg-amber-500/30 dark:text-amber-300"
-                    onClick={() => handleGenerateThumbnail(true)}
-                    disabled={generatingThumbnail}
-                  >
-                    {generatingThumbnail ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Zap className="h-3.5 w-3.5" />
-                    )}
-                    {t('kitViral.redoWithNanoBananaPro', 'Refazer com Nano Banana Pro')}
-                  </Button>
-                )}
               </div>
               {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
               {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url) && (
@@ -1246,7 +1218,7 @@ export function KitViralDashboard() {
                   {t('kitViral.galleryTitle', 'Galeria de Versões')}
                 </CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  {t('kitViral.galleryDesc', 'Compare variações Free e Pro pelo Simulador de CTR.')}
+                  {t('kitViral.galleryDesc', 'Compare variações Gemini Pro e TubeQuant AI pelo Simulador de CTR.')}
                 </p>
               </CardHeader>
               <CardContent>
@@ -1289,7 +1261,12 @@ export function KitViralDashboard() {
                       </div>
                       {item.tier_at_generation === 'pro' && (
                         <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                          Pro
+                          Gemini Pro
+                        </span>
+                      )}
+                      {item.tier_at_generation === 'cloudflare' && (
+                        <span className="absolute right-1 top-1 rounded bg-sky-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                          TubeQuant AI
                         </span>
                       )}
                     </button>
@@ -1314,6 +1291,23 @@ export function KitViralDashboard() {
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t('kitViral.viralProductionGuideDesc', 'Tempo ~155 palavras/min. Corte no editor no segundo exato; B-roll em estilo 8k, cinematográfico.')}
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {t('kitViral.sceneImageModel', 'Modelo para imagens:')}
+                  </span>
+                  <Select value={sceneImageModel} onValueChange={setSceneImageModel}>
+                    <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CLOUDFLARE_SCENE_MODELS.map((m) => (
+                        <SelectItem key={m.id} value={m.id} className="text-xs">
+                          {m.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {(!kit.visual_scenes || kit.visual_scenes.length === 0) ? (
@@ -1393,31 +1387,28 @@ export function KitViralDashboard() {
                       <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
                         {row.suggestedVisual || '—'}
                       </td>
-                      <td className="w-24 px-2 py-2 align-top">
-                        {kit?.scene_previews?.[idx]?.image_url ? (
-                          <div className="flex flex-col items-center gap-1">
-                            <img
-                              src={kit.scene_previews[idx]!.image_url}
-                              alt=""
-                              className="h-14 w-full rounded border border-border object-cover sm:h-16"
-                            />
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
-                              onClick={() => handleDownloadScenePreview(idx)}
+                      <td className="w-24 px-2 py-2 align-middle">
+                        <div className="flex min-h-[3.5rem] items-center justify-center">
+                          {kit?.scene_previews?.[idx]?.image_url ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewModalIndex(idx)}
+                              className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
                             >
-                              <Download className="h-3 w-3" />
-                              Baixar
-                            </Button>
-                          </div>
-                        ) : generatingSceneImageIndex === idx ? (
-                          <div className="flex h-14 w-full items-center justify-center rounded border border-border bg-muted/30 sm:h-16">
-                            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
+                              <img
+                                src={kit.scene_previews[idx]!.image_url}
+                                alt=""
+                                className="max-h-full max-w-full w-full object-contain"
+                              />
+                            </button>
+                          ) : generatingSceneImageIndices.has(idx) ? (
+                            <div className="flex h-14 w-full items-center justify-center rounded border border-border bg-muted/30 sm:h-16">
+                              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-2">
                         {row.suggestedVisual ? (
@@ -1441,16 +1432,16 @@ export function KitViralDashboard() {
                               variant="outline"
                               size="sm"
                               className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              disabled={generatingSceneImageIndex !== null}
+                              disabled={generatingSceneImageIndices.has(idx)}
                               onClick={() => handleGenerateSceneImage(row.suggestedVisual!, idx)}
                             >
-                              {generatingSceneImageIndex === idx ? (
+                              {generatingSceneImageIndices.has(idx) ? (
                                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
                               ) : (
                                 <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
                               )}
                               <span className="whitespace-nowrap">
-                                {generatingSceneImageIndex === idx ? t('kitViral.generating', 'Gerando...') : t('kitViral.generateImage', 'Gerar imagem')}
+                                {generatingSceneImageIndices.has(idx) ? t('kitViral.generating', 'Gerando...') : t('kitViral.generateImage', 'Gerar imagem')}
                               </span>
                             </Button>
                           </div>
@@ -1499,6 +1490,36 @@ export function KitViralDashboard() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Modal de preview da cena (clique na miniatura para abrir) */}
+      <Dialog
+        open={previewModalIndex !== null}
+        onOpenChange={(open) => !open && setPreviewModalIndex(null)}
+        title={previewModalIndex != null ? t('kitViral.scenePreview', 'Preview da cena') : undefined}
+        showCloseButton={true}
+        className="max-w-4xl w-full"
+      >
+        {previewModalIndex != null && kit?.scene_previews?.[previewModalIndex]?.image_url && (
+          <div className="space-y-3">
+            <div className="flex min-h-[40vh] items-center justify-center rounded-lg border border-border bg-muted/20">
+              <img
+                src={kit.scene_previews[previewModalIndex]!.image_url}
+                alt=""
+                className="max-h-[70vh] w-full max-w-full rounded-lg object-contain"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => handleDownloadScenePreview(previewModalIndex)}>
+                <Download className="h-4 w-4 mr-1" />
+                Baixar
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setPreviewModalIndex(null)}>
+                Fechar
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </div>
   )
 }

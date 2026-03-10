@@ -14,16 +14,21 @@ from app.core.config import settings
 def generate_image_cloudflare_worker(
     prompt: str,
     *,
+    model: Optional[str] = None,
     proxy_url: Optional[str] = None,
 ) -> Optional[str]:
     """
     Gera imagem via Cloudflare Image Worker. Retorna data URL (data:image/jpeg;base64,...)
-    ou None em caso de falha.
+    ou None em caso de falha. model = ID do Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell).
     """
     url = (settings.cloudflare_image_worker_url or "").strip().rstrip("/")
     api_key = (settings.cloudflare_image_worker_api_key or "").strip()
     if not url or not api_key:
         return None
+
+    payload: dict = {"prompt": prompt}
+    if model and (model := model.strip()):
+        payload["model"] = model
 
     proxies = None
     if (proxy_url or getattr(settings, "proxy_url", None) or "").strip():
@@ -38,7 +43,7 @@ def generate_image_cloudflare_worker(
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={"prompt": prompt},
+                json=payload,
             )
             r.raise_for_status()
             body = r.content
