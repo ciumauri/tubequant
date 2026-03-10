@@ -27,7 +27,7 @@ import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
-import { ImageFactory } from '@/lib/puter/image-templates'
+import { ImageFactory, PUTER_IMAGE_MODEL_OPTIONS } from '@/lib/puter/image-templates'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
 
@@ -414,6 +414,10 @@ export function KitViralDashboard() {
   const gaugeAnimationRef = useRef<number | null>(null)
   const gaugeValueRef = useRef(0)
   const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'puter'>('puter')
+  /** Modelo Puter selecionado para thumbnail e cenas (id completo da API). */
+  const [selectedPuterModelId, setSelectedPuterModelId] = useState<string>(
+    () => PUTER_IMAGE_MODEL_OPTIONS[0]?.id ?? 'openai:openai/dall-e-3'
+  )
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
 
@@ -647,6 +651,7 @@ export function KitViralDashboard() {
         const result = await ImageFactory.generateScene(concept, kit?.niche, {
           aspect_ratio: '16:9',
           overlayText: currentOverlayText ?? undefined,
+          model: selectedPuterModelId,
         })
         if (result.imageUrl) {
           const updated: KitViralPayload = {
@@ -1014,11 +1019,30 @@ export function KitViralDashboard() {
                   </button>
                 </div>
               </div>
+              {thumbnailModelTier === 'puter' && (
+                <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                  <label htmlFor="puter-model-select" className="text-xs font-medium text-muted-foreground">
+                    {t('kitViral.puterModelSelect', 'Modelo de imagem (Puter)')}
+                  </label>
+                  <select
+                    id="puter-model-select"
+                    value={selectedPuterModelId}
+                    onChange={(e) => setSelectedPuterModelId(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {PUTER_IMAGE_MODEL_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <ThumbnailCard
                 imageUrl={kit?.generated_image_url}
                 isGenerating={generatingThumbnail}
                 onRegenerate={() => handleGenerateThumbnail()}
-                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'puter' ? 'Puter (Flux)' : 'Nano Banana Pro')}
+                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'puter' ? PUTER_IMAGE_MODEL_OPTIONS.find((m) => m.id === selectedPuterModelId)?.label ?? 'Puter' : 'Nano Banana Pro')}
                 isLoading={!kit}
                 onDownload={() => {}}
               />
@@ -1366,7 +1390,7 @@ export function KitViralDashboard() {
                               onClick={async () => {
                                 setGeneratingSceneImageIndex(idx)
                                 try {
-                                  const result = await ImageFactory.generateScene(row.suggestedVisual!, kit?.niche, { aspect_ratio: '16:9' })
+                                  const result = await ImageFactory.generateScene(row.suggestedVisual!, kit?.niche, { aspect_ratio: '16:9', model: selectedPuterModelId })
                                   if (result.imageUrl) {
                                     setGeneratedSceneImages((prev) => ({ ...prev, [idx]: result.imageUrl! }))
                                     await navigator.clipboard.writeText(result.imageUrl)
@@ -1398,7 +1422,7 @@ export function KitViralDashboard() {
                               onClick={async () => {
                                 setGeneratingSceneImageIndex(idx)
                                 try {
-                                  const result = await ImageFactory.generateScene(row.suggestedVisual!, kit?.niche, { aspect_ratio: '16:9' })
+                                  const result = await ImageFactory.generateScene(row.suggestedVisual!, kit?.niche, { aspect_ratio: '16:9', model: selectedPuterModelId })
                                   if (result.imageUrl) {
                                     setGeneratedSceneImages((prev) => ({ ...prev, [idx]: result.imageUrl! }))
                                     await navigator.clipboard.writeText(result.imageUrl)

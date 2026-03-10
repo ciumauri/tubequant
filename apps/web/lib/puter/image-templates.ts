@@ -67,11 +67,23 @@ export const NICHE_CONFIGS: Record<NicheSlug, NicheConfig> = {
  * Usar o ID completo com provedor, ex.: togetherai:black-forest-labs/flux.1-schnell
  */
 export const PUTER_IMAGE_MODELS = {
-  /** Flux Schnell — rápido, bom para cenas e thumbnails (Together). */
   fluxSchnell: 'togetherai:black-forest-labs/flux.1-schnell',
-  /** DALL-E 3 — alto custo, ideal para nicho negócios/luxo (OpenAI). */
   dallE3: 'openai:openai/dall-e-3',
 } as const
+
+/** Opções para o seletor de modelo Puter (id = valor da API, label = exibição). */
+export const PUTER_IMAGE_MODEL_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: 'openai:openai/dall-e-3', label: 'DALL·E 3 (OpenAI)' },
+  { id: 'openai:openai/gpt-image-1.5', label: 'GPT Image 1.5 (OpenAI)' },
+  { id: 'openai:openai/gpt-image-1', label: 'GPT Image 1 (OpenAI)' },
+  { id: 'google:google/gemini-3-pro-image-preview', label: 'Gemini 3 Pro Image (Google)' },
+  { id: 'google:google/gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (Google)' },
+  { id: 'togetherai:black-forest-labs/flux.2-pro', label: 'Flux 2 Pro (Together)' },
+  { id: 'togetherai:black-forest-labs/flux.1-pro', label: 'Flux 1 Pro (Together)' },
+  { id: 'togetherai:black-forest-labs/flux.1-schnell', label: 'Flux 1 Schnell (Together)' },
+  { id: 'togetherai:google/imagen-4.0-ultra', label: 'Imagen 4 Ultra (Google/Together)' },
+  { id: 'togetherai:ideogram/ideogram-3.0', label: 'Ideogram 3.0 (Together)' },
+]
 
 /** Mapeia nome de nicho (do kit/API) para slug usado em NICHE_CONFIGS. */
 export function nicheToSlug(nicheName: string | undefined): NicheSlug {
