@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Mic,
   Image as ImageIcon,
-  ExternalLink,
   FileText,
   CheckCircle2,
   Square,
@@ -308,9 +307,6 @@ function copyTextForThumbFormat(shortThumbText: string): string {
   return `Typography Integration: Large bold text saying "${t}".`
 }
 
-const MIDJOURNEY_PREFIX = 'https://www.midjourney.com/app/'
-const DALLE_PREFIX = 'https://chat.openai.com/'
-
 /** Easing ease-out para animação do gauge (valor sobe e desacelera no fim). */
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3)
@@ -417,7 +413,7 @@ export function KitViralDashboard() {
   const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
   const gaugeAnimationRef = useRef<number | null>(null)
   const gaugeValueRef = useRef(0)
-  const [thumbnailModelTier, setThumbnailModelTier] = useState<'standard' | 'pro'>('standard')
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'puter'>('puter')
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
 
@@ -643,6 +639,38 @@ export function KitViralDashboard() {
       return
     }
     const tier = forcePro ? 'pro' : thumbnailModelTier
+
+    if (tier === 'puter') {
+      setGeneratingThumbnail(true)
+      const concept = (kit?.thumbnail_concept || kit?.topic || 'YouTube thumbnail').trim()
+      try {
+        const result = await ImageFactory.generateScene(concept, kit?.niche, {
+          aspect_ratio: '16:9',
+          overlayText: currentOverlayText ?? undefined,
+        })
+        if (result.imageUrl) {
+          const updated: KitViralPayload = {
+            ...kit!,
+            generated_image_url: result.imageUrl,
+            generated_thumbnail_text: currentOverlayText ?? undefined,
+            thumbnail_tier_at_generation: 'free',
+            thumbnail_model_used: 'Puter (Flux)',
+            updated_at: new Date().toISOString(),
+          }
+          saveKitToStorage(updated, kitContext ?? undefined)
+          setKit(updated)
+          toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
+        } else {
+          toast.error(t('kitViral.sceneImageError', 'Puter não disponível ou falha na geração.'))
+        }
+      } catch {
+        toast.error(t('kitViral.sceneImageError', 'Puter não disponível ou falha na geração.'))
+      } finally {
+        setGeneratingThumbnail(false)
+      }
+      return
+    }
+
     setGeneratingThumbnail(true)
     try {
       const scriptToSend = (kit?.script || kit?.formatted_script || '').trim()
@@ -948,19 +976,17 @@ export function KitViralDashboard() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setThumbnailModelTier('standard')}
+                    onClick={() => setThumbnailModelTier('puter')}
                     className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'standard'
-                        ? 'border-brand bg-brand/10 text-foreground'
+                      thumbnailModelTier === 'puter'
+                        ? 'border-emerald-500 bg-emerald-500/10 text-foreground'
                         : 'border-border bg-surface hover:bg-muted/50'
                     }`}
                   >
-                    <span className="font-medium">{t('kitViral.standardImagen4', 'Standard (Imagen 4 - Grátis)')}</span>
-                    {thumbnailQuota && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {thumbnailQuota.free.remaining}/{thumbnailQuota.free.limit} {t('kitViral.quotaToday', 'hoje')}
-                      </p>
-                    )}
+                    <span className="font-medium">{t('kitViral.puterFlux', 'Puter (Flux – no navegador)')}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('kitViral.puterUserCredits', 'Créditos da sua conta Puter')}
+                    </p>
                   </button>
                   <button
                     type="button"
@@ -992,7 +1018,7 @@ export function KitViralDashboard() {
                 imageUrl={kit?.generated_image_url}
                 isGenerating={generatingThumbnail}
                 onRegenerate={() => handleGenerateThumbnail()}
-                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Gemini (Nano Banana)')}
+                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'puter' ? 'Puter (Flux)' : 'Nano Banana Pro')}
                 isLoading={!kit}
                 onDownload={() => {}}
               />
@@ -1007,7 +1033,7 @@ export function KitViralDashboard() {
                   </p>
                 </div>
               )}
-              {/* Uma única linha de ações: prompt + Refazer Pro (se couber) + Midjourney + DALL-E */}
+              {/* Ações: copiar prompt + Refazer com Pro (se aplicável) */}
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
@@ -1034,18 +1060,6 @@ export function KitViralDashboard() {
                     {t('kitViral.redoWithNanoBananaPro', 'Refazer com Nano Banana Pro')}
                   </Button>
                 )}
-                <a href={MIDJOURNEY_PREFIX} target="_blank" rel="noopener noreferrer">
-                  <Button variant="ghost" size="sm" className="gap-1 text-xs">
-                    <ExternalLink className="h-3 w-3" />
-                    {t('kitViral.openMidjourney', 'Abrir no Midjourney')}
-                  </Button>
-                </a>
-                <a href={DALLE_PREFIX} target="_blank" rel="noopener noreferrer">
-                  <Button variant="ghost" size="sm" className="gap-1 text-xs">
-                    <ExternalLink className="h-3 w-3" />
-                    {t('kitViral.openDalle', 'Abrir no DALL·E')}
-                  </Button>
-                </a>
               </div>
               {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
               {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url) && (
