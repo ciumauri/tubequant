@@ -30,8 +30,22 @@ export default {
 
       if (!prompt) return json({ error: 'Prompt is required' }, 400)
 
+      // Lista completa de modelos Workers AI (text-to-image, img2img, inpainting):
+      // @cf/stabilityai/stable-diffusion-xl-base-1.0
+      // @cf/runwayml/stable-diffusion-v1-5-inpainting  (exige image + mask)
+      // @cf/runwayml/stable-diffusion-v1-5-img2img     (exige image)
+      // @cf/lykon/dreamshaper-8-lcm
+      // @cf/bytedance/stable-diffusion-xl-lightning
+      // @cf/black-forest-labs/flux-1-schnell
+      // @cf/leonardo/phoenix-1.0
+      // @cf/leonardo/lucid-origin
+      // @cf/black-forest-labs/flux-2-dev
+      // @cf/black-forest-labs/flux-2-klein-4b
+      // @cf/black-forest-labs/flux-2-klein-9b
       const ALLOWED = [
         '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+        '@cf/runwayml/stable-diffusion-v1-5-inpainting',
+        '@cf/runwayml/stable-diffusion-v1-5-img2img',
         '@cf/lykon/dreamshaper-8-lcm',
         '@cf/bytedance/stable-diffusion-xl-lightning',
         '@cf/black-forest-labs/flux-1-schnell',

@@ -313,6 +313,7 @@ class ThumbnailGenerateRequest(BaseModel):
         "pro",
         description="'pro' = Gemini Pro (Nano Banana 2, requer plano) | 'cloudflare' = TubeQuant AI (Workers AI, storage + download)",
     )
+    model: Optional[str] = Field(None, description="ID do modelo Workers AI quando model_tier=cloudflare (ex.: @cf/black-forest-labs/flux-1-schnell)")
     project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
     force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
     concept_only: Optional[bool] = Field(False, description="Se True, só gera o conceito/prompt (sem consumir quota de imagem)")
@@ -1484,7 +1485,7 @@ def generate_thumbnail(
                     detail="Geração com Cloudflare não configurada. Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
                 )
             prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
-            data_url = generate_image_cloudflare_worker(prompt_used)
+            data_url = generate_image_cloudflare_worker(prompt_used, model=request_data.model)
             if not data_url:
                 raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
             try:

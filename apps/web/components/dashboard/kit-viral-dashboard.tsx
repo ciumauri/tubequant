@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import {
   Copy,
   Download,
-  RefreshCw,
   Mic,
   Image as ImageIcon,
   FileText,
@@ -218,6 +217,8 @@ const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [
   { id: '@cf/bytedance/stable-diffusion-xl-lightning', label: 'SDXL Lightning' },
   { id: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix' },
   { id: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid' },
+  { id: '@cf/runwayml/stable-diffusion-v1-5-img2img', label: 'Runway SD v1.5 img2img' },
+  { id: '@cf/runwayml/stable-diffusion-v1-5-inpainting', label: 'Runway SD v1.5 inpainting' },
 ]
 
 function formatMMSS(sec: number): string {
@@ -672,6 +673,7 @@ export function KitViralDashboard() {
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier as 'pro' | 'cloudflare',
+        model: tier === 'cloudflare' ? sceneImageModel : undefined,
       })
       const thumbText = res.thumbnail_text ?? undefined
       const updated: KitViralPayload = {
@@ -924,12 +926,6 @@ export function KitViralDashboard() {
             </span>
           </div>
         </div>
-        <Link href="/dashboard/content-generator">
-          <Button variant="outline" size="sm" className="gap-2">
-            <RefreshCw className="h-4 w-4" />
-            {t('kitViral.newVariation', 'Gerar nova variação')}
-          </Button>
-        </Link>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
@@ -1020,12 +1016,26 @@ export function KitViralDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Modelo de geração no topo: define o motor antes do preview e do botão Gerar. */}
+              {/* Modelo de geração no topo: define o motor (e, se TubeQuant AI, o modelo) para thumb + imagens de cenas. */}
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs font-medium text-muted-foreground">
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
                 </p>
                 <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setThumbnailModelTier('cloudflare')}
+                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                      thumbnailModelTier === 'cloudflare'
+                        ? 'border-sky-500 bg-sky-500/10 text-foreground'
+                        : 'border-border bg-surface hover:bg-muted/50'
+                    }`}
+                  >
+                    <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
+                    </p>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setThumbnailModelTier('pro')}
@@ -1050,21 +1060,26 @@ export function KitViralDashboard() {
                       </p>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('cloudflare')}
-                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'cloudflare'
-                        ? 'border-sky-500 bg-sky-500/10 text-foreground'
-                        : 'border-border bg-surface hover:bg-muted/50'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
-                    </p>
-                  </button>
                 </div>
+                {thumbnailModelTier === 'cloudflare' && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                    <span className="text-xs text-muted-foreground">
+                      {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
+                    </span>
+                    <Select value={sceneImageModel} onValueChange={setSceneImageModel}>
+                      <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CLOUDFLARE_SCENE_MODELS.map((m) => (
+                          <SelectItem key={m.id} value={m.id} className="text-xs">
+                            {m.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
               <ThumbnailCard
                 imageUrl={kit?.generated_image_url}
@@ -1291,23 +1306,6 @@ export function KitViralDashboard() {
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t('kitViral.viralProductionGuideDesc', 'Tempo ~155 palavras/min. Corte no editor no segundo exato; B-roll em estilo 8k, cinematográfico.')}
                 </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-muted-foreground">
-                    {t('kitViral.sceneImageModel', 'Modelo para imagens:')}
-                  </span>
-                  <Select value={sceneImageModel} onValueChange={setSceneImageModel}>
-                    <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CLOUDFLARE_SCENE_MODELS.map((m) => (
-                        <SelectItem key={m.id} value={m.id} className="text-xs">
-                          {m.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {(!kit.visual_scenes || kit.visual_scenes.length === 0) ? (

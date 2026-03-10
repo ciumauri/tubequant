@@ -1340,6 +1340,8 @@ export async function generateThumbnail(params: {
   script?: string
   thumbnail_text_hint?: string
   model_tier?: 'pro' | 'cloudflare'
+  /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
+  model?: string
   project_id?: string
   /** Só gera o conceito/prompt (etapa 1); não gera imagem nem consome quota. */
   concept_only?: boolean
@@ -1348,19 +1350,21 @@ export async function generateThumbnail(params: {
 }): Promise<ThumbnailGenerateResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, unknown> = {
+    title: params.title,
+    niche: params.niche,
+    script: params.script,
+    thumbnail_text_hint: params.thumbnail_text_hint,
+    model_tier: params.model_tier ?? 'standard',
+    project_id: params.project_id,
+    concept_only: params.concept_only ?? false,
+    thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
+  }
+  if (params.model?.trim()) body.model = params.model.trim()
   const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      title: params.title,
-      niche: params.niche,
-      script: params.script,
-      thumbnail_text_hint: params.thumbnail_text_hint,
-      model_tier: params.model_tier ?? 'standard',
-      project_id: params.project_id,
-      concept_only: params.concept_only ?? false,
-      thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
-    }),
+    body: JSON.stringify(body),
   })
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
