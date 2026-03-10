@@ -1066,6 +1066,7 @@
     "viralProductionTime": "Tiempo (est.)",
     "viralProductionNarration": "Lo que dice la voz (Narración)",
     "viralProductionBroll": "Qué mostrar (Prompt B-Roll)",
+    "sceneImagePreview": "Imagen generada",
     "viralProductionAction": "Acción",
     "exportPdf": "Exportar PDF",
     "exportingPdf": "Generando PDF...",

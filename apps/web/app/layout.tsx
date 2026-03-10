@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { AuthProvider } from '@/lib/contexts/auth-context';
 import { LocaleProvider } from '@/lib/contexts/locale-context';
 import { DiscoveryProvider } from '@/contexts/DiscoveryContext';
+import { PuterInit } from '@/components/puter-init';
 import './fonts.css';
 import './globals.css';
 
@@ -35,6 +36,7 @@ export default function RootLayout({
             </LocaleProvider>
           </AuthProvider>
         </ThemeProvider>
+        <PuterInit />
         <Toaster />
       </body>
     </html>

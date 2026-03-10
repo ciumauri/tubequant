@@ -28,6 +28,7 @@ import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { toast } from '@/lib/utils/toast'
+import { ImageFactory } from '@/lib/puter/image-templates'
 
 export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
 
@@ -404,6 +405,9 @@ export function KitViralDashboard() {
   })
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null)
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null)
+  const [generatingSceneImageIndex, setGeneratingSceneImageIndex] = useState<number | null>(null)
+  /** URLs das imagens geradas por cena (índice da linha no guia) — para exibir preview na tabela. */
+  const [generatedSceneImages, setGeneratedSceneImages] = useState<Record<number, string>>({})
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
@@ -729,6 +733,9 @@ export function KitViralDashboard() {
     }))
   }, [kit?.visual_scenes, viralProductionGuide])
 
+  /** Paleta do nicho para identidade visual (legendas / borda da thumb). */
+  const nicheStyle = useMemo(() => ImageFactory.getNicheStyle(kit?.niche), [kit?.niche])
+
   const handleExportPdf = async () => {
     if (!narrationText?.trim()) {
       toast.error(t('kitViral.exportPdfErrorNoData', 'Roteiro vazio. Gere o roteiro primeiro.'))
@@ -919,7 +926,13 @@ export function KitViralDashboard() {
 
         {/* Direita: altura natural; a esquerda recebe essa altura via ref + useLayoutEffect */}
         <div ref={rightColRef} className="flex flex-col gap-4">
-          <Card>
+          <Card
+            style={
+              kit?.niche && nicheStyle.primary
+                ? { borderLeftWidth: '4px', borderLeftColor: nicheStyle.primary }
+                : undefined
+            }
+          >
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <ImageIcon className="h-4 w-4" />
@@ -1271,6 +1284,9 @@ export function KitViralDashboard() {
                     <th className="min-w-[240px] px-3 py-2 font-medium text-foreground">
                       {t('kitViral.viralProductionBroll', 'O que mostrar (Prompt B-Roll)')}
                     </th>
+                    <th className="w-36 shrink-0 px-3 py-2 font-medium text-foreground">
+                      {t('kitViral.sceneImagePreview', 'Imagem gerada')}
+                    </th>
                     <th className="w-28 shrink-0 px-3 py-2 font-medium text-foreground">
                       {t('kitViral.viralProductionAction', 'Ação')}
                     </th>
@@ -1288,23 +1304,106 @@ export function KitViralDashboard() {
                       <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
                         {row.suggestedVisual || '—'}
                       </td>
+                      <td className="px-3 py-2 align-top">
+                        {generatedSceneImages[idx] ? (
+                          <a
+                            href={generatedSceneImages[idx]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block rounded-md overflow-hidden border border-border bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring"
+                          >
+                            <img
+                              src={generatedSceneImages[idx]}
+                              alt=""
+                              className="h-16 w-28 object-cover"
+                            />
+                          </a>
+                        ) : generatingSceneImageIndex === idx ? (
+                          <div className="h-16 w-28 flex items-center justify-center rounded-md border border-dashed border-border bg-muted/30">
+                            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         {row.suggestedVisual ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                            onClick={async () => {
-                              await navigator.clipboard.writeText(row.suggestedVisual)
-                              setCopiedSceneIndex(idx)
-                              setTimeout(() => setCopiedSceneIndex(null), 2000)
-                            }}
-                          >
-                            <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                            <span className="whitespace-nowrap">
-                              {copiedSceneIndex === idx ? t('common.copied', 'Copiado!') : t('kitViral.copyPrompt', 'Copiar prompt')}
-                            </span>
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
+                              onClick={async () => {
+                                await navigator.clipboard.writeText(row.suggestedVisual)
+                                setCopiedSceneIndex(idx)
+                                setTimeout(() => setCopiedSceneIndex(null), 2000)
+                              }}
+                            >
+                              <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                              <span className="whitespace-nowrap">
+                                {copiedSceneIndex === idx ? t('common.copied', 'Copiado!') : t('kitViral.copyPrompt', 'Copiar prompt')}
+                              </span>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
+                              disabled={generatingSceneImageIndex !== null}
+                              onClick={async () => {
+                                setGeneratingSceneImageIndex(idx)
+                                try {
+                                  const result = await ImageFactory.generateScene(row.suggestedVisual!, kit?.niche, { aspect_ratio: '16:9' })
+                                  if (result.imageUrl) {
+                                    setGeneratedSceneImages((prev) => ({ ...prev, [idx]: result.imageUrl! }))
+                                    await navigator.clipboard.writeText(result.imageUrl)
+                                    toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada! URL copiada.'))
+                                  } else {
+                                    toast.error(t('kitViral.sceneImageError', 'Puter não disponível ou falha na geração.'))
+                                  }
+                                } catch {
+                                  toast.error(t('kitViral.sceneImageError', 'Puter não disponível ou falha na geração.'))
+                                } finally {
+                                  setGeneratingSceneImageIndex(null)
+                                }
+                              }}
+                            >
+                              {generatingSceneImageIndex === idx ? (
+                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                              ) : (
+                                <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                              )}
+                              <span className="whitespace-nowrap">
+                                {generatingSceneImageIndex === idx ? t('kitViral.generatingImage', 'Gerando...') : t('kitViral.generateSceneImage', 'Gerar imagem')}
+                              </span>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 gap-1 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
+                              disabled={generatingSceneImageIndex !== null}
+                              onClick={async () => {
+                                setGeneratingSceneImageIndex(idx)
+                                try {
+                                  const result = await ImageFactory.generateScene(row.suggestedVisual!, kit?.niche, { aspect_ratio: '16:9' })
+                                  if (result.imageUrl) {
+                                    setGeneratedSceneImages((prev) => ({ ...prev, [idx]: result.imageUrl! }))
+                                    await navigator.clipboard.writeText(result.imageUrl)
+                                    toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada! URL copiada.'))
+                                  } else {
+                                    toast.error(t('kitViral.sceneImageError', 'Puter não disponível ou falha na geração.'))
+                                  }
+                                } catch {
+                                  toast.error(t('kitViral.sceneImageError', 'Puter não disponível ou falha na geração.'))
+                                } finally {
+                                  setGeneratingSceneImageIndex(null)
+                                }
+                              }}
+                              title={t('kitViral.refazerCena', 'Refazer cena')}
+                            >
+                              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                              <span className="sr-only">{t('kitViral.refazerCena', 'Refazer cena')}</span>
+                            </Button>
+                          </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
                         )}

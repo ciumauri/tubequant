@@ -1066,6 +1066,7 @@
     "viralProductionTime": "Time (est.)",
     "viralProductionNarration": "What the voice says (Narration)",
     "viralProductionBroll": "What to show (B-Roll Prompt)",
+    "sceneImagePreview": "Generated image",
     "viralProductionAction": "Action",
     "exportPdf": "Export PDF",
     "exportingPdf": "Generating PDF...",
@@ -1122,7 +1123,12 @@
     "video1Short": "1st video",
     "video2Short": "2nd video",
     "video3Short": "3rd video",
-    "kitFromLaunch": "Kit for this video from My Launch"
+    "kitFromLaunch": "Kit for this video from My Launch",
+    "generateSceneImage": "Generate image",
+    "refazerCena": "Regenerate scene",
+    "generatingImage": "Generating...",
+    "sceneImageGenerated": "Image generated! URL copied.",
+    "sceneImageError": "Puter not available or generation failed."
   },
   "musicStudio": {
     "title": "SUNO MASTER STUDIO",
