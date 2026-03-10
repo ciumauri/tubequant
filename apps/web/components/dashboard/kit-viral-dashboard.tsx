@@ -207,18 +207,12 @@ const WPM = 155
 const WORDS_PER_SEC = WPM / 60
 
 /** Modelos Workers AI para geração de imagens de cenas (B-Roll). ID = valor enviado à API. */
-const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [
-  { id: '@cf/black-forest-labs/flux-1-schnell', label: 'Flux 1 Schnell (recomendado)' },
-  { id: '@cf/black-forest-labs/flux-2-dev', label: 'Flux 2 Dev' },
-  { id: '@cf/black-forest-labs/flux-2-klein-4b', label: 'Flux 2 Klein 4B' },
-  { id: '@cf/black-forest-labs/flux-2-klein-9b', label: 'Flux 2 Klein 9B' },
+const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [ 
   { id: '@cf/stabilityai/stable-diffusion-xl-base-1.0', label: 'Stable Diffusion XL' },
   { id: '@cf/lykon/dreamshaper-8-lcm', label: 'Dreamshaper 8 LCM' },
   { id: '@cf/bytedance/stable-diffusion-xl-lightning', label: 'SDXL Lightning' },
   { id: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix' },
-  { id: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid' },
-  { id: '@cf/runwayml/stable-diffusion-v1-5-img2img', label: 'Runway SD v1.5 img2img' },
-  { id: '@cf/runwayml/stable-diffusion-v1-5-inpainting', label: 'Runway SD v1.5 inpainting' },
+  //{ id: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid' },
 ]
 
 function formatMMSS(sec: number): string {
