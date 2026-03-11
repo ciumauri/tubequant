@@ -75,7 +75,11 @@ export function ThumbnailCard({
   const [blobPreviewUrl, setBlobPreviewUrl] = useState<string | null>(null)
   const pathToFetch = downloadUrl || (imageUrl?.startsWith('/') ? imageUrl : null)
   useEffect(() => {
-    if (!pathToFetch || !imageUrl || imageUrl.startsWith('data:')) {
+    if (!pathToFetch) {
+      setBlobPreviewUrl(null)
+      return () => {}
+    }
+    if (imageUrl?.startsWith('data:')) {
       setBlobPreviewUrl(null)
       return () => {}
     }
@@ -101,12 +105,12 @@ export function ThumbnailCard({
   const displaySrc = imageUrl?.startsWith('data:')
     ? imageUrl
     : blobPreviewUrl || (imageUrl?.startsWith('/') ? undefined : imageUrl)
-  const showSkeleton = isLoading && !imageUrl && !isGenerating
+  const showSkeleton = isLoading && !imageUrl && !downloadUrl && !isGenerating
   const showGenerating = isGenerating
   const hasPreview = imageUrl?.startsWith('data:') ? true : !!blobPreviewUrl
-  const showImage = !showGenerating && imageUrl && hasPreview
-  const showLoadingPath = !showGenerating && imageUrl?.startsWith('/') && !blobPreviewUrl
-  const showEmpty = !showSkeleton && !showGenerating && !imageUrl
+  const showImage = !showGenerating && (imageUrl || downloadUrl) && hasPreview
+  const showLoadingPath = !showGenerating && pathToFetch && !blobPreviewUrl && !imageUrl?.startsWith('data:')
+  const showEmpty = !showSkeleton && !showGenerating && !imageUrl && !downloadUrl
 
   return (
     <div className="card-neon relative w-full max-w-2xl mx-auto overflow-hidden rounded-xl border bg-card shadow-xl">

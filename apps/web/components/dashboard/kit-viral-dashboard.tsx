@@ -127,9 +127,11 @@ function sanitizeKitForStorage(payload: KitViralPayload): KitViralPayload {
       if (p.download_url && p.download_url.startsWith('/')) {
         return { download_url: p.download_url }
       }
-      // Sem storage no servidor: não guardar data URL (estoura quota)
       return null
     })
+  }
+  if (copy.generated_image_download_url?.startsWith('/')) {
+    delete copy.generated_image_url
   }
   return copy
 }
@@ -234,10 +236,10 @@ const ASPECT_RATIO_OPTIONS: { id: '16:9' | '9:16' | '1:1'; label: string }[] = [
 
 /** Modelos Workers AI para geração de imagens de cenas (B-Roll). ID = valor enviado à API. */
 const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [ 
+  { id: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix' },
   { id: '@cf/stabilityai/stable-diffusion-xl-base-1.0', label: 'Stable Diffusion XL' },
   { id: '@cf/lykon/dreamshaper-8-lcm', label: 'Dreamshaper 8 LCM' },
   { id: '@cf/bytedance/stable-diffusion-xl-lightning', label: 'SDXL Lightning' },
-  { id: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix' },
   //{ id: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid' },
 ]
 
@@ -559,6 +561,55 @@ export function KitViralDashboard() {
       .catch(() => setThumbnailHistory([]))
   }, [thumbnailProjectId, kit?.script, kit?.formatted_script, kit?.generated_image_url])
 
+  /** Blob URLs para miniaturas da Galeria de Versões (quando image_url é path, requer auth). */
+  const [galleryBlobUrls, setGalleryBlobUrls] = useState<Record<string, string>>({})
+  const galleryBlobUrlsRef = useRef<Record<string, string>>({})
+  useEffect(() => {
+    const items = thumbnailHistory.filter((i) => i.image_url?.startsWith('/'))
+    if (items.length === 0) {
+      setGalleryBlobUrls({})
+      return () => {
+        Object.values(galleryBlobUrlsRef.current).forEach((u) => URL.revokeObjectURL(u))
+        galleryBlobUrlsRef.current = {}
+      }
+    }
+    const token = getStoredToken()
+    if (!token) return () => {}
+    let cancelled = false
+    Promise.all(
+      items.map(async (item) => {
+        if (!item.image_url?.startsWith('/')) return null
+        try {
+          const r = await fetch(`${API_BASE_URL}${item.image_url}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          if (!r.ok || cancelled) return null
+          const blob = await r.blob()
+          if (cancelled) return null
+          return { id: String(item.id), url: URL.createObjectURL(blob) }
+        } catch {
+          return null
+        }
+      })
+    ).then((results) => {
+      if (cancelled) {
+        results.forEach((r) => r && URL.revokeObjectURL(r.url))
+        return
+      }
+      const prev = galleryBlobUrlsRef.current
+      Object.values(prev).forEach((u) => URL.revokeObjectURL(u))
+      const next: Record<string, string> = {}
+      results.forEach((r) => {
+        if (r) next[r.id] = r.url
+      })
+      galleryBlobUrlsRef.current = next
+      setGalleryBlobUrls(next)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [thumbnailHistory])
+
   const galleryPreviewBlobUrlRef = useRef<string | null>(null)
   useEffect(() => {
     if (!galleryPreviewItem?.image_url) {
@@ -710,8 +761,10 @@ export function KitViralDashboard() {
 
   const handlePredictCTR = async () => {
     const imageUrl = kit?.generated_image_url
+    const downloadUrl = kit?.generated_image_download_url
     const title = kit?.topic || (kit?.script ?? '').slice(0, 150) || ''
-    if (!imageUrl?.trim()) {
+    const hasImage = imageUrl?.trim() || (downloadUrl?.trim() && downloadUrl.startsWith('/'))
+    if (!hasImage) {
       toast.error(t('kitViral.ctrNeedThumb', 'Gere a thumbnail antes de analisar o CTR.'))
       return
     }
@@ -722,7 +775,12 @@ export function KitViralDashboard() {
     setAnalyzingCTR(true)
     setCtrGaugeAnimated(null)
     try {
-      const res = await predictCTR({ image_url: imageUrl, video_title: title.trim() })
+      const imageId = downloadUrl?.includes('/') ? downloadUrl.split('/').pop() : undefined
+      const res = await predictCTR({
+        image_url: imageUrl?.trim() || undefined,
+        image_id: !imageUrl?.trim() && imageId ? imageId : undefined,
+        video_title: title.trim(),
+      })
       const updated: KitViralPayload = {
         ...kit!,
         ctr_score: res.score,
@@ -783,10 +841,11 @@ export function KitViralDashboard() {
         project_id: thumbnailProjectId,
       })
       const thumbText = res.thumbnail_text ?? undefined
+      const thumbDownloadUrl = (res as { download_url?: string }).download_url ?? undefined
       const updated: KitViralPayload = {
         ...kit!,
-        generated_image_url: res.image_url ?? undefined,
-        generated_image_download_url: (res as { download_url?: string }).download_url ?? undefined,
+        generated_image_url: thumbDownloadUrl ? undefined : (res.image_url ?? undefined),
+        generated_image_download_url: thumbDownloadUrl ?? undefined,
         generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
         generated_prompt_used: res.prompt_used ?? undefined,
         thumbnail_tier_at_generation: (res.tier_at_generation as 'pro' | 'cloudflare' | null) ?? undefined,
@@ -819,8 +878,16 @@ export function KitViralDashboard() {
     if (!prompt?.trim() || !kit) return
     setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
     try {
-      const res = await generateImage({ prompt: prompt.trim(), model: sceneImageModel, aspect_ratio: sceneImageAspectRatio })
-      const preview = { image_url: res.image_url, download_url: res.download_url ?? undefined }
+      const res = await generateImage({
+        prompt: prompt.trim(),
+        model: sceneImageModel,
+        aspect_ratio: sceneImageAspectRatio,
+        project_id: thumbnailProjectId,
+      })
+      // Só usar download_url para display (hidratação busca do servidor). Nunca guardar data URL.
+      const preview = res.download_url
+        ? { download_url: res.download_url }
+        : { image_url: res.image_url }
       setKit((prev) => {
         if (!prev) return prev
         const prevPreviews = prev.scene_previews ?? []
@@ -849,7 +916,7 @@ export function KitViralDashboard() {
 
   const handleDownloadScenePreview = async (rowIndex: number) => {
     const preview = kit?.scene_previews?.[rowIndex]
-    if (!preview?.image_url) return
+    if (!preview) return
     if (preview.download_url) {
       const token = getStoredToken()
       if (!token) return
@@ -863,12 +930,14 @@ export function KitViralDashboard() {
         a.click()
         URL.revokeObjectURL(a.href)
       } catch {
-        const a = document.createElement('a')
-        a.href = preview.image_url
-        a.download = `scene-${rowIndex + 1}.png`
-        a.click()
+        if (preview.image_url) {
+          const a = document.createElement('a')
+          a.href = preview.image_url
+          a.download = `scene-${rowIndex + 1}.png`
+          a.click()
+        }
       }
-    } else {
+    } else if (preview.image_url) {
       const a = document.createElement('a')
       a.href = preview.image_url
       a.download = `scene-${rowIndex + 1}.png`
@@ -1251,7 +1320,7 @@ export function KitViralDashboard() {
                 onDownload={() => {}}
               />
               {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
-              {currentOverlayText && kit?.generated_image_url && (
+              {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="space-y-1">
                   <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
                     {currentOverlayText}
@@ -1274,7 +1343,7 @@ export function KitViralDashboard() {
                 </Button>
               </div>
               {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
-              {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url) && (
+              {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
                   <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Gauge className="h-4 w-4" />
@@ -1398,22 +1467,32 @@ export function KitViralDashboard() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {thumbnailHistory.map((item) => (
+                  {thumbnailHistory.map((item) => {
+                    const src = item.image_url?.startsWith('data:')
+                      ? item.image_url
+                      : item.image_url?.startsWith('/')
+                        ? galleryBlobUrls[String(item.id)]
+                        : undefined
+                    return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => setGalleryPreviewItem(item)}
                       className="group relative overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
                     >
-                      {item.image_url?.startsWith('data:') ? (
+                      {src ? (
                         <img
-                          src={item.image_url}
+                          src={src}
                           alt=""
                           className="h-20 w-full object-cover sm:h-24"
                         />
                       ) : (
                         <div className="flex h-20 w-full items-center justify-center bg-muted sm:h-24">
-                          <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                          {item.image_url?.startsWith('/') ? (
+                            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                          ) : (
+                            <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                          )}
                         </div>
                       )}
                       <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-1.5 text-left">
@@ -1433,7 +1512,8 @@ export function KitViralDashboard() {
                         </span>
                       )}
                     </button>
-                  ))}
+                    )
+                  })}
                 </div>
               </CardContent>
             </Card>
@@ -1547,7 +1627,7 @@ export function KitViralDashboard() {
                                 className="max-h-full max-w-full w-full object-contain"
                               />
                             </button>
-                          ) : generatingSceneImageIndices.has(idx) ? (
+                          ) : kit?.scene_previews?.[idx]?.download_url || generatingSceneImageIndices.has(idx) ? (
                             <div className="flex h-14 w-full items-center justify-center rounded border border-border bg-muted/30 sm:h-16">
                               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                             </div>

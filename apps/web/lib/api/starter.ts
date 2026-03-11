@@ -1312,15 +1312,22 @@ export interface CTRPredictResponse {
  * Motor G: analisa thumbnail (image_url) + título com Gemini Vision. Retorna nota 0-100, status, pontos fortes, sugestão e dicas.
  */
 export async function predictCTR(params: {
-  image_url: string
+  image_url?: string
+  /** ID da imagem no storage (ex: 123_thumb_xxx.jpg); usa quando só download_url está disponível */
+  image_id?: string
   video_title: string
 }): Promise<CTRPredictResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
+  const body: { image_url?: string; image_id?: string; video_title: string } = {
+    video_title: params.video_title,
+  }
+  if (params.image_url?.trim()) body.image_url = params.image_url.trim()
+  if (params.image_id?.trim()) body.image_id = params.image_id.trim()
   const response = await fetch(`${API_BASE_URL}/api/llm/predict-ctr`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ image_url: params.image_url, video_title: params.video_title }),
+    body: JSON.stringify(body),
   })
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
@@ -1386,12 +1393,15 @@ export async function generateImage(params: {
   model?: string
   /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
   aspect_ratio?: '16:9' | '9:16' | '1:1'
+  /** ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0) */
+  project_id?: string
 }): Promise<{ image_url: string; download_url?: string | null }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const body: { prompt: string; model?: string; aspect_ratio?: string } = { prompt: params.prompt }
+  const body: { prompt: string; model?: string; aspect_ratio?: string; project_id?: string } = { prompt: params.prompt }
   if (params.model?.trim()) body.model = params.model.trim()
   if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim()
   const response = await fetch(`${API_BASE_URL}/api/llm/generate-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

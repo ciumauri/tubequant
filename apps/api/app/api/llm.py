@@ -338,6 +338,7 @@ class GenerateImageRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=2000, description="Prompt em texto para gerar a imagem")
     model: Optional[str] = Field(None, description="ID do modelo Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Se vazio, o worker usa o padrão.")
     aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
+    project_id: Optional[str] = Field(None, description="ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0)")
 
 
 class GenerateImageResponse(BaseModel):
@@ -358,7 +359,8 @@ class ExtractThumbnailTextResponse(BaseModel):
 
 
 class CTRPredictRequest(BaseModel):
-    image_url: str = Field(..., min_length=10, description="URL da thumbnail para análise")
+    image_url: Optional[str] = Field(None, min_length=10, description="Data URL ou URL da thumbnail para análise")
+    image_id: Optional[str] = Field(None, description="ID da imagem no storage (ex: 123_thumb_xxx.jpg); usa quando só download_url está disponível")
     video_title: str = Field(..., min_length=1, max_length=500, description="Título do vídeo")
 
 
@@ -1420,6 +1422,7 @@ def generate_image(
                 current_user.id,
                 prefix="scene",
                 extension=ext,
+                project_id=request_data.project_id,
             )
             if image_id:
                 download_url = f"/api/llm/generated-image/{image_id}"
@@ -1502,21 +1505,20 @@ def generate_thumbnail(
                 image_url = data_url
             prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
             model_label = "TubeQuant AI"
-            if storage_available():
-                try:
-                    raw_bytes, ext = data_url_to_bytes(image_url)
-                    image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
-                    if image_id:
-                        image_url = f"/api/llm/generated-image/{image_id}"
-                except Exception:
-                    pass
             download_url = None
             if storage_available():
                 try:
                     raw_bytes, ext = data_url_to_bytes(image_url)
-                    image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
+                    image_id = save_generated_image(
+                        raw_bytes,
+                        current_user.id,
+                        prefix="thumb",
+                        extension=ext,
+                        project_id=request_data.project_id,
+                    )
                     if image_id:
-                        download_url = f"/api/llm/generated-image/{image_id}"
+                        image_url = f"/api/llm/generated-image/{image_id}"
+                        download_url = image_url
                 except Exception:
                     pass
             record = ThumbnailHistory(
@@ -1583,7 +1585,13 @@ def generate_thumbnail(
         if storage_available() and image_url and image_url.startswith("data:"):
             try:
                 raw_bytes, ext = data_url_to_bytes(image_url)
-                image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
+                image_id = save_generated_image(
+                    raw_bytes,
+                    current_user.id,
+                    prefix="thumb",
+                    extension=ext,
+                    project_id=request_data.project_id,
+                )
                 if image_id:
                     download_url = f"/api/llm/generated-image/{image_id}"
             except Exception:
@@ -1886,10 +1894,23 @@ def predict_ctr(
     db: Session = Depends(get_db),
 ):
     """
-    Motor G: CTR Predictor. Analisa thumbnail (image_url) + título com Gemini Vision.
+    Motor G: CTR Predictor. Analisa thumbnail (image_url ou image_id) + título com Gemini Vision.
     Retorna nota 0-100, status (flop_risk | potencial | viral_ready), pontos fortes, sugestão e dicas.
     """
     try:
+        image_url = request_data.image_url
+        if not image_url and request_data.image_id:
+            content = get_generated_image_content(request_data.image_id, current_user.id)
+            if content:
+                import base64
+                raw_bytes, media_type = content
+                b64 = base64.b64encode(raw_bytes).decode("ascii")
+                image_url = f"data:{media_type};base64,{b64}"
+        if not image_url or len(image_url) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe image_url (data URL ou URL) ou image_id (path da imagem no storage).",
+            )
         llm_service = get_llm_service(db)
         prompt = f"""{CTR_PREDICT_SYSTEM}
 
@@ -1899,7 +1920,7 @@ Analise a imagem anexa (thumbnail) e o título acima. Retorne o JSON com score, 
 
         result = llm_service.generate_content_vision(
             user_id=str(current_user.id),
-            image_url=request_data.image_url,
+            image_url=image_url,
             prompt=prompt,
             request_type="ctr_predict",
             max_tokens=600,
