@@ -1,15 +1,26 @@
+import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { useNavigation } from '@/components/dashboard/navigation-context';
 import { useSidebar } from '@/components/dashboard/sidebar-context';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { refreshDashboard } from '@/lib/api/dashboard';
 
-// Mock dos contextos
-jest.mock('@/components/dashboard/navigation-context', () => ({
-  NavigationProvider: ({ children }: { children: React.ReactNode }) => children,
-  useNavigation: jest.fn(),
+jest.mock('next/navigation', () => ({
+  usePathname: jest.fn(),
+  useSearchParams: jest.fn(),
 }));
+
+// Mock dos contextos (preserve PATH_TO_PAGE so shell can resolve pathname → page)
+jest.mock('@/components/dashboard/navigation-context', () => {
+  const actual = jest.requireActual('@/components/dashboard/navigation-context');
+  return {
+    ...actual,
+    NavigationProvider: ({ children }: { children: React.ReactNode }) => children,
+    useNavigation: jest.fn(),
+  };
+});
 
 jest.mock('@/components/dashboard/sidebar-context', () => ({
   SidebarProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -57,6 +68,22 @@ jest.mock('@/components/dashboard/configuracoes', () => ({
   Configuracoes: () => <div data-testid="configuracoes">Configurações</div>,
 }));
 
+jest.mock('@/components/dashboard/ajuda-page', () => ({
+  AjudaPage: () => <div data-testid="ajuda-page">Ajuda</div>,
+}));
+
+jest.mock('@/components/dashboard/llm-configs', () => ({
+  LLMConfigs: () => <div data-testid="llm-configs">LLM Configs</div>,
+}));
+
+jest.mock('@/components/dashboard/admin-scrapers-page', () => ({
+  AdminScrapersPage: () => <div data-testid="admin-scrapers">Admin Scrapers</div>,
+}));
+
+jest.mock('@/components/dashboard/admin-users-page', () => ({
+  AdminUsersPage: () => <div data-testid="admin-users">Admin Users</div>,
+}));
+
 // Mock da API
 jest.mock('@/lib/api/dashboard', () => ({
   refreshDashboard: jest.fn(),
@@ -78,18 +105,25 @@ jest.mock('@/lib/utils', () => ({
 describe('DashboardShell', () => {
   const mockUseNavigation = useNavigation as jest.Mock;
   const mockUseSidebar = useSidebar as jest.Mock;
+  const mockUsePathname = usePathname as jest.Mock;
+  const mockUseSearchParams = useSearchParams as jest.Mock;
   const mockRefreshDashboard = refreshDashboard as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUsePathname.mockReturnValue(null);
+    mockUseSearchParams.mockReturnValue(new URLSearchParams());
     mockUseNavigation.mockReturnValue({
       currentPage: 'dashboard',
-      setCurrentPage: jest.fn(),
+      navigateTo: jest.fn(),
     });
     mockUseSidebar.mockReturnValue({
       isOpen: false,
       setIsOpen: jest.fn(),
       toggle: jest.fn(),
+      collapsed: false,
+      mounted: true,
+      toggleMobile: jest.fn(),
     });
   });
 
@@ -105,36 +139,36 @@ describe('DashboardShell', () => {
 
   it('renders explorar nichos page', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'explorar-nichos',
-      setCurrentPage: jest.fn(),
+      currentPage: 'explore-niches',
+      navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
-    
+
     expect(screen.getByTestId('explorar-nichos')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
   });
 
   it('renders rastreador canais page', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'rastreador-canais',
-      setCurrentPage: jest.fn(),
+      currentPage: 'channel-tracker',
+      navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
-    
+
     expect(screen.getByTestId('rastreador-canais')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
   });
 
   it('renders configuracoes page', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'configuracoes',
-      setCurrentPage: jest.fn(),
+      currentPage: 'settings',
+      navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
-    
+
     expect(screen.getByTestId('configuracoes')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
   });
@@ -220,7 +254,7 @@ describe('DashboardShell', () => {
   it('returns null for invalid page', () => {
     mockUseNavigation.mockReturnValue({
       currentPage: 'invalid-page',
-      setCurrentPage: jest.fn(),
+      navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
@@ -231,5 +265,53 @@ describe('DashboardShell', () => {
     expect(screen.queryByTestId('explorar-nichos')).not.toBeInTheDocument();
     expect(screen.queryByTestId('rastreador-canais')).not.toBeInTheDocument();
     expect(screen.queryByTestId('configuracoes')).not.toBeInTheDocument();
+  });
+
+  it('renders ajuda page when currentPage is help', () => {
+    mockUseNavigation.mockReturnValue({
+      currentPage: 'help',
+      navigateTo: jest.fn(),
+    });
+    render(<DashboardShell />);
+    expect(screen.getByTestId('ajuda-page')).toBeInTheDocument();
+  });
+
+  it('renders llm-configs page when currentPage is llm-configs', () => {
+    mockUseNavigation.mockReturnValue({
+      currentPage: 'llm-configs',
+      navigateTo: jest.fn(),
+    });
+    render(<DashboardShell />);
+    expect(screen.getByTestId('llm-configs')).toBeInTheDocument();
+  });
+
+  it('renders admin-scrapers page when currentPage is admin-scrapers', () => {
+    mockUseNavigation.mockReturnValue({
+      currentPage: 'admin-scrapers',
+      navigateTo: jest.fn(),
+    });
+    render(<DashboardShell />);
+    expect(screen.getByTestId('admin-scrapers')).toBeInTheDocument();
+  });
+
+  it('renders admin-users page when currentPage is admin-users', () => {
+    mockUseNavigation.mockReturnValue({
+      currentPage: 'admin-users',
+      navigateTo: jest.fn(),
+    });
+    render(<DashboardShell />);
+    expect(screen.getByTestId('admin-users')).toBeInTheDocument();
+  });
+
+  it('uses pageFromUrl when pathname matches PATH_TO_PAGE and syncs to navigation', () => {
+    mockUsePathname.mockReturnValue('/dashboard/explore-niches');
+    const mockNavigateTo = jest.fn();
+    mockUseNavigation.mockReturnValue({
+      currentPage: 'dashboard',
+      navigateTo: mockNavigateTo,
+    });
+    render(<DashboardShell />);
+    expect(screen.getByTestId('explorar-nichos')).toBeInTheDocument();
+    expect(mockNavigateTo).toHaveBeenCalledWith('explore-niches');
   });
 });

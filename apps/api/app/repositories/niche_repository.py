@@ -349,10 +349,17 @@ class UserLaunchRepository:
         self.db.refresh(launch)
         return launch
 
-    def create(self, user_id: str, name: str = "Meu lançamento") -> UserLaunch:
+    def create(
+        self,
+        user_id: str,
+        name: str = "Meu lançamento",
+        target_market: str = "BR",
+        script_locale: str | None = None,
+    ) -> UserLaunch:
         from uuid import UUID
         uid = UUID(user_id) if isinstance(user_id, str) else user_id
-        launch = UserLaunch(user_id=uid, name=name)
+        locale = script_locale if script_locale else ("en-US" if (target_market or "").upper() == "GLOBAL" else "pt-BR")
+        launch = UserLaunch(user_id=uid, name=name, target_market=target_market, script_locale=locale)
         self.db.add(launch)
         self.db.commit()
         self.db.refresh(launch)
@@ -365,6 +372,17 @@ class UserLaunchRepository:
         if user_id:
             uid = UUID(user_id) if isinstance(user_id, str) else user_id
             stmt = stmt.where(UserLaunch.user_id == uid)
+        return self.db.scalar(stmt)
+
+    def get_by_content_plan_id(self, user_id: str, content_plan_id: str) -> Optional[UserLaunch]:
+        """Retorna o launch que está vinculado ao plano de conteúdo (para obter script_locale)."""
+        from uuid import UUID
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        pid = UUID(content_plan_id) if isinstance(content_plan_id, str) else content_plan_id
+        stmt = select(UserLaunch).where(
+            UserLaunch.user_id == uid,
+            UserLaunch.content_plan_id == pid,
+        )
         return self.db.scalar(stmt)
 
     def update(self, launch: UserLaunch) -> UserLaunch:

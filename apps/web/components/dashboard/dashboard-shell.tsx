@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { useState, useEffect } from 'react'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { Menu, RefreshCw } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
 import { NavigationProvider, useNavigation, PATH_TO_PAGE, type PageId } from '@/components/dashboard/navigation-context'
@@ -32,6 +32,8 @@ import { StarterWizard } from '@/components/dashboard/starter-wizard'
 import { NicheExplorer } from '@/components/dashboard/niche-explorer'
 import { ContentPlans } from '@/components/dashboard/content-plans'
 import { LLMContentPanel } from '@/components/dashboard/llm/llm-content-panel'
+import { KitViralDashboard } from '@/components/dashboard/kit-viral-dashboard'
+import { MusicStudioDashboard } from '@/components/dashboard/music-studio-dashboard'
 import { KeywordAnalyzer } from '@/components/dashboard/keyword-analyzer'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
@@ -41,6 +43,7 @@ import Link from 'next/link'
 function PageContent() {
   useLocale()
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const { currentPage, navigateTo } = useNavigation()
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
@@ -100,11 +103,17 @@ function PageContent() {
       return <ContentPlans />
     case 'keyword-analyzer':
       return <KeywordAnalyzer />
-    case 'gerador-conteudo':
+    case 'content-generator': {
+      const initialTitle = searchParams?.get('title') ?? undefined
+      const initialChannel = searchParams?.get('channel') ?? undefined
+      const initialHookStyle = searchParams?.get('hook_style') ?? undefined
       return (
         <div className="space-y-6">
           <LLMContentPanel
             compact={false}
+            initialTitle={initialTitle}
+            initialChannel={initialChannel}
+            initialHookStyle={initialHookStyle as import('@/lib/hook-templates').HookStyle | undefined}
             onContentGenerated={(type) => {
               const key = type === 'script' ? 'dashboard.scriptGenerated' : type === 'titles' ? 'dashboard.titlesGenerated' : 'dashboard.ideasGenerated'
               toast.success(t(key, type === 'script' ? 'Script gerado com sucesso!' : type === 'titles' ? 'Títulos gerados com sucesso!' : 'Ideias geradas com sucesso!'))
@@ -112,11 +121,16 @@ function PageContent() {
           />
         </div>
       )
-    case 'explorar-nichos':
+    }
+    case 'kit-viral':
+      return <KitViralDashboard />
+    case 'music-studio':
+      return <MusicStudioDashboard />
+    case 'explore-niches':
       return <ExplorarNichos />
-    case 'rastreador-canais':
+    case 'channel-tracker':
       return <RastreadorCanais />
-    case 'banco-titulos':
+    case 'title-bank':
       return <BancoTitulos />
     case 'channel-discovery':
       return <ChannelDiscovery />
@@ -128,9 +142,9 @@ function PageContent() {
       return <InsightsDashboard />
     case 'earnings-estimator':
       return <EarningsEstimatorPage />
-    case 'ajuda':
+    case 'help':
       return <AjudaPage />
-    case 'configuracoes':
+    case 'settings':
       return <Configuracoes />
     case 'llm-configs':
       return <LLMConfigs />
@@ -148,12 +162,12 @@ function InnerShell({ content }: { content?: ReactNode }) {
   const sidebarWidth = mounted ? (collapsed ? 68 : 280) : 280
 
   return (
-    <div data-slot="dashboard-shell" className="flex min-h-screen bg-surface">
+    <div data-slot="dashboard-shell" className="flex min-h-screen w-full min-w-0 bg-surface">
       <Sidebar />
       <div
         data-slot="dashboard-main"
-        className="ml-0 flex min-w-0 w-full flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
-        style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+        className="ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
+        style={{ '--sidebar-width': `${sidebarWidth}px`, minWidth: 0 } as React.CSSProperties}
       >
         <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2 md:hidden">
           <button
@@ -167,8 +181,8 @@ function InnerShell({ content }: { content?: ReactNode }) {
           <DashboardHeaderActions />
         </div>
         <DashboardHeader />
-        <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col overflow-x-auto p-4 md:p-6" style={{ width: '100%' }}>
-          <div className="min-w-0 flex-1 flex flex-col" style={{ width: '100%' }}>
+        <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col p-2 sm:p-4 md:p-6">
+          <div className="min-w-0 flex flex-1 flex-col overflow-x-auto w-full">
             {content ?? <PageContent />}
           </div>
         </main>

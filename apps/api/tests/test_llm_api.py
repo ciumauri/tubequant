@@ -7,6 +7,7 @@ import uuid
 
 from app.main import app
 from app.api.dependencies import get_current_user
+from app.api.rate_limit import rate_limit_generation
 from app.core.database import get_db
 from app.models.user import User
 
@@ -26,6 +27,9 @@ def client():
     # Override do get_db para retornar um mock
     mock_db = Mock()
     app.dependency_overrides[get_db] = lambda: mock_db
+
+    # Desativa rate limit em testes para evitar 429 ao rodar muitos testes seguidos
+    app.dependency_overrides[rate_limit_generation] = lambda request=None: None
     
     yield TestClient(app)
     
@@ -616,3 +620,75 @@ class TestStarterAIEndpoints:
         assert "ideas" in data
         # Deve criar ideia genérica
         assert len(data["ideas"]) >= 1
+
+
+class TestGenerateThumbnail:
+    """Testes para POST /api/llm/generate-thumbnail (Motor E BYOK)."""
+
+    @pytest.fixture
+    def client_creator_plan(self, client):
+        """Cliente com usuário que tem plano Creator (para tier Pro)."""
+        from app.models.user import UserRole, SubscriptionPlan
+        mock_user = User(
+            id=uuid.uuid4(),
+            email="creator@example.com",
+            role=UserRole.USER,
+            subscription_plan=SubscriptionPlan.CREATOR.value,
+        )
+        app.dependency_overrides[get_current_user] = lambda: mock_user
+        return client
+
+    @patch("app.api.llm.apply_text_overlay_safe_zone")
+    @patch("app.api.llm.generate_thumbnail_image")
+    @patch("app.api.llm._thumbnail_quota_used_today")
+    @patch("app.api.llm.get_llm_service")
+    def test_generate_thumbnail_success_free_tier(
+        self, mock_get_llm, mock_quota, mock_gen_thumb, mock_overlay, client_creator_plan
+    ):
+        """Geração de thumbnail no tier Pro (plano Creator) usa chave Gemini e retorna image_url com overlay."""
+        mock_llm = MagicMock()
+        mock_llm.get_user_gemini_api_key.return_value = "gemini-key-byok"
+        mock_llm.generate_content.return_value = {"content": "Dramatic scene about doubling your views"}
+        mock_get_llm.return_value = mock_llm
+        mock_quota.return_value = 0
+        data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        mock_gen_thumb.return_value = (
+            data_url,
+            "Nano Banana 2",
+            "Thumbnail prompt. Text overlay (position: upper left): WATCH NOW.",
+        )
+        mock_overlay.side_effect = lambda url, text, **kw: url  # devolve a mesma URL
+
+        response = client_creator_plan.post(
+            "/api/llm/generate-thumbnail",
+            json={"title": "Como dobrar seus views", "niche": "YouTube"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["image_url"] == data_url
+        assert data["model_used"] == "Nano Banana 2"
+        assert data["tier_at_generation"] == "pro"
+        assert "prompt_used" in data
+        assert 'Text overlay (position: upper left' in data["prompt_used"]
+        assert data.get("thumbnail_text") == "WATCH NOW"
+        mock_llm.get_user_gemini_api_key.assert_called_once()
+        mock_gen_thumb.assert_called_once()
+        mock_overlay.assert_called_once()
+        assert mock_overlay.call_args[0][1] == "WATCH NOW"
+
+    @patch("app.api.llm.get_llm_service")
+    def test_generate_thumbnail_400_when_no_gemini_key(self, mock_get_llm, client):
+        """Sem chave Gemini nas configs de LLM retorna 400 BYOK."""
+        mock_llm = MagicMock()
+        mock_llm.get_user_gemini_api_key.return_value = None
+        mock_llm.generate_content.return_value = {"content": "Dramatic scene"}
+        mock_get_llm.return_value = mock_llm
+
+        response = client.post(
+            "/api/llm/generate-thumbnail",
+            json={"title": "Test", "niche": "Tech"},
+        )
+
+        assert response.status_code == 400
+        assert "Gemini" in response.json()["detail"] or "LLM" in response.json()["detail"]

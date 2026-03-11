@@ -55,7 +55,7 @@ export default function GoogleCallbackPage() {
           description: `Bem-vindo, ${data.user?.email ?? ''}!`,
         })
 
-        window.location.href = '/dashboard'
+        window.location.href = '/dashboard/my-launches'
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : 'Erro ao fazer login com Google'
         setError(errorMessage)

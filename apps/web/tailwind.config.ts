@@ -71,6 +71,16 @@ const config: Config = {
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
       },
+      keyframes: {
+        'thumb-scan': {
+          '0%': { top: '0%', opacity: '0' },
+          '50%': { opacity: '1' },
+          '100%': { top: '100%', opacity: '0' },
+        },
+      },
+      animation: {
+        'thumb-scan': 'thumb-scan 2s linear infinite',
+      },
     },
   },
   plugins: [require('tailwindcss-animate')],

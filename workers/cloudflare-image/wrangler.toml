@@ -1,0 +1,18 @@
+# Cloudflare Worker: API de geração de imagens (Workers AI)
+# Deploy: cd workers/cloudflare-image && npm run deploy
+# Ref: https://github.com/syednomishah/cloudflare-image-worker
+
+name = "tubequant-image-worker"
+main = "worker.js"
+compatibility_date = "2024-01-01"
+
+# Account ID evita erro 9106 em /memberships. Pegue em: Workers & Pages → Overview (URL tem o ID) ou Dashboard (na URL da conta).
+account_id = "4f126eda321287c3a4d1ba48e69b3272"
+
+# Secret: definir com npm run secret (grava CLOUDFLARE_IMAGE_WORKER_API_KEY do .env)
+# [vars]
+# CLOUDFLARE_IMAGE_WORKER_API_KEY = "sua-chave"
+
+# Binding para Workers AI (obrigatório para env.AI.run)
+[ai]
+binding = "AI"

@@ -1,4 +1,5 @@
 """Serviço para executar scraper e analyzer manualmente (por usuário)."""
+from typing import Optional
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -33,10 +34,11 @@ class JobsService:
         self.channel_repo = ChannelRepository(db)
         self.video_repo = VideoRepository(db)
 
-    def run_refresh_for_user(self, user_id: UUID) -> dict:
+    def run_refresh_for_user(self, user_id: UUID, youtube_api_key: Optional[str] = None) -> dict:
         """
         Executa scraper + analyzer para os canais do usuário.
-        Retorna { channels_processed, videos_updated, metrics_added, outliers_set }.
+        youtube_api_key: opcional; se passada (ex.: da Configuração de Dados Híbridos do usuário), usa em vez da global.
+        Retorna { channels_processed, videos_updated, metrics_added, outliers_set, errors }.
         """
         channel_tuples = self.channel_repo.list_by_user_id(user_id)
         if not channel_tuples:
@@ -56,7 +58,9 @@ class JobsService:
 
         for channel in channels:
             try:
-                items = fetch_channel_videos(channel.id, max_results=MAX_VIDEOS_PER_CHANNEL)
+                items = fetch_channel_videos(
+                    channel.id, api_key=youtube_api_key, max_results=MAX_VIDEOS_PER_CHANNEL
+                )
             except Exception as e:
                 errors.append(f"{channel.id}: {str(e)}")
                 continue

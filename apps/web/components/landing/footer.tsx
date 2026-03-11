@@ -48,14 +48,14 @@ const socialLinks = [
 
 export function Footer() {
   return (
-    <footer className="bg-surface text-foreground">
+    <footer className="bg-surface text-foreground border-t border-[var(--neon-border)]">
       {/* Main Footer */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-8">
           {/* Brand & Description */}
           <div className="lg:col-span-2">
             <div className="flex items-center mb-4">
-              <div className="w-8 h-8 bg-primary rounded-lg mr-3"></div>
+              <div className="w-8 h-8 bg-primary rounded-lg mr-3 shadow-[0_0_12px_var(--primary-glow)]"></div>
               <span className="text-xl font-bold">TubeQuant</span>
             </div>
             <p className="text-muted-foreground mb-6 max-w-sm">
@@ -69,7 +69,7 @@ export function Footer() {
                 <a
                   key={index}
                   href={social.href}
-                  className="w-10 h-10 bg-surface-raised rounded-lg flex items-center justify-center hover:bg-accent transition-colors"
+                  className="w-10 h-10 bg-surface-raised rounded-lg flex items-center justify-center hover:bg-primary/10 hover:border hover:border-[var(--neon-border)] transition-colors"
                   aria-label={social.label}
                 >
                   <social.icon className="w-5 h-5" />

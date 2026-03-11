@@ -59,25 +59,25 @@ export function UpgradeModal({ open, onClose, limitInfo, onArchive }: UpgradeMod
 
           {/* Title */}
           <h2 className="text-center text-xl font-bold text-foreground">
-            {t('upgradeModal.title', 'Limite de lançamentos atingido')}
+            {t('upgradeModal.title', 'Limite de Slots Atingido')}
           </h2>
 
           {/* Description */}
           <p className="mt-2 text-center text-sm text-muted-foreground">
             {t(
               'upgradeModal.desc',
-              `Tu já tens ${limitInfo.current} lançamento${limitInfo.current > 1 ? 's' : ''} em curso (limite do plano ${currentPlanLabel}: ${limitInfo.limit} slot${limitInfo.limit > 1 ? 's' : ''}).`
+              'Seu plano atual permite gerenciar 1 canal por vez. Para dominar novos nichos e faturar em dólar com múltiplos projetos, faça o upgrade para o plano Creator.'
             )}
           </p>
 
-          {/* Upgrade CTA */}
+          {/* Upgrade CTA — destaque Creator como melhor escolha para quem está levando a sério */}
           <div className="mt-6 rounded-xl border border-yellow-200 bg-yellow-50 p-4 dark:border-yellow-800 dark:bg-yellow-900/20">
             <div className="flex items-center gap-3">
               <Rocket className="size-5 shrink-0 text-yellow-600 dark:text-yellow-400" />
               <p className="text-sm font-medium text-foreground">
                 {t(
                   'upgradeModal.upgradeCta',
-                  `Faz o upgrade para o plano ${upgradePlanLabel} e gere até ${upgradeSlots} canais simultaneamente.`
+                  `Faça o upgrade para o plano ${upgradePlanLabel} e gerencie até ${upgradeSlots} canais simultaneamente.`
                 )}
               </p>
             </div>
@@ -92,7 +92,7 @@ export function UpgradeModal({ open, onClose, limitInfo, onArchive }: UpgradeMod
                 window.location.href = '/dashboard/billing'
               }}
             >
-              {t('upgradeModal.upgradeBtn', `Fazer upgrade para ${upgradePlanLabel}`)}
+              {t('upgradeModal.upgradeBtn', 'Liberar Novos Slots')}
               <ChevronRight className="size-4" />
             </Button>
 

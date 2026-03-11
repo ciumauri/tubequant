@@ -299,6 +299,9 @@ class LaunchRoadmapResponse(BaseModel):
     content_plan_id: Optional[str] = None  # plano vinculado ao roadmap (Fase 3 = Dias 12-21)
     launch_id: Optional[str] = None  # id do lançamento ativo (para edição)
     launch_name: Optional[str] = None  # nome do lançamento ativo (para exibição/edição)
+    target_market: str = "BR"  # BR (PT-BR) | GLOBAL (EN-US)
+    script_locale: str = "pt-BR"  # idioma dos roteiros gerados
+    suggested_global_seed_keywords: List[str] = []  # preencher apenas com fonte real (tendências BR vs Global). Nada mocado.
 
 
 class LaunchRoadmapUpdateRequest(BaseModel):
@@ -334,6 +337,8 @@ class LaunchStateNicheRequest(BaseModel):
 class LaunchCreateRequest(BaseModel):
     """Cria um novo lançamento."""
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
+    target_market: Optional[str] = Field("national", pattern="^(national|global)$", description="Mercado alvo: national (PT-BR) ou global (EN-US)")
+    script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro; derivado do mercado se omitido")
 
 
 class LaunchUpdateRequest(BaseModel):
@@ -341,6 +346,8 @@ class LaunchUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento")
     niche_id: Optional[int] = Field(None, description="ID do nicho")
     subniche_id: Optional[int] = Field(None, description="ID do subnicho")
+    target_market: Optional[str] = Field(None, pattern="^(BR|GLOBAL)$", description="Mercado alvo: BR ou GLOBAL")
+    script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro (pt-BR ou en-US)")
 
 
 class LaunchListItem(BaseModel):
@@ -351,6 +358,10 @@ class LaunchListItem(BaseModel):
     niche_name: Optional[str] = None
     subniche_id: Optional[int] = None
     subniche_name: Optional[str] = None
+    content_plan_id: Optional[str] = None  # plano vinculado (Dias 9-18, Kit Viral)
+    target_market: str = "BR"
+    script_locale: str = "pt-BR"
+    suggested_global_seed_keywords: List[str] = []  # quando target_market=GLOBAL (ex: finance, SaaS, biohacking)
     created_at: datetime
     is_active: bool = False
     is_archived: bool = False
@@ -444,6 +455,23 @@ class VideoIdeaGenerateResponse(BaseModel):
 class VideoIdeaSelectionUpdate(BaseModel):
     """Atribui a ideia a um dia (9-18) ou remove (null)."""
     selected_for_day: Optional[int] = Field(None, ge=9, le=18, description="Dia do roadmap (9-18) ou null para desatribuir")
+
+
+# Kit Viral: draft standalone (Gerador de Conteúdo → Central do Kit, sem Meu Lançamento)
+class KitDraftCreateRequest(BaseModel):
+    """Cria um draft de kit no banco para uso na Central do Kit (sem launch)."""
+    script: str = Field(..., min_length=1)
+    formatted_script: Optional[str] = None
+    narration_ready_text: Optional[str] = None
+    niche: Optional[str] = None
+    subniche: Optional[str] = None
+    language: Optional[str] = None
+    topic: Optional[str] = None
+
+
+class KitDraftResponse(BaseModel):
+    """Resposta da criação de draft de kit."""
+    draft_id: str  # content_plan_id do plano draft
 
 
 # Meu Lançamento: atualizar ideias/vídeos de um dia (9-18)

@@ -107,7 +107,7 @@ describe('ChannelStatsPage (real component)', () => {
     });
 
     fireEvent.click(screen.getByText('Ir para Rastreador de Canais'));
-    expect(mockPush).toHaveBeenCalledWith('/dashboard/rastreador-canais');
+    expect(mockPush).toHaveBeenCalledWith('/dashboard/channel-tracker');
   });
 
   it('shows channel selector when list has multiple channels and no id', async () => {

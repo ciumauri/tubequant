@@ -133,8 +133,17 @@ class HybridLLMService:
         return self.cipher_suite.encrypt(api_key.encode()).decode()
     
     def decrypt_api_key(self, encrypted_key: str) -> str:
-        """Descriptografa a chave de API."""
-        return self.cipher_suite.decrypt(encrypted_key.encode()).decode()
+        """Descriptografa a chave de API. Em caso de falha (chave rotacionada ou inválida), loga e relança."""
+        try:
+            return self.cipher_suite.decrypt(encrypted_key.encode()).decode()
+        except Exception as e:
+            logger.error(
+                "BYOK decryption failed (invalid or rotated encryption key). "
+                "User may need to re-enter API key in settings. Error: %s",
+                e,
+                exc_info=True,
+            )
+            raise
     
     def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str, 
                            custom_settings: Optional[Dict] = None) -> UserLLMConfig:
@@ -223,7 +232,13 @@ class HybridLLMService:
             return self.decrypt_api_key(config.api_key)
             
         except Exception as e:
-            logger.error(f"Error getting user API key: {e}")
+            logger.error(
+                "BYOK: failed to get user API key for user_id=%s config_id=%s (e.g. decryption failed): %s",
+                user_id,
+                config_id,
+                e,
+                exc_info=True,
+            )
             raise
     
     def toggle_user_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
@@ -336,6 +351,13 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Error getting primary LLM config: {e}")
             return None
+
+    def get_user_gemini_api_key(self, user_id: str) -> Optional[str]:
+        """Retorna a API key Gemini do usuário (qualquer config Gemini habilitada) para uso no Motor E Pro."""
+        for cfg in self._get_all_full_configs(user_id):
+            if cfg.get("provider") == LLMProvider.GEMINI.value and cfg.get("api_key"):
+                return cfg["api_key"]
+        return None
     
     def generate_content(self, user_id: str, prompt: str, request_type: str = "general",
                         provider: Optional[str] = None, model: Optional[str] = None,
@@ -562,7 +584,160 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Gemini generation error: {e}")
             raise
-    
+
+    def _generate_gemini_content_vision(
+        self,
+        config: Dict,
+        image_bytes: bytes,
+        mime_type: str,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+    ) -> Dict[str, Any]:
+        """Gera conteúdo usando Gemini Vision (imagem + texto)."""
+        try:
+            import base64
+            from google import genai
+            from google.genai import types
+
+            model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
+            client = genai.Client(api_key=config["api_key"])
+
+            is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
+            thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
+            desired_output = max(max_tokens or 1024, 512)
+            output_budget = (desired_output + 6000) if is_thinking_model else desired_output
+
+            b64 = base64.standard_b64encode(image_bytes).decode("ascii")
+            contents = [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"inline_data": {"mime_type": mime_type, "data": b64}},
+                        {"text": prompt},
+                    ],
+                }
+            ]
+
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    max_output_tokens=output_budget,
+                    temperature=temperature,
+                    thinking_config=thinking_cfg,
+                    system_instruction=(
+                        "Você é um especialista em thumbnails e CTR para YouTube. "
+                        "Responda sempre em português do Brasil. Siga rigorosamente o formato JSON solicitado."
+                    ),
+                ),
+            )
+
+            content = response.text or ""
+            tokens_used = (
+                response.usage_metadata.total_token_count
+                if response.usage_metadata
+                else int(len(content.split()) * 1.3)
+            )
+
+            return {
+                "content": content,
+                "tokens_used": int(tokens_used),
+                "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
+                "metadata": {
+                    "finish_reason": (
+                        response.candidates[0].finish_reason if response.candidates else "unknown"
+                    )
+                },
+            }
+        except Exception as e:
+            logger.error(f"Gemini vision generation error: {e}")
+            raise
+
+    def generate_content_vision(
+        self,
+        user_id: str,
+        image_url: str,
+        prompt: str,
+        request_type: str = "ctr_predict",
+        max_tokens: int = 600,
+        temperature: float = 0.3,
+    ) -> Dict[str, Any]:
+        """
+        Gera conteúdo com análise de imagem (Gemini Vision). Requer LLM primário Gemini.
+        Aceita image_url como URL HTTP(s) ou data URL (data:image/...;base64,...).
+        """
+        import base64
+        import re
+
+        mime_type = "image/jpeg"
+        image_bytes: bytes
+
+        if (image_url or "").strip().startswith("data:"):
+            # Data URL (base64) — evita "URL too long" e não precisa de fetch
+            match = re.match(r"data:([^;]+)(?:;base64)?,(.+)", image_url.strip(), re.DOTALL)
+            if not match:
+                raise ValueError("Data URL de imagem inválida.")
+            mime_type = (match.group(1) or "image/jpeg").strip().lower()
+            if mime_type not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+                mime_type = "image/jpeg"
+            b64 = match.group(2)
+            try:
+                image_bytes = base64.b64decode(b64, validate=True)
+            except Exception as e:
+                logger.error(f"Failed to decode base64 image for vision: {e}")
+                raise ValueError("Imagem em base64 inválida.") from e
+            if not image_bytes:
+                raise ValueError("Imagem vazia.")
+        else:
+            # URL HTTP(s) — download
+            import httpx
+            try:
+                with httpx.Client(timeout=30.0) as client:
+                    resp = client.get(image_url)
+                resp.raise_for_status()
+                image_bytes = resp.content
+            except Exception as e:
+                logger.error(f"Failed to fetch image for vision: {e}")
+                raise ValueError(f"Não foi possível baixar a imagem: {e}") from e
+            if image_url.lower().endswith(".png"):
+                mime_type = "image/png"
+            elif image_url.lower().endswith(".webp"):
+                mime_type = "image/webp"
+
+        config = self.get_primary_llm_config(user_id)
+        if not config:
+            raise ValueError("Nenhuma LLM configurada. Configure o Gemini para usar o Simulador de CTR.")
+        if config["provider"] != LLMProvider.GEMINI.value:
+            raise ValueError(
+                "O Simulador de CTR (Motor G) usa análise visual. Selecione o Gemini como LLM principal nas configurações."
+            )
+
+        start_time = time.time()
+        result = self._generate_gemini_content_vision(
+            config, image_bytes, mime_type, prompt, max_tokens, temperature
+        )
+        response_time = int((time.time() - start_time) * 1000)
+
+        self._log_usage(
+            user_id=user_id,
+            provider=config["provider"],
+            model=config["model"],
+            request_type=request_type,
+            response_time=response_time,
+            success=True,
+            metadata=result.get("metadata", {}),
+        )
+        self._update_last_used(config["config_id"])
+
+        return {
+            "content": result["content"],
+            "provider": config["provider"],
+            "model": config["model"],
+            "tokens_used": result.get("tokens_used", 0),
+            "response_time_ms": response_time,
+        }
+
     def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                              temperature: float) -> Dict[str, Any]:
         """Gera conteúdo usando Groq (API compatível com OpenAI)."""
@@ -732,7 +907,13 @@ class HybridLLMService:
                 provider_info = self.providers_cache.get(c.provider_id, {})
                 try:
                     api_key = self.decrypt_api_key(c.api_key)
-                except Exception:
+                except Exception as dec_err:
+                    logger.warning(
+                        "BYOK decryption failed for user_id=%s config_id=%s, skipping config: %s",
+                        user_id,
+                        str(c.id),
+                        dec_err,
+                    )
                     continue
                 result.append({
                     "config_id": str(c.id),

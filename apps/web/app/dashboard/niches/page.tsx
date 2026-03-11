@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 
-/** Redireciona para /dashboard/videos (rota unificada). Preserva launch_id e q da URL. */
+/** Redireciona para /dashboard/video-explorer. Preserva launch_id e q da URL. */
 function NichesPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -24,7 +24,7 @@ function NichesPageContent() {
       if (launchId) params.set('launch_id', launchId)
       if (q) params.set('q', q)
       const qs = params.toString()
-      router.replace(`/dashboard/videos${qs ? `?${qs}` : ''}`)
+      router.replace(`/dashboard/video-explorer${qs ? `?${qs}` : ''}`)
     }
   }, [user, isLoading, router, searchParams])
 

@@ -38,7 +38,11 @@ export async function listChannels(): Promise<Channel[]> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao listar canais');
+    const detail = typeof err.detail === 'string' ? err.detail : '';
+    if (res.status === 401 || /token|autenticação|authorization/i.test(detail)) {
+      return [];
+    }
+    throw new Error(detail || 'Erro ao listar canais');
   }
   const data = await res.json();
   if (Array.isArray(data)) return data;
@@ -104,6 +108,62 @@ export async function analyzeChannel(channelId: string): Promise<any> {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao analisar canal');
+  }
+  return res.json();
+}
+
+/** Motor D: Modelagem de canal — Raio-X (pilares, tendência, ideias de títulos). Apenas Creator/Pro. */
+export interface ChannelModelResponse {
+  channel_id: string;
+  channel_title: string;
+  channel_thumbnail_url: string;
+  total_videos_analyzed: number;
+  top_videos: Array<{ id: string; title: string; view_count: number; thumbnail_url?: string; published_at?: string }>;
+  pillars: Array<{ topic_label: string; pct_views: number; avg_views: number; video_count: number; sample_titles?: string[] }>;
+  trend: 'up' | 'down' | 'stable';
+  suggested_titles: string[];
+  channel_subscriber_count?: number | null;
+  channel_video_count?: number | null;
+  channel_view_count?: number | null;
+}
+
+export async function modelChannel(channelUrlOrId: string): Promise<ChannelModelResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/model`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ channel_url_or_id: channelUrlOrId.trim() }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const d = typeof err.detail === 'object' ? err.detail : {};
+      throw new Error((d as { message?: string }).message || 'Modelagem de canal disponível nos planos Creator e Pro. Faça upgrade.');
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao modelar canal');
+  }
+  return res.json();
+}
+
+/** Gera 3 títulos que misturam os pilares (top assuntos) do canal. Creator/Pro. */
+export async function modelChannelStrategy(
+  pillarLabels: string[],
+  channelTitle?: string | null
+): Promise<{ suggested_strategy_titles: string[] }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/model/strategy`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      pillar_labels: pillarLabels.filter(Boolean),
+      channel_title: channelTitle ?? undefined,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const d = typeof err.detail === 'object' ? err.detail : {};
+      throw new Error((d as { message?: string }).message || 'Recurso disponível nos planos Creator e Pro.');
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao gerar estratégia');
   }
   return res.json();
 }

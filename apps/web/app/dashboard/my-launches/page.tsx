@@ -36,6 +36,7 @@ export default function MyLaunchesPage() {
   const [isCreating, setIsCreating] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
+  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR')
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editingLaunch, setEditingLaunch] = useState<LaunchListItem | null>(null)
   const [editName, setEditName] = useState('')
@@ -78,7 +79,11 @@ export default function MyLaunchesPage() {
   const handleConfirmCreate = async () => {
     setIsCreating(true)
     try {
-      const launch = await createLaunch(newLaunchName.trim() || undefined)
+      const launch = await createLaunch({
+        name: newLaunchName.trim() || undefined,
+        target_market: newLaunchTargetMarket,
+        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
+      })
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
       router.push(`/dashboard/my-launch?launch_id=${launch.id}`)
@@ -354,6 +359,25 @@ export default function MyLaunchesPage() {
               maxLength={200}
               className="w-full"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1" title={t('myLaunchExt.tooltipKeyword', 'Ative para pesquisar tendências diretamente no mercado americano e encontrar nichos de alto CPM.')}>
+              {t('myLaunchExt.targetMarket', 'Mercado alvo')}
+            </label>
+            <select
+              value={newLaunchTargetMarket}
+              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'BR' | 'GLOBAL')}
+              disabled={isCreating}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
+              <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground" title={t('myLaunchExt.tooltipScript', "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA.")}>
+              {newLaunchTargetMarket === 'GLOBAL'
+                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
+                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button

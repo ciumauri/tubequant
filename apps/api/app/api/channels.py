@@ -1,10 +1,22 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
 from typing import Optional
 from sqlalchemy.orm import Session
 
+logger = logging.getLogger(__name__)
+
 from app.api.dependencies import get_current_user
 from app.models.user import User
-from app.schemas.channel import ChannelCreate, ChannelResponse, ChannelUpdate, ChannelsListResponse
+from app.schemas.channel import (
+    ChannelCreate,
+    ChannelResponse,
+    ChannelUpdate,
+    ChannelsListResponse,
+    ChannelModelRequest,
+    ChannelModelResponse,
+    ChannelStrategyRequest,
+    ChannelStrategyResponse,
+)
 from app.schemas.ranking import ChannelGradeResponse, RankingListResponse, ChannelComparisonResponse
 from app.pro.application.use_cases import (
     AddChannelUseCase,
@@ -26,6 +38,18 @@ from app.core.database import get_db
 from app.core.config import settings
 from app.shared.exceptions import DomainException
 from app.utils.youtube_api import get_user_youtube_api_key
+from app.services.channel_model_service import (
+    resolve_channel_input,
+    get_channel_top_videos,
+    get_channel_info,
+    aggregate_topics,
+    compute_trend,
+    build_channel_titles_prompt,
+    parse_suggested_titles,
+    build_strategy_titles_prompt,
+    parse_suggested_strategy_titles,
+)
+from app.api.llm import get_llm_service
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
 
@@ -162,6 +186,168 @@ def analyze_channel(
     """
     use_case = GetChannelAnalysisUseCase(db)
     return use_case.execute(channel_id, current_user)
+
+
+# ----- Motor D: Channel Modeler (apenas Creator/Pro) -----
+
+CHANNEL_MODEL_PLANS = ("creator", "pro", "enterprise")
+
+
+@router.post("/model", response_model=ChannelModelResponse)
+async def model_channel(
+    body: ChannelModelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Motor D: Modelagem profunda de canal. Aceita URL ou ID do canal e retorna
+    Raio-X: top vídeos, pilares de conteúdo, tendência e 5 ideias de títulos via IA.
+    Disponível apenas para planos Creator e Pro. Starter retorna 402.
+    """
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan not in CHANNEL_MODEL_PLANS:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
+                "message": "Modelagem de canal está disponível nos planos Creator e Pro. Faça upgrade para desbloquear.",
+                "upgrade_to": "creator",
+            },
+        )
+
+    api_key = get_user_youtube_api_key(db, current_user)
+    if not api_key or len(api_key.strip()) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Configure a API do YouTube em Configurações > Configuração de Dados Híbridos para usar a Modelagem de Canal.",
+        )
+
+    try:
+        channel_id = resolve_channel_input(body.channel_url_or_id, api_key)
+    except (ValueError, HTTPException) as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    channel_info = await get_channel_info(channel_id, api_key)
+    videos = await get_channel_top_videos(channel_id, api_key, max_results=30, published_after_days=180)
+
+    if not videos:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nenhum vídeo encontrado nos últimos 6 meses para este canal.",
+        )
+
+    pillars = aggregate_topics(videos, top_n=3)
+    trend = compute_trend(videos, last_n=5)
+
+    # Top 10 títulos para a IA
+    top_titles = [v.get("title") or "" for v in videos[:10]]
+    suggested_titles: list[str] = []
+    try:
+        llm = get_llm_service(db)
+        prompt = build_channel_titles_prompt(top_titles, channel_info.get("title") or "Canal")
+        result = llm.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="channel_model_titles",
+            max_tokens=500,
+            temperature=0.7,
+        )
+        content = (result or {}).get("content") or ""
+        suggested_titles = parse_suggested_titles(content)
+    except Exception:
+        suggested_titles = []
+
+    return ChannelModelResponse(
+        channel_id=channel_id,
+        channel_title=channel_info.get("title") or "",
+        channel_thumbnail_url=channel_info.get("thumbnail_url") or "",
+        total_videos_analyzed=len(videos),
+        top_videos=videos,
+        pillars=pillars,
+        trend=trend,
+        suggested_titles=suggested_titles,
+        channel_subscriber_count=channel_info.get("subscriber_count"),
+        channel_video_count=channel_info.get("video_count"),
+        channel_view_count=channel_info.get("view_count"),
+    )
+
+
+@router.post("/model/strategy", response_model=ChannelStrategyResponse)
+def model_channel_strategy(
+    body: ChannelStrategyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Gera 3 títulos que misturam os pilares (top assuntos) do canal.
+    Disponível apenas para planos Creator e Pro.
+    """
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan not in CHANNEL_MODEL_PLANS:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
+                "message": "Estratégia baseada nos dados do canal está disponível nos planos Creator e Pro.",
+                "upgrade_to": "creator",
+            },
+        )
+
+    try:
+        llm = get_llm_service(db)
+        prompt = build_strategy_titles_prompt(body.pillar_labels, body.channel_title or "")
+        result = llm.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="channel_model_strategy",
+            max_tokens=400,
+            temperature=0.7,
+        )
+        raw = result or {}
+        content = raw.get("content") or raw.get("text") or ""
+        if not isinstance(content, str):
+            content = ""
+        suggested = parse_suggested_strategy_titles(content)
+        if not suggested and content:
+            logger.warning(
+                "channel_model_strategy: LLM returned content but parser got no titles. "
+                "content_len=%s preview=%s",
+                len(content),
+                content[:200],
+            )
+            # Último fallback: pegar as 3 primeiras linhas não vazias como títulos
+            lines = [ln.strip() for ln in content.strip().splitlines() if ln.strip()]
+            for ln in lines[:3]:
+                cleaned = ln.lstrip("0123456789.-)* ")
+                if len(cleaned) > 2:
+                    suggested.append(cleaned)
+    except ValueError as e:
+        msg = str(e)
+        if "LLM" in msg or "config" in msg.lower() or "configuration" in msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "LLM_NOT_CONFIGURED",
+                    "message": "Configure uma LLM em Configurações (API key) para usar esta função.",
+                },
+            ) from e
+        logger.warning("channel_model_strategy failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"message": msg or "Erro ao gerar estratégia. Tente novamente."},
+        ) from e
+    except Exception as e:
+        logger.warning("channel_model_strategy failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "message": "Erro ao gerar estratégia. Verifique se há uma LLM configurada em Configurações.",
+            },
+        ) from e
+
+    return ChannelStrategyResponse(suggested_strategy_titles=suggested)
 
 
 # ===== ENDPOINTS DE RANKING (SocialBlade-style) =====

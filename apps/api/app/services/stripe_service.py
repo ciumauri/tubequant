@@ -1,0 +1,83 @@
+"""
+Stripe Checkout: criação de sessão de assinatura e preços (ancoragem).
+Planos: Starter R$ 47, Creator R$ 97, Pro R$ 197 / mês.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import stripe
+
+from app.core.config import settings
+from app.models.user import SubscriptionPlan
+
+# Preços em centavos (BRL) — ancoragem do STRIPE_SDK_INTEGRATION.md
+PLAN_PRICE_CENTS: dict[str, int] = {
+    SubscriptionPlan.STARTER.value: 4700,   # R$ 47/mês
+    SubscriptionPlan.CREATOR.value: 9700,  # R$ 97/mês
+    SubscriptionPlan.PRO.value: 19700,      # R$ 197/mês
+}
+
+PLAN_NAMES: dict[str, str] = {
+    SubscriptionPlan.STARTER.value: "Starter",
+    SubscriptionPlan.CREATOR.value: "Creator",
+    SubscriptionPlan.PRO.value: "Pro",
+}
+
+
+def _get_stripe_key() -> Optional[str]:
+    return (settings.stripe_secret_key or "").strip() or None
+
+
+def create_checkout_session(
+    user_id: str,
+    plan_name: str,
+    success_url: str,
+    cancel_url: str,
+) -> str:
+    """
+    Cria uma sessão Stripe Checkout (subscription).
+    Metadata: user_id, plan_name. client_reference_id = user_id.
+    Retorna a URL para redirecionar o usuário.
+    """
+    key = _get_stripe_key()
+    if not key:
+        raise ValueError("STRIPE_SECRET_KEY não configurada")
+
+    stripe.api_key = key
+    plan_lower = (plan_name or "").strip().lower()
+    if plan_lower not in PLAN_PRICE_CENTS:
+        raise ValueError(f"Plano inválido: {plan_name}. Use: starter, creator, pro.")
+
+    price_cents = PLAN_PRICE_CENTS[plan_lower]
+    product_name = PLAN_NAMES.get(plan_lower, plan_name)
+
+    session = stripe.checkout.Session.create(
+        mode="subscription",
+        client_reference_id=user_id,
+        customer_email=None,  # Stripe pode pedir no checkout
+        metadata={
+            "user_id": user_id,
+            "plan_name": plan_lower,
+        },
+        line_items=[
+            {
+                "price_data": {
+                    "currency": "brl",
+                    "product_data": {
+                        "name": f"TubeQuant — Plano {product_name}",
+                        "description": f"Assinatura mensal do plano {product_name}.",
+                    },
+                    "unit_amount": price_cents,
+                    "recurring": {"interval": "month"},
+                },
+                "quantity": 1,
+            }
+        ],
+        success_url=success_url,
+        cancel_url=cancel_url,
+    )
+    if not session.url:
+        raise RuntimeError("Stripe não retornou URL de checkout")
+    return session.url

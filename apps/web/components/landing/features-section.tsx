@@ -17,42 +17,42 @@ const features = [
     icon: TrendingUp,
     title: 'Análise em Tempo Real',
     description: 'Monitore o crescimento do seu canal com dados atualizados em tempo real e métricas precisas de engajamento.',
-    color: 'text-primary',
+    color: 'text-brand',
     bgColor: 'bg-primary/10'
   },
   {
     icon: DollarSign,
     title: 'Estimativa de Ganhos',
     description: 'Calcule com precisão seus ganhos potenciais baseados em CPM real do seu nicho e país.',
-    color: 'text-primary',
+    color: 'text-brand',
     bgColor: 'bg-primary/10'
   },
   {
     icon: Users,
     title: 'Análise de Concorrentes',
     description: 'Compare seu desempenho com concorrentes e descubra oportunidades de crescimento.',
-    color: 'text-primary',
+    color: 'text-brand',
     bgColor: 'bg-primary/10'
   },
   {
     icon: BarChart3,
     title: 'Vídeos em Alta',
     description: 'Descubra conteúdo trending no seu nicho e identifique padrões de sucesso.',
-    color: 'text-primary',
+    color: 'text-brand',
     bgColor: 'bg-primary/10'
   },
   {
     icon: Target,
     title: 'Projeções Inteligentes',
     description: 'Preveja marcos de crescimento com base em dados históricos e machine learning.',
-    color: 'text-primary',
+    color: 'text-brand',
     bgColor: 'bg-primary/10'
   },
   {
     icon: Zap,
     title: 'Insights Acionáveis',
     description: 'Receba recomendações personalizadas para otimizar seu conteúdo e estratégia.',
-    color: 'text-primary',
+    color: 'text-brand',
     bgColor: 'bg-primary/10'
   }
 ]
@@ -65,7 +65,7 @@ export function FeaturesSection() {
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Tudo que você precisa para
-            <span className="text-primary">
+            <span className="text-brand">
               {' '}crescer seu canal
             </span>
           </h2>
@@ -79,7 +79,7 @@ export function FeaturesSection() {
           {features.map((feature, index) => (
             <div
               key={index}
-              className="bg-card rounded-xl p-6 shadow-sm hover:shadow-lg transition-shadow duration-300 border border-border"
+              className="card-neon bg-card rounded-xl p-6 shadow-sm hover:shadow-[var(--neon-glow-strong)] transition-all duration-300 border"
             >
               {/* Icon */}
               <div className={`inline-flex p-3 rounded-lg ${feature.bgColor} mb-4`}>
@@ -99,7 +99,7 @@ export function FeaturesSection() {
 
         {/* Bottom CTA - tema dark: fundo primary, botão em contraste fixo */}
         <div className="mt-16 text-center">
-          <div className="bg-primary rounded-2xl p-8 text-primary-foreground dark:bg-primary dark:text-primary-foreground">
+          <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground border-primary/50 shadow-[var(--neon-glow-strong)] dark:bg-primary dark:text-primary-foreground">
             <h3 className="text-2xl font-bold mb-4">
               Comece a transformar seu canal hoje
             </h3>
@@ -108,7 +108,7 @@ export function FeaturesSection() {
               para potencializar seu crescimento no YouTube
             </p>
             <Link
-              href="/dashboard/starter-wizard"
+              href="/cadastro"
               className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
             >
               Testar 7 dias grátis

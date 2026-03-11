@@ -58,7 +58,7 @@ describe('LoginPage', () => {
     expect(screen.getByText('Entrar com Google')).toBeInTheDocument();
   });
 
-  it('redirects authenticated users to dashboard', () => {
+  it('redirects authenticated users to my-launches', () => {
     (useAuth as jest.Mock).mockReturnValue({
       login: jest.fn(),
       isAuthenticated: true,
@@ -67,7 +67,7 @@ describe('LoginPage', () => {
 
     render(<LoginPage />);
     
-    expect(mockPush).toHaveBeenCalledWith('/dashboard');
+    expect(mockPush).toHaveBeenCalledWith('/dashboard/my-launches');
   });
 
   it('updates input values correctly', () => {

@@ -38,6 +38,11 @@
   --info: oklch(0.55 0.15 250);
   --brand: oklch(0.72 0.18 165);
   --brand-foreground: oklch(0.13 0 0);
+  /* Neon (tema claro): borda e glow visíveis em fundo claro */
+  --neon-rgb: 34, 197, 94;
+  --neon-border: rgba(var(--neon-rgb), 0.35);
+  --neon-glow: 0 0 20px rgba(var(--neon-rgb), 0.1);
+  --neon-glow-strong: 0 0 24px rgba(var(--neon-rgb), 0.16);
 }
 
 .dark {
@@ -73,6 +78,11 @@
   --info: oklch(0.65 0.15 250);
   --brand: oklch(0.72 0.18 165);
   --brand-foreground: oklch(0.13 0 0);
+  /* Neon (tema escuro): borda e glow mais visíveis */
+  --neon-rgb: 52, 211, 153;
+  --neon-border: rgba(var(--neon-rgb), 0.35);
+  --neon-glow: 0 0 24px rgba(var(--neon-rgb), 0.15);
+  --neon-glow-strong: 0 0 28px rgba(var(--neon-rgb), 0.25);
 }
 
 @theme inline {
@@ -113,6 +123,165 @@
   --radius-lg: var(--radius);
 }
 
+html, body {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-x: clip;
+}
+
 button:not(:disabled) {
   cursor: pointer;
+}
+
+/* ----- Neon: uso em todo o sistema (tema claro e escuro) ----- */
+.card-neon {
+  border: 1px solid var(--neon-border);
+  box-shadow: var(--neon-glow);
+}
+
+.neon-border {
+  border-color: var(--neon-border);
+}
+
+/* Dashboard: todos os Cards e blocos tipo card no main ganham neon */
+main[data-slot="dashboard-content"] [data-slot="card"]:not(.music-card-premium):not(.music-card-remix):not(.result-reveal) {
+  border-color: var(--neon-border);
+  box-shadow: var(--neon-glow);
+}
+
+main[data-slot="dashboard-content"] [data-slot="summary-card"],
+main[data-slot="dashboard-content"] [data-slot="outlier-table"],
+main[data-slot="dashboard-content"] [data-slot="tracker-stat"],
+main[data-slot="dashboard-content"] [data-slot="channel-table"],
+main[data-slot="dashboard-content"] [data-slot="niche-stat"],
+main[data-slot="dashboard-content"] [data-slot="niche-card"],
+main[data-slot="dashboard-content"] [data-slot="kit-viral-empty"],
+main[data-slot="dashboard-content"] [data-slot="kit-viral-loading"],
+main[data-slot="dashboard-content"] [data-slot="starter-wizard-step"],
+main[data-slot="dashboard-content"] .card-neon {
+  border-color: var(--neon-border);
+  box-shadow: var(--neon-glow);
+}
+
+/* Dashboard: todos os Cards e blocos principais com neon */
+main[data-slot="dashboard-content"] [data-slot="card"]:not(.music-card-premium):not(.music-card-remix):not(.result-reveal) {
+  border-color: var(--neon-border);
+  box-shadow: var(--neon-glow);
+}
+
+main[data-slot="dashboard-content"] .card-neon {
+  border: 1px solid var(--neon-border);
+  box-shadow: var(--neon-glow);
+}
+
+/* Borda neon sutil na sidebar (tema claro e escuro) */
+.sidebar-neon-edge {
+  box-shadow: 2px 0 16px rgba(var(--neon-rgb), 0.06);
+}
+.dark .sidebar-neon-edge {
+  box-shadow: 2px 0 20px rgba(var(--neon-rgb), 0.14);
+}
+
+/* ----- Music Studio: Rack de Áudio (tema claro e escuro) ----- */
+.music-card-premium {
+  background: var(--card);
+  border: 1px solid var(--neon-border);
+  box-shadow: var(--neon-glow);
+}
+.dark .music-card-premium {
+  background: linear-gradient(145deg, #0f172a 0%, #020617 100%);
+  box-shadow: 0 0 25px rgba(0, 0, 0, 0.5), var(--neon-glow), inset 0 0 10px rgba(var(--neon-rgb), 0.06);
+}
+
+.music-card-remix {
+  background: var(--card);
+  border: 1px solid var(--neon-border);
+  box-shadow: var(--neon-glow);
+  animation: music-remix-pulse 2.5s ease-in-out infinite;
+}
+
+@keyframes music-remix-pulse {
+  0%, 100% { box-shadow: var(--neon-glow); }
+  50% { box-shadow: var(--neon-glow-strong); }
+}
+
+/* Slider Energia: verde → amarelo → fogo quando > 80% */
+.slider-energy::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%);
+}
+.slider-energy::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%);
+}
+
+.slider-nostalgia::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #3b82f6 0%, #a855f7 100%);
+}
+.slider-nostalgia::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #3b82f6 0%, #a855f7 100%);
+}
+
+.slider-energy::-webkit-slider-thumb,
+.slider-nostalgia::-webkit-slider-thumb {
+  appearance: none;
+  height: 20px;
+  width: 20px;
+  background: var(--card);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  box-shadow: 0 0 12px var(--primary-glow);
+  margin-top: -6px;
+  cursor: pointer;
+}
+.slider-energy::-moz-range-thumb,
+.slider-nostalgia::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  background: var(--card);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  box-shadow: 0 0 12px var(--primary-glow);
+  cursor: pointer;
+}
+
+/* Audio Visualizer (barras) */
+.audio-visualizer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 40px;
+}
+.audio-visualizer .bar {
+  width: 4px;
+  min-height: 8px;
+  background: var(--brand);
+  border-radius: 2px;
+  box-shadow: 0 0 10px var(--primary-glow);
+  animation: equalize 1s ease-in-out infinite;
+}
+@keyframes equalize {
+  0%, 100% { transform: scaleY(0.4); transform-origin: bottom; }
+  50% { transform: scaleY(1); transform-origin: bottom; }
+}
+
+/* Result reveal com glitch (tema claro e escuro) */
+.result-reveal {
+  background: var(--card);
+  animation: glitch-appear 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  border: 1px solid var(--neon-border);
+  box-shadow: var(--neon-glow-strong);
+}
+@keyframes glitch-appear {
+  0% { transform: scale(0.96); opacity: 0; filter: hue-rotate(90deg); }
+  50% { transform: scale(1.02); filter: hue-rotate(-90deg); }
+  100% { transform: scale(1); opacity: 1; filter: hue-rotate(0deg); }
 }

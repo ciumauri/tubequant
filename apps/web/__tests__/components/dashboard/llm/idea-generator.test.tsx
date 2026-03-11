@@ -109,4 +109,61 @@ describe('IdeaGenerator', () => {
       expect(onIdeasGenerated).toHaveBeenCalledWith(payload)
     })
   })
+
+  it('shows error message when API rejects', async () => {
+    mockGenerateVideoIdeas.mockRejectedValue(new Error('API error'))
+    render(<IdeaGenerator configs={mockConfigs} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
+    await waitFor(() => {
+      expect(screen.getByText('API error')).toBeInTheDocument()
+    })
+  })
+
+  it('shows "no ideas returned" when API returns empty ideas', async () => {
+    mockGenerateVideoIdeas.mockResolvedValue({
+      ideas: [],
+      metadata: { tokens_used: 0, niche: '', subniche: '', content_type: '', count_requested: 5, provider: '', model: '', cost_usd: '' },
+    } as any)
+    render(<IdeaGenerator configs={mockConfigs} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/Nenhuma ideia retornada/)).toBeInTheDocument()
+    })
+  })
+
+  it('renders difficulty labels (Fácil, Médio, Difícil) for ideas', async () => {
+    mockGenerateVideoIdeas.mockResolvedValue({
+      ideas: [
+        { title: 'Easy idea', description: '', viral_potential: 9, estimated_views: '100k', difficulty: 'easy' as const },
+        { title: 'Hard idea', description: '', viral_potential: 3, estimated_views: '1k', difficulty: 'hard' as const },
+        { title: 'Medium idea', description: '', viral_potential: 5, estimated_views: '10k', difficulty: 'medium' as const },
+      ],
+      metadata: { tokens_used: 100, niche: '', subniche: '', content_type: '', count_requested: 5, provider: '', model: '', cost_usd: '' },
+    } as any)
+    render(<IdeaGenerator configs={mockConfigs} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar \d+ ideias?/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar \d+ ideias?/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Fácil')).toBeInTheDocument()
+      expect(screen.getByText('Difícil')).toBeInTheDocument()
+      expect(screen.getByText('Médio')).toBeInTheDocument()
+    })
+  })
 })

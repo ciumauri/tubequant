@@ -4,6 +4,9 @@ import '@testing-library/jest-dom'
 import { ScriptGenerator } from '@/components/dashboard/llm/script-generator'
 import * as starterApi from '@/lib/api/starter'
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}))
 jest.mock('@/lib/api/starter')
 const mockGenerateVideoScript = starterApi.generateVideoScript as jest.MockedFunction<typeof starterApi.generateVideoScript>
 const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>
@@ -104,6 +107,21 @@ describe('ScriptGenerator', () => {
 
     await waitFor(() => {
       expect(onScriptGenerated).toHaveBeenCalledWith(payload)
+    })
+  })
+
+  it('shows error message when API rejects', async () => {
+    mockGenerateVideoScript.mockRejectedValue(new Error('Script API failed'))
+    render(<ScriptGenerator configs={mockConfigs} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Gerar Script/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(mockGetSubnichesByNicheId).toHaveBeenCalled()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Gerar Script/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Script API failed')).toBeInTheDocument()
     })
   })
 })

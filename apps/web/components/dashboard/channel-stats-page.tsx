@@ -103,7 +103,7 @@ export function ChannelStatsPage() {
 
         if (!channelData) {
           toast.error(t('channelStats.channelNotFound', 'Canal não encontrado'))
-          if (channelIdFromRoute) router.push('/dashboard/rastreador-canais')
+          if (channelIdFromRoute) router.push('/dashboard/channel-tracker')
           return
         }
 
@@ -228,7 +228,7 @@ export function ChannelStatsPage() {
           <Button
             className="mt-4"
             variant="default"
-            onClick={() => router.push('/dashboard/rastreador-canais')}
+            onClick={() => router.push('/dashboard/channel-tracker')}
           >
             Ir para Rastreador de Canais
           </Button>

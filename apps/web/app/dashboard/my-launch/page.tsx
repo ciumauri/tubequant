@@ -28,7 +28,7 @@ import {
   markAlertViewed,
   generateChannelNames,
   getOutlierFavorites,
-  analyzeCTR,
+  toggleOutlierFavorite,
   LaunchLimitError,
   type LaunchRoadmapResponse,
   type LaunchRoadmapTask as TaskType,
@@ -37,8 +37,14 @@ import {
   type LaunchLimitExceededError,
   type LaunchListItem,
   type OutlierFavoriteItem,
-  type CTRAdvisorResponse,
 } from '@/lib/api/starter'
+
+/** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
+function toShortOverlay(text: string | undefined, maxWords = 4): string {
+  if (!text || typeof text !== 'string') return 'WATCH NOW'
+  const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean).slice(0, maxWords)
+  return words.length ? words.join(' ') : 'WATCH NOW'
+}
 import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
@@ -50,7 +56,7 @@ import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { listChannels, type Channel } from '@/lib/api/channels'
-import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp } from 'lucide-react'
+import { Check, Circle, Loader2, ExternalLink, Lock, Video, Users, ChevronDown, ChevronUp, Copy, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/utils/toast'
 import { Badge } from '@/components/ui/badge'
@@ -59,13 +65,33 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 
+/** Vídeo do dia (roteiro + dados gerados persistidos no plano). */
+interface PlanDayVideo {
+  title?: string
+  hook?: string
+  script?: string | string[]
+  reference_video_title?: string
+  hook_style?: string
+  modeled?: boolean
+  /** Guia de cenas (persistido após "Gerar guia de cenas"). */
+  visual_scenes?: Array<{ scene_number?: number; description?: string; duration_seconds?: number; [k: string]: unknown }>
+  /** Conceito da thumbnail (persistido após Gerar Prompt / Gerar Thumbnail). */
+  thumbnail_concept?: string
+  generated_image_url?: string
+  generated_thumbnail_text?: string
+  generated_prompt_used?: string
+  thumbnail_model_used?: string
+  thumbnail_tier_at_generation?: string
+  [k: string]: unknown
+}
+
 /** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 9-18). */
 interface PlanDay {
   day: number
   /** 3 ideias geradas para este dia (Meu Lançamento). */
   ideas?: Array<{ title?: string; description?: string; viral_potential?: number; estimated_views?: string; difficulty?: string }>
-  /** 3 roteiros (título, hook, script) para este dia. */
-  videos?: Array<{ title?: string; hook?: string; script?: string | string[] }>
+  /** 3 roteiros (título, hook, script) + dados de kit persistidos. */
+  videos?: PlanDayVideo[]
   // Legado (plano antigo com 1 roteiro por dia)
   topic?: string
   title?: string
@@ -277,9 +303,11 @@ function MyLaunchPageContent() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [newLaunchName, setNewLaunchName] = useState('')
+  const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR')
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [editLaunchName, setEditLaunchName] = useState('')
+  const [editTargetMarket, setEditTargetMarket] = useState<'BR' | 'GLOBAL'>('BR')
   const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false)
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
@@ -311,12 +339,6 @@ function MyLaunchPageContent() {
   const [selectedOutlierRef, setSelectedOutlierRef] = useState<Record<number, string>>({})
   /** Mapa dayNumber → estilo de gancho selecionado. */
   const [selectedHookStyle, setSelectedHookStyle] = useState<Record<number, HookStyle>>({})
-  /** Mapa dayNumber → título do CTR Advisor sendo analisado. */
-  const [ctrTitleDraft, setCtrTitleDraft] = useState<Record<number, string>>({})
-  /** Mapa dayNumber → resultado da análise CTR. */
-  const [ctrResults, setCtrResults] = useState<Record<number, CTRAdvisorResponse>>({})
-  /** Mapa dayNumber → loading do CTR Advisor. */
-  const [isAnalyzingCTR, setIsAnalyzingCTR] = useState<Record<number, boolean>>({})
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev)
@@ -379,19 +401,34 @@ function MyLaunchPageContent() {
     }
   }, [launchId])
 
-  // Carrega favoritos Outlier + restaura seleções de modelagem do localStorage
+  // Carrega favoritos Outlier + restaura seleções de modelagem do localStorage (só mantém refs que ainda estão nos favoritos)
   useEffect(() => {
     if (!launchId) return
     getOutlierFavorites(launchId)
-      .then(res => setOutlierFavorites(res ?? []))
+      .then(favorites => {
+        const list = favorites ?? []
+        setOutlierFavorites(list)
+        const favIds = new Set(list.map(f => f.video_id))
+        try {
+          const savedRefs = localStorage.getItem(`outlierRefs_${launchId}`)
+          const savedHooks = localStorage.getItem(`hookStyles_${launchId}`)
+          if (savedRefs) {
+            const parsed = JSON.parse(savedRefs) as Record<string, string>
+            const sanitized: Record<number, string> = {}
+            for (const [dayStr, videoId] of Object.entries(parsed)) {
+              if (favIds.has(videoId)) sanitized[Number(dayStr)] = videoId
+            }
+            setSelectedOutlierRef(sanitized)
+            if (Object.keys(sanitized).length !== Object.keys(parsed).length) {
+              localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(sanitized))
+            }
+          }
+          if (savedHooks) setSelectedHookStyle(JSON.parse(savedHooks))
+        } catch { /* ignore */ }
+      })
       .catch(() => {})
-    try {
-      const savedRefs  = localStorage.getItem(`outlierRefs_${launchId}`)
-      const savedHooks = localStorage.getItem(`hookStyles_${launchId}`)
-      if (savedRefs)  setSelectedOutlierRef(JSON.parse(savedRefs))
-      if (savedHooks) setSelectedHookStyle(JSON.parse(savedHooks))
-    } catch { /* ignore */ }
   }, [launchId])
+
   const handleChannelNameChange = (value: string) => {
     setChannelName(value)
     if (launchId) localStorage.setItem(`channelName_${launchId}`, value)
@@ -419,23 +456,39 @@ function MyLaunchPageContent() {
     if (launchId) localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(next))
   }
 
-  const handleAnalyzeCTR = async (dayNumber: number) => {
-    const title = ctrTitleDraft[dayNumber]?.trim()
-    if (!title) return
-    setIsAnalyzingCTR(prev => ({ ...prev, [dayNumber]: true }))
+  const [removingOutlierId, setRemovingOutlierId] = useState<string | null>(null)
+  const handleRemoveOutlierFavorite = async (fav: OutlierFavoriteItem) => {
+    if (!launchId || removingOutlierId) return
+    setRemovingOutlierId(fav.video_id)
     try {
-      const result = await analyzeCTR({
-        title,
-        niche: nicheStatus?.selected_niche ?? '',
-        subniche: nicheStatus?.selected_subniche ?? undefined,
-        hook_style: selectedHookStyle[dayNumber],
-        reference_video_title: outlierFavorites.find(f => f.video_id === selectedOutlierRef[dayNumber])?.title ?? undefined,
+      const res = await toggleOutlierFavorite(launchId, fav.video_id, {
+        title: fav.title,
+        title_translated: fav.title_translated,
+        thumbnail_url: fav.thumbnail_url,
+        channel_title: fav.channel_title,
+        view_count_text: fav.view_count_text,
+        published_time_text: fav.published_time_text,
       })
-      setCtrResults(prev => ({ ...prev, [dayNumber]: result }))
+      if (!res.is_favorited) {
+        setOutlierFavorites(prev => prev.filter(f => f.video_id !== fav.video_id))
+        setSelectedOutlierRef(prev => {
+          const next = { ...prev }
+          let changed = false
+          for (const [dayStr, videoId] of Object.entries(next)) {
+            if (videoId === fav.video_id) {
+              delete next[Number(dayStr)]
+              changed = true
+            }
+          }
+          if (changed && launchId) localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(next))
+          return next
+        })
+        toast.success(t('dashboard.myLaunch.outlierRemoved', 'Vídeo removido dos favoritos e da referência.'))
+      }
     } catch {
-      toast.error(t('dashboard.myLaunch.ctrError', 'Erro ao analisar CTR. Verifique sua chave de API.'))
+      toast.error(t('dashboard.myLaunch.outlierRemoveFailed', 'Não foi possível remover o vídeo dos favoritos.'))
     } finally {
-      setIsAnalyzingCTR(prev => ({ ...prev, [dayNumber]: false }))
+      setRemovingOutlierId(null)
     }
   }
 
@@ -489,6 +542,7 @@ function MyLaunchPageContent() {
 
   const handleEditLaunch = () => {
     setEditLaunchName(data?.launch_name || '')
+    setEditTargetMarket((data?.target_market === 'GLOBAL' ? 'GLOBAL' : 'BR') as 'BR' | 'GLOBAL')
     setEditModalOpen(true)
   }
 
@@ -496,7 +550,12 @@ function MyLaunchPageContent() {
     if (!data?.launch_id) return
     setIsUpdatingLaunch(true)
     try {
-      await updateLaunch(data.launch_id, { name: editLaunchName.trim() || undefined })
+      const scriptLocale = editTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR'
+      await updateLaunch(data.launch_id, {
+        name: editLaunchName.trim() || undefined,
+        target_market: editTargetMarket,
+        script_locale: scriptLocale,
+      })
       const fresh = await getLaunchRoadmap()
       setData(fresh)
       toast.success(t('myLaunchExt.launchUpdated', 'Lançamento atualizado!'))
@@ -513,7 +572,11 @@ function MyLaunchPageContent() {
   const handleConfirmCreateNewLaunch = async () => {
     setIsResettingLaunch(true)
     try {
-      const newLaunch = await createLaunch(newLaunchName.trim() || undefined)
+      const newLaunch = await createLaunch({
+        name: newLaunchName.trim() || undefined,
+        target_market: newLaunchTargetMarket,
+        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
+      })
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
       router.push(`/dashboard/my-launch?launch_id=${newLaunch.id}`)
@@ -728,9 +791,13 @@ function MyLaunchPageContent() {
 
   const handleGenerateDayIdeas = async (dayNumber: number) => {
     if (!data?.content_plan_id || generatingIdeasDay !== null) return
+    const modeling = _getModelingContext(dayNumber)
+    if (!modeling) {
+      toast.error(t('dashboard.myLaunch.selectRefVideoToGenerateIdeas', 'Selecione um vídeo de referência acima para gerar ideias.'))
+      return
+    }
     setGeneratingIdeasDay(dayNumber)
     try {
-      const modeling = _getModelingContext(dayNumber)
       await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling)
       await refreshPlanDays()
       const msg = modeling
@@ -791,12 +858,13 @@ function MyLaunchPageContent() {
 
   return (
     <DashboardShell>
-      <div data-slot="my-launch-page" className="space-y-8">
+      <div data-slot="my-launch-page" className="w-full min-w-0 max-w-full flex-1 space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <LaunchSelector
               currentLaunchId={launchId}
               onSelect={handleLaunchSelect}
+              currentLaunchDisplay={data ? { name: data.launch_name ?? '', target_market: data.target_market ?? 'BR' } : undefined}
             />
             {data?.can_generate_content_plan && (
               <Badge className="bg-green-600/20 text-green-700 dark:text-green-400" data-slot="eligibility-badge">
@@ -844,18 +912,18 @@ function MyLaunchPageContent() {
             <Loader2 className="size-8 animate-spin text-brand" />
           </div>
         ) : data ? (
-          <div className="space-y-6">
+          <div className="w-full min-w-0 max-w-full space-y-6">
             {data.phases.map((phase) => (
               <section
                 key={phase.phase_id}
                 data-slot="roadmap-phase"
-                className="rounded-xl border border-border bg-surface-raised overflow-hidden"
+                className="w-full min-w-0 max-w-full rounded-xl border border-border bg-surface-raised overflow-hidden"
               >
-                <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface">
-                  <h2 className="text-lg font-semibold text-foreground">{t(PHASE_TITLE_KEYS[phase.phase_id] ?? '', phase.title)}</h2>
-                  <span className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}</span>
+                <div className="flex items-center justify-between px-2 py-4 border-b border-border bg-surface sm:px-4 md:px-6">
+                  <h2 className="text-base font-semibold text-foreground sm:text-lg">{t(PHASE_TITLE_KEYS[phase.phase_id] ?? '', phase.title)}</h2>
+                  <span className="text-xs text-foreground-subtle sm:text-sm">{t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}</span>
                 </div>
-                <div className="divide-y divide-border">
+                <div className="w-full min-w-0 divide-y divide-border">
                   {phase.phase_id === 'channel_setup' && channelConfigChecklist.length > 0 && channelConfigChecklist[0]?.item_id === 'google_account' && (() => {
                     const item = channelConfigChecklist[0]
                     const isCompleted = item.status === 'completed'
@@ -871,7 +939,7 @@ function MyLaunchPageContent() {
                           isCompleted && 'bg-green-500/5 border-l-4 border-l-green-500'
                         )}
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex w-full min-w-0 items-start gap-2 sm:gap-3">
                           <button
                             type="button"
                             onClick={() =>
@@ -896,7 +964,7 @@ function MyLaunchPageContent() {
                               <Circle className="size-5 text-muted-foreground hover:text-foreground" />
                             )}
                           </button>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 w-full">
                             <div className="flex items-center justify-between gap-2">
                               <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
                                 {t('dashboard.myLaunch.firstStepGoogle', 'Primeiro passo: conta Google')}
@@ -1003,10 +1071,10 @@ function MyLaunchPageContent() {
                     const isDay2Niche = task.task_id === 'day_2_niche'
                     const isDay6Channels = task.task_id === 'day_6_optimize'
                     const isVideoExecution = task.action_type === 'video_execution'
+                    // Meu Lançamento: planDays[0]=dia9, planDays[1]=dia10, ... (índice = day_number - 9)
                     const videoIndex = isVideoExecution && task.day_number >= 9 && task.day_number <= 18
                       ? task.day_number - 9
                       : -1
-                    // Índice fixo: dia 9 = planDays[0], dia 10 = planDays[1], etc. Garante que dia 1 e dia 2 mostrem seus dados.
                     const rawDay = videoIndex >= 0 ? planDays[videoIndex] : undefined
                     const planDay = videoIndex >= 0
                       ? (rawDay != null
@@ -1030,12 +1098,12 @@ function MyLaunchPageContent() {
                         key={task.task_id}
                         data-slot="roadmap-task"
                         className={cn(
-                          'px-6 py-4 transition-colors',
+                          'px-2 py-4 transition-colors sm:px-4 md:px-6',
                           isLocked && 'bg-muted/30 opacity-75',
                           isCompleted && 'bg-green-500/5 border-l-4 border-l-green-500'
                         )}
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex w-full min-w-0 items-start gap-2 sm:gap-3">
                           <button
                             type="button"
                             onClick={() => !isLocked && handleTaskToggle(task)}
@@ -1066,9 +1134,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               <Circle className="size-5 text-muted-foreground hover:text-foreground" />
                             )}
                           </button>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 w-full">
                             <div className="flex items-center justify-between gap-2">
-                              <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
+                              <p className={cn('text-sm font-medium text-foreground sm:text-base', isCompleted && 'line-through text-foreground-subtle')}>
                                 {task.action_type === 'video_execution' && task.day_number != null
                                   ? t(getTaskTitleKey(task), task.title).replace('{{day}}', String(task.day_number - 8))
                                   : t(getTaskTitleKey(task), task.title)}
@@ -1112,7 +1180,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                   }
                                 }}
                                 keywordHref={launchId ? `/dashboard/keyword-analyzer?launch_id=${launchId}` : '/dashboard/keyword-analyzer'}
-                                explorerHref={launchId ? `/dashboard/videos?launch_id=${launchId}` : '/dashboard/videos'}
+                                explorerHref={launchId ? `/dashboard/video-explorer?launch_id=${launchId}` : '/dashboard/video-explorer'}
                                 t={t}
                               />
                             )}
@@ -1286,15 +1354,15 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               </div>
                             )}
                             {isVideoExecution && planDay && (
-                              <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
+                              <div className="mt-3 w-full min-w-0 rounded-xl border border-border bg-surface p-4 space-y-4">
                                 <div className="flex items-center gap-2 text-brand">
                                   <Video className="size-4 shrink-0" />
-                                  <span className="text-sm font-medium">{t('dashboard.myLaunch.dayXOf10', 'Dia {{day}} de 10 · 3 vídeos').replace('{{day}}', String(task.day_number - 8))}</span>
+                                  <span className="text-xs font-medium sm:text-sm">{t('dashboard.myLaunch.dayXOf10', 'Dia {{day}} de 10 · 3 vídeos').replace('{{day}}', String(task.day_number - 8))}</span>
                                 </div>
 
                                 {/* ── Modelagem: Seletor de Outlier de referência ── */}
                                 {!isLocked && (
-                                  <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                                  <div className="w-full min-w-0 rounded-lg border border-border bg-muted/20 p-3 space-y-2">
                                     <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                                       🎯 {t('dashboard.myLaunch.referenceVideo', 'Vídeo de referência (Outlier)')}
                                       <span className="font-normal text-muted-foreground">— opcional</span>
@@ -1304,26 +1372,58 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         {t('dashboard.myLaunch.noOutlierFavorites', 'Favorite vídeos Outliers no Explorador para usar como referência de modelagem.')}
                                       </p>
                                     ) : (
-                                      <div className="flex flex-wrap gap-2">
-                                        {outlierFavorites.map(fav => (
-                                          <button
-                                            key={fav.video_id}
-                                            type="button"
-                                            onClick={() => handleSelectOutlierRef(task.day_number, fav)}
-                                            title={fav.title ?? fav.video_id}
-                                            className={cn(
-                                              'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors max-w-[200px]',
-                                              selectedOutlierRef[task.day_number] === fav.video_id
-                                                ? 'border-brand bg-brand/10 text-brand'
-                                                : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
-                                            )}
-                                          >
-                                            {fav.thumbnail_url && (
-                                              <img src={fav.thumbnail_url} alt="" className="size-7 rounded shrink-0 object-cover" />
-                                            )}
-                                            <span className="truncate">{fav.title ?? fav.video_id}</span>
-                                          </button>
-                                        ))}
+                                      <div className="flex w-full flex-wrap gap-2">
+                                        {outlierFavorites.map(fav => {
+                                          const displayTitle = fav.title_translated ?? fav.title ?? fav.video_id
+                                          const titleTooltip = fav.title_translated && fav.title
+                                            ? `${fav.title_translated} (Original: ${fav.title})`
+                                            : (fav.title ?? fav.video_id)
+                                          const isRemoving = removingOutlierId === fav.video_id
+                                          return (
+                                            <div
+                                              key={fav.video_id}
+                                              className={cn(
+                                                'group/card relative flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors sm:flex-1 sm:min-w-[200px] sm:w-auto',
+                                                selectedOutlierRef[task.day_number] === fav.video_id
+                                                  ? 'border-brand bg-brand/10 text-brand'
+                                                  : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
+                                              )}
+                                            >
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSelectOutlierRef(task.day_number, fav)}
+                                                title={titleTooltip}
+                                                className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                                              >
+                                                {fav.thumbnail_url && (
+                                                  <img src={fav.thumbnail_url} alt="" className="size-7 shrink-0 rounded object-cover" />
+                                                )}
+                                                <span className="min-w-0 flex-1 line-clamp-2 break-words text-left">{displayTitle}</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                aria-label={t('dashboard.myLaunch.removeFromFavorites', 'Remover dos favoritos')}
+                                                onClick={(e) => {
+                                                  e.stopPropagation()
+                                                  handleRemoveOutlierFavorite(fav)
+                                                }}
+                                                disabled={isRemoving}
+                                                className={cn(
+                                                  'absolute right-1 top-1/2 flex -translate-y-1/2 items-center justify-center rounded p-0.5 transition-opacity',
+                                                  'opacity-0 hover:opacity-100 focus:opacity-100 group-hover/card:opacity-100',
+                                                  'text-muted-foreground hover:bg-destructive/20 hover:text-destructive',
+                                                  isRemoving && 'opacity-100'
+                                                )}
+                                              >
+                                                {isRemoving ? (
+                                                  <Loader2 className="size-3.5 animate-spin" />
+                                                ) : (
+                                                  <X className="size-3.5" />
+                                                )}
+                                              </button>
+                                            </div>
+                                          )
+                                        })}
                                       </div>
                                     )}
 
@@ -1358,18 +1458,18 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
 
                                 {/* ── Tabs: Ideias + 3 Vídeos ── */}
                                 <>
-                                    <Tabs defaultValue="ideias" className="w-full">
+                                      <Tabs defaultValue="ideias" className="w-full min-w-0" style={{ width: '100%' }}>
                                       <TabsList className="grid w-full grid-cols-4">
                                         <TabsTrigger value="ideias" className="text-xs sm:text-sm">{t('dashboard.myLaunch.ideas', 'Ideias')}</TabsTrigger>
                                         <TabsTrigger value="video-1">{t('dashboard.myLaunch.video1', '1º vídeo')}</TabsTrigger>
                                         <TabsTrigger value="video-2">{t('dashboard.myLaunch.video2', '2º vídeo')}</TabsTrigger>
                                         <TabsTrigger value="video-3">{t('dashboard.myLaunch.video3', '3º vídeo')}</TabsTrigger>
                                       </TabsList>
-                                      <TabsContent value="ideias" className="space-y-3 mt-3">
+                                      <TabsContent value="ideias" className="w-full min-w-0 max-w-full space-y-3 mt-3">
                                         {planDay.ideas && planDay.ideas.length > 0 ? (
                                           <>
                                             {planDay.ideas.map((idea, idx) => (
-                                              <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
+                                              <div key={idx} className="w-full min-w-0 rounded-lg border border-border bg-surface-raised p-3">
                                                 <p className="font-medium text-foreground">{sanitizeDisplayText(idea.title) || t('dashboard.myLaunch.ideaN', 'Ideia {{n}}').replace('{{n}}', String(idx + 1))}</p>
                                                 {idea.description && <p className="mt-1 text-sm text-foreground-subtle whitespace-pre-wrap">{sanitizeDisplayText(idea.description)}</p>}
                                               </div>
@@ -1408,33 +1508,52 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         ) : (
                                           <>
                                             {!isLocked && data?.content_plan_id ? (
-                                              <Button
-                                                size="sm"
-                                                onClick={() => handleGenerateDayIdeas(task.day_number)}
-                                                disabled={generatingIdeasDay !== null}
-                                              >
-                                                {generatingIdeasDay === task.day_number ? (
-                                                  <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingIdeas', 'Gerando ideias…')}</>
-                                                ) : selectedOutlierRef[task.day_number] ? (
-                                                  <>{t('dashboard.myLaunch.generateModeledIdeas', 'Gerar ideias modeladas')} 🎯</>
-                                                ) : (
-                                                  t('dashboard.myLaunch.generateIdeas', 'Gerar ideias')
-                                                )}
-                                              </Button>
-                                            ) : isLocked && (
+                                              <>
+                                                {(() => {
+                                                  const refVideoId = selectedOutlierRef[task.day_number]
+                                                  const refStillInFavorites = refVideoId && outlierFavorites.some(f => f.video_id === refVideoId)
+                                                  const canGenerateModeled = Boolean(refStillInFavorites && selectedHookStyle[task.day_number])
+                                                  return (
+                                                    <>
+                                                      <Button
+                                                        size="sm"
+                                                        variant={canGenerateModeled ? 'default' : 'outline'}
+                                                        className={!canGenerateModeled ? 'opacity-60 cursor-not-allowed' : ''}
+                                                        onClick={() => handleGenerateDayIdeas(task.day_number)}
+                                                        disabled={generatingIdeasDay !== null || !canGenerateModeled}
+                                                      >
+                                                        {generatingIdeasDay === task.day_number ? (
+                                                          <><Loader2 className="size-4 animate-spin mr-1" />{t('dashboard.myLaunch.generatingIdeas', 'Gerando ideias…')}</>
+                                                        ) : (
+                                                          <>{t('dashboard.myLaunch.generateModeledIdeas', 'Gerar ideias modeladas')}{canGenerateModeled ? ' 🎯' : ''}</>
+                                                        )}
+                                                      </Button>
+                                                      {!canGenerateModeled && (
+                                                        <p className="text-xs text-muted-foreground mt-1">
+                                                          {!refStillInFavorites && !selectedHookStyle[task.day_number]
+                                                            ? t('dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas', 'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.')
+                                                            : !refStillInFavorites
+                                                              ? t('dashboard.myLaunch.selectRefVideoToGenerateIdeas', 'Selecione um vídeo de referência acima para gerar ideias.')
+                                                              : t('dashboard.myLaunch.selectHookStyleToGenerateIdeas', 'Selecione o estilo de gancho acima para gerar ideias.')}
+                                                        </p>
+                                                      )}
+                                                    </>
+                                                  )
+                                                })()}
+                                              </>
+                                            ) : isLocked ? (
                                               <p className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.completePreviousToUnlock', 'Conclua a tarefa anterior para desbloquear.')}</p>
-                                            )}
+                                            ) : null}
                                           </>
                                         )}
                                       </TabsContent>
                                       {[1, 2, 3].map((num) => {
-                                        const v = planDay.videos && planDay.videos[num - 1] as (typeof planDay.videos[0] & { reference_video_title?: string; hook_style?: string; modeled?: boolean }) | undefined
+                                        const v = planDay.videos?.[num - 1]
                                         const scriptBlocks = v?.script
                                           ? parseScriptBlocks(Array.isArray(v.script) ? v.script.join('\n') : String(v.script))
                                           : null
                                         const isModeled = v?.modeled === true
-                                        const ctrResult = ctrResults[task.day_number]
-                                        const isCTRAnalyzing = isAnalyzingCTR[task.day_number]
+                                        const videoKit = null
                                         return (
                                           <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
                                             {v ? (
@@ -1505,67 +1624,19 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                   </>
                                                 )}
 
-                                                {/* ── CTR Advisor ── */}
-                                                {!isLocked && (
-                                                  <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
-                                                    <p className="text-xs font-semibold text-foreground">🎨 {t('dashboard.myLaunch.ctrAdvisor', 'Estratégia de Clique (CTR Advisor)')}</p>
-                                                    <div className="flex gap-2">
-                                                      <input
-                                                        type="text"
-                                                        value={ctrTitleDraft[task.day_number] ?? (v.title ?? '')}
-                                                        onChange={e => setCtrTitleDraft(prev => ({ ...prev, [task.day_number]: e.target.value }))}
-                                                        placeholder={t('dashboard.myLaunch.ctrTitlePlaceholder', 'Cole ou edite o título do vídeo...')}
-                                                        className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                                                      />
-                                                      <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() => handleAnalyzeCTR(task.day_number)}
-                                                        disabled={isCTRAnalyzing || !((ctrTitleDraft[task.day_number] ?? v.title ?? '').trim())}
-                                                      >
-                                                        {isCTRAnalyzing ? <Loader2 className="size-3.5 animate-spin" /> : t('dashboard.myLaunch.analyze', 'Analisar')}
-                                                      </Button>
-                                                    </div>
-
-                                                    {ctrResult && (
-                                                      <div className="space-y-2 pt-1">
-                                                        {/* Score gauge */}
-                                                        <div className="flex items-center gap-3">
-                                                          <div className="text-2xl font-bold text-brand leading-none">{ctrResult.score}</div>
-                                                          <div className="flex-1 space-y-1">
-                                                            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                                                              <div style={{ width: `${ctrResult.score}%` }} className="h-full bg-brand transition-all" />
-                                                            </div>
-                                                            <div className="flex justify-between text-xs text-muted-foreground">
-                                                              <span>Clareza {ctrResult.clarity}/10</span>
-                                                              <span>Curiosidade {ctrResult.curiosity}/10</span>
-                                                              <span>Emoção {ctrResult.emotion}/10</span>
-                                                            </div>
-                                                          </div>
-                                                        </div>
-                                                        {/* Título melhorado */}
-                                                        <button
-                                                          type="button"
-                                                          onClick={() => setCtrTitleDraft(prev => ({ ...prev, [task.day_number]: ctrResult.improved_title }))}
-                                                          className="w-full text-left rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-sm hover:bg-brand/10 transition-colors"
-                                                        >
-                                                          💡 <span className="font-medium">{ctrResult.improved_title}</span>
-                                                          <span className="text-xs text-muted-foreground ml-2">(clique para usar)</span>
-                                                        </button>
-                                                        {/* Thumbnail concept */}
-                                                        <div className="rounded-lg border border-border bg-muted/20 p-2 text-xs space-y-1">
-                                                          <p className="text-muted-foreground font-medium uppercase tracking-wide text-[10px]">Conceito da Thumbnail</p>
-                                                          <p className="text-foreground">{ctrResult.thumbnail_concept}</p>
-                                                          <span className="mt-1 inline-block rounded bg-brand/10 px-2 py-0.5 text-brand font-bold text-[11px]">
-                                                            TEXTO: {ctrResult.thumbnail_text}
-                                                          </span>
-                                                        </div>
-                                                        <p className="text-xs text-muted-foreground">{ctrResult.feedback}</p>
-                                                      </div>
-                                                    )}
-                                                  </div>
-                                                )}
+                                                {/* CTR Advisor, título sugerido, overlay e conceito da thumb: só no Kit Viral */}
+                                                <Button
+                                                  type="button"
+                                                  variant="default"
+                                                  size="sm"
+                                                  className="gap-1.5"
+                                                  onClick={() => {
+                                                    router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                  }}
+                                                >
+                                                  <ExternalLink className="size-3.5" />
+                                                  {t('dashboard.myLaunch.openKitViral', 'Abrir no Kit Viral')}
+                                                </Button>
                                               </>
                                             ) : (
                                               <p className="text-sm text-foreground-subtle">
@@ -1578,21 +1649,6 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         )
                                       })}
                                     </Tabs>
-                                    {!isLocked && (
-                                      <div className="mt-2 space-y-1">
-                                        <Button
-                                          size="sm"
-                                          onClick={() => handleTaskToggle(task)}
-                                          disabled={updating === task.task_id || (isVideoExecution && !canCompleteVideoDay)}
-                                        >
-                                          {updating === task.task_id && <Loader2 className="size-4 animate-spin mr-1" />}
-                                          {isCompleted ? t('dashboard.myLaunch.unmarkPosted', 'Desmarcar postagem') : t('dashboard.myLaunch.markAsPosted', 'Marcar como postado')}
-                                        </Button>
-                                        {isVideoExecution && !isCompleted && !canCompleteVideoDay && (
-                                          <p className="text-xs text-muted-foreground">{t('dashboard.myLaunch.generateToMarkPosted', 'Gere as ideias e os roteiros deste dia para poder marcar como postado.')}</p>
-                                        )}
-                                      </div>
-                                    )}
                                 </>
                               </div>
                             )}
@@ -1633,7 +1689,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                               </div>
                                             )}
                                           </div>
-                                          <div className="min-w-0 flex-1">
+                                          <div className="min-w-0 flex-1 w-full">
                                             <p className="truncate font-medium text-foreground">
                                               {ch.title || ch.custom_url || ch.id}
                                             </p>
@@ -1741,7 +1797,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               task.task_id !== 'day_6_optimize' && (
                               <div className="mt-3">
                                 {task.action_route ? (
-                                  <Link href={task.action_route === '/dashboard/videos' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
+                                  <Link href={task.action_route === '/dashboard/video-explorer' && data?.launch_id ? `${task.action_route}?launch_id=${data.launch_id}` : task.action_route}>
                                     <Button type="button" variant="outline" size="sm">
                                       {task.action_label}
                                     </Button>
@@ -1813,6 +1869,25 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
               className="w-full"
             />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1" title={t('myLaunchExt.tooltipKeyword', 'Ative para pesquisar tendências diretamente no mercado americano e encontrar nichos de alto CPM.')}>
+              {t('myLaunchExt.targetMarket', 'Mercado alvo')}
+            </label>
+            <select
+              value={editTargetMarket}
+              onChange={(e) => setEditTargetMarket(e.target.value as 'BR' | 'GLOBAL')}
+              disabled={isUpdatingLaunch}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
+              <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground" title={t('myLaunchExt.tooltipScript', "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA.")}>
+              {editTargetMarket === 'GLOBAL'
+                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
+                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
+            </p>
+          </div>
           <div className="flex justify-end gap-2">
             <Button
               type="button"
@@ -1859,6 +1934,25 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
               maxLength={200}
               className="w-full"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1" title={t('myLaunchExt.tooltipKeyword', 'Ative para pesquisar tendências diretamente no mercado americano e encontrar nichos de alto CPM.')}>
+              {t('myLaunchExt.targetMarket', 'Mercado alvo')}
+            </label>
+            <select
+              value={newLaunchTargetMarket}
+              onChange={(e) => setNewLaunchTargetMarket(e.target.value as 'BR' | 'GLOBAL')}
+              disabled={isResettingLaunch}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</option>
+              <option value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground" title={t('myLaunchExt.tooltipScript', "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA.")}>
+              {newLaunchTargetMarket === 'GLOBAL'
+                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
+                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button

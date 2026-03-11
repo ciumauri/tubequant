@@ -360,6 +360,12 @@ export interface LaunchRoadmapResponse {
   launch_id?: string | null
   /** Nome do lançamento ativo */
   launch_name?: string | null
+  /** Mercado alvo: BR (PT-BR) | GLOBAL (EN-US) */
+  target_market?: string
+  /** Idioma dos roteiros gerados */
+  script_locale?: string
+  /** Seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking) */
+  suggested_global_seed_keywords?: string[]
 }
 
 export interface LaunchRoadmapUpdateRequest {
@@ -453,6 +459,14 @@ export interface LaunchListItem {
   niche_name?: string | null
   subniche_id?: number | null
   subniche_name?: string | null
+  /** Plano vinculado (Dias 9-18, Kit Viral) */
+  content_plan_id?: string | null
+  /** BR (PT-BR) | GLOBAL (EN-US) */
+  target_market?: string
+  /** pt-BR | en-US */
+  script_locale?: string
+  /** Seeds alto CPM quando target_market=GLOBAL */
+  suggested_global_seed_keywords?: string[]
   created_at: string
   is_active: boolean
   is_archived: boolean
@@ -494,14 +508,21 @@ export async function listLaunches(): Promise<LaunchesListResponse> {
 }
 
 /** Cria um novo lançamento e define como ativo.
- *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido. */
-export async function createLaunch(name?: string): Promise<LaunchListItem> {
+ *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido.
+ *  Aceita nome (string) ou objeto { name?, target_market?, script_locale? }. */
+export async function createLaunch(
+  nameOrParams?: string | { name?: string; target_market?: 'BR' | 'GLOBAL'; script_locale?: 'pt-BR' | 'en-US' }
+): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
+  const params = typeof nameOrParams === 'string' ? { name: nameOrParams } : nameOrParams
+  const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' }
+  if (params?.target_market) body.target_market = params.target_market
+  if (params?.script_locale) body.script_locale = params.script_locale
   const response = await fetch(`${API_BASE_URL}/api/starter/launches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ name: name || 'Meu lançamento' })
+    body: JSON.stringify(body)
   })
   if (response.status === 402) {
     const body = await response.json()
@@ -582,6 +603,8 @@ export async function toggleKeywordFavorite(
 export interface OutlierFavoriteItem {
   video_id: string
   title: string | null
+  /** Tradução do título (ex: EN → PT-BR para exibição) */
+  title_translated?: string | null
   thumbnail_url: string | null
   channel_title: string | null
   view_count_text: string | null
@@ -596,7 +619,7 @@ export async function getOutlierFavorites(launchId: string): Promise<OutlierFavo
   })
   if (!response.ok) throw new Error('Falha ao carregar favoritos')
   const data = await response.json()
-  return data.videos
+  return (data.videos ?? []) as OutlierFavoriteItem[]
 }
 
 export async function toggleOutlierFavorite(
@@ -604,6 +627,7 @@ export async function toggleOutlierFavorite(
   videoId: string,
   meta?: {
     title?: string | null
+    title_translated?: string | null
     thumbnail_url?: string | null
     channel_title?: string | null
     view_count_text?: string | null
@@ -659,10 +683,16 @@ export async function incrementValidationSearch(launchId: string): Promise<{ sea
   return response.json()
 }
 
-/** Atualiza dados do lançamento (nome, nicho, subnicho) */
+/** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo) */
 export async function updateLaunch(
   launchId: string,
-  data: { name?: string; niche_id?: number; subniche_id?: number }
+  data: {
+    name?: string
+    niche_id?: number
+    subniche_id?: number
+    target_market?: 'BR' | 'GLOBAL'
+    script_locale?: 'pt-BR' | 'en-US'
+  }
 ): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -670,6 +700,8 @@ export async function updateLaunch(
   if (data.name !== undefined) body.name = data.name
   if (data.niche_id !== undefined) body.niche_id = data.niche_id
   if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
+  if (data.target_market !== undefined) body.target_market = data.target_market
+  if (data.script_locale !== undefined) body.script_locale = data.script_locale
   const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -815,6 +847,27 @@ export async function getContentPlanById(id: string): Promise<ContentPlan> {
   return response.json()
 }
 
+/** Cria draft de kit no banco (Gerador → Central do Kit). Retorna draft_id para ?draft_id=xxx */
+export async function createKitDraft(body: {
+  script: string
+  formatted_script?: string
+  narration_ready_text?: string
+  niche?: string
+  subniche?: string
+  language?: string
+  topic?: string
+}): Promise<{ draft_id: string }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/kit-drafts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error('Falha ao criar draft do kit')
+  return response.json()
+}
+
 export async function updateContentPlanProgress(
   planId: string,
   request: ProgressUpdateRequest
@@ -955,10 +1008,16 @@ export interface ScriptGenerationRequest {
   reference_video_title?: string
   reference_video_id?: string
   hook_style?: import('@/lib/hook-templates').HookStyle
+  /** default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação */
+  retention_level?: 'default' | 'hardcore'
 }
 
 export interface ScriptGenerationResponse {
   script: string
+  /** Roteiro com marcadores [GANCHO], [CONTEÚDO] etc. (igual a script). */
+  formatted_script?: string
+  /** Texto limpo para colar no ElevenLabs/Play.ht (sem etiquetas). */
+  narration_ready_text?: string
   metadata: {
     niche: string
     subniche: string
@@ -971,6 +1030,8 @@ export interface ScriptGenerationResponse {
     reference_video_title?: string
     hook_style?: string
     modeled?: boolean
+    retention_level?: string
+    language?: string
   }
 }
 
@@ -1008,8 +1069,22 @@ export interface CTRAdvisorResponse {
   emotion: number
   improved_title: string
   thumbnail_concept: string
+  /** Frase curta (3-4 palavras) para overlay; gatilho de curiosidade. */
   thumbnail_text: string
+  /** 3 opções de frase curta para o usuário escolher. */
+  short_thumb_options?: string[]
   feedback: string
+}
+
+/** Motor F: cena do guia visual (timestamp, áudio, prompt para imagem). */
+export interface VisualSceneItem {
+  timestamp_estimated: string
+  audio_segment: string
+  scene_prompt_en: string
+}
+
+export interface VisualScriptResponse {
+  scenes: VisualSceneItem[]
 }
 
 export interface TitleGenerationResponse {
@@ -1166,4 +1241,260 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
   })
   if (!response.ok) throw new Error('Falha ao analisar CTR do título')
   return response.json()
+}
+
+/**
+ * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
+ * Retorna lista de cenas com timestamp, resumo do áudio e prompt em inglês para Midjourney/DALL-E.
+ */
+export async function generateVisualScript(script: string): Promise<VisualScriptResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-visual-script`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ script }),
+  })
+  if (!response.ok) throw new Error('Falha ao gerar guia visual de cenas')
+  return response.json()
+}
+
+/** Resposta da geração de thumbnail (Motor E: Standard = Imagen 4, Pro = Nano Banana 2). */
+export interface ThumbnailGenerateResponse {
+  image_url: string | null
+  prompt_used: string
+  thumbnail_text: string | null
+  /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
+  thumbnail_concept_used?: string | null
+  model_used?: string
+  tier_at_generation?: 'standard' | 'pro'
+  quota_remaining?: number
+}
+
+/** Quota de thumbnails (free e pro) para o dia. */
+export interface ThumbnailQuotaResponse {
+  free: { used: number; limit: number; remaining: number }
+  pro: { used: number; limit: number; remaining: number; available: boolean }
+}
+
+/** Item do histórico de thumbnails (Galeria de Versões). */
+export interface ThumbnailHistoryItem {
+  id: string
+  image_url: string
+  model_used: string
+  prompt_text: string
+  ctr_score: number | null
+  tier_at_generation: string
+  created_at: string | null
+}
+
+/** Resposta da extração de texto de overlay a partir do roteiro. */
+export interface ExtractThumbnailTextResponse {
+  thumb_overlay_text: string
+  why: string | null
+  options: string[] | null
+}
+
+/**
+ * Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail (Pergunta, Alívio, Segredo).
+ * @param moreUrgency true quando o usuário clica em "Regenerar as frases" (mais urgência, menos formalidade).
+ * @param language idioma do roteiro (ex: 'en', 'pt-BR') para que o overlay saia no mesmo idioma.
+ */
+export async function extractThumbnailText(
+  script: string,
+  moreUrgency?: boolean,
+  language?: string | null
+): Promise<ExtractThumbnailTextResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/extract-thumbnail-text`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      script,
+      more_urgency: moreUrgency === true,
+      ...(language != null && language !== '' ? { language } : {}),
+    }),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao extrair texto da thumbnail')
+  }
+  return response.json()
+}
+
+/** Resposta do Motor G: CTR Predictor (análise thumb + título). */
+export interface CTRPredictResponse {
+  score: number
+  status_key: 'flop_risk' | 'potencial' | 'viral_ready'
+  strengths: string[]
+  suggestion: string | null
+  tips: string[]
+}
+
+/**
+ * Motor G: analisa thumbnail (image_url) + título com Gemini Vision. Retorna nota 0-100, status, pontos fortes, sugestão e dicas.
+ */
+export async function predictCTR(params: {
+  image_url?: string
+  /** ID da imagem no storage (ex: 123_thumb_xxx.jpg); usa quando só download_url está disponível */
+  image_id?: string
+  video_title: string
+}): Promise<CTRPredictResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: { image_url?: string; image_id?: string; video_title: string } = {
+    video_title: params.video_title,
+  }
+  if (params.image_url?.trim()) body.image_url = params.image_url.trim()
+  if (params.image_id?.trim()) body.image_id = params.image_id.trim()
+  const response = await fetch(`${API_BASE_URL}/api/llm/predict-ctr`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao analisar CTR')
+  }
+  return response.json()
+}
+
+/**
+ * Gera thumbnail viral com IA (Motor E híbrido).
+ * model_tier: 'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer plano + API key).
+ */
+export async function generateThumbnail(params: {
+  title: string
+  niche?: string
+  /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
+  script?: string
+  thumbnail_text_hint?: string
+  model_tier?: 'pro' | 'cloudflare'
+  /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
+  model?: string
+  /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
+  aspect_ratio?: '16:9' | '9:16' | '1:1'
+  project_id?: string
+  /** Só gera o conceito/prompt (etapa 1); não gera imagem nem consome quota. */
+  concept_only?: boolean
+  /** Conceito já gerado na etapa 1; enviar ao gerar a imagem (etapa 2). */
+  thumbnail_concept_used?: string
+}): Promise<ThumbnailGenerateResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, unknown> = {
+    title: params.title,
+    niche: params.niche,
+    script: params.script,
+    thumbnail_text_hint: params.thumbnail_text_hint,
+    model_tier: params.model_tier ?? 'standard',
+    project_id: params.project_id,
+    concept_only: params.concept_only ?? false,
+    thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
+  }
+  if (params.model?.trim()) body.model = params.model.trim()
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar thumbnail')
+  }
+  return response.json()
+}
+
+/**
+ * Gera imagem a partir de um prompt (Cloudflare Workers AI).
+ * model = ID do Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Opcional; o worker usa padrão se omitido.
+ * Retorna image_url (data URL ou preview) e download_url (para salvar no disco, se storage ativo).
+ */
+export async function generateImage(params: {
+  prompt: string
+  model?: string
+  /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
+  aspect_ratio?: '16:9' | '9:16' | '1:1'
+  /** ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0) */
+  project_id?: string
+}): Promise<{ image_url: string; download_url?: string | null }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: { prompt: string; model?: string; aspect_ratio?: string; project_id?: string } = { prompt: params.prompt }
+  if (params.model?.trim()) body.model = params.model.trim()
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim()
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar imagem')
+  }
+  return response.json()
+}
+
+/** Quota de geração de thumbnail (free/pro) para o dia. */
+export async function getThumbnailQuota(): Promise<ThumbnailQuotaResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/thumbnail-quota`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw new Error('Falha ao obter quota de thumbnails')
+  return response.json()
+}
+
+/** Histórico de thumbnails (Galeria de Versões). */
+export async function getThumbnailHistory(params?: {
+  project_id?: string
+  limit?: number
+}): Promise<{ items: ThumbnailHistoryItem[] }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const search = new URLSearchParams()
+  if (params?.project_id) search.set('project_id', params.project_id)
+  if (params?.limit) search.set('limit', String(params.limit))
+  const qs = search.toString()
+  const response = await fetch(
+    `${API_BASE_URL}/api/llm/thumbnail-history${qs ? `?${qs}` : ''}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  )
+  if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails')
+  return response.json()
+}
+
+/**
+ * Gera e baixa o PDF do Guia Viral de Produção (SyncEngine + Estratégia de Thumbnail).
+ * Retorna o blob do PDF; o caller deve disparar o download (ex.: link com download attribute).
+ */
+export async function exportProductionGuide(params: {
+  script: string
+  scenes: VisualSceneItem[]
+  thumbnail_concept?: string
+  thumbnail_text?: string
+  dark_mode?: boolean
+}): Promise<Blob> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/export-production-guide`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      script: params.script,
+      scenes: params.scenes,
+      thumbnail_concept: params.thumbnail_concept ?? '',
+      thumbnail_text: params.thumbnail_text ?? '',
+      dark_mode: params.dark_mode ?? false,
+    }),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar PDF do guia')
+  }
+  return response.blob()
 }

@@ -7,6 +7,10 @@ import {
   refreshChannel,
   updateChannel,
   removeChannel,
+  analyzeChannel,
+  modelChannel,
+  modelChannelStrategy,
+  getChannelGrowthHistory,
   parseChannelId,
   Channel,
 } from '@/lib/api/channels'
@@ -82,6 +86,35 @@ describe('channels API', () => {
       })
 
       await expect(listChannels()).rejects.toThrow('Erro ao listar canais')
+    })
+
+    it('returns empty array on 401 or auth-related error', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ detail: 'Token inválido' }),
+      })
+      const result = await listChannels()
+      expect(result).toEqual([])
+    })
+
+    it('returns empty array when detail mentions token/authorization', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: () => Promise.resolve({ detail: 'Authorization required' }),
+      })
+      const result = await listChannels()
+      expect(result).toEqual([])
+    })
+
+    it('returns data.items when response has items array', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ items: [mockChannel] }),
+      })
+      const result = await listChannels()
+      expect(result).toEqual([mockChannel])
     })
 
     it('works without token', async () => {
@@ -371,6 +404,136 @@ describe('channels API', () => {
     it('trims whitespace before parsing', () => {
       expect(parseChannelId('  @testchannel  ')).toBe('@testchannel')
       expect(parseChannelId('  UC12345678901234567890ab  ')).toBe('UC12345678901234567890ab')
+    })
+  })
+
+  describe('analyzeChannel', () => {
+    it('successfully analyzes channel', async () => {
+      const analysis = { channel: mockChannel, message: 'OK' }
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(analysis),
+      })
+      const result = await analyzeChannel('UC123456789012345678901')
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/channels/UC123456789012345678901/analyze'),
+        expect.objectContaining({ headers: expect.any(Object) })
+      )
+      expect(result).toEqual(analysis)
+    })
+
+    it('handles analyze error', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        json: () => Promise.resolve({ detail: 'Canal não encontrado' }),
+      })
+      await expect(analyzeChannel('UC123456789012345678901')).rejects.toThrow('Canal não encontrado')
+    })
+  })
+
+  describe('modelChannel', () => {
+    it('successfully returns model response', async () => {
+      const modelResponse = {
+        channel_id: 'UC123',
+        channel_title: 'Test',
+        channel_thumbnail_url: 'https://thumb',
+        total_videos_analyzed: 10,
+        top_videos: [],
+        pillars: [],
+        trend: 'up' as const,
+        suggested_titles: ['Title 1'],
+      }
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(modelResponse),
+      })
+      const result = await modelChannel('https://youtube.com/@test')
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/channels/model'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ channel_url_or_id: 'https://youtube.com/@test' }),
+        })
+      )
+      expect(result).toEqual(modelResponse)
+    })
+
+    it('throws on 402 with plan message', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 402,
+        json: () => Promise.resolve({ detail: { message: 'Plan required' } }),
+      })
+      await expect(modelChannel('UC123')).rejects.toThrow('Plan required')
+    })
+
+    it('throws generic error on model failure', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: () => Promise.resolve({ detail: 'Erro ao modelar canal' }),
+      })
+      await expect(modelChannel('UC123')).rejects.toThrow('Erro ao modelar canal')
+    })
+  })
+
+  describe('modelChannelStrategy', () => {
+    it('successfully returns strategy titles', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ suggested_strategy_titles: ['A', 'B', 'C'] }),
+      })
+      const result = await modelChannelStrategy(['Pillar 1'], 'My Channel')
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/channels/model/strategy'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ pillar_labels: ['Pillar 1'], channel_title: 'My Channel' }),
+        })
+      )
+      expect(result).toEqual({ suggested_strategy_titles: ['A', 'B', 'C'] })
+    })
+
+    it('throws on 402', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 402,
+        json: () => Promise.resolve({ detail: { message: 'Creator/Pro required' } }),
+      })
+      await expect(modelChannelStrategy(['P1'])).rejects.toThrow('Creator/Pro required')
+    })
+  })
+
+  describe('getChannelGrowthHistory', () => {
+    it('successfully returns growth history', async () => {
+      const history = [{ date: '2024-01-01', view_count: 1000, sub_count: 100, video_count: 10 }]
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(history),
+      })
+      const result = await getChannelGrowthHistory('UC123', 30)
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/channels\/UC123\/growth-history\?days=30/),
+        expect.any(Object)
+      )
+      expect(result).toEqual(history)
+    })
+
+    it('uses default 30 days', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+      await getChannelGrowthHistory('UC123')
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('days=30'),
+        expect.any(Object)
+      )
+    })
+
+    it('handles growth history error', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        json: () => Promise.resolve({ detail: 'Erro ao carregar histórico' }),
+      })
+      await expect(getChannelGrowthHistory('UC123')).rejects.toThrow('Erro ao carregar histórico')
     })
   })
 })

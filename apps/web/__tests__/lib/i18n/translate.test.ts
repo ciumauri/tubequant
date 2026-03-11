@@ -22,9 +22,9 @@ describe('translate', () => {
   })
 
   describe('translateNicheName', () => {
-    it('returns trimmed name when given non-empty string', () => {
+    it('returns trimmed and translated name when given non-empty string', () => {
       expect(translateNicheName('  Tech  ')).toBe('Tech')
-      expect(translateNicheName('Gaming')).toBe('Gaming')
+      expect(translateNicheName('Gaming')).toBe('Games')
     })
 
     it('returns empty string when given empty string', () => {

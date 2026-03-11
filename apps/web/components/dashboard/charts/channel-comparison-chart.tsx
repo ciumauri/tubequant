@@ -35,6 +35,20 @@ const COLORS = [
   '#ec4899', '#06b6d4', '#84cc16', '#f97316', '#6366f1',
 ];
 
+/** Format number for axis tick (e.g. 1.0M, 5.0K). Exported for tests. */
+export function formatChannelComparisonAxisTick(value: number): string {
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toString();
+}
+
+/** Format number for tooltip. Exported for tests. */
+export function formatChannelComparisonTooltipValue(value: number): string {
+  if (value >= 1000000) return `${(value / 1000000).toFixed(2)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toLocaleString();
+}
+
 export function ChannelComparisonChart({
   data,
   title = 'Comparativo de Canais',
@@ -63,11 +77,7 @@ export function ChannelComparisonChart({
             <XAxis
               type="number"
               tick={{ fill: 'var(--foreground-subtle)', fontSize: 11 }}
-              tickFormatter={(value) => {
-                if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
-                if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
-                return value.toString();
-              }}
+              tickFormatter={formatChannelComparisonAxisTick}
             />
             <YAxis
               type="category"
@@ -82,14 +92,9 @@ export function ChannelComparisonChart({
                 borderRadius: '8px',
                 fontSize: '12px',
               }}
-              formatter={(value, name, props) => {
+              formatter={(value, _name, props) => {
                 const item = props.payload;
-                const numValue = value as number;
-                const formatted = numValue >= 1000000 
-                  ? `${(numValue / 1000000).toFixed(2)}M` 
-                  : numValue >= 1000 
-                    ? `${(numValue / 1000).toFixed(1)}K` 
-                    : numValue.toLocaleString();
+                const formatted = formatChannelComparisonTooltipValue(value as number);
                 return [
                   `${formatted} ${METRIC_LABELS[metric]}`,
                   item.displayTitle,

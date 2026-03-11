@@ -1,16 +1,34 @@
 """API endpoints para gerenciamento de LLMs com BYOK."""
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.api.dependencies import get_current_user
-from app.models.user import User
+from app.api.rate_limit import rate_limit_generation
+from app.models.user import User, SubscriptionPlan
+from app.models.thumbnail_history import ThumbnailHistory
 from app.services.hybrid_llm_service import HybridLLMService
+from app.services.image_service import (
+    apply_text_overlay_safe_zone,
+    build_thumbnail_prompt_free,
+    generate_thumbnail_image,
+    ImageGenerationError,
+)
+from app.services.cloudflare_image_service import generate_image_cloudflare_worker
+from app.services.generated_image_storage import (
+    data_url_to_bytes,
+    get_generated_image_content,
+    save_generated_image,
+    storage_available,
+)
+from app.core.config import settings
 from app.core.database import get_db
 
 router = APIRouter(prefix="/api/llm")
@@ -27,6 +45,103 @@ HOOK_TEMPLATES: dict[str, str] = {
 }
 
 VALID_HOOK_STYLES = list(HOOK_TEMPLATES.keys())
+
+# Persona e regras do Motor C: Copywriter de Retenção (The Game)
+RETENTION_COPYWRITER_RULES = """
+Você é um especialista em roteiros para Canais Dark e Tech de alta retenção. Seu objetivo NÃO é ensinar; é manter o espectador assistindo até o último segundo.
+
+REGRAS DE OURO:
+- HOOK (0-15s): PROIBIDO introduções formais ("Olá", "Neste vídeo", "Hoje vou mostrar"). Comece direto na DOR ou no benefício catastrófico. Use Open Loop: prometa algo que só será revelado no final.
+- PUNCHLINES: Não use frases motivacionais genéricas. Use Pattern Interrupts (quebras de padrão). Ex: "Se você fizer como todo mundo, seu código vai quebrar na sexta à noite."
+- LINGUAGEM: Tom "Conversational & Sharp" — conversa de bar com autoridade técnica.
+- ESTRUTURA: (1) Problema Real — onde o desenvolvedor sofre? (2) A Solução (The Bridge) — a ferramenta como seguro contra o caos. (3) Execução — passo a passo rápido, sem encheção de linguiça.
+- MENOS "O que é", MAIS "Como faz": Corte definições de dicionário. Vá direto para a dor e a solução.
+"""
+
+RETENTION_HARDCORE_EXTRA = """
+MODO HARDCORE: Gancho em no máximo 2 frases (soco no estômago em 5 segundos). Substitua punchlines teóricas por "Insider Secrets" (ex: "O que ninguém te conta sobre o custo do New Relic..."). Zero introdução; comece com a catástrofe ou a pergunta que prende.
+"""
+
+
+# Siglas conhecidas que forçamos soletradas (CGI -> C-G-I). Lista extensível.
+_SIGLAS_PARA_SOLETRAR = (
+    "CGI", "NASA", "NATO", "FBI", "CIA", "CDC", "FDA", "HIV", "DNA", "RNA",
+    "USA", "UK", "EU", "UN", "VR", "AR", "AI", "CEO", "API", "URL",
+    "PDF", "HTML", "GPS", "USB", "HD", "4K", "UHD", "RPM", "MPH", "KPH",
+    "AM", "PM", "AD", "BC", "IQ", "EQ", "VIP", "FAQ", "DIY", "MVP", "IPO",
+)
+# Palavras comuns que NUNCA devem ser soletradas (EN, PT, ES, FR, IT).
+# Regex só casa [A-Z] (ASCII), então palavras com acento (ESTÁ, SÃO) não entram.
+_STOPLIST_SOLETRAR = frozenset({
+    "I", "A", "O", "E", "U", "THE", "AND", "OR", "SO", "TO", "IN", "ON", "AT", "BY", "OF", "AS", "IS", "IT", "BE", "WE", "HE", "ME", "MY", "NO", "GO", "DO", "UP", "US", "AN", "IF", "OH", "ALL", "FOR", "NOT", "BUT", "HAD", "HAS", "HER", "HIM", "HIS", "OUR", "OUT", "SAY", "SHE", "WHO", "HOW", "NOW", "NEW", "OLD", "SEE", "WAY", "DAY", "MAY", "GET", "GOT", "LET", "PUT", "RUN", "SET", "SIT", "TRY", "USE", "VIA", "JOB", "TOP", "BIG", "END",
+    "FIM", "COM", "SEM", "POR", "QUE", "NAO", "MAIS", "MUITO", "ESSE", "ESSA", "OS", "AS", "UM", "UMA", "UMS", "UMAS", "DEL", "DOS", "DAS", "PELO", "PELA", "NOS", "NAS", "ESTE", "ESTA", "ISTO", "AQUELE", "AQUELA", "CADA", "OUTRO", "MESMO", "MESMA", "ENTRE", "SOBRE", "DEPOIS", "ANTES", "QUANDO", "ONDE", "COMO", "ENTAO", "ASSIM", "APENAS", "AINDA", "SEMPRE", "NUNCA", "POUCO", "TUDO", "NADA", "ALGO", "ALGUEM", "AQUI", "ALI", "LA",
+    "EU", "SE", "EM", "JA", "MAS", "SIM", "TE", "LE", "OU", "VO", "SU",
+    "EL", "LA", "LOS", "LAS", "UN", "UNA", "ES", "EN", "SI", "YA", "AL", "SON", "SUS", "LES", "ESO", "ESA", "ESE",
+    "LE", "LES", "UNE", "DES", "EST", "OUI", "NON", "AUX", "DANS", "SES", "CES",
+    "IL", "LO", "GLI", "CHE", "SONO", "PER", "CON", "MA", "SU",
+})
+
+def get_clean_narration_text(script: str) -> str:
+    """
+    Hardcore Mode: texto estritamente para narração (ElevenLabs/Play.ht).
+    Remove headers de bloco [TEXTO], direções de cena, notas do autor entre parênteses
+    e markdown. Ajusta siglas (soletrar ou letra-número) e pontuação para respiro.
+    """
+    if not script or not isinstance(script, str):
+        return ""
+    text = script.strip()
+
+    # 1. Remove qualquer texto entre colchetes [TEXTO]
+    text = re.sub(r"\[.*?\]", "", text)
+
+    # 2. Remove direções de cena (linhas que começam com Cena:, Visual:, etc.)
+    patterns_to_remove = [
+        r"(?m)^\s*Cena\s*\d*\s*:.*",
+        r"(?m)^\s*Visual\s*:.*",
+        r"(?m)^\s*Corte\s+para\s*:.*",
+        r"(?m)^\s*Imagem\s+de\s*:.*",
+        r"(?m)^\s*HOOK\s*:.*",
+        r"(?m)^\s*ROTEIRO\s*:.*",
+    ]
+    for pattern in patterns_to_remove:
+        text = re.sub(pattern, "", text, flags=re.I)
+
+    # 3. Remove instruções entre parênteses (pausa dramática, tom de voz, etc.)
+    text = re.sub(r"\(.*?\)", "", text)
+
+    # 4. Remove markdown (asteriscos, underscores, hashtags)
+    text = text.replace("**", "").replace("__", "")
+    text = re.sub(r"#+\s*", "", text)
+
+    # 5. Limpeza de espaços e quebras: uma linha por frase, junta com espaço
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    clean_text = " ".join(lines)
+    clean_text = re.sub(r"\s+", " ", clean_text)
+
+    # 6. Siglas: soletrar para o TTS não ler como palavra (CGI -> C-G-I, etc.)
+    for sigla in _SIGLAS_PARA_SOLETRAR:
+        pattern = r"\b" + re.escape(sigla) + r"\b"
+        soletrado = "-".join(sigla)  # CGI -> C-G-I
+        clean_text = re.sub(pattern, soletrado, clean_text, flags=re.I)
+
+    # 6b. Genérico: qualquer palavra só em MAIÚSCULAS (2–6 letras) que não seja palavra comum
+    def _soletrar_se_sigla(m: re.Match) -> str:
+        word = m.group(0)
+        if word.upper() in _STOPLIST_SOLETRAR:
+            return word
+        return "-".join(word)  # OBS -> O-B-S
+    clean_text = re.sub(r"\b[A-Z]{2,6}\b", _soletrar_se_sigla, clean_text)
+
+    # 7. Códigos letra-número (B-25, P-51, F-16): hyphen -> espaço para não ler "menos"
+    clean_text = re.sub(r"\b([A-Za-z]+)-(\d+)\b", r"\1 \2", clean_text)
+
+    # 8. Ponto e vírgula -> reticências para pausa dramática (documentário)
+    clean_text = clean_text.replace(";", " ... ")
+
+    clean_text = re.sub(r"\s+", " ", clean_text).strip()
+    # 9. Sem espaço antes do ponto final (tom "continua" no ElevenLabs)
+    clean_text = re.sub(r"\s+\.\s*$", ".", clean_text)
+    return clean_text
 
 
 def _sanitize_text(text: str) -> str:
@@ -116,6 +231,7 @@ class ScriptGenerationRequest(BaseModel):
     reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier usado como molde estrutural")
     reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
     hook_style: Optional[str] = Field(None, description="Estilo de gancho viral: negativo|descoberta|contra_intuitivo|beneficio|pergunta")
+    retention_level: Optional[str] = Field("default", description="default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação")
 
 
 class TitleGenerationRequest(BaseModel):
@@ -152,8 +268,108 @@ class CTRAdvisorResponse(BaseModel):
     emotion: int = Field(..., ge=0, le=10, description="Emoção: uso de palavras de poder")
     improved_title: str = Field(..., description="Versão melhorada do título")
     thumbnail_concept: str = Field(..., description="Elemento visual central sugerido para a thumbnail")
-    thumbnail_text: str = Field(..., description="Máximo 3 palavras para escrever na thumbnail")
+    thumbnail_text: str = Field(..., description="Frase curta padrão (3-4 palavras) para overlay")
+    short_thumb_options: List[str] = Field(
+        default_factory=list,
+        description="3 opções de gatilho de curiosidade (3-4 palavras cada), ex: VOCÊ NÃO SABIA!, O SEGREDO",
+    )
     feedback: str = Field(..., description="Explicação dos pontos fortes e fracos")
+
+
+# Motor F: Scene Visualizer — guia de cenas cronológico para direção de arte
+class VisualSceneItem(BaseModel):
+    timestamp_estimated: str = Field(..., description="Ex.: 0:00-0:15 ou 00:30-00:45")
+    audio_segment: str = Field(..., description="Resumo do que a voz diz nesse trecho")
+    scene_prompt_en: str = Field(..., description="Prompt em inglês para Midjourney/DALL-E (cena a exibir)")
+
+
+class VisualScriptRequest(BaseModel):
+    script: str = Field(..., min_length=50, description="Roteiro completo (áudio) para gerar o guia visual")
+
+
+class VisualScriptResponse(BaseModel):
+    scenes: List[VisualSceneItem] = Field(..., description="Lista de cenas com timestamp, áudio e prompt visual")
+
+
+class ExportProductionGuideRequest(BaseModel):
+    """Body para gerar o PDF do Guia Viral de Produção (dados do SyncEngine + thumbnail)."""
+    script: str = Field(..., min_length=1, description="Roteiro limpo para cálculo de tempo")
+    scenes: List[VisualSceneItem] = Field(..., description="Cenas com scene_prompt_en (B-Roll)")
+    thumbnail_concept: Optional[str] = Field("", description="Conceito/prompt da thumbnail para a seção final")
+    thumbnail_text: Optional[str] = Field("", description="Texto de impacto (overlay) da capa")
+    dark_mode: Optional[bool] = Field(False, description="True = tema escuro (tela); False = P&B minimalista para impressão")
+
+
+# Motor E: apenas Gemini Pro e TubeQuant AI (Cloudflare Worker)
+THUMBNAIL_PRO_PLANS = (SubscriptionPlan.CREATOR.value, SubscriptionPlan.PRO.value, SubscriptionPlan.ENTERPRISE.value)
+THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Gemini Pro (Nano Banana 2)
+
+
+class ThumbnailGenerateRequest(BaseModel):
+    title: str = Field(..., min_length=1, description="Título do vídeo (reference_video_title ou topic)")
+    niche: Optional[str] = Field(None, description="Nicho do projeto")
+    script: Optional[str] = Field(None, description="Roteiro do vídeo para extrair elemento visual central (gera thumb única por conteúdo)")
+    thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
+    model_tier: Optional[str] = Field(
+        "pro",
+        description="'pro' = Gemini Pro (Nano Banana 2, requer plano) | 'cloudflare' = TubeQuant AI (Workers AI, storage + download)",
+    )
+    model: Optional[str] = Field(None, description="ID do modelo Workers AI quando model_tier=cloudflare (ex.: @cf/black-forest-labs/flux-1-schnell)")
+    aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
+    project_id: Optional[str] = Field(None, description="ID do projeto/sessão para histórico (ex: content_plan_id)")
+    force_python_overlay: Optional[bool] = Field(False, description="Se True, gera imagem sem texto e carimba o texto via PIL (Safe Zone)")
+    concept_only: Optional[bool] = Field(False, description="Se True, só gera o conceito/prompt (sem consumir quota de imagem)")
+    thumbnail_concept_used: Optional[str] = Field(None, description="Conceito já gerado; enviar ao gerar a imagem para não reextrair")
+
+
+class ThumbnailGenerateResponse(BaseModel):
+    image_url: Optional[str] = Field(None, description="Data URL ou URL da imagem (preview)")
+    download_url: Optional[str] = Field(None, description="Path para download (GET /api/llm/generated-image/{id}); só se storage ativo")
+    prompt_used: str = Field(..., description="Prompt em inglês enviado ao gerador")
+    thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
+    thumbnail_concept_used: Optional[str] = Field(None, description="Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo")
+    model_used: str = Field("Gemini Pro", description="Modelo usado: Gemini Pro | TubeQuant AI")
+    tier_at_generation: str = Field("pro", description="pro | cloudflare")
+    quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
+
+
+class GenerateImageRequest(BaseModel):
+    """Geração de imagem via Cloudflare Image Worker (Workers AI). Requer CLOUDFLARE_IMAGE_WORKER_* no .env."""
+    prompt: str = Field(..., min_length=1, max_length=2000, description="Prompt em texto para gerar a imagem")
+    model: Optional[str] = Field(None, description="ID do modelo Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Se vazio, o worker usa o padrão.")
+    aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
+    project_id: Optional[str] = Field(None, description="ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0)")
+
+
+class GenerateImageResponse(BaseModel):
+    image_url: str = Field(..., description="Data URL da imagem (preview) ou URL de download se storage ativo")
+    download_url: Optional[str] = Field(None, description="URL para download (GET /api/llm/generated-image/{id}); só preenchido se storage ativo")
+
+
+class ExtractThumbnailTextRequest(BaseModel):
+    script: str = Field(..., min_length=100, description="Roteiro completo para extrair o texto de overlay")
+    more_urgency: bool = Field(default=False, description="Regenerar com mais urgência e menos formalidade (botão Regenerar)")
+    language: Optional[str] = Field(default=None, description="Idioma do roteiro (en, pt-BR, etc.). Se informado, overlay e options saem no mesmo idioma.")
+
+
+class ExtractThumbnailTextResponse(BaseModel):
+    thumb_overlay_text: str = Field(..., description="3 palavras mais impactantes em MAIÚSCULAS (ex: CHEGA DE BUGS)")
+    why: Optional[str] = Field(None, description="Por que esse texto funciona com o roteiro")
+    options: Optional[List[str]] = Field(None, description="3 opções: ângulo Medo, Ganho, Curiosidade (3 palavras cada)")
+
+
+class CTRPredictRequest(BaseModel):
+    image_url: Optional[str] = Field(None, min_length=10, description="Data URL ou URL da thumbnail para análise")
+    image_id: Optional[str] = Field(None, description="ID da imagem no storage (ex: 123_thumb_xxx.jpg); usa quando só download_url está disponível")
+    video_title: str = Field(..., min_length=1, max_length=500, description="Título do vídeo")
+
+
+class CTRPredictResponse(BaseModel):
+    score: int = Field(..., ge=0, le=100, description="Nota de 0 a 100 (potencial de CTR)")
+    status_key: str = Field(..., description="flop_risk | potencial | viral_ready")
+    strengths: List[str] = Field(default_factory=list, description="Pontos fortes da thumb + título")
+    suggestion: Optional[str] = Field(None, description="Ajuste sugerido (uma frase)")
+    tips: List[str] = Field(default_factory=list, description="Dicas de otimização do expert")
 
 
 class IdeaGenerationRequest(BaseModel):
@@ -174,6 +390,76 @@ def get_llm_service(db, encryption_key: str = None):
     from app.core.config import settings
     key = encryption_key or settings.encryption_key or "default-encryption-key-change-in-production"
     return HybridLLMService(db, key)
+
+
+def translate_text_for_user(
+    db: Session,
+    user_id: str,
+    text: str,
+    target_lang: str,
+) -> str:
+    """
+    Traduz texto para o idioma alvo usando o LLM do usuário.
+    target_lang: 'pt-BR' (português) ou 'en-US' (inglês).
+    Retorna o texto traduzido ou o original em caso de falha.
+    """
+    if not (text or text.strip()):
+        return text or ""
+    lang_instruction = (
+        "português do Brasil (PT-BR)" if (target_lang or "").upper().startswith("PT")
+        else "English (US)"
+    )
+    prompt = (
+        f"Translate the following text to {lang_instruction}. "
+        "Output ONLY the translation, no quotes, no explanation.\n\n"
+        f"{text.strip()}"
+    )
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="title_translation",
+            max_tokens=300,
+            temperature=0.3,
+        )
+        out = (result.get("content") or "").strip().strip('"')
+        return out[:500] if out else text.strip()
+    except Exception:
+        return text.strip()
+
+
+def translate_seed_to_viral_us(
+    db: Session,
+    user_id: str,
+    seed: str,
+) -> str:
+    """
+    Traduz a seed do usuário para o termo de busca viral equivalente nos EUA.
+    Não é tradução literal: entrega o ângulo de curiosidade/mistério que mais busca no YouTube USA.
+    Ex: "Egito" -> "Ancient Egypt secrets revealed" em vez de "Egypt".
+    """
+    if not (seed or seed.strip()):
+        return seed or ""
+    prompt = (
+        "Convert this topic into the single most viral YouTube search phrase in US English "
+        "for curiosity, mystery, or documentary-style content. "
+        "Output ONLY the search phrase (2-6 words), no quotes, no explanation.\n\n"
+        f"Topic: {seed.strip()}"
+    )
+    try:
+        llm_service = get_llm_service(db)
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="seed_viral_us",
+            max_tokens=80,
+            temperature=0.4,
+        )
+        out = (result.get("content") or "").strip().strip('"\'')
+        return out[:200] if out else seed.strip()
+    except Exception:
+        return seed.strip()
 
 
 _IDEA_LABEL_PREFIXES = re.compile(
@@ -382,15 +668,20 @@ def generate_video_ideas_impl(
     if existing_titles:
         avoid_context = "\nNÃO repita temas ou títulos já usados nestes dias anteriores:\n" + "\n".join(f"- {t}" for t in existing_titles[:30])
     modeling_context = ""
+    base_instruction = f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
     if reference_video_title:
         modeling_context = (
-            f"\nMODELAGEM ATIVADA: Use '{reference_video_title}' como referência de estrutura."
-            f"\nMantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho ou Contra-intuição),"
-            f" mas adapte os {count} temas ao nicho {niche}. NÃO copie o assunto original."
+            f"\n\nMODELAGEM OBRIGATÓRIA — Vídeo de referência: \"{reference_video_title}\"."
+            f"\n- As {count} ideias DEVEM ser da MESMA FAMÍLIA TEMÁTICA do vídeo de referência (ex.: se o referência é sobre construir riqueza, as ideias devem ser sobre finanças, renda, investimento; se é sobre aviões, sobre aviação)."
+            f"\n- O vídeo de referência DEFINE o tema; NÃO troque pelo nicho do canal. Mantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho, Contra-intuição)."
+            f"\n- Varie o ângulo em cada ideia (formatos ou subtemas distintos), mas todas no mesmo universo temático do referência."
+        )
+        base_instruction = (
+            f"Gere {count} ideias virais para {content_type} MODELADAS no vídeo de referência \"{reference_video_title}\"."
         )
     prompt = (
         f"{language_instruction}\n\n"
-        f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
+        f"{base_instruction}"
         f"{day_context}{avoid_context}{modeling_context}\n\n"
         f"Regras:\n"
         f"- Cada ideia deve ser UNICA e DIFERENTE (angulos, temas ou formatos distintos).\n"
@@ -740,7 +1031,8 @@ def test_llm_connection(
 def generate_video_script(
     request_data: ScriptGenerationRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
 ):
     """
     Gera script para vídeo usando LLM do usuário.
@@ -778,52 +1070,50 @@ def generate_video_script(
             reference_video_title=request_data.reference_video_title,
             hook_style=request_data.hook_style,
         )
+        hook_style_label = request_data.hook_style or "beneficio"
+        hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
+
+        retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
 
         prompt = f"""
-        {language_instruction}
-        {modeling_block}
+{language_instruction}
 
-        Gere um script para vídeo do YouTube de {request_data.duration_minutes} minutos sobre {request_data.subniche} no nicho de {request_data.niche}.
-        Estilo: {request_data.style or 'educational'}
-        """
+{RETENTION_COPYWRITER_RULES}
+{retention_extra}
+{modeling_block}
+
+ESTILO DE GANCHO SOLICITADO: {hook_style_label}
+Template de referência: {hook_template}
+NICHO: {request_data.niche} / {request_data.subniche}
+Duração alvo: {request_data.duration_minutes} minutos.
+Estilo do vídeo: {request_data.style or 'educational'}
+"""
+        if request_data.reference_video_title:
+            prompt += f"\nVÍDEO DE REFERÊNCIA (modele a espinha dorsal, não copie): {request_data.reference_video_title}\n"
         if request_data.topic or request_data.idea_description:
             prompt += f"""
-        Baseie o conteúdo nesta ideia:
-        Título/tema: {request_data.topic or 'Não especificado'}
-        Descrição: {request_data.idea_description or 'Não especificada'}
-        """
-        if modeling_block:
-            prompt += """
+Baseie o conteúdo nesta ideia:
+Título/tema: {request_data.topic or 'Não especificado'}
+Descrição: {request_data.idea_description or 'Não especificada'}
+"""
+        prompt += """
+ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
 
-        ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:
+[GANCHO]
+(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá".)
 
-        [GANCHO]
-        (primeiros 45 segundos — aplique o estilo de gancho escolhido)
+[DESENVOLVIMENTO]
+(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)
 
-        [DESENVOLVIMENTO]
-        (contexto e credibilidade — ~60 segundos)
+[CONTEÚDO PRINCIPAL]
+(3 pontos; uma quebra de padrão ou punchline a cada ~30s. Insider secrets, não frases motivacionais.)
 
-        [CONTEÚDO PRINCIPAL]
-        (3 pontos principais; insira uma quebra de padrão ou curiosidade a cada ~30s)
+[FECHAMENTO]
+(CTA que cria loop para o próximo vídeo.)
 
-        [FECHAMENTO]
-        (CTA conectando ao próximo vídeo — loop infinito)
+Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
+"""
 
-        Use apenas texto puro: sem HTML, sem markdown.
-        """
-        else:
-            prompt += """
-
-        Por favor, inclua:
-        1. Hook (primeiros 30 segundos)
-        2. Estrutura do conteúdo principal
-        3. Pontos-chave a abordar
-        4. Call to action
-
-        Use o formato: HOOK: ... ROTEIRO: ... para separar gancho e conteúdo principal.
-        Use apenas texto puro: sem HTML, sem markdown.
-        """
-        
         result = llm_service.generate_content(
             user_id=str(current_user.id),
             prompt=prompt,
@@ -831,9 +1121,14 @@ def generate_video_script(
             max_tokens=request_data.max_tokens or 2000,
             temperature=request_data.temperature or 0.7
         )
-        
+
+        raw_script = result["content"] or ""
+        narration_ready_text = get_clean_narration_text(raw_script)
+
         return {
-            "script": result["content"],
+            "script": raw_script,
+            "formatted_script": raw_script,
+            "narration_ready_text": narration_ready_text,
             "metadata": {
                 "niche": request_data.niche,
                 "subniche": request_data.subniche,
@@ -847,6 +1142,7 @@ def generate_video_script(
                 "reference_video_title": request_data.reference_video_title,
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
+                "retention_level": request_data.retention_level or "default",
             }
         }
 
@@ -854,6 +1150,819 @@ def generate_video_script(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error generating script: {str(e)}"
+        )
+
+
+# Motor F: Scene Visualizer — guia de cenas cronológico (Direção de Arte)
+VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube videos.
+Your task: given an audio script, output a SCENE GUIDE — one visual prompt per 15-20 seconds of content.
+Rules:
+- timestamp_estimated: use format "M:SS-M:SS" (e.g. "0:00-0:15", "0:15-0:30").
+- audio_segment: short summary (1 line) of what the voice says in that segment.
+- scene_prompt_en: ONE image prompt in English for Midjourney or DALL-E. The image must illustrate what is being said.
+Style requirements for scene_prompt_en: Always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic" and match the mood:
+  - If audio talks about bugs/errors/chaos: describe corrupted screens, red binary codes, dark desk, tension.
+  - If audio talks about success/solution: describe clean data centers, neon blue/green lights, futuristic dashboards.
+  - Use "dark tech aesthetic" or "unreal engine 5 render" when appropriate.
+Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en. No markdown, no explanation."""
+
+
+def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
+    """Extrai lista de cenas do retorno da LLM (JSON array ou bloco ```json)."""
+    raw = (content or "").strip()
+    # Remove bloco ```json ... ```
+    if "```" in raw:
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = raw.strip()
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict) and "scenes" in data:
+            return data["scenes"]
+        return []
+    except json.JSONDecodeError:
+        return []
+
+
+@router.post("/generate-visual-script", response_model=VisualScriptResponse)
+def generate_visual_script(
+    request_data: VisualScriptRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
+):
+    """
+    Motor F: a partir do roteiro de áudio, gera um guia de cenas (timestamp, resumo do áudio, prompt visual em inglês).
+    Cada cena cobre ~15-20s. Prompts prontos para Midjourney/DALL-E (8k, cinematic, dark tech).
+    """
+    try:
+        llm_service = get_llm_service(db)
+        prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+
+AUDIO SCRIPT:
+---
+{request_data.script[:12000]}
+---
+
+Output the JSON array of scenes now:"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="script_generation",
+            max_tokens=3000,
+            temperature=0.4,
+        )
+        raw = result.get("content") or ""
+        parsed = _parse_visual_scenes_from_llm(raw)
+        scenes: List[VisualSceneItem] = []
+        for i, item in enumerate(parsed):
+            if not isinstance(item, dict):
+                continue
+            ts = (item.get("timestamp_estimated") or "").strip() or f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"
+            audio = (item.get("audio_segment") or "").strip() or "—"
+            prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
+            if prompt_en and prompt_en != "—":
+                scenes.append(
+                    VisualSceneItem(
+                        timestamp_estimated=ts,
+                        audio_segment=audio,
+                        scene_prompt_en=prompt_en,
+                    )
+                )
+        if not scenes and parsed:
+            for i, item in enumerate(parsed):
+                if isinstance(item, dict):
+                    scenes.append(
+                        VisualSceneItem(
+                            timestamp_estimated=item.get("timestamp_estimated", f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"),
+                            audio_segment=item.get("audio_segment", "—"),
+                            scene_prompt_en=item.get("scene_prompt_en", "—"),
+                        )
+                    )
+        return VisualScriptResponse(scenes=scenes)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error generating visual script: {str(e)}",
+        )
+
+
+@router.post("/export-production-guide")
+def export_production_guide(
+    request_data: ExportProductionGuideRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera PDF do Guia Viral de Produção (The Game do Lançamento).
+    Usa dados unificados do SyncEngine (tempo | narração | B-Roll) e inclui
+    seção final com Estratégia de Thumbnail (prompt + texto de impacto).
+    """
+    from app.services.script_sync import calculate_sync_guide
+    from app.services.production_guide_pdf import build_production_guide_pdf
+
+    clean_script = (request_data.script or "").strip()
+    visual_prompts = [s.scene_prompt_en for s in request_data.scenes]
+    if not clean_script or not visual_prompts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="script e scenes (com scene_prompt_en) são obrigatórios.",
+        )
+    sync_guide = calculate_sync_guide(clean_script, visual_prompts)
+    pdf_bytes = build_production_guide_pdf(
+        sync_guide=sync_guide,
+        thumbnail_concept=request_data.thumbnail_concept or "",
+        thumbnail_text=request_data.thumbnail_text or "",
+        title="Guia Viral de Produção",
+        subtitle="The Game do Lançamento",
+        dark_mode=request_data.dark_mode or False,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=guia-viral-producao.pdf"},
+    )
+
+
+# Geração de thumbnail: só modelo de imagem (Nano Banana). Sem chamar LLM de texto (evita consumir cota Gemini 2.5 Flash).
+
+
+def _thumbnail_quota_used_today(db: Session, user_id: str, tier: str) -> int:
+    """Conta quantas gerações o usuário fez hoje no tier (standard = Imagen 4, ou pro = Nano Banana 2)."""
+    from sqlalchemy import or_
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    q = db.query(func.count(ThumbnailHistory.id)).filter(
+        ThumbnailHistory.user_id == user_id,
+        ThumbnailHistory.created_at >= today_start,
+    )
+    if tier == "standard":
+        q = q.filter(or_(ThumbnailHistory.tier_at_generation == "standard", ThumbnailHistory.tier_at_generation == "free"))
+    else:
+        q = q.filter(ThumbnailHistory.tier_at_generation == "pro")
+    return q.scalar() or 0
+
+
+# ---------------------------------------------------------------------------
+# VisualContextBuilder: roteiro → elemento visual central (1 frase EN)
+# ---------------------------------------------------------------------------
+
+VISUAL_CONTEXT_PROMPT = """Analyze this video script and extract the ONE most impactful image, object, or scene that summarizes the main mystery or revelation of the content.
+Reply with a single visual description in English: focus on form, color, and action. No preamble.
+Example: "A shadowy figure holding a glowing, ancient data drive."
+Script:
+---
+{script}
+---"""
+
+FALLBACK_VISUAL_PROMPT = """Convert this video title into a short English visual description for a thumbnail (one phrase only).
+Example: "O Segredo do Egito" → "Ancient Egyptian pyramid"
+Title: {title}"""
+
+
+def _extract_visual_context_from_script(script: str, llm_service, user_id: str) -> Optional[str]:
+    """Extrai elemento visual central do roteiro via Gemini (rápido/barato). Retorna None se falhar."""
+    if not script or len(script.strip()) < 50:
+        return None
+    try:
+        prompt = VISUAL_CONTEXT_PROMPT.format(script=(script.strip()[:12000]))
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="visual_context",
+            max_tokens=150,
+            temperature=0.3,
+        )
+        content = (result.get("content") or "").strip()
+        if not content:
+            return None
+        first_line = content.split("\n")[0].strip()
+        return first_line[:500] if first_line else None
+    except Exception:
+        return None
+
+
+def _fallback_visual_from_title(title: str, llm_service, user_id: str) -> str:
+    """Fallback: gera descrição visual simples a partir do título (ex: 'O Segredo do Egito' → 'Ancient Egyptian pyramid')."""
+    if not title or not title.strip():
+        return "Dramatic scene about the video topic."
+    try:
+        prompt = FALLBACK_VISUAL_PROMPT.format(title=title.strip()[:300])
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="visual_context_fallback",
+            max_tokens=80,
+            temperature=0.2,
+        )
+        content = (result.get("content") or "").strip()
+        first_line = content.split("\n")[0].strip() if content else ""
+        return first_line[:400] if first_line else f"Dramatic scene about: {title.strip()[:200]}"
+    except Exception:
+        return f"Dramatic scene about: {title.strip()[:200]}"
+
+
+@router.get("/generated-image/{image_id}")
+def get_generated_image(
+    image_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Download de imagem gerada (thumb ou cena) salva no storage (R2 ou filesystem).
+    Requer autenticação; só retorna arquivos do próprio usuário.
+    """
+    result = get_generated_image_content(image_id, current_user.id)
+    if not result:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Imagem não encontrada.")
+    content, media_type = result
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{image_id}"'},
+    )
+
+
+@router.post("/generate-image", response_model=GenerateImageResponse)
+def generate_image(
+    request_data: GenerateImageRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
+    Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
+    """
+    if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Geração de imagem via Cloudflare não configurada. "
+                "Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY. "
+                "Veja workers/cloudflare-image/README.md para deploy do worker."
+            ),
+        )
+    data_url = generate_image_cloudflare_worker(
+        request_data.prompt.strip(),
+        model=request_data.model,
+        aspect_ratio=request_data.aspect_ratio or "16:9",
+    )
+    if not data_url:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Falha ao gerar imagem no Cloudflare Image Worker. Verifique a URL e a API key.",
+        )
+    download_url = None
+    if storage_available():
+        try:
+            raw_bytes, ext = data_url_to_bytes(data_url)
+            image_id = save_generated_image(
+                raw_bytes,
+                current_user.id,
+                prefix="scene",
+                extension=ext,
+                project_id=request_data.project_id,
+            )
+            if image_id:
+                download_url = f"/api/llm/generated-image/{image_id}"
+        except Exception:
+            pass
+    return GenerateImageResponse(image_url=data_url, download_url=download_url)
+
+
+@router.post("/generate-thumbnail", response_model=ThumbnailGenerateResponse)
+def generate_thumbnail(
+    request_data: ThumbnailGenerateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
+):
+    """
+    Motor E: apenas Gemini Pro e TubeQuant AI. Salva no histórico qual motor foi usado.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        user_id_str = str(current_user.id)
+        plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+        raw_tier = (request_data.model_tier or "pro").lower()
+        use_cloudflare = raw_tier == "cloudflare"
+        use_pro = not use_cloudflare  # apenas pro e cloudflare
+        tier_label = "cloudflare" if use_cloudflare else "pro"
+
+        title_clean = (request_data.title or "").strip()[:500]
+        # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
+        visual_context = (request_data.thumbnail_concept_used or "").strip()
+        if not visual_context:
+            if request_data.script and len((request_data.script or "").strip()) >= 50:
+                visual_context = _extract_visual_context_from_script(
+                    request_data.script.strip(), llm_service, user_id_str
+                )
+            if not visual_context:
+                visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
+            if not (visual_context or "").strip():
+                visual_context = "Dramatic scene about the video topic."
+
+        # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
+        if request_data.thumbnail_text_hint:
+            words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
+            thumbnail_text = " ".join(words) if words else "WATCH NOW"
+        else:
+            thumbnail_text = "WATCH NOW"
+
+        # Etapa 1: só conceito/prompt (não gera imagem, não consome quota)
+        if request_data.concept_only:
+            prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
+            return ThumbnailGenerateResponse(
+                image_url=None,
+                prompt_used=prompt_used,
+                thumbnail_text=thumbnail_text,
+                thumbnail_concept_used=visual_context.strip(),
+                model_used="",
+                tier_at_generation=tier_label,
+                quota_remaining=None,
+            )
+
+        # Etapa 2: gerar imagem
+        if use_cloudflare:
+            if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Geração com Cloudflare não configurada. Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
+                )
+            # Gera cena SEM texto no prompt; o texto é carimbado depois com PIL (evita duplicar/sobrepor)
+            prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
+            data_url = generate_image_cloudflare_worker(
+                prompt_no_text,
+                model=request_data.model,
+                aspect_ratio=request_data.aspect_ratio or "16:9",
+            )
+            if not data_url:
+                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
+            try:
+                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+            except ImageGenerationError:
+                image_url = data_url
+            prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
+            model_label = "TubeQuant AI"
+            download_url = None
+            if storage_available():
+                try:
+                    raw_bytes, ext = data_url_to_bytes(image_url)
+                    image_id = save_generated_image(
+                        raw_bytes,
+                        current_user.id,
+                        prefix="thumb",
+                        extension=ext,
+                        project_id=request_data.project_id,
+                    )
+                    if image_id:
+                        image_url = f"/api/llm/generated-image/{image_id}"
+                        download_url = image_url
+                except Exception:
+                    pass
+            record = ThumbnailHistory(
+                user_id=current_user.id,
+                project_id=request_data.project_id,
+                image_url=download_url or image_url,
+                model_used=model_label,
+                real_model_used=None,
+                prompt_text=prompt_used,
+                ctr_score=None,
+                tier_at_generation=tier_label,
+            )
+            db.add(record)
+            db.commit()
+            return ThumbnailGenerateResponse(
+                image_url=image_url,
+                download_url=download_url,
+                prompt_used=prompt_used,
+                thumbnail_text=thumbnail_text,
+                thumbnail_concept_used=visual_context.strip(),
+                model_used=model_label,
+                tier_at_generation=tier_label,
+                quota_remaining=None,
+            )
+        gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
+        if not gemini_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Configure o Gemini nas configurações de LLM (sua API key) para gerar thumbnails.",
+            )
+        if use_pro:
+            if plan not in THUMBNAIL_PRO_PLANS:
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail="Gemini Pro requer assinatura Creator, Pro ou Ultra. Faça upgrade para desbloquear.",
+                )
+            used_today = _thumbnail_quota_used_today(db, user_id_str, "pro")
+            if used_today >= THUMBNAIL_QUOTA_PRO_PER_DAY:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Limite diário do Gemini Pro atingido ({THUMBNAIL_QUOTA_PRO_PER_DAY}/dia). Tente amanhã ou use TubeQuant AI.",
+                )
+            quota_limit = THUMBNAIL_QUOTA_PRO_PER_DAY
+        force_python_overlay = request_data.force_python_overlay is True or bool(thumbnail_text and thumbnail_text != "WATCH NOW")
+        image_url, model_label, prompt_used = generate_thumbnail_image(
+            visual_context.strip(),
+            api_key=gemini_key,
+            aspect_ratio="16:9",
+            tier="pro",
+            text_overlay=thumbnail_text,
+            force_python_overlay=force_python_overlay,
+        )
+        # Quando não usou force_python_overlay, carimba o texto via PIL (Safe Zone)
+        if not force_python_overlay:
+            try:
+                image_url = apply_text_overlay_safe_zone(
+                    image_url, thumbnail_text, position_mode="top_left"
+                )
+            except ImageGenerationError:
+                pass
+
+        # Salvar no storage se configurado (usuário pode baixar depois)
+        download_url = None
+        if storage_available() and image_url and image_url.startswith("data:"):
+            try:
+                raw_bytes, ext = data_url_to_bytes(image_url)
+                image_id = save_generated_image(
+                    raw_bytes,
+                    current_user.id,
+                    prefix="thumb",
+                    extension=ext,
+                    project_id=request_data.project_id,
+                )
+                if image_id:
+                    download_url = f"/api/llm/generated-image/{image_id}"
+            except Exception:
+                pass
+
+        real_model_used = "Nano Banana 2" if "Fallback" in (model_label or "") else None
+        record = ThumbnailHistory(
+            user_id=current_user.id,
+            project_id=request_data.project_id,
+            image_url=download_url or image_url,
+            model_used=model_label,
+            real_model_used=real_model_used,
+            prompt_text=prompt_used,
+            ctr_score=None,
+            tier_at_generation=tier_label,
+        )
+        db.add(record)
+        db.commit()
+
+        quota_remaining = quota_limit - (used_today + 1)
+
+        return ThumbnailGenerateResponse(
+            image_url=image_url,
+            download_url=download_url,
+            prompt_used=prompt_used,
+            thumbnail_text=thumbnail_text,
+            thumbnail_concept_used=visual_context.strip(),
+            model_used=model_label,
+            tier_at_generation=tier_label,
+            quota_remaining=quota_remaining,
+        )
+    except HTTPException:
+        raise
+    except ImageGenerationError as e:
+        msg = e.message or ""
+        if "429" in msg or "ClientError" in msg or "rate limit" in msg.lower() or "quota" in msg.lower() or "resource_exhausted" in msg.lower():
+            detail = (
+                "O motor de imagem está superaquecido! Tente novamente em 30 segundos "
+                "ou verifique sua cota na Google AI Studio."
+            )
+            status_code = status.HTTP_429_TOO_MANY_REQUESTS
+        elif "Configure o Gemini" in msg:
+            detail = msg
+            status_code = status.HTTP_400_BAD_REQUEST
+        else:
+            detail = msg
+            status_code = status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=status_code, detail=detail)
+    except Exception as e:
+        err_str = str(e)
+        if "429" in err_str or "rate limit" in err_str.lower() or "quota" in err_str.lower():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="O motor de imagem está superaquecido! Tente novamente em 30 segundos ou verifique sua cota na Google AI Studio.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao gerar thumbnail: {str(e)}",
+        )
+
+
+@router.get("/thumbnail-quota")
+def get_thumbnail_quota(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna quota do Gemini Pro (100/dia). TubeQuant AI não tem cota no endpoint."""
+    user_id_str = str(current_user.id)
+    pro_used = _thumbnail_quota_used_today(db, user_id_str, "pro")
+    plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    can_use_pro = plan in THUMBNAIL_PRO_PLANS
+    llm_service = get_llm_service(db)
+    has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    return {
+        "free": {"used": 0, "limit": 0, "remaining": 0},
+        "pro": {
+            "used": pro_used,
+            "limit": THUMBNAIL_QUOTA_PRO_PER_DAY,
+            "remaining": THUMBNAIL_QUOTA_PRO_PER_DAY - pro_used,
+            "available": can_use_pro and has_gemini_key,
+        },
+    }
+
+
+@router.get("/thumbnail-history")
+def get_thumbnail_history(
+    project_id: Optional[str] = Query(None, description="Filtrar por project_id (ex: content_plan_id)"),
+    limit: int = Query(20, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lista histórico de thumbnails do usuário (Galeria de Versões)."""
+    q = db.query(ThumbnailHistory).filter(ThumbnailHistory.user_id == current_user.id)
+    if project_id:
+        q = q.filter(ThumbnailHistory.project_id == project_id)
+    rows = q.order_by(ThumbnailHistory.created_at.desc()).limit(limit).all()
+    return {
+        "items": [
+            {
+                "id": str(r.id),
+                "image_url": r.image_url,
+                "model_used": r.model_used,
+                "prompt_text": r.prompt_text[:200] + "..." if len(r.prompt_text or "") > 200 else (r.prompt_text or ""),
+                "ctr_score": r.ctr_score,
+                "tier_at_generation": r.tier_at_generation,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ],
+    }
+
+
+# Palavras proibidas no texto de overlay (modo corporativo). Se a IA retornar alguma, forçar retry.
+EXTRACT_THUMB_FORBIDDEN_WORDS = (
+    "indústria", "industria", "economize", "milhares", "eficiência", "eficiencia",
+    "gestão", "gestao", "fornecedor", "monitoramento total", "melhores práticas",
+)
+
+EXTRACT_THUMB_TEXT_SYSTEM = """You are an aggressive YouTube thumbnail copywriter. Given a video script, extract a PUNCH overlay text (2-3 words max) for the thumbnail. NEVER use corporate or formal language.
+
+THREE OPTIONS (you MUST follow this structure for "options"):
+1) THE QUESTION: One option must be a short question that points to a failure or pain. Examples: "SISTEMA LENTO?", "CEGO NO ERRO?", "BUG INVISÍVEL?", "VAI CAIR?".
+2) THE RELIEF: One option must be the "magic solution" / relief. Examples: "ADEUS CAOS", "SOLUÇÃO FINAL", "ACHEI O ERRO!", "CONTROLE TOTAL".
+3) THE SECRET: One option must be "insider info" — what they don't tell you. Examples: "O SEGREDO", "NÃO TE CONTAM", "O QUE OCULTAM", "O JEITO CERTO".
+
+RULES:
+- Foco na Dor/Caos: Use terms the developer feels. Max 2-3 words. Short, visceral, CAPS.
+- FORBIDDEN WORDS (never use): Indústria, Economize, Milhares, Eficiência, Gestão, Fornecedor, "melhores práticas", "monitoramento total". If you use any of these, the output is invalid.
+- options: Array of exactly 3 strings in this order: [QUESTION, RELIEF, SECRET]. Example: ["SISTEMA CEGO?", "ADEUS CAOS", "NÃO TE CONTAM"].
+
+Output format (JSON only, no markdown):
+- thumb_overlay_text: Your main suggestion in CAPS (2-3 words). Pick the strongest of the 3 angles.
+- why: One short phrase in Portuguese (e.g. "Ativa o medo de não saber o que está acontecendo").
+- options: Exactly 3 alternatives in CAPS: [pergunta que aponta falha, solução/alívio, insider/segredo].
+
+Output ONLY: {"thumb_overlay_text": "...", "why": "...", "options": ["...", "...", "..."]}."""
+
+# Motor G: CTR Predictor — análise visual da thumbnail + título (Gemini Vision)
+CTR_PREDICT_SYSTEM = """Você é um especialista em CTR e thumbnails para YouTube. Analise a imagem (thumbnail) e o título do vídeo.
+
+Critérios de avaliação (nota final 0-100):
+1) CONTRASTE (peso 30%): O texto na imagem está legível? Cores destacam do fundo? Bom para mobile?
+2) CURIOSIDADE (peso 40%): A imagem cria uma pergunta ou desejo de clicar? Gancho visual forte?
+3) RELEVÂNCIA (peso 30%): A imagem combina com o título? Mensagem alinhada?
+
+Responda APENAS com um JSON válido, sem markdown, sem texto extra:
+{
+  "score": <número 0-100>,
+  "strengths": ["ponto forte 1", "ponto forte 2"],
+  "suggestion": "Uma frase curta de ajuste sugerido (ex: Aumente o texto para mobile)",
+  "tips": ["dica 1", "dica 2", "dica 3"]
+}
+Seja direto e prático. strengths e tips em português do Brasil."""
+
+
+def _parse_extract_thumb_json(content: str) -> dict:
+    raw = (content or "").strip()
+    if "```" in raw:
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = raw.strip()
+    try:
+        return json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _contains_forbidden_thumb_word(text: str) -> bool:
+    """Retorna True se o texto contiver alguma palavra da lista anti-corporativa."""
+    if not text or not isinstance(text, str):
+        return False
+    lower = text.lower().strip()
+    return any(word in lower for word in EXTRACT_THUMB_FORBIDDEN_WORDS)
+
+
+def _parse_ctr_predict_json(content: str) -> dict:
+    """Extrai score, strengths, suggestion, tips do JSON retornado pelo Gemini Vision."""
+    raw = (content or "").strip()
+    if "```" in raw:
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = raw.strip()
+    try:
+        return json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _script_looks_english(script: str) -> bool:
+    """Heuristic: script is mostly ASCII and has common English words."""
+    if not script or len(script) < 100:
+        return False
+    sample = script[:2000].lower()
+    try:
+        sample.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    en_markers = (" the ", " and ", " you ", " your ", " that ", " this ", " with ", " for ", " are ", " was ")
+    return sum(1 for m in en_markers if m in sample) >= 2
+
+
+def _build_extract_thumb_prompt(
+    script: str,
+    more_urgency: bool = False,
+    is_retry: bool = False,
+    language: Optional[str] = None,
+) -> str:
+    extra = ""
+    if more_urgency or is_retry:
+        extra = "\n\nCRITICAL: Generate with MORE URGENCY and LESS formality. No corporate tone. If this is a retry, do NOT use: Indústria, Economize, Milhares, Eficiência, Gestão, Fornecedor. Use punchy, visceral phrases only."
+    use_english = (
+        (language and (language.lower().startswith("en") or language.upper() == "EN"))
+        or (not language and _script_looks_english(script))
+    )
+    lang_instruction = ""
+    if use_english:
+        lang_instruction = """
+
+IMPORTANT — SCRIPT LANGUAGE: The script is in ENGLISH. You MUST output thumb_overlay_text and ALL 3 options in ENGLISH only (same language as the script). Use CAPS. Examples: question = "BROKE FOR GOOD?", relief = "DEBT FREE NOW", secret = "THEY HIDE THIS". Keep the same structure (question / relief / secret) but in English."""
+    return f"""{EXTRACT_THUMB_TEXT_SYSTEM}{extra}{lang_instruction}
+
+SCRIPT:
+---
+{script[:8000]}
+---
+
+JSON:"""
+
+
+@router.post("/extract-thumbnail-text", response_model=ExtractThumbnailTextResponse)
+def extract_thumbnail_text(
+    request_data: ExtractThumbnailTextRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Extrai do roteiro as 3 palavras mais impactantes para overlay na thumbnail,
+    com justificativa e 3 opções: Pergunta (falha), Alívio (solução), Segredo (insider).
+    Filtro anti-corporativo: palavras proibidas geram retry automático.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        script = request_data.script[:8000]
+        more_urgency = getattr(request_data, "more_urgency", False) or False
+        language = getattr(request_data, "language", None) or None
+
+        for attempt in range(2):
+            is_retry = attempt == 1
+            prompt = _build_extract_thumb_prompt(script, more_urgency=more_urgency, is_retry=is_retry, language=language)
+
+            result = llm_service.generate_content(
+                user_id=str(current_user.id),
+                prompt=prompt,
+                request_type="script_generation",
+                max_tokens=400,
+                temperature=0.4 if not is_retry else 0.6,
+            )
+            raw = (result.get("content") or "").strip()
+            data = _parse_extract_thumb_json(raw)
+            thumb = (data.get("thumb_overlay_text") or "").strip().upper() or "ASSISTA AGORA"
+            why = (data.get("why") or "").strip() or None
+            opts = data.get("options")
+            if isinstance(opts, list):
+                options = [str(x).strip().upper()[:50] for x in opts[:3] if x]
+            else:
+                options = None
+
+            # Filtro anti-chato: se qualquer texto tiver palavra proibida, retry
+            if _contains_forbidden_thumb_word(thumb):
+                continue
+            if options:
+                if any(_contains_forbidden_thumb_word(o) for o in options):
+                    continue
+
+            return ExtractThumbnailTextResponse(
+                thumb_overlay_text=thumb,
+                why=why,
+                options=options if options else None,
+            )
+
+        # Após 1 retry ainda veio palavra proibida: devolve mesmo assim (fallback)
+        return ExtractThumbnailTextResponse(
+            thumb_overlay_text=thumb,
+            why=why,
+            options=options if options else None,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error extracting thumbnail text: {str(e)}",
+        )
+
+
+@router.post("/predict-ctr", response_model=CTRPredictResponse)
+def predict_ctr(
+    request_data: CTRPredictRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Motor G: CTR Predictor. Analisa thumbnail (image_url ou image_id) + título com Gemini Vision.
+    Retorna nota 0-100, status (flop_risk | potencial | viral_ready), pontos fortes, sugestão e dicas.
+    """
+    try:
+        image_url = request_data.image_url
+        if not image_url and request_data.image_id:
+            content = get_generated_image_content(request_data.image_id, current_user.id)
+            if content:
+                import base64
+                raw_bytes, media_type = content
+                b64 = base64.b64encode(raw_bytes).decode("ascii")
+                image_url = f"data:{media_type};base64,{b64}"
+        if not image_url or len(image_url) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe image_url (data URL ou URL) ou image_id (path da imagem no storage).",
+            )
+        llm_service = get_llm_service(db)
+        prompt = f"""{CTR_PREDICT_SYSTEM}
+
+TÍTULO DO VÍDEO: {request_data.video_title}
+
+Analise a imagem anexa (thumbnail) e o título acima. Retorne o JSON com score, strengths, suggestion e tips."""
+
+        result = llm_service.generate_content_vision(
+            user_id=str(current_user.id),
+            image_url=image_url,
+            prompt=prompt,
+            request_type="ctr_predict",
+            max_tokens=600,
+            temperature=0.3,
+        )
+        raw = (result.get("content") or "").strip()
+        data = _parse_ctr_predict_json(raw)
+        score = max(0, min(100, int(data.get("score", 50))))
+        strengths = data.get("strengths") or []
+        if isinstance(strengths, list):
+            strengths = [str(s).strip() for s in strengths[:5] if s]
+        else:
+            strengths = []
+        suggestion = (data.get("suggestion") or "").strip() or None
+        tips = data.get("tips") or []
+        if isinstance(tips, list):
+            tips = [str(t).strip() for t in tips[:6] if t]
+        else:
+            tips = []
+
+        if score < 50:
+            status_key = "flop_risk"
+        elif score <= 80:
+            status_key = "potencial"
+        else:
+            status_key = "viral_ready"
+
+        return CTRPredictResponse(
+            score=score,
+            status_key=status_key,
+            strengths=strengths,
+            suggestion=suggestion,
+            tips=tips,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Erro ao analisar CTR: {str(e)}",
         )
 
 
@@ -1059,9 +2168,18 @@ def generate_script_impl(
     elif language == "es":
         language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
     else:
-        language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+        # Modo Global / Inglês: Ghostwriter Nativo EUA (CPM arbitrage, voz IA ElevenLabs/Play.ht)
+        language_instruction = (
+            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
+            "RULES:\n"
+            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
+            "2. Adapt cultural references for an American audience.\n"
+            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
+            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
+        )
 
     modeling_block = _build_modeling_block(reference_video_title, hook_style)
+    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
     list_count = 0
@@ -1078,10 +2196,11 @@ def generate_script_impl(
     )
 
     prompt = (
-        f"{language_instruction}\n"
+        f"{language_instruction}\n\n"
+        f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
-        + f"\nGere um script para vídeo do YouTube de {duration_minutes} minutos sobre {subniche} no nicho de {niche}.\n"
-        f"Estilo: {style}\n"
+        + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
+        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
     )
     if topic or idea_description:
         prompt += (
@@ -1090,25 +2209,14 @@ def generate_script_impl(
             f"Descrição: {idea_description or 'Não especificada'}\n"
         )
 
-    if modeling_block:
-        prompt += (
-            f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
-            f"[GANCHO]\n(primeiros 45 segundos — aplique o estilo de gancho escolhido)\n\n"
-            f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60 segundos)\n\n"
-            f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
-            f"[FECHAMENTO]\n(CTA conectando ao próximo vídeo — loop infinito)\n\n"
-            f"Use apenas texto puro: sem HTML, sem markdown.\n"
-        )
-    else:
-        prompt += (
-            f"\nPor favor, inclua:\n"
-            f"1. Hook (primeiros 30 segundos)\n"
-            f"2. {content_instruction}\n"
-            f"3. Call to action\n\n"
-            f"Formate o script com o formato exato: HOOK: (texto do gancho) ROTEIRO: (conteúdo principal)\n"
-            f"Use apenas texto puro: sem HTML, sem markdown.\n"
-        )
-
+    prompt += (
+        f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
+        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'.)\n\n"
+        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)\n\n"
+        f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
+        f"[FECHAMENTO]\n(CTA que cria loop para o próximo vídeo.)\n\n"
+        f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
+    )
     # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens
     script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
 
@@ -1121,8 +2229,12 @@ def generate_script_impl(
         provider=provider,
         model=model,
     )
+    raw_script = result["content"] or ""
+    narration_ready_text = get_clean_narration_text(raw_script)
     return {
-        "script": result["content"],
+        "script": raw_script,
+        "formatted_script": raw_script,
+        "narration_ready_text": narration_ready_text,
         "metadata": {
             "niche": niche,
             "subniche": subniche,
@@ -1178,6 +2290,40 @@ def _parse_ctr_json(content: str) -> dict:
     return json.loads(text.strip())  # noqa: S506
 
 
+def _generate_short_thumb_options_fallback(
+    llm_service,
+    user_id: str,
+    title: str,
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Optional[list[str]]:
+    """Gera 3 frases curtas (3-4 palavras) para overlay quando a IA não retornou short_thumb_options."""
+    if not (title or "").strip():
+        return None
+    prompt = f"""Para este título de vídeo: "{title.strip()[:200]}"
+Gere SOMENTE um JSON com exatamente 3 frases de 3 ou 4 palavras em MAIÚSCULAS, gatilhos de curiosidade para thumbnail (não use o título completo). Exemplo: ["O IMPACTO REAL", "VOCÊ NÃO SABIA", "MUDOU TUDO"].
+Retorne apenas: {{"options": ["frase1", "frase2", "frase3"]}}"""
+    try:
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt,
+            request_type="ctr_advisor",
+            max_tokens=150,
+            temperature=0.5,
+            provider=provider,
+            model=model,
+        )
+        raw = result.get("content") or ""
+        parsed = _parse_ctr_json(raw) if "{" in raw and "}" in raw else {}
+        opts = parsed.get("options") if isinstance(parsed.get("options"), list) else None
+        if opts and len(opts) >= 3:
+            return [str(o).strip().upper()[:50] for o in opts[:3]]
+        return None
+    except Exception:
+        return None
+
+
 @router.post("/ctr-advisor", response_model=CTRAdvisorResponse)
 def analyze_ctr(
     request_data: CTRAdvisorRequest,
@@ -1200,17 +2346,25 @@ def analyze_ctr(
         prompt = f"""Você é um especialista em CTR (taxa de cliques) do YouTube.
 Analise este título para o nicho "{niche_ctx}": "{request_data.title}"{reference_context}
 
+OBRIGATÓRIO — FRASES PARA OVERLAY DA THUMBNAIL (3-4 palavras):
+- O texto da thumbnail NUNCA é o título do vídeo. São GATILHOS DE CURIOSIDADE: 3 ou 4 palavras em MAIÚSCULAS.
+- Você DEVE preencher "thumbnail_text" (a melhor opção) e "short_thumb_options" com EXATAMENTE 3 opções DIFERENTES, cada uma com 3-4 palavras, relacionadas ao tema do título. Exemplos de estilo: "VOCÊ NÃO SABIA!", "O SEGREDO", "NUNCA VISTO", "ERRO FATAL", "ISSO MUDA TUDO", "O IMPACTO REAL", "MUDOU TUDO".
+- short_thumb_options é um array com 3 strings. Não pode vir vazio nem com menos de 3 itens.
+
 Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto antes ou depois):
 {{
   "score": <inteiro 0-100, nota geral de potencial viral>,
-  "clarity": <inteiro 0-10, o espectador entende o que vai ganhar?>,
-  "curiosity": <inteiro 0-10, o título esconde a entrega principal criando lacuna de curiosidade?>,
-  "emotion": <inteiro 0-10, uso de palavras de poder: Poderoso, Erro, Segredo, Finalmente, Nunca, Grátis>,
+  "clarity": <inteiro 0-10>,
+  "curiosity": <inteiro 0-10>,
+  "emotion": <inteiro 0-10>,
   "improved_title": "<versão melhorada do título, máximo 65 caracteres>",
-  "thumbnail_concept": "<elemento visual central sugerido, ex: seta vermelha apontando para gráfico caindo>",
-  "thumbnail_text": "<máximo 3 palavras em maiúsculas para escrever na thumbnail>",
+  "thumbnail_concept": "<descrição da cena visual central para a thumbnail, em inglês, sem texto na cena>",
+  "thumbnail_text": "<melhor opção: 3 ou 4 palavras em MAIÚSCULAS, gatilho de curiosidade>",
+  "short_thumb_options": ["<opção 1: 3-4 palavras>", "<opção 2: 3-4 palavras>", "<opção 3: 3-4 palavras>"],
   "feedback": "<1 parágrafo explicando pontos fortes e o que melhorar>"
-}}"""
+}}
+
+Exemplo de short_thumb_options para um título sobre aviões na cultura pop: ["O IMPACTO REAL", "VOCÊ NÃO SABIA", "MUDOU TUDO"]."""
 
         result = llm_service.generate_content(
             user_id=str(current_user.id),
@@ -1230,15 +2384,45 @@ Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto 
                 "score": 50, "clarity": 5, "curiosity": 5, "emotion": 5,
                 "improved_title": request_data.title,
                 "thumbnail_concept": "Elemento visual relacionado ao tema",
-                "thumbnail_text": "ASSISTA AGORA",
+                "thumbnail_text": "VOCÊ NÃO SABIA!",
+                "short_thumb_options": ["VOCÊ NÃO SABIA!", "O SEGREDO", "NUNCA VISTO"],
                 "feedback": result["content"][:400],
             }
 
-        # Clamp valores para os limites do schema
-        data["score"]     = max(0, min(100, int(data.get("score", 50))))
+        # Clamp dimensões (0-10) e calcula o score final como média delas em 0-100
         data["clarity"]   = max(0, min(10,  int(data.get("clarity", 5))))
         data["curiosity"] = max(0, min(10,  int(data.get("curiosity", 5))))
         data["emotion"]   = max(0, min(10,  int(data.get("emotion", 5))))
+        data["score"]     = round((data["clarity"] + data["curiosity"] + data["emotion"]) / 3.0 * 10)
+        data["score"]     = max(0, min(100, data["score"]))
+
+        # short_thumb_options: garantir 3 opções, cada uma com no máximo 4 palavras (gatilho curto)
+        def _trim_to_max_words(s: str, max_w: int = 4) -> str:
+            parts = (s or "").strip().upper().split()
+            return " ".join(parts[:max_w]) if parts else "VOCÊ NÃO SABIA!"
+
+        raw_opts = data.get("short_thumb_options")
+        if isinstance(raw_opts, list) and len(raw_opts) >= 3:
+            data["short_thumb_options"] = [_trim_to_max_words(str(o)) for o in raw_opts[:3]]
+        else:
+            # Fallback: gera 3 opções via LLM a partir do título para sempre exibir frases de 3-4 palavras
+            fallback_title = data.get("improved_title") or request_data.title
+            generated = _generate_short_thumb_options_fallback(
+                llm_service,
+                str(current_user.id),
+                fallback_title,
+                provider=request_data.provider,
+                model=request_data.model,
+            )
+            if generated and len(generated) >= 3:
+                data["short_thumb_options"] = [_trim_to_max_words(o) for o in generated[:3]]
+            else:
+                data["short_thumb_options"] = [
+                    _trim_to_max_words(data.get("thumbnail_text", "VOCÊ NÃO SABIA!")),
+                    "O SEGREDO",
+                    "NUNCA VISTO",
+                ]
+        data["thumbnail_text"] = _trim_to_max_words(data.get("thumbnail_text", data["short_thumb_options"][0]))
 
         return CTRAdvisorResponse(**data)
 
@@ -1247,3 +2431,24 @@ Avalie e retorne SOMENTE um JSON válido com EXATAMENTE estas chaves (sem texto 
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error analyzing CTR: {str(e)}"
         )
+
+
+class TranslateRequest(BaseModel):
+    """Tradução de texto para exibição (ex: título de vídeo EN -> PT-BR)."""
+    text: str = Field(..., min_length=1, max_length=2000)
+    target_lang: str = Field("pt-BR", pattern="^(pt-BR|en-US)$")
+
+
+class TranslateResponse(BaseModel):
+    translated: str
+
+
+@router.post("/translate", response_model=TranslateResponse)
+def translate_text_endpoint(
+    body: TranslateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Traduz texto para o idioma alvo (pt-BR ou en-US). Usado para títulos de vídeos na gringa."""
+    translated = translate_text_for_user(db, str(current_user.id), body.text, body.target_lang)
+    return TranslateResponse(translated=translated)

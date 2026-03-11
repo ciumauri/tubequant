@@ -32,6 +32,7 @@ import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 import { toast } from '@/lib/utils/toast'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/'
 
@@ -87,6 +88,20 @@ export function RastreadorCanais() {
   useEffect(() => {
     fetchChannels()
   }, [fetchChannels])
+
+  // Restaurar última pesquisa
+  useEffect(() => {
+    const saved = getLastSearch<{ searchQuery?: string }>('rastreador_canais')
+    if (saved?.searchQuery) setSearchQuery(saved.searchQuery)
+  }, [])
+
+  // Persistir pesquisa ao mudar (debounce)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setLastSearch('rastreador_canais', { searchQuery })
+    }, 400)
+    return () => clearTimeout(t)
+  }, [searchQuery])
 
   const filteredChannels = channels.filter(
     (ch) =>
@@ -279,7 +294,7 @@ export function RastreadorCanais() {
       <div data-slot="tracker-stats" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
           data-slot="tracker-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-glow">
             <Users className="size-5 text-success" />
@@ -291,7 +306,7 @@ export function RastreadorCanais() {
         </div>
         <div
           data-slot="tracker-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-info/10">
             <ArrowUpRight className="size-5 text-info" />
@@ -305,7 +320,7 @@ export function RastreadorCanais() {
         </div>
         <div
           data-slot="tracker-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-warning/10">
             <Eye className="size-5 text-warning" />
@@ -319,7 +334,7 @@ export function RastreadorCanais() {
         </div>
         <div
           data-slot="tracker-stat"
-          className="flex items-center gap-4 rounded-xl border border-border bg-surface-raised p-5"
+          className="card-neon flex items-center gap-4 rounded-xl border bg-surface-raised p-5"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-glow">
             <Star className="size-5 text-success" />
@@ -354,7 +369,7 @@ export function RastreadorCanais() {
         </button>
       </div>
 
-      <div data-slot="channel-table" className="overflow-hidden rounded-xl border border-border bg-surface-raised">
+      <div data-slot="channel-table" className="card-neon overflow-hidden rounded-xl border bg-surface-raised">
         {error && (
           <div className="border-b border-border bg-destructive/10 px-5 py-3 text-sm text-destructive">
             {error}

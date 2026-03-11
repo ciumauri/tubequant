@@ -8,6 +8,7 @@ import { toast } from '@/lib/utils/toast'
 import { autoCategorizeChannel } from '@/lib/utils/category-auto'
 import { t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
+import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 export default function DiscoveryPage() {
   useLocale()
@@ -51,11 +52,23 @@ export default function DiscoveryPage() {
     loadTrackedChannels();
   }, [setTrackedChannels]);
 
+  // Restaurar última busca de canais
+  useEffect(() => {
+    const saved = getLastSearch<{ searchQuery?: string; minSubscribers?: number }>('channel_discovery');
+    if (saved?.searchQuery) setSearchQuery(saved.searchQuery);
+    if (saved?.minSubscribers != null) setMinSubscribers(saved.minSubscribers);
+  }, [setSearchQuery]);
+
   // Verificar se canal já está sendo rastreado
   const isChannelTrackedLocal = (channelId: string) => trackedChannels.has(channelId);
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return
+
+    setLastSearch('channel_discovery', {
+      searchQuery,
+      minSubscribers,
+    })
 
     // Verificar se já temos resultados em cache
     if (isCached(searchQuery, { min_subscribers: minSubscribers })) {

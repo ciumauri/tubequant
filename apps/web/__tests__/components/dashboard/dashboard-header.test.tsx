@@ -38,7 +38,7 @@ describe('DashboardHeader', () => {
       logout: jest.fn(),
     } as any)
     mockUseNavigation.mockReturnValue(mockNavigation)
-    mockUsePathname.mockReturnValue('/dashboard/rastreador-canais')
+    mockUsePathname.mockReturnValue('/dashboard/channel-tracker')
   })
 
   it('renders header correctly', () => {
@@ -200,5 +200,34 @@ describe('DashboardHeader', () => {
       
       unmount()
     })
+  })
+
+  it('uses channel-stats page when pathname starts with /dashboard/channel/', () => {
+    mockUsePathname.mockReturnValue('/dashboard/channel/UCxyz123')
+    renderWithNotification(<DashboardHeader />)
+    const channelStatsTitle = PAGE_TITLES['channel-stats'].title
+    expect(screen.getByText(channelStatsTitle)).toBeInTheDocument()
+  })
+
+  it('uses page from PATH_TO_PAGE when pathname matches a route', () => {
+    mockUsePathname.mockReturnValue('/dashboard/llm-configs')
+    renderWithNotification(<DashboardHeader />)
+    const llmTitle = PAGE_TITLES['llm-configs'].title
+    expect(screen.getByText(llmTitle)).toBeInTheDocument()
+  })
+
+  it('falls back to dashboard when pathname is unknown', () => {
+    mockUsePathname.mockReturnValue('/dashboard/unknown-route')
+    mockUseNavigation.mockReturnValue({ currentPage: 'dashboard', navigateTo: jest.fn() })
+    renderWithNotification(<DashboardHeader />)
+    expect(screen.getByRole('banner')).toBeInTheDocument()
+  })
+
+  it('uses dashboard when pathname is null or undefined', () => {
+    mockUsePathname.mockReturnValue(null as unknown as string)
+    mockUseNavigation.mockReturnValue({ currentPage: 'dashboard', navigateTo: jest.fn() })
+    renderWithNotification(<DashboardHeader />)
+    expect(screen.getByRole('banner')).toBeInTheDocument()
+    expect(screen.getByText('Dashboard')).toBeInTheDocument()
   })
 })

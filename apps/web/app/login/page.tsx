@@ -26,7 +26,7 @@ export default function LoginPage() {
   const router = useRouter()
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated) router.push('/dashboard')
+    if (!authLoading && isAuthenticated) router.push('/dashboard/my-launches')
   }, [isAuthenticated, authLoading, router])
 
   const handleSubmit = async (e: React.FormEvent) => {

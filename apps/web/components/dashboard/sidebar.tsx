@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 import {
   LayoutDashboard,
   Compass,
   Radio,
+  Music2,
   Settings,
   ChevronLeft,
   ChevronRight,
@@ -25,6 +26,9 @@ import {
   Shield,
   Sparkles,
   Rocket,
+  CreditCard,
+  Wrench,
+  LayoutList,
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -34,73 +38,112 @@ import { useAuth } from '@/lib/contexts/auth-context'
 import { PAGE_TITLES, type PageId } from './navigation-context'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { getSidebarModules, type SidebarModulesMap } from '@/lib/api/sidebar-modules'
 
 type NavItem = { icon: typeof Rocket; page: PageId }
 type NavGroupBase = { groupKey: string; items: NavItem[] }
 
 const navGroupsBase: NavGroupBase[] = [
   {
-    groupKey: 'starter',
+    groupKey: 'creator',
     items: [
-      { icon: Rocket,    page: 'my-launches' },
-      { icon: BarChart2, page: 'keyword-analyzer' },
-      { icon: Compass,   page: 'niches' },
+      { icon: Rocket,          page: 'my-launches' },
+      { icon: BarChart2,       page: 'keyword-analyzer' },
+      { icon: Compass,         page: 'niches' },
+      { icon: LayoutDashboard, page: 'dashboard' },
+      { icon: Compass,         page: 'explore-niches' },
+      { icon: TrendingUp,      page: 'channel-stats' },
+      { icon: BarChart3,       page: 'insights' },
+      { icon: Trophy,          page: 'ranking' },
     ],
   },
   {
-    groupKey: 'creator',
+    groupKey: 'ferramentas',
     items: [
-      { icon: LayoutDashboard, page: 'dashboard' },         // visão geral
-      { icon: Sparkles,        page: 'gerador-conteudo' },  // criação de conteúdo (uso diário)
-      { icon: BookOpen,        page: 'banco-titulos' },     // inspiração de títulos
-      { icon: Compass,         page: 'explorar-nichos' },   // pesquisa de nichos
-      { icon: Search,          page: 'channel-discovery' }, // descoberta de canais
-      { icon: Radio,           page: 'rastreador-canais' }, // monitorar canais
-      { icon: TrendingUp,      page: 'channel-stats' },     // estatísticas
-      { icon: BarChart3,       page: 'insights' },          // análise avançada
-      { icon: Trophy,          page: 'ranking' },           // panorama do mercado
-      { icon: DollarSign,      page: 'earnings-estimator' }, // estimativas de receita
+      { icon: BookOpen,        page: 'title-bank' },
+      { icon: Search,          page: 'channel-discovery' },
+      { icon: Radio,           page: 'channel-tracker' },
+      { icon: Sparkles,        page: 'content-generator' },
+      { icon: Music2,          page: 'music-studio' },
+      { icon: DollarSign,      page: 'earnings-estimator' },
     ],
   },
-  { groupKey: 'config',  items: [{ icon: Settings,   page: 'configuracoes' }] },
-  { groupKey: 'support', items: [{ icon: HelpCircle, page: 'ajuda' }] },
+  { groupKey: 'config',  items: [{ icon: CreditCard, page: 'billing' }, { icon: Settings, page: 'settings' }] },
+  { groupKey: 'support', items: [{ icon: HelpCircle, page: 'help' }] },
 ]
 
 const adminNavGroupBase: NavGroupBase = {
   groupKey: 'admin',
-  items: [{ icon: Shield, page: 'admin-users' }],
+  items: [
+    { icon: Shield, page: 'admin-users' },
+    { icon: LayoutList, page: 'admin-modules' },
+  ],
 }
 
 const PAGE_ROUTES: Record<PageId, string> = {
   dashboard: '/dashboard',
-  videos: '/dashboard/videos',
+  videos: '/dashboard/video-explorer',
   'starter-wizard': '/dashboard/starter-wizard',
   'my-launch': '/dashboard/my-launch',
   'my-launches': '/dashboard/my-launches',
-  niches: '/dashboard/videos',
+  niches: '/dashboard/video-explorer',
   'content-plans': '/dashboard/content-plans',
-  'gerador-conteudo': '/dashboard/gerador-conteudo',
+  'content-generator': '/dashboard/content-generator',
+  'kit-viral': '/dashboard/kit-viral',
+  'music-studio': '/dashboard/music-studio',
   'keyword-analyzer': '/dashboard/keyword-analyzer',
-  'explorar-nichos': '/dashboard/explorar-nichos',
-  'rastreador-canais': '/dashboard/rastreador-canais',
-  'banco-titulos': '/dashboard/banco-titulos',
+  'explore-niches': '/dashboard/explore-niches',
+  'channel-tracker': '/dashboard/channel-tracker',
+  'title-bank': '/dashboard/title-bank',
   'channel-discovery': '/dashboard/channel-discovery',
   ranking: '/dashboard/ranking',
-  'channel-stats': '/dashboard/estatisticas',
+  'channel-stats': '/dashboard/channel-stats',
   insights: '/dashboard/insights',
   'earnings-estimator': '/dashboard/earnings-estimator',
-  ajuda: '/dashboard/ajuda',
+  help: '/dashboard/help',
   'admin-scrapers': '/dashboard/admin-scrapers',
   'admin-users': '/dashboard/admin-users',
-  configuracoes: '/dashboard/configuracoes',
-  'llm-configs': '/dashboard/configuracoes',
+  'admin-modules': '/dashboard/admin-modules',
+  settings: '/dashboard/settings',
+  'llm-configs': '/dashboard/settings',
+  billing: '/dashboard/billing',
+}
+
+function filterNavGroupsByVisibility(
+  groups: NavGroupBase[],
+  visibility: SidebarModulesMap,
+  isAdmin: boolean
+): NavGroupBase[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        const vis = visibility[item.page] ?? 'active'
+        if (vis === 'hidden') return false
+        if (vis === 'test') return isAdmin
+        return true
+      }),
+    }))
+    .filter((g) => g.items.length > 0)
 }
 
 export function Sidebar() {
   const { collapsed, mobileOpen, mounted, toggle, closeMobile } = useSidebar()
   const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
-  const navGroupsToShow: NavGroupBase[] = [...navGroupsBase, ...(isAdmin ? [adminNavGroupBase] : [])]
+  const [visibilityMap, setVisibilityMap] = useState<SidebarModulesMap>({})
+
+  useEffect(() => {
+    getSidebarModules()
+      .then(setVisibilityMap)
+      .catch(() => setVisibilityMap({}))
+  }, [])
+
+  const filteredBase = filterNavGroupsByVisibility(navGroupsBase, visibilityMap, isAdmin)
+  const navGroupsToShow: NavGroupBase[] = [
+    ...filteredBase,
+    ...(isAdmin ? [adminNavGroupBase] : []),
+  ]
 
   return (
     <>
@@ -117,7 +160,7 @@ export function Sidebar() {
       <aside
         data-slot="sidebar"
         className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300',
+          'fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-sidebar-border bg-sidebar sidebar-neon-edge transition-all duration-300',
           'max-md:hidden',
           mounted ? (collapsed ? 'w-[68px]' : 'w-[280px]') : 'w-[280px]'
         )}
@@ -128,7 +171,7 @@ export function Sidebar() {
       <aside
         data-slot="sidebar-mobile"
         className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-300 md:hidden',
+          'fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-sidebar-border bg-sidebar sidebar-neon-edge transition-transform duration-300 md:hidden',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
@@ -153,9 +196,12 @@ function SidebarContent({
 }) {
   useLocale()
   const pathname = usePathname()
-  const { closeMobile } = useSidebar()
+  const { closeMobile, mobileOpen } = useSidebar()
   const isOnChannelPage = pathname?.startsWith('/dashboard/channel/')
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['starter', 'pro'])
+  const noSubmenuGroupKeys = new Set(['creator'])
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(() =>
+    navGroups.map((g) => g.groupKey)
+  )
 
   const toggleGroup = (groupKey: string) => {
     setExpandedGroups((prev) =>
@@ -192,34 +238,43 @@ function SidebarContent({
         {navGroups.map((group) => {
           const groupLabel = t(`nav.groups.${group.groupKey}`, group.groupKey)
           const isExpanded = expandedGroups.includes(group.groupKey)
+          const noSubmenu = noSubmenuGroupKeys.has(group.groupKey)
 
           return (
             <div key={group.groupKey} className="space-y-2">
               {!collapsed && (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.groupKey)}
-                  className={cn(
-                    'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                    'hover:bg-accent hover:text-foreground',
-                    'text-muted-foreground'
-                  )}
-                >
-                  <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
-                    {groupLabel}
-                  </span>
-                  {isExpanded ? (
-                    <ChevronUp className="size-4" />
-                  ) : (
-                    <ChevronDown className="size-4" />
-                  )}
-                </button>
+                noSubmenu ? (
+                  <div className="px-3 py-1.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider opacity-70 text-muted-foreground">
+                      {groupLabel}
+                    </span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.groupKey)}
+                    className={cn(
+                      'flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                      'hover:bg-accent hover:text-foreground',
+                      'text-muted-foreground'
+                    )}
+                  >
+                    <span className="text-xs font-semibold uppercase tracking-wider opacity-70">
+                      {groupLabel}
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp className="size-4" />
+                    ) : (
+                      <ChevronDown className="size-4" />
+                    )}
+                  </button>
+                )
               )}
 
               <div className={cn(
                 'space-y-1',
-                !collapsed && isExpanded && 'px-2'
+                !collapsed && (noSubmenu || isExpanded) && 'px-2'
               )}>
                 {group.items.map((item) => {
                   const itemLabel = t(`nav.pages.${item.page}.title`, PAGE_TITLES[item.page].title)
@@ -228,7 +283,7 @@ function SidebarContent({
                     ? item.page === 'channel-stats'
                     : pathname === route
 
-                  if (!collapsed && !isExpanded) return null
+                  if (!collapsed && !noSubmenu && !isExpanded) return null
 
                   return (
                     <Link
@@ -236,7 +291,7 @@ function SidebarContent({
                       href={route}
                       data-slot="sidebar-nav-item"
                       data-active={isActive ? '' : undefined}
-                      onClick={() => closeMobile()}
+                      onClick={() => mobileOpen && closeMobile()}
                       className={cn(
                         'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 text-left',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',

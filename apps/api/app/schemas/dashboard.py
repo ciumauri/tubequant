@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DashboardSummary(BaseModel):
@@ -59,6 +59,7 @@ class ScrapedVideoItem(BaseModel):
     channel_id: str | None = None  # ID do canal (UCxxxx), extraído via scraping
     channel_sub_count: int | None = None  # Inscritos do canal, obtido via scraping da página do canal
     published_time_text: str | None = None  # Texto relativo de publicação (ex: "5 days ago")
+    outlier_ratio: float | None = None  # views/inscritos (ex: 15.0 = 15x); para badge SUPER OUTLIER / OUTLIER
 
 
 class SearchVideosLiveResponse(BaseModel):
@@ -72,16 +73,27 @@ class KeywordSuggestionItem(BaseModel):
     """Sugestão de keyword long-tail (Motor A)."""
 
     keyword: str
-    volume_score: int        # 0-100, popularidade relativa por autocomplete (posição × frequência)
+    volume_score: int        # 0-100, popularidade por autocomplete (posição × frequência)
     trend: str               # "up" | "down" | "stable"
     frequency: int | None = None      # nº de queries Alphabet Soup que retornaram esta keyword
     trends_score: int | None = None   # 0-100 interesse relativo YouTube via Google Trends
+    estimated_cpm_usd: str | None = None  # ex: "~$5–$30" quando modo global (US/UK)
+    opportunity_score: int | None = None  # 0-100, bônus quando contém palavra de retenção (curiosidade/mistério)
 
 
 class SuggestKeywordsResponse(BaseModel):
     """Resposta da sugestão de keywords (Alphabet Soup)."""
 
     keywords: list[KeywordSuggestionItem]
+
+
+class TrendingSeedsResponse(BaseModel):
+    """Tendências reais por região (YouTube Autocomplete). Brasil e Global (US)."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    brasil: list[str] = []
+    global_: list[str] = Field(default_factory=list, alias="global")
 
 
 class ScrapedVideosFilters(BaseModel):

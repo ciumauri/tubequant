@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +14,8 @@ import {
   Loader2, 
   CheckCircle, 
   XCircle,
-  Clock
+  Clock,
+  Copy
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n/translate'
@@ -21,11 +23,15 @@ import {
   generateVideoScript,
   getNiches,
   getSubnichesByNicheId,
+  createKitDraft,
   type ScriptGenerationRequest,
   type ScriptGenerationResponse,
   type NicheWithScore,
   type SubnicheWithScore
 } from '@/lib/api/starter'
+import { HOOK_LABELS, type HookStyle } from '@/lib/hook-templates'
+
+const SCRIPT_STORAGE_KEY = 'tubequant_gerador_script_state'
 
 interface LLMConfig {
   id: string
@@ -39,23 +45,60 @@ interface ScriptGeneratorProps {
   configs: LLMConfig[]
   niche?: string
   subniche?: string
+  /** Título/tópico do vídeo (ex.: vindo do "Gerar Roteiro" do Modelar Canal). Pré-preenche o campo e envia na geração. */
+  initialTopic?: string
+  /** Nome do canal de referência (contexto opcional). */
+  initialChannel?: string
+  /** Estilo de gancho (vindo da URL ou do Meu Lançamento). */
+  initialHookStyle?: HookStyle
   /** Resultado da última geração (persistido ao trocar de aba). */
   initialResult?: ScriptGenerationResponse | null
   onScriptGenerated?: (script: ScriptGenerationResponse) => void
 }
 
-export function ScriptGenerator({ configs, niche, subniche, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
+function loadSavedScriptState(): { scriptRequest: Partial<ScriptGenerationRequest>; scriptResult: ScriptGenerationResponse | null } | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(SCRIPT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { scriptRequest?: Record<string, unknown>; scriptResult?: { script?: string; metadata?: Record<string, unknown> } | null }
+    if (!parsed?.scriptRequest) return null
+    return {
+      scriptRequest: parsed.scriptRequest as Partial<ScriptGenerationRequest>,
+      scriptResult: parsed.scriptResult && typeof parsed.scriptResult.script === 'string' ? parsed.scriptResult as ScriptGenerationResponse : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveScriptState(scriptRequest: Partial<ScriptGenerationRequest>, scriptResult: ScriptGenerationResponse | null) {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.setItem(SCRIPT_STORAGE_KEY, JSON.stringify({ scriptRequest, scriptResult }))
+  } catch {
+    // ignore
+  }
+}
+
+export function ScriptGenerator({ configs, niche, subniche, initialTopic, initialChannel, initialHookStyle, initialResult, onScriptGenerated }: ScriptGeneratorProps) {
+  const router = useRouter()
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [scriptRequest, setScriptRequest] = useState<Partial<ScriptGenerationRequest>>({
     niche: niche || '',
     subniche: subniche || '',
+    topic: initialTopic || '',
+    reference_video_title: initialTopic || undefined,
+    hook_style: initialHookStyle,
+    retention_level: 'default',
     duration_minutes: 10,
     style: 'educational',
     language: 'pt-br'
   })
   const [scriptResult, setScriptResult] = useState<ScriptGenerationResponse | null>(null)
+  const [hydrationFromStorage, setHydrationFromStorage] = useState(false)
 
   const [nichesList, setNichesList] = useState<NicheWithScore[]>([])
   const [subnichesList, setSubnichesList] = useState<SubnicheWithScore[]>([])
@@ -72,20 +115,69 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
   }, [configs])
 
   useEffect(() => {
+    if (initialTopic) {
+      setScriptRequest((prev) => ({
+        ...prev,
+        topic: initialTopic,
+        reference_video_title: initialTopic,
+      }))
+    }
+  }, [initialTopic])
+
+  useEffect(() => {
+    if (initialHookStyle) {
+      setScriptRequest((prev) => ({ ...prev, hook_style: initialHookStyle }))
+    }
+  }, [initialHookStyle])
+
+  useEffect(() => {
+    if (hydrationFromStorage || !configs.length) return
+    const saved = loadSavedScriptState()
+    if (!saved) {
+      setHydrationFromStorage(true)
+      return
+    }
+    setScriptRequest((prev) => {
+      const merged = { ...saved.scriptRequest }
+      if (initialTopic) {
+        merged.topic = initialTopic
+        merged.reference_video_title = initialTopic
+      }
+      if (initialHookStyle) merged.hook_style = initialHookStyle
+      return { ...prev, ...merged }
+    })
+    if (saved.scriptResult && !initialResult) setScriptResult(saved.scriptResult)
+    setHydrationFromStorage(true)
+  }, [configs.length, hydrationFromStorage, initialTopic, initialHookStyle, initialResult])
+
+  useEffect(() => {
     getNiches({ limit: 100 })
       .then((res) => {
         setNichesList(res.niches)
-        if (res.niches.length > 0 && !selectedNicheId && niche) {
-          const match = res.niches.find((n) => n.name === niche)
+        if (res.niches.length > 0 && !selectedNicheId && (niche || scriptRequest.niche)) {
+          const nameToMatch = scriptRequest.niche || niche
+          const match = res.niches.find((n) => n.name === nameToMatch)
           if (match) setSelectedNicheId(String(match.id))
+          else {
+            setSelectedNicheId(String(res.niches[0].id))
+            setScriptRequest((prev) => ({ ...prev, niche: prev.niche || res.niches[0].name }))
+          }
         } else if (res.niches.length > 0 && !selectedNicheId) {
           setSelectedNicheId(String(res.niches[0].id))
-          setScriptRequest((prev) => ({ ...prev, niche: res.niches[0].name }))
+          setScriptRequest((prev) => ({ ...prev, niche: prev.niche || res.niches[0].name }))
         }
       })
       .catch(() => setNichesList([]))
       .finally(() => setLoadingNiches(false))
   }, [])
+
+  useEffect(() => {
+    if (nichesList.length === 0 || selectedNicheId) return
+    const nameToMatch = scriptRequest.niche
+    if (!nameToMatch) return
+    const match = nichesList.find((n) => n.name === nameToMatch)
+    if (match) setSelectedNicheId(String(match.id))
+  }, [nichesList, scriptRequest.niche, selectedNicheId])
 
   useEffect(() => {
     if (!selectedNicheId) {
@@ -97,8 +189,9 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
     getSubnichesByNicheId(Number(selectedNicheId), { limit: 100 })
       .then((res) => {
         setSubnichesList(res.subniches)
-        if (res.subniches.length > 0 && subniche) {
-          const match = res.subniches.find((s) => s.name === subniche)
+        const subnicheToMatch = scriptRequest.subniche || subniche
+        if (res.subniches.length > 0 && subnicheToMatch) {
+          const match = res.subniches.find((s) => s.name === subnicheToMatch)
           if (match) {
             setSelectedSubnicheId(String(match.id))
             setScriptRequest((prev) => ({ ...prev, subniche: match.name }))
@@ -139,12 +232,20 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
         subniche: scriptRequest.subniche!,
         duration_minutes: scriptRequest.duration_minutes || 10,
         style: scriptRequest.style || 'educational',
+        language: scriptRequest.language,
         provider: config?.provider,
         model: config?.model
       }
+      if (scriptRequest.topic) {
+        request.topic = scriptRequest.topic
+        request.reference_video_title = scriptRequest.topic
+      }
+      if (scriptRequest.hook_style) request.hook_style = scriptRequest.hook_style
+      if (scriptRequest.retention_level) request.retention_level = scriptRequest.retention_level
 
       const result = await generateVideoScript(request)
       setScriptResult(result)
+      saveScriptState(scriptRequest, result)
       setMessage({ type: 'success', text: t('llmGen.scriptGeneratedSuccess', 'Script gerado com sucesso!') })
       onScriptGenerated?.(result)
     } catch (error: any) {
@@ -180,6 +281,42 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div>
+          <Label htmlFor="script-topic" className="text-xs font-medium">{t('llmGen.scriptTopicLabel', 'Título / Tópico do vídeo')}</Label>
+          <Input
+            id="script-topic"
+            value={scriptRequest.topic ?? ''}
+            onChange={(e) => setScriptRequest((prev) => ({ ...prev, topic: e.target.value, reference_video_title: e.target.value || undefined }))}
+            placeholder={t('llmGen.scriptTopicPlaceholder', 'Ex: Como usar Opentelemetry na prática')}
+            className="mt-1 h-9 text-xs"
+          />
+          {initialChannel && (
+            <p className="mt-1 text-xs text-muted-foreground">{t('llmGen.scriptTopicChannelHint', 'Contexto: canal')} {initialChannel}</p>
+          )}
+        </div>
+
+        <div>
+          <Label className="text-xs font-medium">{t('llmGen.hookStyleLabel', 'Estilo de Gancho')}</Label>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(Object.entries(HOOK_LABELS) as [HookStyle, (typeof HOOK_LABELS)[HookStyle]][]).map(([key, val]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setScriptRequest((prev) => ({ ...prev, hook_style: key }))}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+                  scriptRequest.hook_style === key
+                    ? 'border-brand bg-brand/15 text-foreground'
+                    : 'border-border bg-surface hover:border-brand/50 hover:bg-muted/50 text-foreground-subtle'
+                )}
+              >
+                <span aria-hidden>{val.emoji}</span>
+                {val.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="script-niche" className="text-xs font-medium">Niche</Label>
@@ -284,6 +421,21 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
               </SelectContent>
             </Select>
           </div>
+          <div className="col-span-2">
+            <Label htmlFor="retention-level" className="text-xs font-medium">{t('llmGen.retentionLevel', 'Nível de retenção')}</Label>
+            <Select
+              value={scriptRequest.retention_level || 'default'}
+              onValueChange={(v: 'default' | 'hardcore') => setScriptRequest((prev) => ({ ...prev, retention_level: v }))}
+            >
+              <SelectTrigger id="retention-level" className="h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default" className="text-xs">{t('llmGen.retentionDefault', 'Padrão (Copywriter de Retenção)')}</SelectItem>
+                <SelectItem value="hardcore" className="text-xs">{t('llmGen.retentionHardcore', 'Hardcore (gancho ultra-curto, zero enrolação)')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <Button onClick={handleGenerateScript} disabled={loading} className="w-full h-8 text-xs">
@@ -315,14 +467,51 @@ export function ScriptGenerator({ configs, niche, subniche, initialResult, onScr
 
         {displayResult && (
           <div className="space-y-3 border-t border-border pt-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">{t('llmGen.resultKeptHint', 'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.')}</span>
-              {displayResult.metadata?.tokens_used != null && (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock className="h-3 w-3" />
-                  {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  className="h-7 text-xs gap-1"
+                  onClick={async () => {
+                    const { draft_id } = await createKitDraft({
+                      script: displayResult.script,
+                      formatted_script: (displayResult as { formatted_script?: string }).formatted_script ?? displayResult.script,
+                      narration_ready_text: (displayResult as { narration_ready_text?: string }).narration_ready_text ?? displayResult.script,
+                      niche: scriptRequest.niche ?? displayResult.metadata?.niche,
+                      subniche: scriptRequest.subniche ?? displayResult.metadata?.subniche,
+                      language: scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-br',
+                      topic: scriptRequest.topic ?? undefined,
+                    })
+                    router.push(`/dashboard/kit-viral?draft_id=${draft_id}`)
+                  }}
+                >
+                  {t('kitViral.openKit', 'Abrir Central do Kit')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs gap-1"
+                  onClick={async () => {
+                    const text = (displayResult as { narration_ready_text?: string })?.narration_ready_text || displayResult.script
+                    await navigator.clipboard.writeText(text)
+                    setMessage({ type: 'success', text: t('llmGen.copiedNarration', 'Texto para narração copiado! Cole no ElevenLabs ou Play.ht.') })
+                    setTimeout(() => setMessage(null), 2500)
+                  }}
+                >
+                  <Copy className="h-3 w-3" />
+                  {t('llmGen.copyForNarration', 'Copiar para ElevenLabs')}
+                </Button>
+                {displayResult.metadata?.tokens_used != null && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Clock className="h-3 w-3" />
+                    {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                  </span>
+                )}
+              </div>
             </div>
             <div className="bg-muted p-3 rounded-lg max-h-60 overflow-y-auto">
               <pre className="whitespace-pre-wrap text-xs">{displayResult.script}</pre>

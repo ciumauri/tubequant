@@ -1,3 +1,6 @@
+"""Configuração da aplicação. Nenhuma API key (Gemini, OpenAI, Groq, YouTube, etc.)
+deve ser hardcoded: todas vêm de variáveis de ambiente via BaseSettings (ex.: GEMINI_API_KEY,
+YOUTUBE_API_KEY, NANO_BANANA_API_KEY). Para chaves BYOK do usuário, usar app.services.hybrid_llm_service."""
 from pydantic_settings import BaseSettings
 
 
@@ -64,6 +67,32 @@ class Settings(BaseSettings):
     # Formato: https://user:pass@ip1:port,https://user:pass@ip2:port
     # Deixar vazio para rodar sem proxy (sujeito a 429 em uso intenso)
     trends_proxies: str = ""
+
+    # Stripe (checkout e webhooks)
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+
+    # Nano Banana (geração de imagem via Gemini) — https://nanobananaapi.dev
+    nano_banana_api_key: str = ""
+
+    # Suno (Music / Suno Master Studio) — docs.sunoapi.org
+    suno_api_key: str = ""
+    # Callback URL obrigatório na API Suno; use polling via get_record_info se não tiver webhook
+    suno_callback_url: str = "https://example.com/suno-callback"
+
+    # Cloudflare Image Worker (opcional) — geração de imagens via Workers AI (~100k/dia free)
+    # workers/cloudflare-image no repo; deploy com wrangler; ref: github.com/syednomishah/cloudflare-image-worker
+    cloudflare_image_worker_url: str = ""
+    cloudflare_image_worker_api_key: str = ""
+
+    # Storage de imagens geradas (thumb e cenas).
+    # Opção 1 (R2): Cloudflare R2 — R2 → Manage R2 API Tokens → Create token.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket_name: str = ""
+    # Opção 2 (filesystem): diretório local se R2 não configurado.
+    generated_images_storage_path: str = ""
 
     @property
     def cors_origins_list(self) -> list[str]:

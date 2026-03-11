@@ -93,7 +93,7 @@ export function ComparisonSection() {
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
             Por que escolher o
-            <span className="text-primary">
+            <span className="text-brand">
               {' '}TubeQuant?
             </span>
           </h2>
@@ -105,8 +105,8 @@ export function ComparisonSection() {
         {/* Differentiators */}
         <div className="grid md:grid-cols-3 gap-8 mb-16">
           {differentiators.map((diff, index) => (
-            <div key={index} className="text-center">
-              <div className={`inline-flex p-3 rounded-full ${diff.color} bg-opacity-10 mb-4`}>
+            <div key={index} className="card-neon text-center rounded-xl p-6 border">
+              <div className={`inline-flex p-3 rounded-full ${diff.color} bg-primary/10 mb-4`}>
                 <diff.icon className={`w-6 h-6 ${diff.color}`} />
               </div>
               <h3 className="text-lg font-semibold text-foreground mb-2">
@@ -120,7 +120,7 @@ export function ComparisonSection() {
         </div>
 
         {/* Comparison Table */}
-        <div className="bg-surface rounded-2xl p-8 overflow-x-auto">
+        <div className="card-neon bg-surface rounded-2xl p-8 overflow-x-auto border">
           <div className="min-w-[800px]">
             {/* Plans Header */}
             <div className="grid grid-cols-4 gap-4 mb-6">
@@ -175,7 +175,7 @@ export function ComparisonSection() {
                     </button>
                   ) : (
                     <Link
-                      href="/dashboard/starter-wizard"
+                      href="/cadastro"
                       className={`block w-full px-4 py-2 rounded-lg text-white font-medium transition-colors text-center ${plan.buttonColor}`}
                     >
                       Começar Agora

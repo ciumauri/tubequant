@@ -1,7 +1,11 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { ChannelComparisonChart } from '@/components/dashboard/charts/channel-comparison-chart';
+import {
+  ChannelComparisonChart,
+  formatChannelComparisonAxisTick,
+  formatChannelComparisonTooltipValue,
+} from '@/components/dashboard/charts/channel-comparison-chart';
 
 const mockData = [
   { title: 'Canal A', avg_vph: 5000, total_views: 1000000, outliers_count: 10, views_gained_7d: 5000 },
@@ -70,5 +74,34 @@ describe('ChannelComparisonChart', () => {
     );
 
     expect(screen.getByText('Comparativo de Canais')).toBeInTheDocument();
+  });
+});
+
+describe('formatChannelComparisonAxisTick', () => {
+  it('formats millions with one decimal', () => {
+    expect(formatChannelComparisonAxisTick(1000000)).toBe('1.0M');
+    expect(formatChannelComparisonAxisTick(2500000)).toBe('2.5M');
+  });
+  it('formats thousands with one decimal', () => {
+    expect(formatChannelComparisonAxisTick(1000)).toBe('1.0K');
+    expect(formatChannelComparisonAxisTick(5500)).toBe('5.5K');
+  });
+  it('returns raw number for values below 1000', () => {
+    expect(formatChannelComparisonAxisTick(100)).toBe('100');
+    expect(formatChannelComparisonAxisTick(0)).toBe('0');
+  });
+});
+
+describe('formatChannelComparisonTooltipValue', () => {
+  it('formats millions with two decimals', () => {
+    expect(formatChannelComparisonTooltipValue(1000000)).toBe('1.00M');
+    expect(formatChannelComparisonTooltipValue(1234567)).toBe('1.23M');
+  });
+  it('formats thousands with one decimal', () => {
+    expect(formatChannelComparisonTooltipValue(1000)).toBe('1.0K');
+    expect(formatChannelComparisonTooltipValue(5500)).toBe('5.5K');
+  });
+  it('uses toLocaleString for values below 1000', () => {
+    expect(formatChannelComparisonTooltipValue(100)).toBe('100');
   });
 });

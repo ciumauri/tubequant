@@ -26,19 +26,22 @@ HL_MAP  = {"BR": "pt-BR", "PT": "pt-PT", "US": "en-US", "ES": "es-ES", "MX": "es
 GL_MAP  = {"BR": "br",    "PT": "pt",    "US": "us",    "ES": "es",    "MX": "mx",    "AR": "ar"}
 
 # ---------------------------------------------------------------------------
-# Sufixos de intenção por idioma
+# Sufixos de intenção — Dark Hunter (curiosidade, mistério, retenção)
+# Foco em termos que geram visualização, não só informativos
 # ---------------------------------------------------------------------------
 _ALPHABET = list("abcdefghijklmnopqrstuvwxyz")
 
-_SUFFIXES_PT = [
-    "como", "como fazer", "o que é", "para que serve", "melhor", "tutorial",
-    "curso", "grátis", "online", "iniciante", "avançado", "2025", "2026",
-    "dicas", "passo a passo", "para iniciantes", "com", "sem", "vs",
+_SUFFIXES_DARK_PT = [
+    "segredo", "mistério", "revelado", "documentário", "explicado",
+    "curiosidades", "fatos", "história real", "o que aconteceu",
+    "não faça isso", "erros fatais", "gelo", "estratégia", "análise",
+    "como ganhar", "estratégia",
 ]
-_SUFFIXES_EN = [
-    "how to", "what is", "best", "tutorial", "for beginners", "guide",
-    "tips", "vs", "review", "2025", "2026", "free", "online", "course",
-    "explained", "why", "when", "top",
+_SUFFIXES_DARK_EN = [
+    "secrets", "mystery", "revealed", "documentary", "explained",
+    "facts", "true story", "what happened", "don't do this",
+    "fatal errors", "iceberg", "strategy", "analysis", "dark side",
+    "how to make money", "strategy",
 ]
 _SUFFIXES_ES = [
     "como", "qué es", "para qué", "mejor", "tutorial", "curso",
@@ -46,10 +49,35 @@ _SUFFIXES_ES = [
     "guía", "vs",
 ]
 _SUFFIXES_BY_GEO: dict[str, list[str]] = {
-    "BR": _SUFFIXES_PT, "PT": _SUFFIXES_PT,
-    "US": _SUFFIXES_EN,
-    "ES": _SUFFIXES_ES, "MX": _SUFFIXES_ES, "AR": _SUFFIXES_ES,
+    "BR": _SUFFIXES_DARK_PT,
+    "PT": _SUFFIXES_DARK_PT,
+    "US": _SUFFIXES_DARK_EN,
+    "ES": _SUFFIXES_ES,
+    "MX": _SUFFIXES_ES,
+    "AR": _SUFFIXES_ES,
 }
+
+# Palavras de retenção (curiosidade/mistério) — bônus no opportunity_score
+_RETENTION_WORDS_PT = frozenset({
+    "segredo", "mistério", "revelado", "documentário", "explicado", "fatos",
+    "curiosidades", "história real", "erros fatais", "estratégia", "análise",
+})
+_RETENTION_WORDS_EN = frozenset({
+    "secrets", "mystery", "revealed", "documentary", "explained", "facts",
+    "true story", "fatal errors", "iceberg", "strategy", "analysis", "dark side",
+})
+
+# Ruído: termos de navegação / frases que não servem como nicho (match por substring)
+_STOPWORDS = frozenset({
+    "login", "entrar", "facebook", "download", "pdf", "grátis", "baixar",
+    "instagram", "whatsapp", "sign in", "free download", "official",
+    "ainda bem", "good thing",  # frases soltas inúteis
+})
+# Palavras que só descartamos quando são o termo inteiro (evita filtrar "how to make money")
+_STOPWORDS_EXACT = frozenset({
+    "como", "quem", "onde", "porque", "por que", "quando", "qual",
+    "how", "who", "where", "why", "when", "what", "which", "well",
+})
 
 # ---------------------------------------------------------------------------
 # Cache in-memory com TTL
@@ -159,7 +187,7 @@ def _alphabet_soup_scored(
     expand=False → seed + sufixos de intenção (~15 queries, rápido)
     expand=True  → seed + a-z + sufixos (~50 queries, completo)
     """
-    suffixes = _SUFFIXES_BY_GEO.get(country.upper(), _SUFFIXES_EN)
+    suffixes = _SUFFIXES_BY_GEO.get(country.upper(), _SUFFIXES_DARK_EN)
 
     if expand:
         # Modo completo: a-z + sufixos de intenção
@@ -186,6 +214,9 @@ def _alphabet_soup_scored(
                     # Ignora o seed exato mas permite variações
                     if not kl or kl == seed_lower:
                         continue
+                    # Filtro de ruído: navegação e palavras soltas inúteis (como, quem, how, etc.)
+                    if any(stop in kl for stop in _STOPWORDS) or kl.strip() in _STOPWORDS_EXACT:
+                        continue
                     # Pontuação por posição: 1º=10pts, 2º=9pts...10º=1pt
                     pos_score = max(1, 10 - pos)
                     if kl not in kw_data:
@@ -201,20 +232,26 @@ def _alphabet_soup_scored(
     # Normaliza raw_score para 0-100
     max_raw = max(v["raw_score"] for v in kw_data.values()) or 1
 
+    # Conjunto de palavras de retenção conforme país (bônus opportunity)
+    retention_set = _RETENTION_WORDS_EN if country.upper() == "US" else _RETENTION_WORDS_PT
+
     results: list[dict] = []
     for kl, data in kw_data.items():
         normalized = round((data["raw_score"] / max_raw) * 100)
         count = data["count"]
-        # Trend baseado em frequência de aparição
         trend = "up" if count >= 3 else "stable"
+        # Bônus de oportunidade: +20% se contiver palavra de retenção (curiosidade/mistério)
+        has_retention = any(r in kl for r in retention_set)
+        opportunity_score = min(100, int(round(normalized * 1.2))) if has_retention else normalized
         results.append({
-            "keyword":      data["keyword"],
-            "volume_score": normalized,
-            "trend":        trend,
-            "frequency":    count,   # quantas queries do soup retornaram esta keyword
+            "keyword":          data["keyword"],
+            "volume_score":     normalized,
+            "opportunity_score": opportunity_score,
+            "trend":            trend,
+            "frequency":        count,
         })
 
-    results.sort(key=lambda x: x["volume_score"], reverse=True)
+    results.sort(key=lambda x: (-x["opportunity_score"], -x["volume_score"]))
     return results
 
 
@@ -330,9 +367,9 @@ def expand_keyword_alphabet_soup(
     gl      = GL_MAP.get(country.upper(), "br")
     proxies = _get_proxies()
 
-    # Cache separado para modo expand
+    # Cache separado para modo expand (v5 = sufixos Dark + opportunity_score)
     expand_tag = "full" if expand else "quick"
-    cache_key  = f"v4::{seed.lower()}::{country.upper()}::{expand_tag}"
+    cache_key  = f"v5::{seed.lower()}::{country.upper()}::{expand_tag}"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached[:max_suggestions]
@@ -351,3 +388,165 @@ def expand_keyword_alphabet_soup(
 
     _cache_set(cache_key, results)
     return results
+
+
+# ---------------------------------------------------------------------------
+# Tendências reais por região (YouTube Autocomplete)
+# ---------------------------------------------------------------------------
+# BR: sugestões por letra (a-n) em pt-BR. US: sugestões por prefixos em inglês (hl=en-US, gl=us).
+_TRENDING_LETTERS_BR = list("abcdefghijklmnopqrstuvwxyz")[:14]
+# Brasil: nichos em destaque (peso extra no ranking)
+_HIGH_CPM_NICHES_BR = frozenset({
+    "finanças", "investimentos", "dinheiro", "marketing", "receita", "negócios",
+    "economia", "carreira", "empreendedorismo", "renda", "trabalho", "curso",
+})
+# Palavras únicas aceitas no Brasil (evita "irã", "x" etc. como sugestão)
+_BR_SINGLE_WORD_ALLOWED = frozenset({
+    "finanças", "investimentos", "marketing", "receita", "negócios", "dinheiro",
+    "economia", "carreira", "curso", "trabalho", "renda",
+})
+# Global (US): nichos alto CPM — Finance, AI, Tech, Business (tendências reais EUA)
+_TRENDING_SEEDS_US = [
+    "make money", "investing", "AI", "crypto", "business", "stocks",
+    "tech", "finance", "side hustle", "passive income", "how to invest",
+    "startup", "explained", "secrets", "strategy",
+]
+# Nichos alto CPM: termos que recebem peso extra no ranking de tendências Global
+_HIGH_CPM_NICHES_GLOBAL = frozenset({
+    "finance", "crypto", "tech", "business", "investing", "stocks", "money",
+    "income", "passive income", "ai", "startup", "trading", "wealth", "side hustle",
+})
+# Palavras únicas aceitas no Global (evita "irã", "x" etc. como sugestão)
+_US_SINGLE_WORD_ALLOWED = frozenset({
+    "finance", "crypto", "tech", "business", "investing", "stocks", "money",
+    "ai", "trading", "wealth", "startup",
+})
+_TRENDING_CACHE_KEY = "trending_seeds_v5"  # v5: BR com peso destaque + filtro 1 palavra + expansão
+TRENDING_CACHE_TTL = 2 * 3600  # 2 horas
+
+
+def get_trending_seeds_by_region(
+    countries: list[str] | None = None,
+    max_per_country: int = 12,
+) -> dict[str, list[str]]:
+    """
+    Tendências reais por região via YouTube Autocomplete.
+    - Brasil: sugestões por letra (a-n) em pt-BR/gl=br.
+    - Global (US): sugestões por prefixos em inglês (how to, best, etc.) em en-US/gl=us —
+      o que está sendo buscado no YouTube nos EUA. Nada mocado.
+    """
+    if countries is None:
+        countries = ["BR", "US"]
+    countries = [c.upper() for c in countries if c]
+    if not countries:
+        return {}
+
+    cache_key = f"{_TRENDING_CACHE_KEY}::{','.join(sorted(countries))}::{max_per_country}"
+    with _CACHE_LOCK:
+        entry = _CACHE.get(cache_key)
+        if entry is not None:
+            ts, data = entry
+            if time.time() - ts <= TRENDING_CACHE_TTL:
+                return data
+            del _CACHE[cache_key]
+
+    out: dict[str, list[str]] = {c: [] for c in countries}
+
+    # Brasil: letras a-n, hl=pt-BR, gl=br — mesmo tratamento que Global (peso destaque, 1 palavra, expansão)
+    if "BR" in countries:
+        hl_br = HL_MAP.get("BR", "pt-BR")
+        gl_br = GL_MAP.get("BR", "br")
+        scores_br: dict[str, float] = {}
+        expand_candidates_br: list[str] = []
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_yt_autocomplete, q, hl_br, gl_br) for q in _TRENDING_LETTERS_BR]
+            for fut in as_completed(futs):
+                try:
+                    for pos, kw in enumerate(fut.result()[:10]):
+                        kl = (kw or "").strip().lower()
+                        if not kl or len(kl) < 2 or any(stop in kl for stop in _STOPWORDS) or kl.strip() in _STOPWORDS_EXACT:
+                            continue
+                        words = kl.split()
+                        if len(words) == 1 and words[0] not in _BR_SINGLE_WORD_ALLOWED:
+                            if len(expand_candidates_br) < 5 and words[0] not in expand_candidates_br:
+                                expand_candidates_br.append(words[0])
+                            continue
+                        pos_score = max(1, 10 - pos)
+                        if any(niche in kl for niche in _HIGH_CPM_NICHES_BR):
+                            pos_score *= 1.5
+                        scores_br[kl] = scores_br.get(kl, 0) + pos_score
+                except Exception:
+                    pass
+        for word in expand_candidates_br[:3]:
+            for prefix in ("como ", "melhor "):
+                try:
+                    expanded = _yt_autocomplete(prefix + word, hl_br, gl_br)
+                    for sug in (expanded or [])[:1]:
+                        es = (sug or "").strip().lower()
+                        if not es or len(es) < 3 or any(stop in es for stop in _STOPWORDS) or es.strip() in _STOPWORDS_EXACT:
+                            continue
+                        if es not in scores_br:
+                            scores_br[es] = 2.0
+                        break
+                except Exception:
+                    pass
+        sorted_br = sorted(scores_br.items(), key=lambda x: -x[1])
+        seen_br: set[str] = set()
+        for kl, _ in sorted_br:
+            if len(out["BR"]) >= max_per_country:
+                break
+            if kl not in seen_br:
+                seen_br.add(kl)
+                out["BR"].append(kl)
+
+    # Global (US): prefixos em inglês, hl=en-US, gl=us — tendências reais dos EUA
+    if "US" in countries:
+        hl_us = HL_MAP.get("US", "en-US")
+        gl_us = GL_MAP.get("US", "us")
+        scores_us: dict[str, float] = {}
+        expand_candidates: list[str] = []  # termos 1 palavra descartados para expandir
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_yt_autocomplete, q, hl_us, gl_us) for q in _TRENDING_SEEDS_US]
+            for fut in as_completed(futs):
+                try:
+                    for pos, kw in enumerate(fut.result()[:10]):
+                        kl = (kw or "").strip().lower()
+                        if not kl or len(kl) < 2 or any(stop in kl for stop in _STOPWORDS) or kl.strip() in _STOPWORDS_EXACT:
+                            continue
+                        words = kl.split()
+                        if len(words) == 1 and words[0] not in _US_SINGLE_WORD_ALLOWED:
+                            if len(expand_candidates) < 5 and words[0] not in expand_candidates:
+                                expand_candidates.append(words[0])
+                            continue
+                        pos_score = max(1, 10 - pos)
+                        if any(niche in kl for niche in _HIGH_CPM_NICHES_GLOBAL):
+                            pos_score *= 1.5
+                        scores_us[kl] = scores_us.get(kl, 0) + pos_score
+                except Exception:
+                    pass
+        # Expandir termos de 1 palavra para "how to X" ou "top X" (máx. alguns por batch)
+        for word in expand_candidates[:3]:
+            for prefix in ("how to ", "top "):
+                try:
+                    expanded = _yt_autocomplete(prefix + word, hl_us, gl_us)
+                    for sug in (expanded or [])[:1]:
+                        es = (sug or "").strip().lower()
+                        if not es or len(es) < 3 or any(stop in es for stop in _STOPWORDS) or es.strip() in _STOPWORDS_EXACT:
+                            continue
+                        if es not in scores_us:
+                            scores_us[es] = 2.0  # score baixo para não dominar a lista
+                        break
+                except Exception:
+                    pass
+        sorted_us = sorted(scores_us.items(), key=lambda x: -x[1])
+        seen_us: set[str] = set()
+        for kl, _ in sorted_us:
+            if len(out["US"]) >= max_per_country:
+                break
+            if kl not in seen_us:
+                seen_us.add(kl)
+                out["US"].append(kl)
+
+    with _CACHE_LOCK:
+        _CACHE[cache_key] = (time.time(), out)
+    return out

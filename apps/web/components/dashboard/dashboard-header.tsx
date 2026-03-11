@@ -15,11 +15,13 @@ import {
   BarChart3,
   DollarSign,
   Sparkles,
+  Package,
   Settings,
   HelpCircle,
   Shield,
   RefreshCw,
   Rocket,
+  CreditCard,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
@@ -35,11 +37,13 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'my-launches': Rocket,
   niches: Compass,
   'content-plans': Target,
-  'gerador-conteudo': Sparkles,
+  'content-generator': Sparkles,
+  'kit-viral': Package,
+  'music-studio': Package,
   'keyword-analyzer': BarChart3,
-  'explorar-nichos': Compass,
-  'rastreador-canais': Radio,
-  'banco-titulos': BookOpen,
+  'explore-niches': Compass,
+  'channel-tracker': Radio,
+  'title-bank': BookOpen,
   'channel-discovery': Search,
   ranking: Trophy,
   'channel-stats': TrendingUp,
@@ -47,9 +51,11 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'earnings-estimator': DollarSign,
   'admin-scrapers': RefreshCw,
   'admin-users': Shield,
-  ajuda: HelpCircle,
-  configuracoes: Settings,
+  'admin-modules': LayoutDashboard,
+  help: HelpCircle,
+  settings: Settings,
   'llm-configs': Settings,
+  billing: CreditCard,
 }
 
 export function DashboardHeader() {
@@ -60,14 +66,14 @@ export function DashboardHeader() {
       ? 'channel-stats'
       : (pathname && PATH_TO_PAGE[pathname]) || 'dashboard'
   const pageInfo = PAGE_TITLES[effectivePage]
-  const title = t(`nav.pages.${effectivePage}.title`, pageInfo.title)
-  const subtitle = t(`nav.pages.${effectivePage}.subtitle`, pageInfo.subtitle)
-  const Icon = PAGE_ICONS[effectivePage]
+  const title = t(`nav.pages.${effectivePage}.title`, pageInfo?.title ?? '')
+  const subtitle = t(`nav.pages.${effectivePage}.subtitle`, pageInfo?.subtitle ?? '')
+  const Icon = PAGE_ICONS[effectivePage] ?? LayoutDashboard
 
   return (
     <header
       data-slot="header"
-      className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 md:px-6"
+      className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 md:px-6 shadow-[0_1px_0_var(--neon-border)]"
     >
       <div data-slot="header-left" className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-glow text-brand">

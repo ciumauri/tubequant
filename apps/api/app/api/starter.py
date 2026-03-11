@@ -26,6 +26,7 @@ from app.schemas.starter import (
     ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
+    KitDraftCreateRequest, KitDraftResponse,
 )
 from app.starter.application.use_cases import (
     GetNicheRankingUseCase,
@@ -271,6 +272,7 @@ def reset_launch_state(
 # --- Validação Dia 1 (Magic Score, Outliers, Favoritos) ---
 class OutlierFavoriteMetadata(BaseModel):
     title: str | None = None
+    title_translated: str | None = None  # Tradução do título (ex: EN -> PT-BR para exibição)
     thumbnail_url: str | None = None
     channel_title: str | None = None
     view_count_text: str | None = None
@@ -305,6 +307,7 @@ def list_outlier_favorites(
             {
                 "video_id": f.video_id,
                 "title": f.title,
+                "title_translated": getattr(f, "title_translated", None),
                 "thumbnail_url": f.thumbnail_url,
                 "channel_title": f.channel_title,
                 "view_count_text": f.view_count_text,
@@ -326,15 +329,24 @@ def toggle_outlier_favorite(
     """Alterna favorito de vídeo outlier. Aceita metadados opcionais no body. Retorna { is_favorited: bool }."""
     from app.repositories.niche_repository import UserLaunchRepository
     from app.repositories.outlier_favorite_repository import OutlierFavoriteRepository
+    from app.api.llm import translate_text_for_user
 
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_id(launch_id, str(current_user.id))
     if not launch:
         raise HTTPException(status_code=404, detail="Lançamento não encontrado")
     fav_repo = OutlierFavoriteRepository(db)
+    # Ao adicionar: se mercado nacional e título em outro idioma, traduzir para exibição
+    title_translated = meta.title_translated
+    existing = fav_repo.list_by_launch(str(current_user.id), launch_id)
+    is_currently_fav = any(f.video_id == video_id[:16] for f in existing)
+    if not is_currently_fav and (getattr(launch, "script_locale", None) or "pt-BR").upper().startswith("PT"):
+        if meta.title and not title_translated:
+            title_translated = translate_text_for_user(db, str(current_user.id), meta.title, "pt-BR")
     is_fav = fav_repo.toggle(
         str(current_user.id), launch_id, video_id[:16],
-        title=meta.title, thumbnail_url=meta.thumbnail_url,
+        title=meta.title, title_translated=title_translated,
+        thumbnail_url=meta.thumbnail_url,
         channel_title=meta.channel_title, view_count_text=meta.view_count_text,
         published_time_text=meta.published_time_text,
     )
@@ -519,6 +531,8 @@ def list_launches(
         else:
             status = "not_started"
 
+        tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+        content_plan_id = str(launch.content_plan_id) if getattr(launch, "content_plan_id", None) else None
         items.append(LaunchListItem(
             id=str(launch.id),
             name=launch.name or "Meu lançamento",
@@ -526,6 +540,10 @@ def list_launches(
             niche_name=niche_name,
             subniche_id=launch.subniche_id,
             subniche_name=subniche_name,
+            content_plan_id=content_plan_id,
+            target_market=tm,
+            script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+            suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
             is_archived=bool(launch.is_archived),
@@ -583,7 +601,12 @@ def create_launch(
         )
 
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
-    launch = launch_repo.create(str(current_user.id), name[:200])
+    raw = (body.target_market or "BR").upper()
+    target_market = raw if raw in ("BR", "GLOBAL") else "BR"
+    script_locale = body.script_locale
+    if not script_locale:
+        script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
+    launch = launch_repo.create(str(current_user.id), name[:200], target_market=target_market, script_locale=script_locale)
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
 
     niche_name = None
@@ -599,6 +622,7 @@ def create_launch(
         if subniche:
             subniche_name = subniche.name
 
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -606,6 +630,9 @@ def create_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,
@@ -637,6 +664,7 @@ def archive_launch(
         state.active_launch_id = None
         db.commit()
 
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -644,6 +672,9 @@ def archive_launch(
         niche_name=None,
         subniche_id=launch.subniche_id,
         subniche_name=None,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
         created_at=launch.created_at,
         is_active=False,
         is_archived=True,
@@ -695,6 +726,12 @@ def update_launch(
         launch.niche_id = body.niche_id
     if body.subniche_id is not None:
         launch.subniche_id = body.subniche_id
+    if body.target_market is not None:
+        launch.target_market = body.target_market.upper() if body.target_market.upper() in ("BR", "GLOBAL") else launch.target_market
+        if body.script_locale is None:
+            launch.script_locale = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
+    if body.script_locale is not None:
+        launch.script_locale = body.script_locale
 
     launch_repo.update(launch)
 
@@ -736,6 +773,7 @@ def update_launch(
     pct = round((completed / total_tasks) * 100) if total_tasks else 0
     status = "completed" if pct >= 100 else ("in_progress" if pct > 0 else "not_started")
 
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -743,6 +781,9 @@ def update_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
         created_at=launch.created_at,
         is_active=(str(launch.id) == active_id),
         status=status,
@@ -1092,6 +1133,64 @@ def generate_day_variation(
     return use_case.execute(current_user.id, plan_id, day_number)
 
 
+@router.post("/kit-drafts", response_model=KitDraftResponse)
+def create_kit_draft(
+    body: KitDraftCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cria um draft de kit no banco (ContentPlan com um dia/vídeo).
+    Usado pelo Gerador de Conteúdo ao clicar em "Abrir Central do Kit".
+    Retorna draft_id para navegar: /dashboard/kit-viral?draft_id=xxx
+    """
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository, ContentPlanRepository
+    from app.models.niche import ContentPlan
+
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    plan_repo = ContentPlanRepository(db)
+
+    niche_name = (body.niche or "").strip() or "Technology"
+    subniche_name = (body.subniche or "").strip() or niche_name
+    niche = niche_repo.get_by_name(niche_name)
+    if not niche:
+        all_niches = niche_repo.get_all()
+        niche = all_niches[0] if all_niches else None
+    if not niche:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nenhum nicho encontrado no banco")
+    subniche = subniche_repo.get_by_name_and_niche(subniche_name, niche.id) if niche else None
+    if not subniche:
+        subniches = subniche_repo.get_by_niche_id(niche.id)
+        subniche = subniches[0] if subniches else None
+    subniche_id = subniche.id if subniche else None
+
+    script_text = body.formatted_script or body.script
+    narration = body.narration_ready_text or script_text
+    video_data = {
+        "script": script_text,
+        "title": (body.topic or "").strip() or (script_text[:80] + "..." if len(script_text) > 80 else script_text),
+        "niche": niche.name,
+        "subniche": subniche.name if subniche else niche.name,
+        "formatted_script": script_text,
+        "narration_ready_text": narration,
+    }
+    plan_data = {
+        "niche": niche.name,
+        "subniche": subniche.name if subniche else niche.name,
+        "days": [{"day": 9, "videos": [video_data]}],
+    }
+    plan = ContentPlan(
+        user_id=current_user.id,
+        niche_id=niche.id,
+        subniche_id=subniche_id,
+        period_days=21,
+        plan_json=json.dumps(plan_data, ensure_ascii=False),
+    )
+    created = plan_repo.create(plan)
+    return KitDraftResponse(draft_id=str(created.id))
+
+
 @router.patch("/content-plan/{plan_id}/days/{day_number}")
 def update_plan_day(
     plan_id: str,
@@ -1148,6 +1247,11 @@ def generate_plan_day_ideas(
                 t = (idea.get("title") or "").strip()
                 if t:
                     existing_titles.append(t)
+    # Idioma do roteiro conforme mercado alvo do launch (BR=pt-br, GLOBAL=en)
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
+    script_locale = getattr(launch, "script_locale", None) or "pt-BR"
+    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
     from app.api.llm import generate_video_ideas_impl
     result = generate_video_ideas_impl(
         db=db,
@@ -1156,14 +1260,26 @@ def generate_plan_day_ideas(
         subniche=subniche,
         count=3,
         content_type="video",
-        language="pt-br",
+        language=llm_language,
         day_number=day_number,
         existing_titles=existing_titles if existing_titles else None,
         reference_video_title=modeling.reference_video_title if modeling else None,
     )
     ideas = result["ideas"]
+    modeling_meta = None
+    if modeling and modeling.reference_video_title:
+        modeling_meta = {
+            "reference_video_title": modeling.reference_video_title,
+            "hook_style": modeling.hook_style,
+        }
     update_uc = UpdatePlanDayContentUseCase(db)
-    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, ideas=ideas)
+    update_uc.execute(
+        plan_id=plan_id,
+        user_id=current_user.id,
+        day_number=day_number,
+        ideas=ideas,
+        modeling_metadata=modeling_meta,
+    )
     metadata = result.get("metadata", {})
     if modeling and modeling.reference_video_title:
         metadata["reference_video_title"] = modeling.reference_video_title
@@ -1189,8 +1305,9 @@ def generate_plan_day_scripts(
     plan = plan_uc.execute(plan_id, current_user.id)
     plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
     days = plan_data.get("days", [])
+    # Meu Lançamento: days[0]=dia9, days[1]=dia10, ... (índice = day_number - 9)
     day_index = day_number - 9
-    if day_index >= len(days):
+    if day_index < 0 or day_index >= len(days):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Day not found in plan")
     day_entry = days[day_index]
     ideas = day_entry.get("ideas") or []
@@ -1201,6 +1318,10 @@ def generate_plan_day_scripts(
         )
     niche = plan_data.get("niche") or "Nicho"
     subniche = plan_data.get("subniche") or niche
+    launch_repo = UserLaunchRepository(db)
+    launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
+    script_locale = getattr(launch, "script_locale", None) or "pt-BR"
+    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
     from app.api.llm import generate_script_impl, _parse_hook_and_script
     videos = []
     for i, idea in enumerate(ideas[:3]):
@@ -1215,7 +1336,7 @@ def generate_plan_day_scripts(
             idea_description=idea_desc,
             duration_minutes=8,
             style="educational",
-            language="pt-br",
+            language=llm_language,
             reference_video_title=modeling.reference_video_title if modeling else None,
             hook_style=modeling.hook_style if modeling else None,
         )

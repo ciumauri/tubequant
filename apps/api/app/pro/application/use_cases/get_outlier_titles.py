@@ -39,7 +39,7 @@ class GetOutlierTitlesUseCase:
         videos = self._video_repo.list_filtered(
             target_channel_ids,
             outliers_only=True,
-            min_vph=min_vph if min_vph is not None else 1000,
+            min_vph=min_vph,
             max_vph=max_vph,
             is_short=is_short,
             date_from=date_from,

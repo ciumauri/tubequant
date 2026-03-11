@@ -2,32 +2,36 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'gerador-conteudo' | 'keyword-analyzer' | 'explorar-nichos' | 'rastreador-canais' | 'banco-titulos' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'ajuda' | 'configuracoes' | 'llm-configs'
+/** Page IDs padronizados em inglês (alinhados às rotas). */
+export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'content-generator' | 'kit-viral' | 'music-studio' | 'keyword-analyzer' | 'explore-niches' | 'channel-tracker' | 'title-bank' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'admin-modules' | 'help' | 'settings' | 'llm-configs' | 'billing'
 
-/** pathname → PageId para título no header (todas as sub-rotas) */
+/** pathname → PageId (rotas em inglês). */
 export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard': 'dashboard',
-  '/dashboard/videos': 'niches',
+  '/dashboard/video-explorer': 'niches',
   '/dashboard/starter-wizard': 'starter-wizard',
   '/dashboard/my-launch': 'my-launch',
   '/dashboard/my-launches': 'my-launches',
-  '/dashboard/niches': 'niches', // redireciona para /dashboard/videos
   '/dashboard/content-plans': 'content-plans',
-  '/dashboard/gerador-conteudo': 'gerador-conteudo',
+  '/dashboard/content-generator': 'content-generator',
+  '/dashboard/kit-viral': 'kit-viral',
+  '/dashboard/music-studio': 'music-studio',
   '/dashboard/keyword-analyzer': 'keyword-analyzer',
-  '/dashboard/explorar-nichos': 'explorar-nichos',
-  '/dashboard/rastreador-canais': 'rastreador-canais',
-  '/dashboard/banco-titulos': 'banco-titulos',
+  '/dashboard/explore-niches': 'explore-niches',
+  '/dashboard/channel-tracker': 'channel-tracker',
+  '/dashboard/title-bank': 'title-bank',
   '/dashboard/channel-discovery': 'channel-discovery',
   '/dashboard/ranking': 'ranking',
-  '/dashboard/estatisticas': 'channel-stats',
+  '/dashboard/channel-stats': 'channel-stats',
   '/dashboard/insights': 'insights',
   '/dashboard/earnings-estimator': 'earnings-estimator',
   '/dashboard/admin-scrapers': 'admin-scrapers',
   '/dashboard/admin-users': 'admin-users',
-  '/dashboard/ajuda': 'ajuda',
-  '/dashboard/configuracoes': 'configuracoes',
+  '/dashboard/admin-modules': 'admin-modules',
+  '/dashboard/help': 'help',
+  '/dashboard/settings': 'settings',
   '/dashboard/llm-configs': 'llm-configs',
+  '/dashboard/billing': 'billing',
 }
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
@@ -38,11 +42,13 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'my-launches': { title: 'Meus Lançamentos', subtitle: 'Gerencie seus lançamentos de canais' },
   niches: { title: 'Explorador de Vídeos', subtitle: 'Busca em tempo real no YouTube' },
   'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
-  'gerador-conteudo': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },
+  'content-generator': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },
+  'kit-viral': { title: 'Central do Kit Viral', subtitle: 'Roteiro, áudio e estratégia de thumb em um só lugar' },
+  'music-studio': { title: 'Suno Master Studio', subtitle: 'Estação de produção de canais de música (Lofi, Synthwave, Meditative)' },
   'keyword-analyzer': { title: 'Keyword Analyzer', subtitle: 'Mede a demanda de busca — o que o público está digitando' },
-  'explorar-nichos': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
-  'rastreador-canais': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
-  'banco-titulos': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
+  'explore-niches': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
+  'channel-tracker': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
+  'title-bank': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
   'channel-discovery': { title: 'Descoberta de Canais', subtitle: 'Encontre canais performáticos globalmente' },
   ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
   'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },
@@ -50,9 +56,11 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
   'admin-scrapers': { title: 'Admin – Scrapers', subtitle: 'Status e execução manual dos scrapers' },
   'admin-users': { title: 'Admin – Usuários', subtitle: 'Controle de usuários do sistema' },
-  ajuda: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
-  configuracoes: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
+  'admin-modules': { title: 'Admin – Módulos do menu', subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)' },
+  help: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
+  settings: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
   'llm-configs': { title: 'Configurações LLM', subtitle: 'Gerencie seus provedores de IA e chaves API' },
+  billing: { title: 'Planos e faturamento', subtitle: 'Escolha seu plano e libere mais slots' },
 }
 
 interface NavigationContextValue {

@@ -17,6 +17,7 @@ from app.schemas.dashboard import (
     SearchVideosLiveResponse,
     SuggestKeywordsResponse,
     KeywordSuggestionItem,
+    TrendingSeedsResponse,
 )
 from app.pro.application.use_cases import (
     GetScrapedVideosUseCase,
@@ -25,6 +26,7 @@ from app.pro.application.use_cases import (
     GetScrapedSubnichesUseCase,
 )
 from app.core.database import get_db
+from app.utils.youtube_api import get_user_youtube_api_key
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -100,23 +102,31 @@ def search_videos_live(
     sort_by: str | None = None,
     channel_size: str | None = None,
     launch_id: str | None = None,
+    global_mode: bool = False,
+    outliers_only: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Busca vídeos no YouTube em tempo real (scraper).
-    Filtros: search_type, min_views, max_views, date_range, sort_by, channel_size.
-    date_range: last_hour | today | this_week | this_month | this_year
-    sort_by: relevance | upload_date | views | rating
-    channel_size: 0-10k | 10k-100k | 100k-1m | 1m+
-    Paginação: use continuation (next_token) para carregar mais.
+    global_mode=True: foca EUA/UK (country=US), resultados alto CPM.
+    Quando US: traduz query para inglês para retornar vídeos dos EUA (ex: Investimento -> Investment).
+    outliers_only=True: só vídeos com views >= 10x inscritos. sort_by=outlier: ordena por outlier_ratio.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
+    from app.api.llm import translate_text_for_user
+
+    effective_country = "US" if global_mode else country
+    effective_query = (q or "").strip()
+
+    # Quando US e busca inicial (sem continuation): traduz query para inglês para retornar vídeos dos EUA
+    if effective_country == "US" and effective_query and not continuation:
+        effective_query = translate_text_for_user(db, str(current_user.id), effective_query, "en-US")
 
     use_case = SearchVideosLiveUseCase(db)
     return use_case.execute(
-        query=q or "",
-        country=country,
+        query=effective_query,
+        country=effective_country,
         limit=min(limit, 50),
         continuation=continuation,
         search_type=search_type,
@@ -127,6 +137,25 @@ def search_videos_live(
         channel_size=channel_size,
         launch_id=launch_id,
         user_id=str(current_user.id),
+        outliers_only=outliers_only,
+    )
+
+
+@router.get("/trending-seeds", response_model=TrendingSeedsResponse)
+def get_trending_seeds(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Tendências reais por região: Brasil e Global (US).
+    Fonte: YouTube Autocomplete (mesma do Alphabet Soup). Nada mocado.
+    Cache ~2h. Retorna termos mais buscados no YouTube em cada região.
+    """
+    from app.services.keyword_service import get_trending_seeds_by_region
+
+    data = get_trending_seeds_by_region(countries=["BR", "US"], max_per_country=12)
+    return TrendingSeedsResponse(
+        brasil=data.get("BR", []),
+        global_=data.get("US", []),
     )
 
 
@@ -136,31 +165,59 @@ def suggest_keywords(
     country: str = "BR",
     max_suggestions: int = 30,
     expand: bool = False,
+    launch_id: str | None = None,
+    global_mode: bool = False,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Motor A: Sugestões de keywords via YouTube Autocomplete Alphabet Soup.
-    Score baseado em posição no ranking × frequência entre queries (0-100).
-    expand=false → rápido (seed + intenção) | expand=true → completo (a-z + intenção)
+    global_mode=True: traduz a seed para EN e busca em US (EUA/UK), CPM em dólar.
+    Se launch_id for informado e o lançamento for GLOBAL, mesmo comportamento.
     """
     from app.services.keyword_service import expand_keyword_alphabet_soup
+    from app.repositories.niche_repository import UserLaunchRepository
+    from app.repositories.cpm_repository import CPMRepository
+    from app.services.cpm_estimate_service import get_estimated_cpm_label
+    from app.api.llm import translate_seed_to_viral_us
     from fastapi import HTTPException
 
     seed = (q or "").strip()
     if not seed:
         return SuggestKeywordsResponse(keywords=[])
 
+    effective_country = country or "BR"
+    effective_seed = seed
+    if global_mode:
+        effective_country = "US"
+        # Tradução de intenção: termo viral EUA (curiosidade/mistério), não literal
+        effective_seed = translate_seed_to_viral_us(db, str(current_user.id), seed)
+    elif launch_id:
+        launch_repo = UserLaunchRepository(db)
+        launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+        if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
+            effective_country = "US"
+            effective_seed = translate_seed_to_viral_us(db, str(current_user.id), seed)
+
     try:
         raw = expand_keyword_alphabet_soup(
-            seed,
+            effective_seed,
             max_suggestions=min(max_suggestions, 100),
-            country=country,
+            country=effective_country,
             expand=expand,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erro ao buscar sugestões: {e}")
 
-    keywords = [KeywordSuggestionItem(**r) for r in raw]
+    # CPM estimado: tabela cpm_configs (niche+país). Inferência de nicho pelo texto da keyword.
+    cpm_repo = CPMRepository(db)
+    keywords = []
+    for r in raw:
+        item = dict(r)
+        if "estimated_cpm_usd" not in item:
+            kw_text = item.get("keyword") or ""
+            item["estimated_cpm_usd"] = get_estimated_cpm_label(kw_text, effective_country, cpm_repo)
+        keywords.append(KeywordSuggestionItem(**item))
     return SuggestKeywordsResponse(keywords=keywords)
 
 
@@ -186,10 +243,12 @@ def refresh_dashboard(
     """
     Executa scraper + analyzer manualmente para os canais do usuário.
     Atualiza vídeos, métricas, VPH e outliers sem aguardar o job agendado.
+    Usa a API key do YouTube da Configuração de Dados Híbridos do usuário, se configurada.
     """
     from app.pro.application.use_cases import RunDashboardRefreshUseCase
+    youtube_api_key = get_user_youtube_api_key(db, current_user)
     use_case = RunDashboardRefreshUseCase(db)
-    return use_case.execute(current_user.id)
+    return use_case.execute(current_user.id, youtube_api_key=youtube_api_key)
 
 
 @router.get("/outliers", response_model=list[OutlierVideoItem])

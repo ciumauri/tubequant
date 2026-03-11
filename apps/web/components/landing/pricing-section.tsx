@@ -104,8 +104,8 @@ export function PricingSection() {
           {pricingPlans.map((plan, index) => (
             <div
               key={index}
-              className={`relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${plan.popular ? 'shadow-xl' : 'shadow-lg'
-                } hover:shadow-2xl transition-shadow duration-300`}
+              className={`card-neon relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${plan.popular ? 'shadow-[var(--neon-glow-strong)] ring-2 ring-primary/30' : ''
+                } hover:shadow-[var(--neon-glow-strong)] transition-all duration-300`}
             >
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
@@ -134,15 +134,15 @@ export function PricingSection() {
               <div className="space-y-3 mb-8 flex-1 min-h-0">
                 {plan.features.map((feature, featureIndex) => (
                   <div key={featureIndex} className="flex items-start">
-                    <Check className="w-5 h-5 text-green-600 mr-3 mt-0.5 shrink-0" />
+                    <Check className="w-5 h-5 text-brand mr-3 mt-0.5 shrink-0" />
                     <span className="text-foreground">{feature}</span>
                   </div>
                 ))}
               </div>
 
-              {/* CTA Button - sempre no bottom; leva ao Starter Wizard */}
+              {/* CTA Button - leva ao cadastro; novo usuário é Starter com 7 dias grátis */}
               <Link
-                href="/dashboard/starter-wizard"
+                href="/cadastro"
                 className={`block w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors shrink-0 text-center ${plan.buttonColor}`}
               >
                 {plan.cta}
@@ -152,7 +152,7 @@ export function PricingSection() {
         </div>
 
         {/* Trust Badges */}
-        <div className="bg-card rounded-2xl p-8 text-center mb-16">
+        <div className="card-neon bg-card rounded-2xl p-8 text-center mb-16 border">
           <div className="flex flex-wrap justify-center items-center gap-8">
             <div className="flex items-center text-muted-foreground">
               <Shield className="w-5 h-5 mr-2 text-green-600" />
@@ -176,7 +176,7 @@ export function PricingSection() {
           </h3>
           <div className="space-y-4">
             {faqs.map((faq, index) => (
-              <div key={index} className="bg-card rounded-lg p-6 border border-border">
+              <div key={index} className="card-neon bg-card rounded-lg p-6 border">
                 <h4 className="font-semibold text-foreground mb-2">{faq.question}</h4>
                 <p className="text-muted-foreground">{faq.answer}</p>
               </div>

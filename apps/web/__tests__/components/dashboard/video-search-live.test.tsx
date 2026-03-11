@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { Suspense } from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom'
@@ -17,6 +17,10 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => mockUseSearchParams(),
 }))
 
+function renderVideoSearchLive(ui: React.ReactElement = <VideoSearchLive />) {
+  return render(<Suspense fallback={<div>Carregando...</div>}>{ui}</Suspense>)
+}
+
 const mockSearchVideosLive = dashboardApi.searchVideosLive as jest.MockedFunction<
   typeof dashboardApi.searchVideosLive
 >
@@ -25,6 +29,10 @@ const mockIncrementValidationSearch = starterApi.incrementValidationSearch as je
 >
 const mockToggleOutlierFavorite = starterApi.toggleOutlierFavorite as jest.MockedFunction<
   typeof starterApi.toggleOutlierFavorite
+>
+const mockListLaunches = starterApi.listLaunches as jest.MockedFunction<typeof starterApi.listLaunches>
+const mockGetOutlierFavorites = starterApi.getOutlierFavorites as jest.MockedFunction<
+  typeof starterApi.getOutlierFavorites
 >
 
 const mockVideo: dashboardApi.ScrapedVideoItem = {
@@ -55,10 +63,12 @@ describe('VideoSearchLive', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockUseSearchParams.mockReturnValue(new URLSearchParams())
+    mockListLaunches.mockResolvedValue({ launches: [], active_launch_id: null })
+    mockGetOutlierFavorites.mockResolvedValue([])
   })
 
   it('renders filters section and search input', () => {
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     expect(screen.getByText('Filtros')).toBeInTheDocument()
     expect(screen.getByLabelText(/Buscar vídeos/i)).toBeInTheDocument()
@@ -68,25 +78,31 @@ describe('VideoSearchLive', () => {
   })
 
   it('renders filter type select with options', () => {
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const selects = screen.getAllByRole('combobox')
     const filterTypeSelect = selects.find((s) => s.querySelector('option[value="all"]')) ?? selects[0]
     expect(filterTypeSelect).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /Todos/i })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /Só vídeos longos/i })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Só vídeos/i })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /Só Shorts/i })).toBeInTheDocument()
   })
 
-  it('renders min and max views inputs', () => {
-    render(<VideoSearchLive />)
+  it('renders views range and channel size filters', () => {
+    renderVideoSearchLive()
 
-    expect(screen.getByPlaceholderText('ex: 1000')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('ex: 1000000')).toBeInTheDocument()
+    expect(screen.getByText(/Faixa de views/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/Tamanho do canal/i).length).toBeGreaterThanOrEqual(1)
+    const comboboxes = screen.getAllByRole('combobox')
+    const hasViewsRange = comboboxes.some((el) => {
+      const opt = el.querySelector('option[value="0-10k"]')
+      return opt != null && !opt.textContent?.includes('subs')
+    })
+    expect(hasViewsRange).toBe(true)
   })
 
   it('search button is disabled when input is empty', () => {
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const searchBtn = screen.getByRole('button', { name: /Buscar/i })
     expect(searchBtn).toBeDisabled()
@@ -95,7 +111,7 @@ describe('VideoSearchLive', () => {
   it('calls searchVideosLive when user clicks Buscar', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const input = screen.getByPlaceholderText(/investir com pouco dinheiro/i)
     await userEvent.type(input, 'investir')
@@ -118,7 +134,7 @@ describe('VideoSearchLive', () => {
   it('calls searchVideosLive on Enter key', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const input = screen.getByPlaceholderText(/investir com pouco dinheiro/i)
     await userEvent.type(input, 'keyword{Enter}')
@@ -136,7 +152,7 @@ describe('VideoSearchLive', () => {
       () => new Promise((resolve) => setTimeout(() => resolve({ videos: [], next_token: null }), 100))
     )
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const input = screen.getByPlaceholderText(/investir com pouco dinheiro/i)
     await userEvent.type(input, 'test')
@@ -154,7 +170,7 @@ describe('VideoSearchLive', () => {
   it('displays videos after successful search', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const input = screen.getByPlaceholderText(/investir com pouco dinheiro/i)
     await userEvent.type(input, 'investir')
@@ -171,7 +187,7 @@ describe('VideoSearchLive', () => {
   it('displays Magic Score with MS suffix', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -182,22 +198,23 @@ describe('VideoSearchLive', () => {
   })
 
   it('displays OUTLIER badge when video is outlier', async () => {
-    mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
+    const videoWithRatio = { ...mockVideo, channel_sub_count: 38000, outlier_ratio: 20 }
+    mockSearchVideosLive.mockResolvedValue({ videos: [videoWithRatio], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
 
     await waitFor(() => {
-      expect(screen.getByText('🔥 OUTLIER')).toBeInTheDocument()
+      expect(screen.getByText(/SUPER OUTLIER|OUTLIER 10x\+|POTENCIAL/)).toBeInTheDocument()
     })
   })
 
   it('displays SHORTS badge when video is short', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideoShort], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -210,7 +227,7 @@ describe('VideoSearchLive', () => {
   it('displays no results message when search returns empty', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'xyz123')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -223,7 +240,7 @@ describe('VideoSearchLive', () => {
   it('displays error when search fails', async () => {
     mockSearchVideosLive.mockRejectedValue(new Error('API Error'))
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -236,12 +253,12 @@ describe('VideoSearchLive', () => {
   it('sends filters when searching', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
-    // First combobox is filter type (all/videos/shorts)
-    const filterTypeSelect = screen.getAllByRole('combobox')[0]
+    const filterTypeSelect = screen.getAllByRole('combobox').find((s) => s.querySelector('option[value="videos"]')) ?? screen.getAllByRole('combobox')[0]
     await userEvent.selectOptions(filterTypeSelect, 'videos')
-    await userEvent.type(screen.getByPlaceholderText('ex: 1000'), '10000')
+    const viewsSelect = screen.getAllByRole('combobox').find((el) => el.querySelector('option[value="10k-100k"]') && el.innerHTML.includes('100K – 1M') && !el.innerHTML.includes('subs')) ?? screen.getAllByRole('combobox')[3]
+    await userEvent.selectOptions(viewsSelect, '10k-100k')
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
 
@@ -251,6 +268,7 @@ describe('VideoSearchLive', () => {
         expect.objectContaining({
           search_type: 'videos',
           min_views: 10000,
+          max_views: 100000,
         })
       )
     })
@@ -259,7 +277,7 @@ describe('VideoSearchLive', () => {
   it('displays scraped count when videos loaded', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -275,7 +293,7 @@ describe('VideoSearchLive', () => {
       next_token: 'token123',
     })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -296,7 +314,7 @@ describe('VideoSearchLive', () => {
         next_token: null,
       })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -319,7 +337,7 @@ describe('VideoSearchLive', () => {
   it('video card links to YouTube', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -334,7 +352,7 @@ describe('VideoSearchLive', () => {
   it('shows Ver no YouTube when no launchId', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -347,7 +365,7 @@ describe('VideoSearchLive', () => {
   it('triggers search on mount when initialQuery is provided', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive initialQuery="investir com pouco dinheiro" />)
+    renderVideoSearchLive(<VideoSearchLive initialQuery="investir com pouco dinheiro" />)
 
     await waitFor(() => {
       expect(mockSearchVideosLive).toHaveBeenCalledWith(
@@ -363,7 +381,7 @@ describe('VideoSearchLive', () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
     mockIncrementValidationSearch.mockResolvedValue({ searches_count: 1 })
 
-    render(<VideoSearchLive initialQuery="test" />)
+    renderVideoSearchLive(<VideoSearchLive initialQuery="test" />)
 
     await waitFor(() => {
       expect(mockIncrementValidationSearch).toHaveBeenCalledWith('launch-123')
@@ -375,7 +393,7 @@ describe('VideoSearchLive', () => {
 
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
 
-    render(<VideoSearchLive initialQuery="test" />)
+    renderVideoSearchLive(<VideoSearchLive initialQuery="test" />)
 
     await waitFor(() => {
       expect(screen.getByTitle(/Favoritar/)).toBeInTheDocument()
@@ -391,7 +409,7 @@ describe('VideoSearchLive', () => {
 
     mockToggleOutlierFavorite.mockResolvedValue({ is_favorited: true })
 
-    render(<VideoSearchLive initialQuery="test" />)
+    renderVideoSearchLive(<VideoSearchLive initialQuery="test" />)
 
     await waitFor(() => {
       expect(screen.getByTitle(/Favoritar/)).toBeInTheDocument()
@@ -400,12 +418,20 @@ describe('VideoSearchLive', () => {
     await userEvent.click(screen.getByTitle(/Favoritar/))
 
     await waitFor(() => {
-      expect(mockToggleOutlierFavorite).toHaveBeenCalledWith('launch-123', 'abc123')
+      expect(mockToggleOutlierFavorite).toHaveBeenCalledWith(
+        'launch-123',
+        'abc123',
+        expect.objectContaining({
+          title: mockVideo.title,
+          thumbnail_url: mockVideo.thumbnail_url,
+          channel_title: mockVideo.channel_title,
+        })
+      )
     })
   })
 
   it('country select defaults to BR', () => {
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     const countrySelect = screen.getByLabelText(/País/i)
     expect(countrySelect).toHaveValue('BR')
@@ -414,7 +440,7 @@ describe('VideoSearchLive', () => {
   it('can change country', async () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.selectOptions(screen.getByLabelText(/País/i), 'US')
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
@@ -432,7 +458,7 @@ describe('VideoSearchLive', () => {
     const videoNoMagic = { ...mockVideo, magic_score: null }
     mockSearchVideosLive.mockResolvedValue({ videos: [videoNoMagic], next_token: null })
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -447,7 +473,7 @@ describe('VideoSearchLive', () => {
   it('displays generic error when non-Error is thrown', async () => {
     mockSearchVideosLive.mockRejectedValue('string error')
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -462,7 +488,7 @@ describe('VideoSearchLive', () => {
     mockSearchVideosLive.mockResolvedValue({ videos: [mockVideo], next_token: null })
     mockIncrementValidationSearch.mockRejectedValue(new Error('Validation failed'))
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))
@@ -481,7 +507,7 @@ describe('VideoSearchLive', () => {
       })
       .mockRejectedValueOnce(new Error('Load more failed'))
 
-    render(<VideoSearchLive />)
+    renderVideoSearchLive()
 
     await userEvent.type(screen.getByPlaceholderText(/investir com pouco dinheiro/i), 'test')
     await userEvent.click(screen.getByRole('button', { name: /Buscar/i }))

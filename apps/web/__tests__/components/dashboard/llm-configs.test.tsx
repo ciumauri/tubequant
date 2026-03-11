@@ -224,6 +224,58 @@ describe('LLMConfigs', () => {
     expect(screen.getByRole('button', { name: /Atualizar configuração/i })).toBeInTheDocument()
   })
 
+  it('updates config successfully when Atualizar configuração is clicked after key loads', async () => {
+    const configs = [
+      { id: 'c1', provider: 'openai', display_name: 'OpenAI', model: 'gpt-4', available_models: ['gpt-4'], created_at: '2024-01-01T00:00:00Z' },
+    ]
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
+    render(<LLMConfigs />)
+    await waitFor(() => expect(screen.getByText('OpenAI')).toBeInTheDocument())
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ api_key: 'sk-masked' }) })
+    fireEvent.click(screen.getByTitle('Editar'))
+    await waitFor(() => expect(screen.getByText('Editar configuração')).toBeInTheDocument())
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: /Atualizar configuração/i })).not.toBeDisabled(),
+      { timeout: 3000 }
+    )
+    mockFetch
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
+    fireEvent.click(screen.getByRole('button', { name: /Atualizar configuração/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/atualizada com sucesso|Configuração atualizada/i)).toBeInTheDocument()
+    })
+  })
+
+  it('shows error when update config POST fails', async () => {
+    const configs = [
+      { id: 'c1', provider: 'openai', display_name: 'OpenAI', model: 'gpt-4', available_models: ['gpt-4'], created_at: '2024-01-01T00:00:00Z' },
+    ]
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
+    render(<LLMConfigs />)
+    await waitFor(() => expect(screen.getByText('OpenAI')).toBeInTheDocument())
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ api_key: 'sk-masked' }) })
+    fireEvent.click(screen.getByTitle('Editar'))
+    await waitFor(() => expect(screen.getByText('Editar configuração')).toBeInTheDocument())
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: /Atualizar configuração/i })).not.toBeDisabled(),
+      { timeout: 3000 }
+    )
+    mockFetch.mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({ detail: 'Invalid' }) })
+    fireEvent.click(screen.getByRole('button', { name: /Atualizar configuração/i }))
+    await waitFor(() => {
+      expect(screen.getByText(/Falha ao atualizar configuração/i)).toBeInTheDocument()
+    })
+  })
+
   it('test connection shows error when success is false', async () => {
     mockFetch
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })

@@ -39,11 +39,17 @@ interface LLMConfig {
 interface LLMContentPanelProps {
   niche?: string
   subniche?: string
+  /** Título/tópico vindo da URL (ex.: ao clicar em "Gerar Roteiro" no Modelar Canal). Abre na aba Script e pré-preenche. */
+  initialTitle?: string
+  /** Nome do canal de referência (contexto opcional da URL). */
+  initialChannel?: string
+  /** Estilo de gancho (hook_style na URL: negativo, descoberta, contra_intuitivo, beneficio, pergunta). */
+  initialHookStyle?: import('@/lib/hook-templates').HookStyle
   onContentGenerated?: (type: 'script' | 'titles' | 'ideas', content: any) => void
   compact?: boolean
 }
 
-export function LLMContentPanel({ niche, subniche, onContentGenerated, compact = false }: LLMContentPanelProps) {
+export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel, initialHookStyle, onContentGenerated, compact = false }: LLMContentPanelProps) {
   useLocale()
   const [configs, setConfigs] = useState<LLMConfig[]>([])
   const [loading, setLoading] = useState(true)
@@ -105,7 +111,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
     return (
       <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
         {pageHeader}
-        <div className="flex items-center justify-center rounded-xl border border-border bg-surface-raised py-12">
+        <div className="card-neon flex items-center justify-center rounded-xl border bg-surface-raised py-12">
           <div className="flex flex-col items-center gap-3">
             <div className="size-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             <p className="text-sm text-foreground-subtle">{t('pages.llm.loadingConfig', 'Carregando configurações...')}</p>
@@ -126,7 +132,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
               {t('pages.llm.noConfigDesc', 'Configure um provedor LLM para gerar conteúdo')}
             </p>
             <Button asChild size="sm">
-              <Link href="/dashboard/configuracoes">{t('pages.llm.goToSettings', 'Configurar LLM')}</Link>
+              <Link href="/dashboard/settings">{t('pages.llm.goToSettings', 'Configurar LLM')}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -135,14 +141,14 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
     return (
       <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
         {pageHeader}
-        <div className="rounded-xl border border-border bg-surface-raised p-8 text-center">
+        <div className="card-neon rounded-xl border bg-surface-raised p-8 text-center">
           <Settings className="mx-auto size-10 text-foreground-subtle" />
           <h3 className="mt-4 text-sm font-medium text-foreground">{t('pages.llm.noConfigTitle', 'Nenhuma configuração LLM')}</h3>
           <p className="mt-1 text-sm text-foreground-subtle">
             {t('pages.llm.noConfigDesc', 'Configure um provedor de IA em Configurações para usar o gerador de scripts, títulos e ideias.')}
           </p>
           <Button asChild className="mt-6">
-            <Link href="/dashboard/configuracoes">{t('pages.llm.goToSettings', 'Ir para Configurações')}</Link>
+            <Link href="/dashboard/settings">{t('pages.llm.goToSettings', 'Ir para Configurações')}</Link>
           </Button>
         </div>
       </div>
@@ -171,6 +177,9 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
           configs={configs}
           niche={niche}
           subniche={subniche}
+          initialTopic={initialTitle}
+          initialChannel={initialChannel}
+          initialHookStyle={initialHookStyle}
           initialResult={persistedScript}
           onScriptGenerated={(content) => handleContentGenerated('script', content)}
         />
@@ -230,7 +239,7 @@ export function LLMContentPanel({ niche, subniche, onContentGenerated, compact =
     <div data-slot="gerador-conteudo-page" className="flex flex-col gap-6">
       {pageHeader}
 
-      <div className="rounded-xl border border-border bg-surface-raised p-5 sm:p-6">
+      <div className="card-neon rounded-xl border bg-surface-raised p-5 sm:p-6">
         {tabsContent}
       </div>
 

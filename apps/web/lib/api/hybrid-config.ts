@@ -24,10 +24,16 @@ export interface PlaywrightConfig {
   priority: number
 }
 
+export interface SunoAPIConfig {
+  enabled: boolean
+  api_key?: string
+}
+
 export interface HybridConfig {
   youtube_api: YouTubeAPIConfig
   ytdlp: YTDLPConfig
   playwright: PlaywrightConfig
+  suno_api: SunoAPIConfig
 }
 
 export interface SourceStatus {

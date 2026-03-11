@@ -11,16 +11,20 @@ interface LaunchSelectorProps {
   currentLaunchId: string | null
   /** Chamado quando o usuário escolhe outro lançamento */
   onSelect: (launch: LaunchListItem) => void
+  /** Opcional: sobrescreve nome e mercado exibidos do lançamento atual (ex.: após editar) para evitar refresh */
+  currentLaunchDisplay?: { name: string; target_market: string } | null
   className?: string
 }
 
-export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchSelectorProps) {
+export function LaunchSelector({ currentLaunchId, onSelect, currentLaunchDisplay, className }: LaunchSelectorProps) {
   const [launches, setLaunches] = useState<LaunchListItem[]>([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
   const current = launches.find((l) => l.id === currentLaunchId)
+  const displayName = currentLaunchDisplay?.name ?? current?.name ?? ''
+  const displayMarket = (currentLaunchDisplay?.target_market || current?.target_market || 'BR').toUpperCase()
 
   useEffect(() => {
     listLaunches()
@@ -51,15 +55,28 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
     }
   }
 
-  if (launches.length <= 1 && current) {
+  const marketLabel = displayMarket === 'GLOBAL' ? 'Global' : 'BR'
+  const marketBadge = (
+    <span className={cn(
+      'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
+      displayMarket === 'GLOBAL'
+        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+        : 'bg-muted text-muted-foreground'
+    )}>
+      {marketLabel}
+    </span>
+  )
+
+  if (launches.length <= 1 && (current || displayName)) {
     // Apenas um lançamento — exibe como badge simples, sem dropdown
     return (
       <div className={cn('flex items-center gap-1.5 rounded-lg border border-border/60 bg-muted/40 px-3 py-1.5', className)}>
         <Rocket className="size-3.5 shrink-0 text-primary" />
         <span className="max-w-[200px] truncate text-xs font-medium text-foreground">
-          {current.name}
+          {displayName}
         </span>
-        {current.niche_name && (
+        {marketBadge}
+        {current?.niche_name && (
           <span className="hidden text-xs text-muted-foreground sm:inline">· {translateNicheName(current.niche_name)}</span>
         )}
       </div>
@@ -79,10 +96,11 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
         )}
       >
         <Rocket className="size-3.5 shrink-0 text-primary" />
-        {current ? (
+        {(current || displayName) ? (
           <>
-            <span className="max-w-[180px] truncate text-foreground">{current.name}</span>
-            {current.niche_name && (
+            <span className="max-w-[180px] truncate text-foreground">{displayName}</span>
+            {marketBadge}
+            {current?.niche_name && (
               <span className="hidden text-muted-foreground sm:inline">· {translateNicheName(current.niche_name)}</span>
             )}
           </>
@@ -111,9 +129,15 @@ export function LaunchSelector({ currentLaunchId, onSelect, className }: LaunchS
                   <Rocket className={cn('size-3.5 shrink-0', l.id === currentLaunchId ? 'text-primary' : 'text-muted-foreground')} />
                   <div className="min-w-0">
                     <p className="truncate leading-tight">{l.name}</p>
-                    {l.niche_name && (
-                      <p className="truncate text-xs text-muted-foreground">{translateNicheName(l.niche_name)}</p>
-                    )}
+                    <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                      <span className={cn(
+                        'rounded px-1 py-0.5 text-[10px] font-medium',
+                        (l.target_market || 'BR') === 'GLOBAL' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-muted'
+                      )}>
+                        {(l.target_market || 'BR') === 'GLOBAL' ? 'Global' : 'BR'}
+                      </span>
+                      {l.niche_name && <>{translateNicheName(l.niche_name)}</>}
+                    </p>
                   </div>
                   {l.id === currentLaunchId && (
                     <span className="ml-auto shrink-0 rounded-full bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary">

@@ -10,10 +10,13 @@ export function NicheExplorer() {
   const searchParams = useSearchParams()
   const launchIdFromUrl = searchParams.get('launch_id') ?? ''
   const initialQuery = searchParams.get('q') ?? ''
+  const initialCountry = searchParams.get('country') ?? undefined
+  const initialGlobalMode = searchParams.get('global') === '1'
+  const fromKeywordAnalyzer = Boolean(initialQuery && (initialCountry || searchParams.get('global') !== null))
 
   return (
     <div data-slot="niche-explorer" className="flex min-w-0 flex-col gap-6">
-      <div className="rounded-xl border border-border bg-surface-raised p-4 sm:p-6">
+      <div className="card-neon rounded-xl border bg-surface-raised p-4 sm:p-6">
         <h2 className="mb-2 text-xl font-semibold text-foreground">
           {t('pages.niches.explorerTitle', 'Explorador de Nichos')}
         </h2>
@@ -22,7 +25,12 @@ export function NicheExplorer() {
             ? t('pages.niches.videoSearchDescLive', 'Busca em tempo real no YouTube (sem salvar no banco). Pesquise 3+ termos, veja Magic Score e favorite vídeos para validar seu nicho (Dia 1).')
             : t('pages.niches.videoSearchDescPublic', 'Busca em tempo real no YouTube. Digite um termo e clique em Buscar para ver vídeos com Magic Score.')}
         </p>
-        <VideoSearchLive initialQuery={initialQuery} />
+        <VideoSearchLive
+          initialQuery={initialQuery}
+          initialCountry={initialCountry}
+          initialGlobalMode={initialGlobalMode}
+          initialOutliersOnly={fromKeywordAnalyzer && initialGlobalMode}
+        />
       </div>
     </div>
   )
