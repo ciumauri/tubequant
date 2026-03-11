@@ -23,13 +23,13 @@ import {
   generateVideoScript,
   getNiches,
   getSubnichesByNicheId,
+  createKitDraft,
   type ScriptGenerationRequest,
   type ScriptGenerationResponse,
   type NicheWithScore,
   type SubnicheWithScore
 } from '@/lib/api/starter'
 import { HOOK_LABELS, type HookStyle } from '@/lib/hook-templates'
-import { saveKitToStorage } from '@/components/dashboard/kit-viral-dashboard'
 
 const SCRIPT_STORAGE_KEY = 'tubequant_gerador_script_state'
 
@@ -476,8 +476,8 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
                   variant="default"
                   size="sm"
                   className="h-7 text-xs gap-1"
-                  onClick={() => {
-                    saveKitToStorage({
+                  onClick={async () => {
+                    const { draft_id } = await createKitDraft({
                       script: displayResult.script,
                       formatted_script: (displayResult as { formatted_script?: string }).formatted_script ?? displayResult.script,
                       narration_ready_text: (displayResult as { narration_ready_text?: string }).narration_ready_text ?? displayResult.script,
@@ -486,7 +486,7 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
                       language: scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-br',
                       topic: scriptRequest.topic ?? undefined,
                     })
-                    router.push('/dashboard/kit-viral')
+                    router.push(`/dashboard/kit-viral?draft_id=${draft_id}`)
                   }}
                 >
                   {t('kitViral.openKit', 'Abrir Central do Kit')}

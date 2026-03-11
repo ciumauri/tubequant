@@ -26,6 +26,7 @@ from app.schemas.starter import (
     ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
+    KitDraftCreateRequest, KitDraftResponse,
 )
 from app.starter.application.use_cases import (
     GetNicheRankingUseCase,
@@ -1130,6 +1131,64 @@ def generate_day_variation(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 1-30")
     use_case = GenerateDayVariationUseCase(db)
     return use_case.execute(current_user.id, plan_id, day_number)
+
+
+@router.post("/kit-drafts", response_model=KitDraftResponse)
+def create_kit_draft(
+    body: KitDraftCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cria um draft de kit no banco (ContentPlan com um dia/vídeo).
+    Usado pelo Gerador de Conteúdo ao clicar em "Abrir Central do Kit".
+    Retorna draft_id para navegar: /dashboard/kit-viral?draft_id=xxx
+    """
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository, ContentPlanRepository
+    from app.models.niche import ContentPlan
+
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    plan_repo = ContentPlanRepository(db)
+
+    niche_name = (body.niche or "").strip() or "Technology"
+    subniche_name = (body.subniche or "").strip() or niche_name
+    niche = niche_repo.get_by_name(niche_name)
+    if not niche:
+        all_niches = niche_repo.get_all()
+        niche = all_niches[0] if all_niches else None
+    if not niche:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nenhum nicho encontrado no banco")
+    subniche = subniche_repo.get_by_name_and_niche(subniche_name, niche.id) if niche else None
+    if not subniche:
+        subniches = subniche_repo.get_by_niche_id(niche.id)
+        subniche = subniches[0] if subniches else None
+    subniche_id = subniche.id if subniche else None
+
+    script_text = body.formatted_script or body.script
+    narration = body.narration_ready_text or script_text
+    video_data = {
+        "script": script_text,
+        "title": (body.topic or "").strip() or (script_text[:80] + "..." if len(script_text) > 80 else script_text),
+        "niche": niche.name,
+        "subniche": subniche.name if subniche else niche.name,
+        "formatted_script": script_text,
+        "narration_ready_text": narration,
+    }
+    plan_data = {
+        "niche": niche.name,
+        "subniche": subniche.name if subniche else niche.name,
+        "days": [{"day": 9, "videos": [video_data]}],
+    }
+    plan = ContentPlan(
+        user_id=current_user.id,
+        niche_id=niche.id,
+        subniche_id=subniche_id,
+        period_days=21,
+        plan_json=json.dumps(plan_data, ensure_ascii=False),
+    )
+    created = plan_repo.create(plan)
+    return KitDraftResponse(draft_id=str(created.id))
 
 
 @router.patch("/content-plan/{plan_id}/days/{day_number}")

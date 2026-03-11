@@ -457,6 +457,23 @@ class VideoIdeaSelectionUpdate(BaseModel):
     selected_for_day: Optional[int] = Field(None, ge=9, le=18, description="Dia do roadmap (9-18) ou null para desatribuir")
 
 
+# Kit Viral: draft standalone (Gerador de Conteúdo → Central do Kit, sem Meu Lançamento)
+class KitDraftCreateRequest(BaseModel):
+    """Cria um draft de kit no banco para uso na Central do Kit (sem launch)."""
+    script: str = Field(..., min_length=1)
+    formatted_script: Optional[str] = None
+    narration_ready_text: Optional[str] = None
+    niche: Optional[str] = None
+    subniche: Optional[str] = None
+    language: Optional[str] = None
+    topic: Optional[str] = None
+
+
+class KitDraftResponse(BaseModel):
+    """Resposta da criação de draft de kit."""
+    draft_id: str  # content_plan_id do plano draft
+
+
 # Meu Lançamento: atualizar ideias/vídeos de um dia (9-18)
 class PlanDayUpdateRequest(BaseModel):
     """Atualiza ideias e/ou vídeos de um dia do plano (3 ideias, 3 vídeos por dia)."""

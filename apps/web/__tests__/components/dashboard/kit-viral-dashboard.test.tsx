@@ -1,13 +1,14 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { KitViralDashboard, saveKitToStorage, KIT_VIRAL_STORAGE_KEY } from '@/components/dashboard/kit-viral-dashboard'
+import { KitViralDashboard } from '@/components/dashboard/kit-viral-dashboard'
 import type { KitViralPayload } from '@/components/dashboard/kit-viral-dashboard'
 import { toast } from '@/lib/utils/toast'
 
+let mockSearchParams: Record<string, string | undefined> = {}
 jest.mock('next/navigation', () => ({
   useSearchParams: () => ({
-    get: (_key: string) => undefined,
+    get: (key: string) => mockSearchParams[key],
   }),
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/dashboard/kit-viral',
@@ -36,6 +37,8 @@ jest.mock('@/lib/api/starter', () => {
     getThumbnailHistory: jest.fn().mockResolvedValue({ items: [] }),
     extractThumbnailText: jest.fn().mockResolvedValue({ thumb_overlay_text: 'CLICK', options: ['CLICK'] }),
     exportProductionGuide: jest.fn().mockResolvedValue(new Blob(['pdf'], { type: 'application/pdf' })),
+    getContentPlanById: jest.fn(),
+    updatePlanDay: jest.fn().mockResolvedValue({}),
   }
 })
 
@@ -47,6 +50,8 @@ const starterApi = require('@/lib/api/starter') as {
   getThumbnailHistory: jest.Mock
   extractThumbnailText: jest.Mock
   exportProductionGuide: jest.Mock
+  getContentPlanById: jest.Mock
+  updatePlanDay: jest.Mock
 }
 
 jest.mock('@/lib/contexts/locale-context', () => ({
@@ -57,32 +62,33 @@ jest.mock('@/lib/utils/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() },
 }))
 
-// Kit to return from sessionStorage.getItem (so component sees dashboard instead of empty state)
-let kitToReturn: KitViralPayload | null = null
-
-function setKitInStorage(payload: KitViralPayload) {
-  kitToReturn = payload
-  sessionStorage.setItem(KIT_VIRAL_STORAGE_KEY, JSON.stringify({ ...payload, updated_at: new Date().toISOString() }))
-}
-
-function mockSessionStorageGetItem(payload: KitViralPayload) {
-  kitToReturn = payload
-}
-
-function installSessionStorageMock() {
-  const orig = window.sessionStorage.getItem.bind(window.sessionStorage)
-  window.sessionStorage.getItem = function (key: string) {
-    if (key === KIT_VIRAL_STORAGE_KEY && kitToReturn != null) {
-      return JSON.stringify({ ...kitToReturn, updated_at: new Date().toISOString() })
-    }
-    return orig(key)
+/** Retorna plan para getContentPlanById (draft ou launch). */
+function planFromKit(payload: KitViralPayload) {
+  const script = payload.script || payload.formatted_script || ''
+  const video: Record<string, unknown> = {
+    script,
+    title: payload.topic || '',
+    niche: payload.niche || 'Tech',
+    subniche: payload.subniche || payload.niche || 'Tech',
+    ...(payload.visual_scenes && { visual_scenes: payload.visual_scenes }),
+    ...(payload.generated_image_url && { generated_image_url: payload.generated_image_url }),
+    ...(payload.ctr_score != null && { ctr_score: payload.ctr_score }),
+    ...(payload.ctr_status_key && { ctr_status_key: payload.ctr_status_key }),
+    ...(payload.ctr_strengths && { ctr_strengths: payload.ctr_strengths }),
+    ...(payload.ctr_suggestion && { ctr_suggestion: payload.ctr_suggestion }),
+    ...(payload.ctr_tips && { ctr_tips: payload.ctr_tips }),
   }
+  const planData = {
+    niche: payload.niche || 'Tech',
+    subniche: payload.subniche || payload.niche || 'Tech',
+    days: [{ day: 9, videos: [video] }],
+  }
+  return { id: 'plan-1', plan_json: JSON.stringify(planData) }
 }
 
 describe('KitViralDashboard', () => {
-  let sessionStorageGetItemOriginal: Storage['getItem'] | null = null
-
   beforeEach(() => {
+    mockSearchParams = {}
     starterApi.generateVisualScript.mockClear()
     starterApi.generateThumbnail.mockClear()
     starterApi.predictCTR.mockClear()
@@ -90,19 +96,14 @@ describe('KitViralDashboard', () => {
     starterApi.getThumbnailHistory.mockResolvedValue({ items: [] })
     starterApi.extractThumbnailText.mockResolvedValue({ thumb_overlay_text: 'CLICK', options: ['CLICK'] })
     starterApi.exportProductionGuide.mockResolvedValue(new Blob(['pdf'], { type: 'application/pdf' }))
-    kitToReturn = null
-    sessionStorage.clear()
-    // Restore sessionStorage.getItem if we patched it (from a previous "with kit" test)
-    if (sessionStorageGetItemOriginal != null) {
-      window.sessionStorage.getItem = sessionStorageGetItemOriginal
-      sessionStorageGetItemOriginal = null
-    }
+    starterApi.getContentPlanById.mockReset()
+    starterApi.updatePlanDay.mockResolvedValue({})
     Object.assign(navigator, {
       clipboard: { writeText: jest.fn().mockResolvedValue(undefined) },
     })
   })
 
-  it('renders empty state when no kit in storage', () => {
+  it('renders empty state when no kit (no draft_id nor launch context)', () => {
     render(<KitViralDashboard />)
     expect(screen.getByText(/Nenhum kit ainda/i)).toBeInTheDocument()
     expect(document.querySelector('[data-slot="kit-viral-empty"]')).toBeInTheDocument()
@@ -115,7 +116,7 @@ describe('KitViralDashboard', () => {
     expect(link).toHaveAttribute('href', '/dashboard/content-generator')
   })
 
-  describe('with kit in storage', () => {
+  describe('with kit from draft', () => {
     const minimalKit: KitViralPayload = {
       script: 'A'.repeat(150),
       formatted_script: 'A'.repeat(150),
@@ -125,16 +126,8 @@ describe('KitViralDashboard', () => {
     }
 
     beforeEach(() => {
-      setKitInStorage(minimalKit)
-      mockSessionStorageGetItem(minimalKit)
-      sessionStorageGetItemOriginal = window.sessionStorage.getItem.bind(window.sessionStorage)
-      installSessionStorageMock()
-    })
-    afterEach(() => {
-      if (sessionStorageGetItemOriginal) {
-        window.sessionStorage.getItem = sessionStorageGetItemOriginal
-        sessionStorageGetItemOriginal = null
-      }
+      mockSearchParams = { draft_id: 'draft-123' }
+      starterApi.getContentPlanById.mockResolvedValue(planFromKit(minimalKit))
     })
 
     it('renders main dashboard when kit has script', async () => {
@@ -241,16 +234,8 @@ describe('KitViralDashboard', () => {
     }
 
     beforeEach(() => {
-      setKitInStorage(kitWithThumb)
-      mockSessionStorageGetItem(kitWithThumb)
-      sessionStorageGetItemOriginal = window.sessionStorage.getItem.bind(window.sessionStorage)
-      installSessionStorageMock()
-    })
-    afterEach(() => {
-      if (sessionStorageGetItemOriginal) {
-        window.sessionStorage.getItem = sessionStorageGetItemOriginal
-        sessionStorageGetItemOriginal = null
-      }
+      mockSearchParams = { draft_id: 'draft-ctr' }
+      starterApi.getContentPlanById.mockResolvedValue(planFromKit(kitWithThumb))
     })
 
     it('shows CTR gauge and Analisar CTR when thumbnail exists', async () => {
@@ -267,8 +252,7 @@ describe('KitViralDashboard', () => {
         suggestion: undefined,
         tips: [],
       })
-      setKitInStorage(kitWithThumbNoCtr)
-      mockSessionStorageGetItem(kitWithThumbNoCtr)
+      starterApi.getContentPlanById.mockResolvedValue(planFromKit(kitWithThumbNoCtr))
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
       const btn = screen.getByRole('button', { name: /Analisar CTR/i })
@@ -289,16 +273,8 @@ describe('KitViralDashboard', () => {
     }
 
     beforeEach(() => {
-      setKitInStorage(kitWithScenes)
-      mockSessionStorageGetItem(kitWithScenes)
-      sessionStorageGetItemOriginal = window.sessionStorage.getItem.bind(window.sessionStorage)
-      installSessionStorageMock()
-    })
-    afterEach(() => {
-      if (sessionStorageGetItemOriginal) {
-        window.sessionStorage.getItem = sessionStorageGetItemOriginal
-        sessionStorageGetItemOriginal = null
-      }
+      mockSearchParams = { draft_id: 'draft-scenes' }
+      starterApi.getContentPlanById.mockResolvedValue(planFromKit(kitWithScenes))
     })
 
     it('renders scene guide table and copy scene prompt', async () => {
@@ -336,22 +312,14 @@ describe('KitViralDashboard', () => {
       generated_image_url: 'https://current.png',
     }
     beforeEach(() => {
-      setKitInStorage(kitWithGallery)
-      mockSessionStorageGetItem(kitWithGallery)
-      sessionStorageGetItemOriginal = window.sessionStorage.getItem.bind(window.sessionStorage)
-      installSessionStorageMock()
+      mockSearchParams = { draft_id: 'draft-gallery' }
+      starterApi.getContentPlanById.mockResolvedValue(planFromKit(kitWithGallery))
       starterApi.getThumbnailHistory.mockResolvedValue({
         items: [
           { id: '1', image_url: 'https://hist1.png', model_used: 'nano', tier_at_generation: 'free', ctr_score: 70 },
           { id: '2', image_url: 'https://hist2.png', model_used: 'pro', tier_at_generation: 'pro', ctr_score: 85 },
         ],
       })
-    })
-    afterEach(() => {
-      if (sessionStorageGetItemOriginal) {
-        window.sessionStorage.getItem = sessionStorageGetItemOriginal
-        sessionStorageGetItemOriginal = null
-      }
     })
 
     it('shows gallery and clicking item updates kit image', async () => {
@@ -368,24 +336,5 @@ describe('KitViralDashboard', () => {
         })
       }
     })
-  })
-})
-
-describe('saveKitToStorage', () => {
-  beforeEach(() => {
-    sessionStorage.clear()
-  })
-
-  it('does not throw when called with payload', () => {
-    expect(() => saveKitToStorage({ script: 'Hello', niche: 'Tech' })).not.toThrow()
-  })
-
-  it('does not throw when sessionStorage.setItem throws', () => {
-    const setItem = sessionStorage.setItem.bind(sessionStorage)
-    sessionStorage.setItem = jest.fn(() => {
-      throw new Error('QuotaExceeded')
-    })
-    expect(() => saveKitToStorage({ script: 'x' })).not.toThrow()
-    sessionStorage.setItem = setItem
   })
 })

@@ -847,6 +847,27 @@ export async function getContentPlanById(id: string): Promise<ContentPlan> {
   return response.json()
 }
 
+/** Cria draft de kit no banco (Gerador → Central do Kit). Retorna draft_id para ?draft_id=xxx */
+export async function createKitDraft(body: {
+  script: string
+  formatted_script?: string
+  narration_ready_text?: string
+  niche?: string
+  subniche?: string
+  language?: string
+  topic?: string
+}): Promise<{ draft_id: string }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/starter/kit-drafts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error('Falha ao criar draft do kit')
+  return response.json()
+}
+
 export async function updateContentPlanProgress(
   planId: string,
   request: ProgressUpdateRequest

@@ -32,16 +32,6 @@ import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
 import { getNicheStyle } from '@/lib/niche-style'
 
-export const KIT_VIRAL_STORAGE_KEY = 'tubequant_kit_viral'
-
-/** Chave de storage para um kit de vídeo específico (Meu Lançamento: launch + dia + vídeo). */
-export function getKitStorageKey(launchId?: string, day?: number, video?: number): string {
-  if (launchId != null && day != null && video != null) {
-    return `${KIT_VIRAL_STORAGE_KEY}_${launchId}_d${day}_v${video}`
-  }
-  return KIT_VIRAL_STORAGE_KEY
-}
-
 export interface KitViralPayload {
   script?: string
   formatted_script?: string
@@ -96,27 +86,73 @@ export interface KitViralPayload {
   scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>
 }
 
-/** Persiste campos do kit no plano (backend) quando kitContext existe. Não bloqueia; falhas são silenciosas. */
+/** Resolve content_plan_id do launch (roadmap ou listLaunches). */
+async function resolveContentPlanId(launchId: string): Promise<string | null> {
+  try {
+    const roadmap = await getLaunchRoadmap()
+    if (roadmap.launch_id === launchId && roadmap.content_plan_id) return roadmap.content_plan_id
+  } catch {
+    // ignore
+  }
+  try {
+    const { launches } = await listLaunches()
+    const launch = launches.find((l) => l.id === launchId)
+    return launch?.content_plan_id ?? null
+  } catch {
+    return null
+  }
+}
+
+type KitPlanContext =
+  | { type: 'launch'; launchId: string; dayNumber: number; videoIndex: number }
+  | { type: 'draft'; draftId: string }
+
+/** Persiste campos do kit no plano (backend). Usado para Meu Lançamento e drafts do Gerador. */
 async function persistKitToPlan(
   kit: KitViralPayload,
-  kitContext: { launchId: string; dayNumber: number; videoIndex: number } | null,
-  contentPlanId: string | null
+  planContext: KitPlanContext | null,
+  contentPlanIdRef?: { current: string | null }
 ): Promise<void> {
-  if (!kitContext || !contentPlanId || (kitContext.dayNumber < 9 || kitContext.dayNumber > 18)) return
+  if (!planContext) return
   try {
-    const plan = await getContentPlanById(contentPlanId)
-    const planData = JSON.parse(plan.plan_json || '{}') as { days?: Array<{ videos?: Record<string, unknown>[] }> }
+    let planId: string | null
+    let dayNumber: number
+    let videoIndex: number
+    if (planContext.type === 'launch') {
+      if (planContext.dayNumber < 9 || planContext.dayNumber > 18) return
+      planId = contentPlanIdRef?.current ?? null
+      if (!planId) {
+        planId = await resolveContentPlanId(planContext.launchId)
+        if (planId && contentPlanIdRef) contentPlanIdRef.current = planId
+      }
+      dayNumber = planContext.dayNumber
+      videoIndex = planContext.videoIndex
+    } else {
+      planId = planContext.draftId
+      dayNumber = 9
+      videoIndex = 1
+    }
+    if (!planId) return
+    const res = await getContentPlanById(planId)
+    const planObj = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
+    const planData = JSON.parse(planObj?.plan_json || '{}') as { days?: Array<{ day?: number; videos?: Record<string, unknown>[] }> }
     const days = planData.days ?? []
-    const dayIndex = kitContext.dayNumber - 9
-    const videoIdx = kitContext.videoIndex - 1
+    const dayIndex = dayNumber - 9
+    const videoIdx = videoIndex - 1
     const dayEntry = days[dayIndex]
     const videos = [...(dayEntry?.videos ?? [])]
     const existing = (videos[videoIdx] ?? {}) as Record<string, unknown>
     const scenePreviews = kit.scene_previews?.map((p) =>
       p?.download_url?.startsWith('/') ? { download_url: p.download_url } : null
     ) ?? existing.scene_previews
+    const scriptToStore = kit.script ?? kit.formatted_script ?? existing.script
+    const titleToStore = kit.topic ?? existing.title
     videos[videoIdx] = {
       ...existing,
+      script: scriptToStore ?? existing.script,
+      formatted_script: kit.formatted_script ?? kit.script ?? existing.formatted_script ?? existing.script,
+      narration_ready_text: kit.narration_ready_text ?? kit.script ?? existing.narration_ready_text ?? existing.script,
+      title: titleToStore ?? existing.title,
       generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
       generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
       generated_thumbnail_text: kit.generated_thumbnail_text ?? existing.generated_thumbnail_text,
@@ -124,11 +160,18 @@ async function persistKitToPlan(
       thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
       thumbnail_model_used: kit.thumbnail_model_used ?? existing.thumbnail_model_used,
       visual_scenes: kit.visual_scenes ?? existing.visual_scenes,
+      visual_scenes_from_script_id: kit.visual_scenes_from_script_id ?? existing.visual_scenes_from_script_id,
+      short_thumb_options: kit.short_thumb_options ?? existing.short_thumb_options,
+      selected_thumb_option_index: kit.selected_thumb_option_index ?? existing.selected_thumb_option_index,
+      extracted_from_script_id: kit.extracted_from_script_id ?? existing.extracted_from_script_id,
       scene_previews: scenePreviews,
     }
-    await updatePlanDay(contentPlanId, kitContext.dayNumber, { videos })
-  } catch {
-    // persistência em background; falha não bloqueia UX
+    await updatePlanDay(planId, dayNumber, { videos })
+  } catch (e) {
+    if (typeof console !== 'undefined' && console.warn) {
+      console.warn('[Kit Viral] Falha ao persistir no plano:', e)
+    }
+    toast.error(t('kitViral.persistError', 'Falha ao salvar. Tente novamente.'))
   }
 }
 
@@ -149,6 +192,10 @@ function kitFromPlanVideo(
     language,
     thumbnail_concept: v.thumbnail_concept as string | undefined,
     visual_scenes: v.visual_scenes as VisualSceneItem[] | undefined,
+    visual_scenes_from_script_id: v.visual_scenes_from_script_id as string | undefined,
+    short_thumb_options: v.short_thumb_options as string[] | undefined,
+    selected_thumb_option_index: (v.selected_thumb_option_index as number) ?? 0,
+    extracted_from_script_id: v.extracted_from_script_id as string | undefined,
     generated_image_url: v.generated_image_url as string | undefined,
     generated_image_download_url: v.generated_image_download_url as string | undefined,
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
@@ -156,62 +203,6 @@ function kitFromPlanVideo(
     scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as 'pro' | 'cloudflare' | undefined,
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
-  }
-}
-
-/** Carrega o kit do storage (por vídeo quando launchId/day/video informados, senão kit atual). */
-export function loadKitFromStorage(launchId?: string, day?: number, video?: number): KitViralPayload | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const key = getKitStorageKey(launchId, day, video)
-    const raw = sessionStorage.getItem(key)
-    if (!raw) return null
-    return JSON.parse(raw) as KitViralPayload
-  } catch {
-    return null
-  }
-}
-
-export interface KitViralStorageOptions {
-  launchId?: string
-  dayNumber?: number
-  videoIndex?: number
-}
-
-/**
- * scene_previews com data URL enchem o storage (~5MB) e o setItem falha em silêncio.
- * Persiste só download_url por cena (path no servidor/R2); ao carregar, hidrata com fetch+auth.
- */
-function sanitizeKitForStorage(payload: KitViralPayload): KitViralPayload {
-  const copy = { ...payload, updated_at: new Date().toISOString() }
-  if (copy.scene_previews?.length) {
-    copy.scene_previews = copy.scene_previews.map((p) => {
-      if (!p) return null
-      if (p.download_url && p.download_url.startsWith('/')) {
-        return { download_url: p.download_url }
-      }
-      return null
-    })
-  }
-  if (copy.generated_image_download_url?.startsWith('/')) {
-    delete copy.generated_image_url
-  }
-  return copy
-}
-
-/** Persiste o kit no sessionStorage. Com options (launchId, dayNumber, videoIndex), salva no kit desse vídeo e também no kit "atual" (default). */
-export function saveKitToStorage(payload: KitViralPayload, options?: KitViralStorageOptions): void {
-  if (typeof window === 'undefined') return
-  try {
-    const toSave = sanitizeKitForStorage(payload)
-    const defaultKey = KIT_VIRAL_STORAGE_KEY
-    sessionStorage.setItem(defaultKey, JSON.stringify(toSave))
-    if (options?.launchId != null && options?.dayNumber != null && options?.videoIndex != null) {
-      const videoKey = getKitStorageKey(options.launchId, options.dayNumber, options.videoIndex)
-      sessionStorage.setItem(videoKey, JSON.stringify(toSave))
-    }
-  } catch {
-    // ignore
   }
 }
 
@@ -555,66 +546,87 @@ export function KitViralDashboard() {
   const launchIdParam = searchParams.get('launch_id') ?? undefined
   const dayParam = searchParams.get('day')
   const videoParam = searchParams.get('video')
+  const draftIdParam = searchParams.get('draft_id') ?? undefined
   const dayNumber = dayParam != null ? parseInt(dayParam, 10) : undefined
   const videoIndex = videoParam != null ? parseInt(videoParam, 10) : undefined
   const kitContext =
     launchIdParam != null && dayNumber != null && !isNaN(dayNumber) && videoIndex != null && !isNaN(videoIndex)
       ? { launchId: launchIdParam, dayNumber, videoIndex }
       : null
+  const draftContext = draftIdParam ? { draftId: draftIdParam } : null
 
-  /** Carrega kit: quando kitContext existe, busca do plano (backend) e mescla com sessionStorage. */
+  /** planContext para persistKitToPlan: launch (Meu Lançamento) ou draft (Gerador). */
+  const planContext: KitPlanContext | null = kitContext
+    ? { type: 'launch', launchId: kitContext.launchId, dayNumber: kitContext.dayNumber, videoIndex: kitContext.videoIndex }
+    : draftContext
+      ? { type: 'draft', draftId: draftContext.draftId }
+      : null
+
+  /** Carrega kit do plano (backend): kitContext (Meu Lançamento) ou draft_id (Gerador). Sem storage. */
   useEffect(() => {
-    if (kitContext == null) {
+    if (kitContext == null && draftContext == null) {
       contentPlanIdRef.current = null
-      setKit(loadKitFromStorage())
+      setKit(null)
       return
     }
-    const fromStorage = loadKitFromStorage(kitContext.launchId, kitContext.dayNumber, kitContext.videoIndex)
 
     const loadFromPlan = async () => {
       let contentPlanId: string | null = null
-      try {
-        const roadmap = await getLaunchRoadmap()
-        if (roadmap.launch_id === kitContext.launchId && roadmap.content_plan_id) {
-          contentPlanId = roadmap.content_plan_id
-        }
-      } catch {
-        // ignore
-      }
-      if (!contentPlanId) {
+      let dayIdx: number
+      let vidIdx: number
+      if (kitContext) {
         try {
-          const { launches } = await listLaunches()
-          const launch = launches.find((l) => l.id === kitContext.launchId)
-          contentPlanId = launch?.content_plan_id ?? null
+          const roadmap = await getLaunchRoadmap()
+          if (roadmap.launch_id === kitContext.launchId && roadmap.content_plan_id) {
+            contentPlanId = roadmap.content_plan_id
+          }
         } catch {
           // ignore
         }
+        if (!contentPlanId) {
+          try {
+            const { launches } = await listLaunches()
+            const launch = launches.find((l) => l.id === kitContext.launchId)
+            contentPlanId = launch?.content_plan_id ?? null
+          } catch {
+            // ignore
+          }
+        }
+        dayIdx = kitContext.dayNumber - 9
+        vidIdx = kitContext.videoIndex - 1
+      } else if (draftContext) {
+        contentPlanId = draftContext.draftId
+        dayIdx = 0
+        vidIdx = 0
+      } else {
+        contentPlanIdRef.current = null
+        setKit(null)
+        return
       }
       if (!contentPlanId) {
         contentPlanIdRef.current = null
-        setKit(fromStorage ?? null)
+        setKit(null)
         return
       }
       contentPlanIdRef.current = contentPlanId
       try {
-        const plan = await getContentPlanById(contentPlanId)
-        const planData = JSON.parse(plan.plan_json || '{}') as { niche?: string; subniche?: string; days?: Array<{ day?: number; videos?: Record<string, unknown>[] }> }
+        const res = await getContentPlanById(contentPlanId)
+        const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
+        const planData = JSON.parse(plan?.plan_json || '{}') as { niche?: string; subniche?: string; days?: Array<{ day?: number; videos?: Record<string, unknown>[] }> }
         const days = planData.days ?? []
-        const dayIndex = kitContext.dayNumber - 9
-        const videoIndex = kitContext.videoIndex - 1
-        const dayEntry = days[dayIndex]
+        const targetDay = kitContext ? kitContext.dayNumber : 9
+        const dayEntry = days[dayIdx] ?? days.find((d) => (d as { day?: number }).day === targetDay)
         const videos = dayEntry?.videos ?? []
-        const v = videos[videoIndex] as Record<string, unknown> | undefined
-        const language = planData.niche ? 'pt-BR' : 'pt-BR' // TODO: derivar do launch target_market
+        const v = videos[vidIdx] as Record<string, unknown> | undefined
+        const language = planData.niche ? 'pt-BR' : 'pt-BR'
         const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null
-        const merged = fromPlan && fromStorage ? { ...fromPlan, ...fromStorage } : (fromStorage ?? fromPlan)
-        setKit(merged ?? null)
+        setKit(fromPlan ?? null)
       } catch {
-        setKit(fromStorage ?? null)
+        setKit(null)
       }
     }
     loadFromPlan()
-  }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex])
+  }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex, draftContext?.draftId])
 
   /** Blob URLs das cenas (igual à Galeria): fetch de download_url (path) → blob para <img>. */
   const [scenePreviewBlobUrls, setScenePreviewBlobUrls] = useState<Record<number, string>>({})
@@ -667,9 +679,11 @@ export function KitViralDashboard() {
   }, [kit?.scene_previews])
 
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
-  const thumbnailProjectId = kitContext
-    ? getKitStorageKey(kitContext.launchId, kitContext.dayNumber, kitContext.videoIndex)
-    : KIT_VIRAL_STORAGE_KEY
+  const thumbnailProjectId = planContext
+    ? planContext.type === 'launch'
+      ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
+      : `draft_${planContext.draftId}`
+    : 'kit_viral_standalone'
 
   useEffect(() => {
     if (!kit?.script && !kit?.formatted_script) return
@@ -797,8 +811,8 @@ export function KitViralDashboard() {
           selected_thumb_option_index: 0,
           updated_at: new Date().toISOString(),
         }
-        saveKitToStorage(updated, kitContext ?? undefined)
         setKit(updated)
+        persistKitToPlan(updated, planContext, contentPlanIdRef)
         if (uniqueOpts.length) {
           toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
         }
@@ -806,8 +820,8 @@ export function KitViralDashboard() {
       .catch(() => {
         toast.error(t('kitViral.overlayExtractError', 'Não foi possível preparar o kit. Tente novamente.'))
         const failed: KitViralPayload = { ...kit, extraction_failed_for_script_id: scriptId, updated_at: new Date().toISOString() }
-        saveKitToStorage(failed, kitContext ?? undefined)
         setKit(failed)
+        persistKitToPlan(failed, planContext, contentPlanIdRef)
       })
       .finally(() => setExtractingOverlay(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- scriptId drives re-extract when script changes; kit in body for latest ref
@@ -833,14 +847,13 @@ export function KitViralDashboard() {
           visual_scenes_failed_for_script_id: undefined,
           updated_at: new Date().toISOString(),
         }
-        saveKitToStorage(updated, kitContext ?? undefined)
         setKit(updated)
-        persistKitToPlan(updated, kitContext ?? null, contentPlanIdRef.current)
+        persistKitToPlan(updated, planContext, contentPlanIdRef)
       })
       .catch(() => {
         const failed: KitViralPayload = { ...kit, visual_scenes_failed_for_script_id: scriptIdVs, updated_at: new Date().toISOString() }
-        saveKitToStorage(failed, kitContext ?? undefined)
         setKit(failed)
+        persistKitToPlan(failed, planContext, contentPlanIdRef)
       })
       .finally(() => setGeneratingVisualScriptAuto(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kit in body for latest ref
@@ -912,8 +925,8 @@ export function KitViralDashboard() {
         ctr_tips: res.tips ?? [],
         updated_at: new Date().toISOString(),
       }
-      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
       setCtrGaugeAnimated(res.score)
       toast.success(t('kitViral.ctrSuccess', 'Análise de CTR concluída!'))
     } catch (e) {
@@ -974,9 +987,8 @@ export function KitViralDashboard() {
         thumbnail_model_used: res.model_used ?? undefined,
         updated_at: new Date().toISOString(),
       }
-      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
-      persistKitToPlan(updated, kitContext ?? null, contentPlanIdRef.current)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
       if (res.quota_remaining != null && thumbnailQuota && tier === 'pro') {
         setThumbnailQuota({
           ...thumbnailQuota,
@@ -1022,8 +1034,7 @@ export function KitViralDashboard() {
           scene_previews: nextPreviews,
           updated_at: new Date().toISOString(),
         }
-        saveKitToStorage(updated, kitContext ?? undefined)
-        persistKitToPlan(updated, kitContext ?? null, contentPlanIdRef.current)
+        persistKitToPlan(updated, planContext, contentPlanIdRef)
         return updated
       })
       toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada!'))
@@ -1113,8 +1124,8 @@ export function KitViralDashboard() {
         visual_scenes_failed_for_script_id: undefined,
         updated_at: new Date().toISOString(),
       }
-      saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
       toast.success(t('kitViral.sceneGuideSuccess', 'Guia visual de cenas gerado!'))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t('kitViral.sceneGuideError', 'Falha ao gerar guia visual.'))
@@ -1258,6 +1269,14 @@ export function KitViralDashboard() {
                   {t('kitViral.kitVideoLabel', 'Kit')}: {t('kitViral.dayShort', 'Dia')} {kitContext.dayNumber} · {kitContext.videoIndex === 1 ? t('kitViral.video1Short', '1º vídeo') : kitContext.videoIndex === 2 ? t('kitViral.video2Short', '2º vídeo') : t('kitViral.video3Short', '3º vídeo')}
                 </span>
               </>
+            )}
+            {draftContext && (
+              <Link
+                href="/dashboard/content-generator"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"
+              >
+                ← {t('kitViral.backToGenerator', 'Voltar ao Gerador')}
+              </Link>
             )}
             {kit.niche && (
               <span className="inline-flex items-center rounded-full bg-brand/15 px-3 py-1 text-xs font-medium text-brand">
@@ -1504,8 +1523,8 @@ export function KitViralDashboard() {
                                   thumbnail_text: shortOpt,
                                   updated_at: new Date().toISOString(),
                                 }
-                                saveKitToStorage(updated, kitContext ?? undefined)
                                 setKit(updated)
+                                persistKitToPlan(updated, planContext, contentPlanIdRef)
                               }}
                               className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                                 selectedIndex === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'

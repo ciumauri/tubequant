@@ -38,7 +38,6 @@ import {
   type LaunchListItem,
   type OutlierFavoriteItem,
 } from '@/lib/api/starter'
-import { saveKitToStorage, loadKitFromStorage } from '@/components/dashboard/kit-viral-dashboard'
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
 function toShortOverlay(text: string | undefined, maxWords = 4): string {
@@ -1554,7 +1553,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                           ? parseScriptBlocks(Array.isArray(v.script) ? v.script.join('\n') : String(v.script))
                                           : null
                                         const isModeled = v?.modeled === true
-                                        const videoKit = typeof window !== 'undefined' && launchId ? loadKitFromStorage(launchId, task.day_number, num) : null
+                                        const videoKit = null
                                         return (
                                           <TabsContent key={num} value={`video-${num}`} className="mt-3 space-y-3">
                                             {v ? (
@@ -1632,33 +1631,6 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                   size="sm"
                                                   className="gap-1.5"
                                                   onClick={() => {
-                                                    const scriptText = Array.isArray(v.script) ? v.script.join('\n') : String(v.script ?? '')
-                                                    saveKitToStorage(
-                                                      {
-                                                        script: scriptText,
-                                                        formatted_script: scriptText,
-                                                        narration_ready_text: scriptText,
-                                                        topic: (v.title ?? '').trim(),
-                                                        niche: nicheStatus?.selected_niche ?? '',
-                                                        subniche: nicheStatus?.selected_subniche ?? '',
-                                                        language: data?.target_market === 'GLOBAL' ? 'en-US' : 'pt-BR',
-                                                        thumbnail_concept: v?.thumbnail_concept ?? videoKit?.thumbnail_concept,
-                                                        thumbnail_text: videoKit?.thumbnail_text ?? toShortOverlay(v?.title),
-                                                        short_thumb_options: videoKit?.short_thumb_options ?? [],
-                                                        extracted_from_script_id: videoKit?.extracted_from_script_id,
-                                                        extraction_failed_for_script_id: videoKit?.extraction_failed_for_script_id,
-                                                        selected_thumb_option_index: videoKit?.selected_thumb_option_index ?? 0,
-                                                        visual_scenes: v?.visual_scenes ?? videoKit?.visual_scenes,
-                                                        visual_scenes_from_script_id: videoKit?.visual_scenes_from_script_id,
-                                                        visual_scenes_failed_for_script_id: videoKit?.visual_scenes_failed_for_script_id,
-                                                        generated_image_url: v?.generated_image_url ?? videoKit?.generated_image_url,
-                                                        generated_image_download_url: v?.generated_image_download_url ?? videoKit?.generated_image_download_url,
-                                                        generated_thumbnail_text: v?.generated_thumbnail_text ?? videoKit?.generated_thumbnail_text,
-                                                        generated_prompt_used: v?.generated_prompt_used ?? videoKit?.generated_prompt_used,
-                                                        scene_previews: v?.scene_previews ?? videoKit?.scene_previews,
-                                                      },
-                                                      launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
-                                                    )
                                                     router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
                                                   }}
                                                 >
