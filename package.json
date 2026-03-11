@@ -11,6 +11,8 @@
     "build:web": "pnpm --filter web build",
     "build:api": "pnpm --filter api build",
     "build": "pnpm --recursive build",
+    "deploy:worker": "cd workers/cloudflare-image && pnpm install && pnpm run deploy",
+    "deploy:worker:raw": "cd workers/cloudflare-image && npx wrangler deploy",
     "lint": "pnpm --recursive run lint",
     "type-check": "pnpm --recursive run type-check"
   },
