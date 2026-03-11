@@ -62,5 +62,8 @@ stripe>=8.0.0
 # Image processing (Motor E: texto integrado na thumbnail, Safe Zone)
 Pillow>=10.0.0
 
+# Cloudflare R2 (storage de imagens geradas, S3-compatible)
+boto3>=1.34.0
+
 # PDF export (Guia Viral de Produção)
 reportlab>=4.0.0

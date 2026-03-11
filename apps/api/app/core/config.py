@@ -85,8 +85,13 @@ class Settings(BaseSettings):
     cloudflare_image_worker_url: str = ""
     cloudflare_image_worker_api_key: str = ""
 
-    # Storage de imagens geradas (thumb e cenas). Diretório local; se vazio, não salva (só retorna data URL).
-    # Ex.: storage/generated. A API serve em GET /api/llm/generated-image/{id} (id = nome do arquivo).
+    # Storage de imagens geradas (thumb e cenas).
+    # Opção 1 (R2): Cloudflare R2 — R2 → Manage R2 API Tokens → Create token.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket_name: str = ""
+    # Opção 2 (filesystem): diretório local se R2 não configurado.
     generated_images_storage_path: str = ""
 
     @property

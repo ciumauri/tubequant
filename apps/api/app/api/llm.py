@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -24,8 +24,9 @@ from app.services.image_service import (
 from app.services.cloudflare_image_service import generate_image_cloudflare_worker
 from app.services.generated_image_storage import (
     data_url_to_bytes,
-    get_generated_image_path,
+    get_generated_image_content,
     save_generated_image,
+    storage_available,
 )
 from app.core.config import settings
 from app.core.database import get_db
@@ -1362,24 +1363,23 @@ def _fallback_visual_from_title(title: str, llm_service, user_id: str) -> str:
         return f"Dramatic scene about: {title.strip()[:200]}"
 
 
-@router.get("/generated-image/{image_id}", response_class=FileResponse)
+@router.get("/generated-image/{image_id}")
 def get_generated_image(
     image_id: str,
     current_user: User = Depends(get_current_user),
 ):
     """
-    Download de imagem gerada (thumb ou cena) salva no storage.
+    Download de imagem gerada (thumb ou cena) salva no storage (R2 ou filesystem).
     Requer autenticação; só retorna arquivos do próprio usuário.
     """
-    path = get_generated_image_path(image_id, current_user.id)
-    if not path:
+    result = get_generated_image_content(image_id, current_user.id)
+    if not result:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Imagem não encontrada.")
-    media_type = "image/png" if image_id.lower().endswith(".png") else "image/jpeg"
-    return FileResponse(
-        path,
+    content, media_type = result
+    return Response(
+        content=content,
         media_type=media_type,
-        filename=path.name,
-        headers={"Content-Disposition": f'attachment; filename="{path.name}"'},
+        headers={"Content-Disposition": f'attachment; filename="{image_id}"'},
     )
 
 
@@ -1412,7 +1412,7 @@ def generate_image(
             detail="Falha ao gerar imagem no Cloudflare Image Worker. Verifique a URL e a API key.",
         )
     download_url = None
-    if (settings.generated_images_storage_path or "").strip():
+    if storage_available():
         try:
             raw_bytes, ext = data_url_to_bytes(data_url)
             image_id = save_generated_image(
@@ -1502,7 +1502,7 @@ def generate_thumbnail(
                 image_url = data_url
             prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
             model_label = "TubeQuant AI"
-            if (settings.generated_images_storage_path or "").strip():
+            if storage_available():
                 try:
                     raw_bytes, ext = data_url_to_bytes(image_url)
                     image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
@@ -1511,7 +1511,7 @@ def generate_thumbnail(
                 except Exception:
                     pass
             download_url = None
-            if (settings.generated_images_storage_path or "").strip():
+            if storage_available():
                 try:
                     raw_bytes, ext = data_url_to_bytes(image_url)
                     image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
@@ -1580,7 +1580,7 @@ def generate_thumbnail(
 
         # Salvar no storage se configurado (usuário pode baixar depois)
         download_url = None
-        if (settings.generated_images_storage_path or "").strip() and image_url and image_url.startswith("data:"):
+        if storage_available() and image_url and image_url.startswith("data:"):
             try:
                 raw_bytes, ext = data_url_to_bytes(image_url)
                 image_id = save_generated_image(raw_bytes, current_user.id, prefix="thumb", extension=ext)
