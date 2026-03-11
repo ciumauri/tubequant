@@ -1614,7 +1614,7 @@ export function KitViralDashboard() {
                         {row.suggestedVisual || '—'}
                       </td>
                       <td className="w-24 px-2 py-2 align-middle">
-                        <div className="flex min-h-[3.5rem] items-center justify-center">
+                        <div className="flex min-h-14 items-center justify-center">
                           {kit?.scene_previews?.[idx]?.image_url ? (
                             <button
                               type="button"

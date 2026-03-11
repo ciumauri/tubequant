@@ -139,7 +139,7 @@ export function ThumbnailCard({
         ) : showGenerating ? (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0f172a]/90 backdrop-blur-sm">
             <div className="absolute inset-0 overflow-hidden">
-              <div className="h-1 w-full bg-gradient-to-r from-transparent via-brand to-transparent absolute left-0 right-0 animate-thumb-scan" />
+              <div className="h-1 w-full bg-linear-to-r from-transparent via-brand to-transparent absolute left-0 right-0 animate-thumb-scan" />
             </div>
             <RefreshCw className="h-12 w-12 text-brand animate-spin mb-4" />
             <p className="text-sm font-medium text-muted-foreground">
@@ -153,7 +153,7 @@ export function ThumbnailCard({
         ) : showImage ? (
           <>
             <img
-              src={displaySrc}
+              src={displaySrc ?? ''}
               alt="Thumbnail gerada"
               className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
