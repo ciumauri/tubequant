@@ -459,6 +459,8 @@ export interface LaunchListItem {
   niche_name?: string | null
   subniche_id?: number | null
   subniche_name?: string | null
+  /** Plano vinculado (Dias 9-18, Kit Viral) */
+  content_plan_id?: string | null
   /** BR (PT-BR) | GLOBAL (EN-US) */
   target_market?: string
   /** pt-BR | en-US */

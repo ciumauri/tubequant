@@ -1652,8 +1652,10 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                         visual_scenes_from_script_id: videoKit?.visual_scenes_from_script_id,
                                                         visual_scenes_failed_for_script_id: videoKit?.visual_scenes_failed_for_script_id,
                                                         generated_image_url: v?.generated_image_url ?? videoKit?.generated_image_url,
+                                                        generated_image_download_url: v?.generated_image_download_url ?? videoKit?.generated_image_download_url,
                                                         generated_thumbnail_text: v?.generated_thumbnail_text ?? videoKit?.generated_thumbnail_text,
                                                         generated_prompt_used: v?.generated_prompt_used ?? videoKit?.generated_prompt_used,
+                                                        scene_previews: v?.scene_previews ?? videoKit?.scene_previews,
                                                       },
                                                       launchId ? { launchId, dayNumber: task.day_number, videoIndex: num } : undefined
                                                     )

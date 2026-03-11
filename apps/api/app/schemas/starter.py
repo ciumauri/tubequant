@@ -358,6 +358,7 @@ class LaunchListItem(BaseModel):
     niche_name: Optional[str] = None
     subniche_id: Optional[int] = None
     subniche_name: Optional[str] = None
+    content_plan_id: Optional[str] = None  # plano vinculado (Dias 9-18, Kit Viral)
     target_market: str = "BR"
     script_locale: str = "pt-BR"
     suggested_global_seed_keywords: List[str] = []  # quando target_market=GLOBAL (ex: finance, SaaS, biohacking)

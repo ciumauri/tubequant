@@ -26,8 +26,8 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
-import { API_BASE_URL } from '@/lib/api/config'
+import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
 import { getNicheStyle } from '@/lib/niche-style'
@@ -96,6 +96,69 @@ export interface KitViralPayload {
   scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>
 }
 
+/** Persiste campos do kit no plano (backend) quando kitContext existe. Não bloqueia; falhas são silenciosas. */
+async function persistKitToPlan(
+  kit: KitViralPayload,
+  kitContext: { launchId: string; dayNumber: number; videoIndex: number } | null,
+  contentPlanId: string | null
+): Promise<void> {
+  if (!kitContext || !contentPlanId || (kitContext.dayNumber < 9 || kitContext.dayNumber > 18)) return
+  try {
+    const plan = await getContentPlanById(contentPlanId)
+    const planData = JSON.parse(plan.plan_json || '{}') as { days?: Array<{ videos?: Record<string, unknown>[] }> }
+    const days = planData.days ?? []
+    const dayIndex = kitContext.dayNumber - 9
+    const videoIdx = kitContext.videoIndex - 1
+    const dayEntry = days[dayIndex]
+    const videos = [...(dayEntry?.videos ?? [])]
+    const existing = (videos[videoIdx] ?? {}) as Record<string, unknown>
+    const scenePreviews = kit.scene_previews?.map((p) =>
+      p?.download_url?.startsWith('/') ? { download_url: p.download_url } : null
+    ) ?? existing.scene_previews
+    videos[videoIdx] = {
+      ...existing,
+      generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
+      generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
+      generated_thumbnail_text: kit.generated_thumbnail_text ?? existing.generated_thumbnail_text,
+      generated_prompt_used: kit.generated_prompt_used ?? existing.generated_prompt_used,
+      thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
+      thumbnail_model_used: kit.thumbnail_model_used ?? existing.thumbnail_model_used,
+      visual_scenes: kit.visual_scenes ?? existing.visual_scenes,
+      scene_previews: scenePreviews,
+    }
+    await updatePlanDay(contentPlanId, kitContext.dayNumber, { videos })
+  } catch {
+    // persistência em background; falha não bloqueia UX
+  }
+}
+
+/** Constrói KitViralPayload a partir do vídeo do plano (plan_json.days). */
+function kitFromPlanVideo(
+  v: Record<string, unknown>,
+  planData: { niche?: string; subniche?: string },
+  language: string
+): KitViralPayload {
+  const scriptText = Array.isArray(v.script) ? (v.script as string[]).join('\n') : String(v.script ?? '')
+  return {
+    script: scriptText,
+    formatted_script: scriptText,
+    narration_ready_text: scriptText,
+    topic: (v.title as string ?? '').trim(),
+    niche: planData.niche ?? '',
+    subniche: planData.subniche ?? planData.niche ?? '',
+    language,
+    thumbnail_concept: v.thumbnail_concept as string | undefined,
+    visual_scenes: v.visual_scenes as VisualSceneItem[] | undefined,
+    generated_image_url: v.generated_image_url as string | undefined,
+    generated_image_download_url: v.generated_image_download_url as string | undefined,
+    generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
+    generated_prompt_used: v.generated_prompt_used as string | undefined,
+    scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
+    thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as 'pro' | 'cloudflare' | undefined,
+    thumbnail_model_used: v.thumbnail_model_used as string | undefined,
+  }
+}
+
 /** Carrega o kit do storage (por vídeo quando launchId/day/video informados, senão kit atual). */
 export function loadKitFromStorage(launchId?: string, day?: number, video?: number): KitViralPayload | null {
   if (typeof window === 'undefined') return null
@@ -116,8 +179,8 @@ export interface KitViralStorageOptions {
 }
 
 /**
- * scene_previews com data URL enchem o sessionStorage (~5MB) e o setItem falha em silêncio.
- * Persiste só download_url por cena (path no servidor); ao carregar, hidrata com fetch+auth.
+ * scene_previews com data URL enchem o storage (~5MB) e o setItem falha em silêncio.
+ * Persiste só download_url por cena (path no servidor/R2); ao carregar, hidrata com fetch+auth.
  */
 function sanitizeKitForStorage(payload: KitViralPayload): KitViralPayload {
   const copy = { ...payload, updated_at: new Date().toISOString() }
@@ -471,6 +534,8 @@ export function KitViralDashboard() {
   /** Refs para igualar altura: card da esquerda = altura da coluna da direita */
   const rightColRef = useRef<HTMLDivElement>(null)
   const leftCardWrapRef = useRef<HTMLDivElement>(null)
+  /** content_plan_id do launch (para persistir kit no plano). Preenchido ao carregar com kitContext. */
+  const contentPlanIdRef = useRef<string | null>(null)
 
   useLayoutEffect(() => {
     const right = rightColRef.current
@@ -497,54 +562,109 @@ export function KitViralDashboard() {
       ? { launchId: launchIdParam, dayNumber, videoIndex }
       : null
 
+  /** Carrega kit: quando kitContext existe, busca do plano (backend) e mescla com sessionStorage. */
   useEffect(() => {
-    if (kitContext != null) {
-      const fromVideo = loadKitFromStorage(kitContext.launchId, kitContext.dayNumber, kitContext.videoIndex)
-      setKit(fromVideo ?? null)
+    if (kitContext == null) {
+      contentPlanIdRef.current = null
+      setKit(loadKitFromStorage())
       return
     }
-    setKit(loadKitFromStorage())
+    const fromStorage = loadKitFromStorage(kitContext.launchId, kitContext.dayNumber, kitContext.videoIndex)
+
+    const loadFromPlan = async () => {
+      let contentPlanId: string | null = null
+      try {
+        const roadmap = await getLaunchRoadmap()
+        if (roadmap.launch_id === kitContext.launchId && roadmap.content_plan_id) {
+          contentPlanId = roadmap.content_plan_id
+        }
+      } catch {
+        // ignore
+      }
+      if (!contentPlanId) {
+        try {
+          const { launches } = await listLaunches()
+          const launch = launches.find((l) => l.id === kitContext.launchId)
+          contentPlanId = launch?.content_plan_id ?? null
+        } catch {
+          // ignore
+        }
+      }
+      if (!contentPlanId) {
+        contentPlanIdRef.current = null
+        setKit(fromStorage ?? null)
+        return
+      }
+      contentPlanIdRef.current = contentPlanId
+      try {
+        const plan = await getContentPlanById(contentPlanId)
+        const planData = JSON.parse(plan.plan_json || '{}') as { niche?: string; subniche?: string; days?: Array<{ day?: number; videos?: Record<string, unknown>[] }> }
+        const days = planData.days ?? []
+        const dayIndex = kitContext.dayNumber - 9
+        const videoIndex = kitContext.videoIndex - 1
+        const dayEntry = days[dayIndex]
+        const videos = dayEntry?.videos ?? []
+        const v = videos[videoIndex] as Record<string, unknown> | undefined
+        const language = planData.niche ? 'pt-BR' : 'pt-BR' // TODO: derivar do launch target_market
+        const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null
+        const merged = fromPlan && fromStorage ? { ...fromPlan, ...fromStorage } : (fromStorage ?? fromPlan)
+        setKit(merged ?? null)
+      } catch {
+        setKit(fromStorage ?? null)
+      }
+    }
+    loadFromPlan()
   }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex])
 
-  /** Hidrata scene_previews guardadas só com download_url (path) → blob URL para <img> (auth). */
+  /** Blob URLs das cenas (igual à Galeria): fetch de download_url (path) → blob para <img>. */
+  const [scenePreviewBlobUrls, setScenePreviewBlobUrls] = useState<Record<number, string>>({})
+  const scenePreviewBlobUrlsRef = useRef<Record<number, string>>({})
   useEffect(() => {
-    if (!kit?.scene_previews?.length) return
+    const previews = kit?.scene_previews ?? []
+    const toFetch = previews
+      .map((p, idx) => (p?.download_url?.startsWith('/') ? { idx, url: p.download_url } : null))
+      .filter((x): x is { idx: number; url: string } => x != null)
+    if (toFetch.length === 0) {
+      setScenePreviewBlobUrls({})
+      return () => {
+        Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => URL.revokeObjectURL(u))
+        scenePreviewBlobUrlsRef.current = {}
+      }
+    }
     const token = getStoredToken()
-    if (!token) return
-    const previews = kit.scene_previews
-    const needsHydration = previews.some(
-      (p) => p && p.download_url?.startsWith('/') && (!p.image_url || p.image_url.startsWith('/'))
-    )
-    if (!needsHydration) return
+    if (!token) return () => {}
+    const base = getApiBaseUrl()
     let cancelled = false
-    ;(async () => {
-      const next = await Promise.all(
-        previews.map(async (p) => {
-          if (!p?.download_url?.startsWith('/')) return p
-          if (p.image_url && !p.image_url.startsWith('/')) return p
-          try {
-            const r = await fetch(`${API_BASE_URL}${p.download_url}`, {
-              headers: { Authorization: `Bearer ${token}` },
-            })
-            if (!r.ok) return p
-            const blob = await r.blob()
-            const image_url = URL.createObjectURL(blob)
-            return { image_url, download_url: p.download_url }
-          } catch {
-            return p
-          }
-        })
-      )
-      if (cancelled) return
-      setKit((prev) => {
-        if (!prev) return prev
-        return { ...prev, scene_previews: next, updated_at: new Date().toISOString() }
+    Promise.all(
+      toFetch.map(async ({ idx, url }) => {
+        try {
+          const r = await fetch(`${base}${url}`, { headers: { Authorization: `Bearer ${token}` } })
+          if (!r.ok || cancelled) return null
+          const blob = await r.blob()
+          if (cancelled) return null
+          return { idx, url: URL.createObjectURL(blob) }
+        } catch {
+          return null
+        }
       })
-    })()
+    ).then((results) => {
+      if (cancelled) {
+        results.forEach((r) => r && URL.revokeObjectURL(r.url))
+        return
+      }
+      const prev = scenePreviewBlobUrlsRef.current
+      Object.values(prev).forEach((u) => URL.revokeObjectURL(u))
+      const next: Record<number, string> = {}
+      results.forEach((r) => {
+        if (r) next[r.idx] = r.url
+      })
+      scenePreviewBlobUrlsRef.current = next
+      setScenePreviewBlobUrls(next)
+    })
     return () => {
       cancelled = true
     }
-  }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex, kit?.scene_previews?.length])
+  }, [kit?.scene_previews])
 
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
   const thumbnailProjectId = kitContext
@@ -580,7 +700,8 @@ export function KitViralDashboard() {
       items.map(async (item) => {
         if (!item.image_url?.startsWith('/')) return null
         try {
-          const r = await fetch(`${API_BASE_URL}${item.image_url}`, {
+          const base = getApiBaseUrl()
+          const r = await fetch(`${base}${item.image_url}`, {
             headers: { Authorization: `Bearer ${token}` },
           })
           if (!r.ok || cancelled) return null
@@ -623,7 +744,7 @@ export function KitViralDashboard() {
         setGalleryPreviewImageUrl(null)
         return
       }
-      fetch(`${API_BASE_URL}${url}`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${getApiBaseUrl()}${url}`, { headers: { Authorization: `Bearer ${token}` } })
         .then((r) => (r.ok ? r.blob() : null))
         .then((blob) => {
           if (blob) {
@@ -714,6 +835,7 @@ export function KitViralDashboard() {
         }
         saveKitToStorage(updated, kitContext ?? undefined)
         setKit(updated)
+        persistKitToPlan(updated, kitContext ?? null, contentPlanIdRef.current)
       })
       .catch(() => {
         const failed: KitViralPayload = { ...kit, visual_scenes_failed_for_script_id: scriptIdVs, updated_at: new Date().toISOString() }
@@ -854,6 +976,7 @@ export function KitViralDashboard() {
       }
       saveKitToStorage(updated, kitContext ?? undefined)
       setKit(updated)
+      persistKitToPlan(updated, kitContext ?? null, contentPlanIdRef.current)
       if (res.quota_remaining != null && thumbnailQuota && tier === 'pro') {
         setThumbnailQuota({
           ...thumbnailQuota,
@@ -900,6 +1023,7 @@ export function KitViralDashboard() {
           updated_at: new Date().toISOString(),
         }
         saveKitToStorage(updated, kitContext ?? undefined)
+        persistKitToPlan(updated, kitContext ?? null, contentPlanIdRef.current)
         return updated
       })
       toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada!'))
@@ -921,7 +1045,8 @@ export function KitViralDashboard() {
       const token = getStoredToken()
       if (!token) return
       try {
-        const r = await fetch(`${API_BASE_URL}${preview.download_url}`, { headers: { Authorization: `Bearer ${token}` } })
+        const base = getApiBaseUrl()
+        const r = await fetch(`${base}${preview.download_url}`, { headers: { Authorization: `Bearer ${token}` } })
         if (!r.ok) return
         const blob = await r.blob()
         const a = document.createElement('a')
@@ -951,7 +1076,8 @@ export function KitViralDashboard() {
       const token = getStoredToken()
       if (!token) return
       try {
-        const r = await fetch(`${API_BASE_URL}${item.image_url}`, { headers: { Authorization: `Bearer ${token}` } })
+        const base = getApiBaseUrl()
+        const r = await fetch(`${base}${item.image_url}`, { headers: { Authorization: `Bearer ${token}` } })
         if (!r.ok) return
         const blob = await r.blob()
         const a = document.createElement('a')
@@ -1615,25 +1741,31 @@ export function KitViralDashboard() {
                       </td>
                       <td className="w-24 px-2 py-2 align-middle">
                         <div className="flex min-h-14 items-center justify-center">
-                          {kit?.scene_previews?.[idx]?.image_url ? (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewModalIndex(idx)}
-                              className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
-                            >
-                              <img
-                                src={kit.scene_previews[idx]!.image_url}
-                                alt=""
-                                className="max-h-full max-w-full w-full object-contain"
-                              />
-                            </button>
-                          ) : kit?.scene_previews?.[idx]?.download_url || generatingSceneImageIndices.has(idx) ? (
-                            <div className="flex h-14 w-full items-center justify-center rounded border border-border bg-muted/30 sm:h-16">
-                              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
+                          {(() => {
+                            const p = kit?.scene_previews?.[idx]
+                            const src = p?.image_url?.startsWith('data:')
+                              ? p.image_url
+                              : scenePreviewBlobUrls[idx]
+                            if (src) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewModalIndex(idx)}
+                                  className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
+                                >
+                                  <img src={src} alt="" className="max-h-full max-w-full w-full object-contain" />
+                                </button>
+                              )
+                            }
+                            if (p?.download_url || generatingSceneImageIndices.has(idx)) {
+                              return (
+                                <div className="flex h-14 w-full items-center justify-center rounded border border-border bg-muted/30 sm:h-16">
+                                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                                </div>
+                              )
+                            }
+                            return <span className="text-xs text-muted-foreground">—</span>
+                          })()}
                         </div>
                       </td>
                       <td className="px-3 py-2">
@@ -1762,11 +1894,14 @@ export function KitViralDashboard() {
         showCloseButton={true}
         className="max-w-4xl w-full"
       >
-        {previewModalIndex != null && kit?.scene_previews?.[previewModalIndex]?.image_url && (
+        {previewModalIndex != null && (() => {
+          const p = kit?.scene_previews?.[previewModalIndex]
+          const src = p?.image_url?.startsWith('data:') ? p.image_url : scenePreviewBlobUrls[previewModalIndex]
+          return src ? (
           <div className="space-y-3">
             <div className="flex min-h-[40vh] items-center justify-center rounded-lg border border-border bg-muted/20">
               <img
-                src={kit.scene_previews[previewModalIndex]!.image_url}
+                src={src}
                 alt=""
                 className="max-h-[70vh] w-full max-w-full rounded-lg object-contain"
               />
@@ -1781,7 +1916,8 @@ export function KitViralDashboard() {
               </Button>
             </div>
           </div>
-        )}
+          ) : null
+        })()}
       </Dialog>
     </div>
   )

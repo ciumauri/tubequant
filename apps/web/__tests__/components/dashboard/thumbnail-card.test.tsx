@@ -8,7 +8,7 @@ jest.mock('@/lib/api/auth', () => ({
 }))
 
 jest.mock('@/lib/api/config', () => ({
-  API_BASE_URL: 'https://api.test',
+  getApiBaseUrl: jest.fn(() => 'https://api.test'),
 }))
 
 const mockOnRegenerate = jest.fn()

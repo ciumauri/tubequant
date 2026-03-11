@@ -531,6 +531,7 @@ def list_launches(
             status = "not_started"
 
         tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+        content_plan_id = str(launch.content_plan_id) if getattr(launch, "content_plan_id", None) else None
         items.append(LaunchListItem(
             id=str(launch.id),
             name=launch.name or "Meu lançamento",
@@ -538,6 +539,7 @@ def list_launches(
             niche_name=niche_name,
             subniche_id=launch.subniche_id,
             subniche_name=subniche_name,
+            content_plan_id=content_plan_id,
             target_market=tm,
             script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
             suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)

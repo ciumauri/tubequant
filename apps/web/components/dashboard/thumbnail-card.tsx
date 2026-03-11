@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { ImageIcon, Wand2, RefreshCw, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getStoredToken } from '@/lib/api/auth'
-import { API_BASE_URL } from '@/lib/api/config'
+import { getApiBaseUrl } from '@/lib/api/config'
 
 export interface ThumbnailCardProps {
   imageUrl: string | null | undefined
@@ -53,8 +53,10 @@ export function ThumbnailCard({
     if (downloadUrl) {
       const token = getStoredToken()
       if (!token) return
+      const base = getApiBaseUrl()
+      const url = downloadUrl.startsWith('/') ? `${base}${downloadUrl}` : downloadUrl
       try {
-        const res = await fetch(`${API_BASE_URL}${downloadUrl}`, { headers: { Authorization: `Bearer ${token}` } })
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
         if (!res.ok) return
         const blob = await res.blob()
         const a = document.createElement('a')
@@ -85,9 +87,11 @@ export function ThumbnailCard({
     }
     const token = getStoredToken()
     if (!token) return () => {}
+    const base = getApiBaseUrl()
+    const url = pathToFetch.startsWith('/') ? `${base}${pathToFetch}` : pathToFetch
     let cancelled = false
     let blobUrl: string | null = null
-    fetch(`${API_BASE_URL}${pathToFetch}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => (r.ok ? r.blob() : null))
       .then((blob) => {
         if (!cancelled && blob) {
@@ -150,10 +154,10 @@ export function ThumbnailCard({
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0f172a]/90">
             <RefreshCw className="h-8 w-8 text-brand animate-spin" />
           </div>
-        ) : showImage ? (
+        ) : showImage && displaySrc ? (
           <>
             <img
-              src={displaySrc ?? ''}
+              src={displaySrc}
               alt="Thumbnail gerada"
               className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
