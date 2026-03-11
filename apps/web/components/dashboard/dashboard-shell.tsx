@@ -162,12 +162,12 @@ function InnerShell({ content }: { content?: ReactNode }) {
   const sidebarWidth = mounted ? (collapsed ? 68 : 280) : 280
 
   return (
-    <div data-slot="dashboard-shell" className="flex min-h-screen bg-surface">
+    <div data-slot="dashboard-shell" className="flex min-h-screen w-full min-w-0 bg-surface">
       <Sidebar />
       <div
         data-slot="dashboard-main"
-        className="ml-0 flex min-w-0 w-full flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
-        style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+        className="ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
+        style={{ '--sidebar-width': `${sidebarWidth}px`, minWidth: 0 } as React.CSSProperties}
       >
         <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2 md:hidden">
           <button
@@ -181,8 +181,8 @@ function InnerShell({ content }: { content?: ReactNode }) {
           <DashboardHeaderActions />
         </div>
         <DashboardHeader />
-        <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col overflow-x-auto p-4 md:p-6" style={{ width: '100%' }}>
-          <div className="min-w-0 flex-1 flex flex-col" style={{ width: '100%' }}>
+        <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col p-2 sm:p-4 md:p-6">
+          <div className="min-w-0 flex flex-1 flex-col overflow-x-auto w-full">
             {content ?? <PageContent />}
           </div>
         </main>

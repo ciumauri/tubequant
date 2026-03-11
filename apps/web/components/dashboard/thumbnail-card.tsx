@@ -117,7 +117,7 @@ export function ThumbnailCard({
   const showEmpty = !showSkeleton && !showGenerating && !imageUrl && !downloadUrl
 
   return (
-    <div className="card-neon relative w-full max-w-2xl mx-auto overflow-hidden rounded-xl border bg-card shadow-xl">
+    <div className="card-neon relative w-full max-w-[200px] mx-auto overflow-hidden rounded-xl border bg-card shadow-xl sm:max-w-[280px] md:max-w-[360px] lg:max-w-2xl">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
         <div className="flex items-center gap-2">
@@ -134,8 +134,8 @@ export function ThumbnailCard({
         )}
       </div>
 
-      {/* Área da imagem / canvas */}
-      <div className="relative aspect-video bg-[#0f172a] flex items-center justify-center group">
+      {/* Área da imagem / canvas - aspect-video fixo evita layout shift ao carregar */}
+      <div className="relative w-full aspect-video min-h-0 bg-[#0f172a] flex items-center justify-center overflow-hidden group">
         {showSkeleton ? (
           <div className="absolute inset-0 flex items-center justify-center bg-[#0f172a]">
             <div className="h-full w-full animate-pulse rounded-none bg-muted/50" />
@@ -159,7 +159,9 @@ export function ThumbnailCard({
             <img
               src={displaySrc}
               alt="Thumbnail gerada"
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+              loading="eager"
+              decoding="async"
             />
             <div className="absolute bottom-3 right-3 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
               10:42

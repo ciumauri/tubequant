@@ -858,7 +858,7 @@ function MyLaunchPageContent() {
 
   return (
     <DashboardShell>
-      <div data-slot="my-launch-page" className="space-y-8">
+      <div data-slot="my-launch-page" className="w-full min-w-0 max-w-full flex-1 space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <LaunchSelector
@@ -912,18 +912,18 @@ function MyLaunchPageContent() {
             <Loader2 className="size-8 animate-spin text-brand" />
           </div>
         ) : data ? (
-          <div className="space-y-6">
+          <div className="w-full min-w-0 max-w-full space-y-6">
             {data.phases.map((phase) => (
               <section
                 key={phase.phase_id}
                 data-slot="roadmap-phase"
-                className="rounded-xl border border-border bg-surface-raised overflow-hidden"
+                className="w-full min-w-0 max-w-full rounded-xl border border-border bg-surface-raised overflow-hidden"
               >
-                <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-surface">
-                  <h2 className="text-lg font-semibold text-foreground">{t(PHASE_TITLE_KEYS[phase.phase_id] ?? '', phase.title)}</h2>
-                  <span className="text-sm text-foreground-subtle">{t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}</span>
+                <div className="flex items-center justify-between px-2 py-4 border-b border-border bg-surface sm:px-4 md:px-6">
+                  <h2 className="text-base font-semibold text-foreground sm:text-lg">{t(PHASE_TITLE_KEYS[phase.phase_id] ?? '', phase.title)}</h2>
+                  <span className="text-xs text-foreground-subtle sm:text-sm">{t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}</span>
                 </div>
-                <div className="divide-y divide-border">
+                <div className="w-full min-w-0 divide-y divide-border">
                   {phase.phase_id === 'channel_setup' && channelConfigChecklist.length > 0 && channelConfigChecklist[0]?.item_id === 'google_account' && (() => {
                     const item = channelConfigChecklist[0]
                     const isCompleted = item.status === 'completed'
@@ -939,7 +939,7 @@ function MyLaunchPageContent() {
                           isCompleted && 'bg-green-500/5 border-l-4 border-l-green-500'
                         )}
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex w-full min-w-0 items-start gap-2 sm:gap-3">
                           <button
                             type="button"
                             onClick={() =>
@@ -964,7 +964,7 @@ function MyLaunchPageContent() {
                               <Circle className="size-5 text-muted-foreground hover:text-foreground" />
                             )}
                           </button>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 w-full">
                             <div className="flex items-center justify-between gap-2">
                               <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
                                 {t('dashboard.myLaunch.firstStepGoogle', 'Primeiro passo: conta Google')}
@@ -1098,12 +1098,12 @@ function MyLaunchPageContent() {
                         key={task.task_id}
                         data-slot="roadmap-task"
                         className={cn(
-                          'px-6 py-4 transition-colors',
+                          'px-2 py-4 transition-colors sm:px-4 md:px-6',
                           isLocked && 'bg-muted/30 opacity-75',
                           isCompleted && 'bg-green-500/5 border-l-4 border-l-green-500'
                         )}
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex w-full min-w-0 items-start gap-2 sm:gap-3">
                           <button
                             type="button"
                             onClick={() => !isLocked && handleTaskToggle(task)}
@@ -1134,9 +1134,9 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               <Circle className="size-5 text-muted-foreground hover:text-foreground" />
                             )}
                           </button>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 w-full">
                             <div className="flex items-center justify-between gap-2">
-                              <p className={cn('font-medium text-foreground', isCompleted && 'line-through text-foreground-subtle')}>
+                              <p className={cn('text-sm font-medium text-foreground sm:text-base', isCompleted && 'line-through text-foreground-subtle')}>
                                 {task.action_type === 'video_execution' && task.day_number != null
                                   ? t(getTaskTitleKey(task), task.title).replace('{{day}}', String(task.day_number - 8))
                                   : t(getTaskTitleKey(task), task.title)}
@@ -1354,15 +1354,15 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                               </div>
                             )}
                             {isVideoExecution && planDay && (
-                              <div className="mt-3 rounded-xl border border-border bg-surface p-4 space-y-4">
+                              <div className="mt-3 w-full min-w-0 rounded-xl border border-border bg-surface p-4 space-y-4">
                                 <div className="flex items-center gap-2 text-brand">
                                   <Video className="size-4 shrink-0" />
-                                  <span className="text-sm font-medium">{t('dashboard.myLaunch.dayXOf10', 'Dia {{day}} de 10 · 3 vídeos').replace('{{day}}', String(task.day_number - 8))}</span>
+                                  <span className="text-xs font-medium sm:text-sm">{t('dashboard.myLaunch.dayXOf10', 'Dia {{day}} de 10 · 3 vídeos').replace('{{day}}', String(task.day_number - 8))}</span>
                                 </div>
 
                                 {/* ── Modelagem: Seletor de Outlier de referência ── */}
                                 {!isLocked && (
-                                  <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                                  <div className="w-full min-w-0 rounded-lg border border-border bg-muted/20 p-3 space-y-2">
                                     <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                                       🎯 {t('dashboard.myLaunch.referenceVideo', 'Vídeo de referência (Outlier)')}
                                       <span className="font-normal text-muted-foreground">— opcional</span>
@@ -1372,7 +1372,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         {t('dashboard.myLaunch.noOutlierFavorites', 'Favorite vídeos Outliers no Explorador para usar como referência de modelagem.')}
                                       </p>
                                     ) : (
-                                      <div className="flex flex-wrap gap-2">
+                                      <div className="flex w-full flex-wrap gap-2">
                                         {outlierFavorites.map(fav => {
                                           const displayTitle = fav.title_translated ?? fav.title ?? fav.video_id
                                           const titleTooltip = fav.title_translated && fav.title
@@ -1383,7 +1383,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                             <div
                                               key={fav.video_id}
                                               className={cn(
-                                                'group/card relative flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors max-w-[200px]',
+                                                'group/card relative flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors sm:flex-1 sm:min-w-[200px] sm:w-auto',
                                                 selectedOutlierRef[task.day_number] === fav.video_id
                                                   ? 'border-brand bg-brand/10 text-brand'
                                                   : 'border-border bg-surface text-foreground hover:border-brand hover:text-brand'
@@ -1393,12 +1393,12 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                 type="button"
                                                 onClick={() => handleSelectOutlierRef(task.day_number, fav)}
                                                 title={titleTooltip}
-                                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                                className="flex min-w-0 flex-1 items-start gap-2 text-left"
                                               >
                                                 {fav.thumbnail_url && (
                                                   <img src={fav.thumbnail_url} alt="" className="size-7 shrink-0 rounded object-cover" />
                                                 )}
-                                                <span className="truncate">{displayTitle}</span>
+                                                <span className="min-w-0 flex-1 line-clamp-2 break-words text-left">{displayTitle}</span>
                                               </button>
                                               <button
                                                 type="button"
@@ -1458,18 +1458,18 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
 
                                 {/* ── Tabs: Ideias + 3 Vídeos ── */}
                                 <>
-                                    <Tabs defaultValue="ideias" className="w-full">
+                                      <Tabs defaultValue="ideias" className="w-full min-w-0" style={{ width: '100%' }}>
                                       <TabsList className="grid w-full grid-cols-4">
                                         <TabsTrigger value="ideias" className="text-xs sm:text-sm">{t('dashboard.myLaunch.ideas', 'Ideias')}</TabsTrigger>
                                         <TabsTrigger value="video-1">{t('dashboard.myLaunch.video1', '1º vídeo')}</TabsTrigger>
                                         <TabsTrigger value="video-2">{t('dashboard.myLaunch.video2', '2º vídeo')}</TabsTrigger>
                                         <TabsTrigger value="video-3">{t('dashboard.myLaunch.video3', '3º vídeo')}</TabsTrigger>
                                       </TabsList>
-                                      <TabsContent value="ideias" className="space-y-3 mt-3">
+                                      <TabsContent value="ideias" className="w-full min-w-0 max-w-full space-y-3 mt-3">
                                         {planDay.ideas && planDay.ideas.length > 0 ? (
                                           <>
                                             {planDay.ideas.map((idea, idx) => (
-                                              <div key={idx} className="rounded-lg border border-border bg-surface-raised p-3">
+                                              <div key={idx} className="w-full min-w-0 rounded-lg border border-border bg-surface-raised p-3">
                                                 <p className="font-medium text-foreground">{sanitizeDisplayText(idea.title) || t('dashboard.myLaunch.ideaN', 'Ideia {{n}}').replace('{{n}}', String(idx + 1))}</p>
                                                 {idea.description && <p className="mt-1 text-sm text-foreground-subtle whitespace-pre-wrap">{sanitizeDisplayText(idea.description)}</p>}
                                               </div>
@@ -1689,7 +1689,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                               </div>
                                             )}
                                           </div>
-                                          <div className="min-w-0 flex-1">
+                                          <div className="min-w-0 flex-1 w-full">
                                             <p className="truncate font-medium text-foreground">
                                               {ch.title || ch.custom_url || ch.id}
                                             </p>

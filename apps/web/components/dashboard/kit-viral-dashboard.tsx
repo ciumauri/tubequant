@@ -548,13 +548,21 @@ export function KitViralDashboard() {
     const left = leftCardWrapRef.current
     if (!right || !left) return
     const syncHeight = () => {
+      if (!window.matchMedia('(min-width: 1024px)').matches) {
+        left.style.height = ''
+        return
+      }
       const h = right.offsetHeight
       if (h > 0) left.style.height = `${h}px`
     }
     syncHeight()
     const ro = new ResizeObserver(syncHeight)
     ro.observe(right)
-    return () => ro.disconnect()
+    window.addEventListener('resize', syncHeight)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', syncHeight)
+    }
   }, [kit])
 
   const searchParams = useSearchParams()
@@ -1266,11 +1274,11 @@ export function KitViralDashboard() {
     <div data-slot="kit-viral-dashboard" className="space-y-6">
       {/* Header de Sucesso */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold text-foreground sm:text-2xl">
             🚀 {t('kitViral.headerTitle', 'Seu Kit Viral está Pronto!')}
           </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <Link
               href="/dashboard/content-generator"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"
@@ -1317,7 +1325,7 @@ export function KitViralDashboard() {
           <div ref={leftCardWrapRef} className="min-h-0 overflow-hidden flex flex-col">
             <Card className="flex min-h-0 flex-1 flex-col overflow-hidden h-full">
             <CardHeader className="shrink-0 pb-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <FileText className="h-4 w-4" />
                   {t('kitViral.scriptSection', 'Roteiro')}
@@ -1336,7 +1344,7 @@ export function KitViralDashboard() {
             <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
               {/* Roteiro: altura fixa para scroll; scroll sempre visível quando há overflow */}
               <pre
-                className="min-h-0 flex-1 shrink overflow-x-hidden overflow-y-scroll whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground"
+                className="min-h-0 flex-1 shrink overflow-x-auto overflow-y-scroll whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground"
                 style={{ minHeight: 0 }}
               >
                 {scriptDisplay}
@@ -1404,7 +1412,7 @@ export function KitViralDashboard() {
                 <p className="text-xs font-medium text-muted-foreground">
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <button
                     type="button"
                     onClick={() => setThumbnailModelTier('cloudflare')}
@@ -1444,13 +1452,13 @@ export function KitViralDashboard() {
                     )}
                   </button>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-4 border-t border-border pt-2">
-                    <div className="flex flex-col gap-1">
+                <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
+                    <div className="flex min-w-0 flex-col gap-1">
                       <span className="text-xs text-muted-foreground">
                         {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
                       </span>
                       <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
-                        <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
+                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1462,12 +1470,12 @@ export function KitViralDashboard() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="flex flex-col gap-1">
+                    <div className="flex min-w-0 flex-col gap-1">
                       <span className="text-xs text-muted-foreground">
                         {t('kitViral.aspectRatio', 'Proporção:')}
                       </span>
                       <Select value={sceneImageAspectRatio} onValueChange={(v) => setSceneImageAspectRatio(v as '16:9' | '9:16' | '1:1')}>
-                        <SelectTrigger className="h-8 w-[140px] rounded-md border-border bg-surface text-xs">
+                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[140px]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1493,7 +1501,7 @@ export function KitViralDashboard() {
               {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
               {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="space-y-1">
-                  <p className="text-center text-2xl font-bold uppercase tracking-wide text-foreground">
+                  <p className="text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
                     {currentOverlayText}
                   </p>
                   <p className="text-center text-xs text-muted-foreground">
@@ -1627,17 +1635,18 @@ export function KitViralDashboard() {
 
           {/* Galeria de Versões (histórico de thumbnails) */}
           {thumbnailHistory.length > 0 && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">
-                  {t('kitViral.galleryTitle', 'Galeria de Versões')}
-                </CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  {t('kitViral.galleryDesc', 'Compare variações Gemini Pro e TubeQuant AI pelo Simulador de CTR.')}
-                </p>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="w-full max-w-[260px] mx-auto sm:max-w-[280px] md:max-w-[360px] lg:max-w-2xl">
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">
+                    {t('kitViral.galleryTitle', 'Galeria de Versões')}
+                  </CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    {t('kitViral.galleryDesc', 'Compare variações Gemini Pro e TubeQuant AI pelo Simulador de CTR.')}
+                  </p>
+                </CardHeader>
+                <CardContent className="overflow-hidden">
+                  <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 sm:grid-cols-3">
                   {thumbnailHistory.map((item) => {
                     const src = item.image_url?.startsWith('data:')
                       ? item.image_url
@@ -1649,7 +1658,7 @@ export function KitViralDashboard() {
                       key={item.id}
                       type="button"
                       onClick={() => setGalleryPreviewItem(item)}
-                      className="group relative overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
+                      className="group relative min-w-0 overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
                     >
                       {src ? (
                         <img
@@ -1688,6 +1697,7 @@ export function KitViralDashboard() {
                 </div>
               </CardContent>
             </Card>
+            </div>
           )}
         </div>
       </div>
@@ -1752,22 +1762,22 @@ export function KitViralDashboard() {
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[720px] text-left text-sm">
+              <table className="w-full min-w-[640px] text-left text-sm sm:min-w-[720px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
-                    <th className="w-28 shrink-0 px-3 py-2 font-medium text-foreground">
+                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
                       {t('kitViral.viralProductionTime', 'Tempo (est.)')}
                     </th>
-                    <th className="min-w-[200px] px-3 py-2 font-medium text-foreground">
+                    <th className="min-w-[160px] px-2 py-2 font-medium text-foreground sm:min-w-[200px] sm:px-3">
                       {t('kitViral.viralProductionNarration', 'O que a voz diz (Narração)')}
                     </th>
-                    <th className="min-w-[240px] px-3 py-2 font-medium text-foreground">
+                    <th className="min-w-[180px] px-2 py-2 font-medium text-foreground sm:min-w-[240px] sm:px-3">
                       {t('kitViral.viralProductionBroll', 'O que mostrar (Prompt B-Roll)')}
                     </th>
-                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground">
+                    <th className="w-20 shrink-0 px-2 py-2 font-medium text-foreground sm:w-24">
                       {t('kitViral.scenePreview', 'Preview')}
                     </th>
-                    <th className="w-28 shrink-0 px-3 py-2 font-medium text-foreground">
+                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
                       {t('kitViral.viralProductionAction', 'Ação')}
                     </th>
                   </tr>
