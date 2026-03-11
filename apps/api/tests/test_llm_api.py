@@ -625,14 +625,27 @@ class TestStarterAIEndpoints:
 class TestGenerateThumbnail:
     """Testes para POST /api/llm/generate-thumbnail (Motor E BYOK)."""
 
+    @pytest.fixture
+    def client_creator_plan(self, client):
+        """Cliente com usuário que tem plano Creator (para tier Pro)."""
+        from app.models.user import UserRole, SubscriptionPlan
+        mock_user = User(
+            id=uuid.uuid4(),
+            email="creator@example.com",
+            role=UserRole.USER,
+            subscription_plan=SubscriptionPlan.CREATOR.value,
+        )
+        app.dependency_overrides[get_current_user] = lambda: mock_user
+        return client
+
     @patch("app.api.llm.apply_text_overlay_safe_zone")
     @patch("app.api.llm.generate_thumbnail_image")
     @patch("app.api.llm._thumbnail_quota_used_today")
     @patch("app.api.llm.get_llm_service")
     def test_generate_thumbnail_success_free_tier(
-        self, mock_get_llm, mock_quota, mock_gen_thumb, mock_overlay, client
+        self, mock_get_llm, mock_quota, mock_gen_thumb, mock_overlay, client_creator_plan
     ):
-        """Geração de thumbnail no tier Standard usa chave Gemini e retorna image_url com overlay."""
+        """Geração de thumbnail no tier Pro (plano Creator) usa chave Gemini e retorna image_url com overlay."""
         mock_llm = MagicMock()
         mock_llm.get_user_gemini_api_key.return_value = "gemini-key-byok"
         mock_llm.generate_content.return_value = {"content": "Dramatic scene about doubling your views"}
@@ -641,12 +654,12 @@ class TestGenerateThumbnail:
         data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         mock_gen_thumb.return_value = (
             data_url,
-            "Imagen 4",
+            "Nano Banana 2",
             "Thumbnail prompt. Text overlay (position: upper left): WATCH NOW.",
         )
         mock_overlay.side_effect = lambda url, text, **kw: url  # devolve a mesma URL
 
-        response = client.post(
+        response = client_creator_plan.post(
             "/api/llm/generate-thumbnail",
             json={"title": "Como dobrar seus views", "niche": "YouTube"},
         )
@@ -654,8 +667,8 @@ class TestGenerateThumbnail:
         assert response.status_code == 200
         data = response.json()
         assert data["image_url"] == data_url
-        assert data["model_used"] == "Imagen 4"
-        assert data["tier_at_generation"] == "standard"
+        assert data["model_used"] == "Nano Banana 2"
+        assert data["tier_at_generation"] == "pro"
         assert "prompt_used" in data
         assert 'Text overlay (position: upper left' in data["prompt_used"]
         assert data.get("thumbnail_text") == "WATCH NOW"

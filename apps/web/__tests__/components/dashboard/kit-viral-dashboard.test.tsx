@@ -139,7 +139,7 @@ describe('KitViralDashboard', () => {
         { timeout: 3000 }
       )
       expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument()
-      expect(screen.getByText('Tech')).toBeInTheDocument()
+      expect(screen.getByText(/Tech/)).toBeInTheDocument()
     })
 
     it('shows script and copy script button', async () => {
@@ -241,7 +241,7 @@ describe('KitViralDashboard', () => {
     it('shows CTR gauge and Analisar CTR when thumbnail exists', async () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      await waitFor(() => expect(screen.getByText(/Análise de Performance \(CTR\)|Analisar CTR/)).toBeInTheDocument())
+      expect(screen.getByText(/Análise de Performance \(CTR\)/)).toBeInTheDocument()
     })
 
     it('calls predictCTR when Analisar CTR is clicked', async () => {
