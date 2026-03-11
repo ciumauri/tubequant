@@ -20,41 +20,37 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      - name: Verificar chave SSH no agent
-        run: |
-          echo "Chaves no agent:"
-          ssh-add -l || true
-
       - name: Adicionar servidor ao known_hosts
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Preparar e enviar arquivos para servidor
+      - name: Atualizar código no servidor (git pull)
         run: |
-          # Criar diretório no servidor (inclui nginx/certbot para volumes do container)
-          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "mkdir -p /opt/repositories/tubequant /opt/repositories/tubequant/nginx/certbot/conf /opt/repositories/tubequant/nginx/certbot/www"
-
-          # Enviar repositório (API + workers; front fica no Vercel)
-          # Exclui nginx/certbot: no servidor essas pastas podem ter permissão root (Docker) e o rsync falharia
-          echo "📤 Enviando código..."
-          rsync -avz --delete \
-            -e "ssh -o StrictHostKeyChecking=accept-new" \
-            --exclude='.git' \
-            --exclude='node_modules' \
-            --exclude='.next' \
-            --exclude='__pycache__' \
-            --exclude='.venv' \
-            --exclude='.pytest_cache' \
-            --exclude='*.pyc' \
-            --exclude='.coverage' \
-            --exclude='.env' \
-            --exclude='nginx/certbot' \
-            ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:/opt/repositories/tubequant/
-
-          echo "✅ Arquivos enviados com sucesso"
+          set -e
+          echo "📥 Atualizando repositório no servidor..."
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} '
+            set -e
+            cd /opt/repositories/tubequant
+            if [ ! -d ".git" ]; then
+              echo "❌ Repositório não encontrado. Execute deploy-to-production.sh primeiro para clonar."
+              exit 1
+            fi
+            git config --global --add safe.directory /opt/repositories/tubequant 2>/dev/null || true
+            if ! git fetch origin; then
+              echo "❌ git fetch falhou. Verifique chave SSH no servidor para GitHub."
+              exit 1
+            fi
+            if git show-ref -q refs/remotes/origin/main; then B=main; else B=master; fi
+            if ! git reset --hard origin/$B; then
+              echo "❌ git reset falhou."
+              exit 1
+            fi
+            echo "✅ Código atualizado: $(git log -1 --oneline)"
+          '
 
       - name: Deploy no servidor
         run: |
@@ -66,7 +62,6 @@ jobs:
             else
               DCOMPOSE="docker compose"
             fi
-            echo "Usando: $DCOMPOSE"
 
             if [ ! -f "docker-compose.tubequant.yml" ]; then
               echo "❌ Erro: docker-compose.tubequant.yml não encontrado!"
@@ -80,41 +75,41 @@ jobs:
                 "POSTGRES_PASSWORD=CHANGE_ME_STRONG_PASSWORD" \
                 "POSTGRES_DB=tubequant" \
                 "SECRET_KEY=CHANGE_ME_STRONG_SECRET_KEY" \
+                "ENCRYPTION_KEY=" \
                 "DEBUG=false" \
                 "API_PORT=8002" \
                 "CORS_ORIGINS=https://tubequant.vercel.app" \
                 "YOUTUBE_API_KEY=" \
                 "JOBS_TOKEN=" \
                 > .env
-              echo "⚠️  Configure o .env no servidor (CORS, YOUTUBE_API_KEY)."
+              echo "⚠️  Configure o .env no servidor."
             fi
 
-            echo "🛑 Parando containers existentes e removendo órfãos..."
+            echo "🛑 Parando containers..."
             $DCOMPOSE -f docker-compose.tubequant.yml down --remove-orphans -t 30 2>/dev/null || true
-            docker stop tubequant-api 2>/dev/null || true
-            docker rm tubequant-api 2>/dev/null || true
             sleep 3
 
-            echo "🔨 Fazendo build e iniciando containers..."
+            echo "🔨 Build e iniciando containers..."
             $DCOMPOSE -f docker-compose.tubequant.yml up -d --build
 
             echo "🧹 Limpando imagens antigas..."
             docker image prune -f
 
-            echo "⏳ Aguardando containers iniciarem..."
-            sleep 20
+            echo "⏳ Aguardando containers..."
+            sleep 25
 
-            echo "📊 Status dos containers:"
+            echo "📊 Status:"
             $DCOMPOSE -f docker-compose.tubequant.yml ps
 
-            echo "✅ Deploy concluído!"'
+            echo "✅ Deploy concluído!"
+          '
 
       - name: Health Check API
         run: |
-          sleep 10
+          sleep 5
           if curl -sf "http://${{ secrets.SERVER_HOST }}:8002/health"; then
-            echo "✅ Health check API passou!"
+            echo "✅ Health check OK"
           else
-            echo "⚠️  Health check API falhou (deploy pode estar em progresso)"
-            exit 0
+            echo "❌ Health check falhou - API não respondeu"
+            exit 1
           fi

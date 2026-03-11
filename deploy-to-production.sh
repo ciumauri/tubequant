@@ -51,8 +51,16 @@ if [ ! -d "tubequant" ]; then
 else
     echo "🔄 Repositório já existe, atualizando (main/master)..."
     cd tubequant
-    git fetch origin
-    git reset --hard origin/main 2>/dev/null || git reset --hard origin/master 2>/dev/null || true
+    git config --global --add safe.directory /opt/repositories/tubequant 2>/dev/null || true
+    if ! git fetch origin; then
+        echo "❌ git fetch falhou!"
+        exit 1
+    fi
+    if git show-ref -q refs/remotes/origin/main; then B=main; else B=master; fi
+    if ! git reset --hard origin/$B; then
+        echo "❌ git reset falhou!"
+        exit 1
+    fi
     cd ..
 fi
 
