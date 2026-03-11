@@ -337,7 +337,7 @@ class LaunchStateNicheRequest(BaseModel):
 class LaunchCreateRequest(BaseModel):
     """Cria um novo lançamento."""
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
-    target_market: Optional[str] = Field("national", pattern="^(national|global)$", description="Mercado alvo: national (PT-BR) ou global (EN-US)")
+    target_market: Optional[str] = Field("BR", pattern="^(?i)(national|global|br)$", description="Mercado alvo: BR/national (PT-BR) ou GLOBAL/global (EN-US)")
     script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro; derivado do mercado se omitido")
 
 
@@ -346,7 +346,7 @@ class LaunchUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento")
     niche_id: Optional[int] = Field(None, description="ID do nicho")
     subniche_id: Optional[int] = Field(None, description="ID do subnicho")
-    target_market: Optional[str] = Field(None, pattern="^(BR|GLOBAL)$", description="Mercado alvo: BR ou GLOBAL")
+    target_market: Optional[str] = Field(None, pattern="^(?i)(BR|GLOBAL)$", description="Mercado alvo: BR ou GLOBAL")
     script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro (pt-BR ou en-US)")
 
 

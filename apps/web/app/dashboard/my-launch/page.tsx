@@ -1184,21 +1184,21 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 t={t}
                               />
                             )}
+                            {!isLocked && isDay1Niche && (canCompleteDay1 || isCompleted) && (
+                              <div className="mt-3">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleTaskToggle(task)}
+                                  disabled={updating === task.task_id}
+                                >
+                                  {isCompleted ? t('dashboard.myLaunch.undo', 'Desfazer') : t('dashboard.myLaunch.confirmValidation', 'Confirmar validação')}
+                                </Button>
+                              </div>
+                            )}
                             {task.task_id === 'day_3_channel_name' && !isLocked && (
-                              <div className="mt-3 space-y-2">
-                                <label className="block text-xs font-medium text-foreground">
-                                  {t('dashboard.myLaunch.channelNameLabel', 'Nome do canal')}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={channelName}
-                                  onChange={(e) => handleChannelNameChange(e.target.value)}
-                                  placeholder={t('dashboard.myLaunch.channelNamePlaceholder', 'Ex: Finanças Simples, TechMinuto...')}
-                                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                                />
-                                {channelName.trim() && (
-                                  <p className="text-xs text-brand font-medium">✓ {channelName.trim()}</p>
-                                )}
+                              <div className="mt-3 space-y-3">
                                 <Button
                                   type="button"
                                   variant="outline"
@@ -1234,10 +1234,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     : t('dashboard.myLaunch.suggestWithAI', 'Sugerir nomes com IA')}
                                 </Button>
                                 {channelNameSuggestions.length > 0 && (
-                                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5">
-                                    <p className="text-xs text-muted-foreground font-medium">
-                                      {t('dashboard.myLaunch.clickToSelect', 'Clique para usar:')}
-                                    </p>
+                                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
                                     <div className="flex flex-wrap gap-2">
                                       {channelNameSuggestions.map((name) => (
                                         <button
@@ -1257,6 +1254,24 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     </div>
                                   </div>
                                 )}
+                                <div className="space-y-1.5">
+                                  <p className="text-xs text-muted-foreground font-medium">
+                                    {t('dashboard.myLaunch.clickOrTypeName', 'Clique para escolher o nome ou digite o nome escolhido')}
+                                  </p>
+                                  <label className="block text-xs font-medium text-foreground">
+                                    {t('dashboard.myLaunch.channelNameLabel', 'Nome do canal')}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={channelName}
+                                    onChange={(e) => handleChannelNameChange(e.target.value)}
+                                    placeholder={t('dashboard.myLaunch.channelNamePlaceholder', 'Ex: Finanças Simples, TechMinuto...')}
+                                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                                  />
+                                  {channelName.trim() && (
+                                    <p className="text-xs text-brand font-medium">✓ {channelName.trim()}</p>
+                                  )}
+                                </div>
                               </div>
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
