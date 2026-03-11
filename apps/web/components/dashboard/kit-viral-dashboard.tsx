@@ -288,13 +288,19 @@ const ASPECT_RATIO_OPTIONS: { id: '16:9' | '9:16' | '1:1'; label: string }[] = [
   { id: '1:1', label: '1:1 (quadrado)' },
 ]
 
-/** Modelos Workers AI para geração de imagens de cenas (B-Roll). ID = valor enviado à API. */
-const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [ 
+/** Modelos Workers AI (TubeQuant AI) para thumb + cenas. */
+const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [
   { id: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix' },
   { id: '@cf/stabilityai/stable-diffusion-xl-base-1.0', label: 'Stable Diffusion XL' },
   { id: '@cf/lykon/dreamshaper-8-lcm', label: 'Dreamshaper 8 LCM' },
   { id: '@cf/bytedance/stable-diffusion-xl-lightning', label: 'SDXL Lightning' },
-  //{ id: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid' },
+]
+
+/** Modelos Gemini (Gemini Pro) para thumb + cenas. */
+const GEMINI_SCENE_MODELS: { id: string; label: string }[] = [
+  { id: 'gemini-3.1-flash-image-preview', label: 'Nano Banana 2' },
+  { id: 'gemini-3-pro-image-preview', label: 'Nano Banana Pro' },
+  { id: 'imagen-4.0-generate-001', label: 'Imagen 4' },
 ]
 
 function formatMMSS(sec: number): string {
@@ -508,13 +514,21 @@ export function KitViralDashboard() {
   const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
   const gaugeAnimationRef = useRef<number | null>(null)
   const gaugeValueRef = useRef(0)
-  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('pro')
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('cloudflare')
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
   const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9')
+  const sceneModelsByTier = thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS
+  const effectiveSceneModel = sceneModelsByTier.some((m) => m.id === sceneImageModel) ? sceneImageModel : sceneModelsByTier[0].id
+  useEffect(() => {
+    const models = thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS
+    if (!models.some((m) => m.id === sceneImageModel)) {
+      setSceneImageModel(models[0].id)
+    }
+  }, [thumbnailModelTier, sceneImageModel])
   /** Índice da preview em destaque (modal); null = fechado. */
   const [previewModalIndex, setPreviewModalIndex] = useState<number | null>(null)
   /** Item da galeria em preview (modal); null = fechado. */
@@ -971,7 +985,7 @@ export function KitViralDashboard() {
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier as 'pro' | 'cloudflare',
-        model: tier === 'cloudflare' ? sceneImageModel : undefined,
+        model: tier === 'cloudflare' ? sceneImageModel : (tier === 'pro' ? effectiveSceneModel : undefined),
         aspect_ratio: sceneImageAspectRatio,
         project_id: thumbnailProjectId,
       })
@@ -1012,10 +1026,13 @@ export function KitViralDashboard() {
   const handleGenerateSceneImage = async (prompt: string, rowIndex: number) => {
     if (!prompt?.trim() || !kit) return
     setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
+    const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
+      ? sceneImageModel
+      : CLOUDFLARE_SCENE_MODELS[0].id
     try {
       const res = await generateImage({
         prompt: prompt.trim(),
-        model: sceneImageModel,
+        model: sceneModelForApi,
         aspect_ratio: sceneImageAspectRatio,
         project_id: thumbnailProjectId,
       })
@@ -1424,18 +1441,17 @@ export function KitViralDashboard() {
                     )}
                   </button>
                 </div>
-                {thumbnailModelTier === 'cloudflare' && (
-                  <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-border pt-2">
-                    <div className="flex flex-wrap items-center gap-2">
+                <div className="mt-2 flex flex-wrap gap-4 border-t border-border pt-2">
+                    <div className="flex flex-col gap-1">
                       <span className="text-xs text-muted-foreground">
                         {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
                       </span>
-                      <Select value={sceneImageModel} onValueChange={setSceneImageModel}>
+                      <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
                         <SelectTrigger className="h-8 w-[220px] rounded-md border-border bg-surface text-xs">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {CLOUDFLARE_SCENE_MODELS.map((m) => (
+                          {sceneModelsByTier.map((m) => (
                             <SelectItem key={m.id} value={m.id} className="text-xs">
                               {m.label}
                             </SelectItem>
@@ -1443,7 +1459,7 @@ export function KitViralDashboard() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col gap-1">
                       <span className="text-xs text-muted-foreground">
                         {t('kitViral.aspectRatio', 'Proporção:')}
                       </span>
@@ -1461,7 +1477,6 @@ export function KitViralDashboard() {
                       </Select>
                     </div>
                   </div>
-                )}
               </div>
               <ThumbnailCard
                 imageUrl={kit?.generated_image_url}
