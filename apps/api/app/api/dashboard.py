@@ -110,14 +110,22 @@ def search_videos_live(
     """
     Busca vídeos no YouTube em tempo real (scraper).
     global_mode=True: foca EUA/UK (country=US), resultados alto CPM.
+    Quando US: traduz query para inglês para retornar vídeos dos EUA (ex: Investimento -> Investment).
     outliers_only=True: só vídeos com views >= 10x inscritos. sort_by=outlier: ordena por outlier_ratio.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
+    from app.api.llm import translate_text_for_user
 
     effective_country = "US" if global_mode else country
+    effective_query = (q or "").strip()
+
+    # Quando US e busca inicial (sem continuation): traduz query para inglês para retornar vídeos dos EUA
+    if effective_country == "US" and effective_query and not continuation:
+        effective_query = translate_text_for_user(db, str(current_user.id), effective_query, "en-US")
+
     use_case = SearchVideosLiveUseCase(db)
     return use_case.execute(
-        query=q or "",
+        query=effective_query,
         country=effective_country,
         limit=min(limit, 50),
         continuation=continuation,
