@@ -1207,8 +1207,20 @@ def generate_plan_day_ideas(
         reference_video_title=modeling.reference_video_title if modeling else None,
     )
     ideas = result["ideas"]
+    modeling_meta = None
+    if modeling and modeling.reference_video_title:
+        modeling_meta = {
+            "reference_video_title": modeling.reference_video_title,
+            "hook_style": modeling.hook_style,
+        }
     update_uc = UpdatePlanDayContentUseCase(db)
-    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, ideas=ideas)
+    update_uc.execute(
+        plan_id=plan_id,
+        user_id=current_user.id,
+        day_number=day_number,
+        ideas=ideas,
+        modeling_metadata=modeling_meta,
+    )
     metadata = result.get("metadata", {})
     if modeling and modeling.reference_video_title:
         metadata["reference_video_title"] = modeling.reference_video_title
@@ -1234,8 +1246,9 @@ def generate_plan_day_scripts(
     plan = plan_uc.execute(plan_id, current_user.id)
     plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
     days = plan_data.get("days", [])
+    # Meu Lançamento: days[0]=dia9, days[1]=dia10, ... (índice = day_number - 9)
     day_index = day_number - 9
-    if day_index >= len(days):
+    if day_index < 0 or day_index >= len(days):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Day not found in plan")
     day_entry = days[day_index]
     ideas = day_entry.get("ideas") or []

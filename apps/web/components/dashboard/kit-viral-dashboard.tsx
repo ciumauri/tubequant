@@ -1247,9 +1247,17 @@ export function KitViralDashboard() {
               {t('kitViral.generateNewVariation', 'Gerar nova variação')}
             </Link>
             {kitContext && (
-              <span className="inline-flex items-center rounded-full border border-border bg-surface-raised px-3 py-1 text-xs font-medium text-foreground" title={t('kitViral.kitFromLaunch', 'Kit deste vídeo do Meu Lançamento')}>
-                {t('kitViral.kitVideoLabel', 'Kit')}: {t('kitViral.dayShort', 'Dia')} {kitContext.dayNumber} · {kitContext.videoIndex === 1 ? t('kitViral.video1Short', '1º vídeo') : kitContext.videoIndex === 2 ? t('kitViral.video2Short', '2º vídeo') : t('kitViral.video3Short', '3º vídeo')}
-              </span>
+              <>
+                <Link
+                  href={`/dashboard/my-launch?launch_id=${kitContext.launchId}`}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"
+                >
+                  ← {t('kitViral.backToLaunch', 'Voltar ao Meu Lançamento')}
+                </Link>
+                <span className="inline-flex items-center rounded-full border border-border bg-surface-raised px-3 py-1 text-xs font-medium text-foreground" title={t('kitViral.kitFromLaunch', 'Kit deste vídeo do Meu Lançamento')}>
+                  {t('kitViral.kitVideoLabel', 'Kit')}: {t('kitViral.dayShort', 'Dia')} {kitContext.dayNumber} · {kitContext.videoIndex === 1 ? t('kitViral.video1Short', '1º vídeo') : kitContext.videoIndex === 2 ? t('kitViral.video2Short', '2º vídeo') : t('kitViral.video3Short', '3º vídeo')}
+                </span>
+              </>
             )}
             {kit.niche && (
               <span className="inline-flex items-center rounded-full bg-brand/15 px-3 py-1 text-xs font-medium text-brand">

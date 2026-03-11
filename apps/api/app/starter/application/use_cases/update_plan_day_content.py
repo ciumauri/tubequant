@@ -18,6 +18,7 @@ class UpdatePlanDayContentUseCase:
         day_number: int,
         ideas: Optional[List[Dict[str, Any]]] = None,
         videos: Optional[List[Dict[str, Any]]] = None,
+        modeling_metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         plan = self._service.content_plan_repo.get_by_id(plan_id)
         if not plan or str(plan.user_id) != str(user_id):
@@ -28,6 +29,7 @@ class UpdatePlanDayContentUseCase:
             day_number=day_number,
             ideas=ideas,
             videos=videos,
+            modeling_metadata=modeling_metadata,
         )
         if result is None:
             raise PlanNotFoundError("Day not found or invalid day number")

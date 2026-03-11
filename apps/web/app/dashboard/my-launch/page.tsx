@@ -1072,10 +1072,10 @@ function MyLaunchPageContent() {
                     const isDay2Niche = task.task_id === 'day_2_niche'
                     const isDay6Channels = task.task_id === 'day_6_optimize'
                     const isVideoExecution = task.action_type === 'video_execution'
+                    // Meu Lançamento: planDays[0]=dia9, planDays[1]=dia10, ... (índice = day_number - 9)
                     const videoIndex = isVideoExecution && task.day_number >= 9 && task.day_number <= 18
                       ? task.day_number - 9
                       : -1
-                    // Índice fixo: dia 9 = planDays[0], dia 10 = planDays[1], etc. Garante que dia 1 e dia 2 mostrem seus dados.
                     const rawDay = videoIndex >= 0 ? planDays[videoIndex] : undefined
                     const planDay = videoIndex >= 0
                       ? (rawDay != null

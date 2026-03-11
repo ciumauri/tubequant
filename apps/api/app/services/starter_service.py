@@ -606,9 +606,11 @@ class StarterService:
         day_number: int,
         ideas: Optional[List[Dict[str, Any]]] = None,
         videos: Optional[List[Dict[str, Any]]] = None,
+        modeling_metadata: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Atualiza ideias e/ou vídeos de um dia (9-18) do plano. Retorna o day_entry atualizado ou None.
+        modeling_metadata: quando ideias/roteiros foram modelados (reference_video_title, hook_style).
         """
         if day_number < 9 or day_number > 18:
             return None
@@ -617,8 +619,9 @@ class StarterService:
             return None
         plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
         days = plan_data.get("days", [])
+        # Meu Lançamento: days[0]=dia9, days[1]=dia10, ... (índice = day_number - 9)
         day_index = day_number - 9
-        if day_index >= len(days):
+        if day_index < 0 or day_index >= len(days):
             return None
         day_entry = days[day_index]
         if not isinstance(day_entry, dict):
@@ -629,6 +632,10 @@ class StarterService:
             day_entry["ideas"] = ideas
         if videos is not None:
             day_entry["videos"] = videos
+        if modeling_metadata:
+            day_entry["reference_video_title"] = modeling_metadata.get("reference_video_title")
+            day_entry["hook_style"] = modeling_metadata.get("hook_style")
+            day_entry["modeled"] = True
         plan.plan_json = json.dumps(plan_data, ensure_ascii=False)
         self.content_plan_repo.update(plan)
         return day_entry
