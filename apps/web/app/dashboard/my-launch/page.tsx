@@ -1271,6 +1271,23 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                   {channelName.trim() && (
                                     <p className="text-xs text-brand font-medium">✓ {channelName.trim()}</p>
                                   )}
+                                  <div className="mt-3">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleTaskToggle(task)}
+                                      disabled={updating === task.task_id || (task.status !== 'completed' && !channelName.trim())}
+                                    >
+                                      {updating === task.task_id ? (
+                                        <Loader2 className="size-3.5 animate-spin" />
+                                      ) : task.status === 'completed' ? (
+                                        t('dashboard.myLaunch.undo', 'Desfazer')
+                                      ) : (
+                                        t('dashboard.myLaunch.confirmChannelName', 'Confirmar nome do canal')
+                                      )}
+                                    </Button>
+                                  </div>
                                 </div>
                               </div>
                             )}
