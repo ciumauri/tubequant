@@ -53,7 +53,7 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
   'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },
   insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
-  'earnings-estimator': { title: 'Earnings Estimator', subtitle: 'Estimativa de receitas para canais do YouTube' },
+  'earnings-estimator': { title: 'Estimativa de Ganhos', subtitle: 'Estimativa de receitas para canais do YouTube' },
   'admin-scrapers': { title: 'Admin – Scrapers', subtitle: 'Status e execução manual dos scrapers' },
   'admin-users': { title: 'Admin – Usuários', subtitle: 'Controle de usuários do sistema' },
   'admin-modules': { title: 'Admin – Módulos do menu', subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)' },

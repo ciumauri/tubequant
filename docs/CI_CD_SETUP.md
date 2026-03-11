@@ -45,12 +45,10 @@ chmod 600 ~/.ssh/authorized_keys
 ```
 
 ### `SERVER_USER`
-Usuário SSH do servidor (ex: `deploy` — o mesmo do photo-events e outros projetos no servidor).
+Usuário SSH do servidor. Use **`root`** para git pull funcionar (root tem chave SSH para GitHub). Alternativa: `deploy` se configurar chave no usuário deploy.
 
 ### `SERVER_HOST`
 IP ou domínio do servidor (ex: `64.23.143.175`).
-
-**Neste servidor** (com photo-events e outros): use **`deploy`** em `SERVER_USER` e o mesmo host dos outros projetos. A chave `deploy@photo-events` está em `~/.ssh/authorized_keys` do usuário **deploy**.
 
 ## ✅ Como funciona o deploy automático
 
