@@ -171,7 +171,7 @@ async function persistKitToPlan(
     if (typeof console !== 'undefined' && console.warn) {
       console.warn('[Kit Viral] Falha ao persistir no plano:', e)
     }
-    toast.error(t('kitViral.persistError', 'Falha ao salvar. Tente novamente.'))
+    toast.warning(t('kitViral.persistError', 'Não foi possível salvar no servidor. Seus dados estão em memória.'))
   }
 }
 
@@ -497,6 +497,7 @@ function CTRStatusBadge({
 export function KitViralDashboard() {
   useLocale()
   const [kit, setKit] = useState<KitViralPayload | null>(null)
+  const [loadingFromPlan, setLoadingFromPlan] = useState(false)
   const [checklist, setChecklist] = useState({
     script: false,
     audio: false,
@@ -615,11 +616,13 @@ export function KitViralDashboard() {
       } else {
         contentPlanIdRef.current = null
         setKit(null)
+        setLoadingFromPlan(false)
         return
       }
       if (!contentPlanId) {
         contentPlanIdRef.current = null
         setKit(null)
+        setLoadingFromPlan(false)
         return
       }
       contentPlanIdRef.current = contentPlanId
@@ -637,6 +640,8 @@ export function KitViralDashboard() {
         setKit(fromPlan ?? null)
       } catch {
         setKit(null)
+      } finally {
+        setLoadingFromPlan(false)
       }
     }
     loadFromPlan()
@@ -832,7 +837,7 @@ export function KitViralDashboard() {
         }
       })
       .catch(() => {
-        toast.error(t('kitViral.overlayExtractError', 'Não foi possível preparar o kit. Tente novamente.'))
+        toast.warning(t('kitViral.overlayExtractError', 'Overlay não extraído. Use o texto manualmente ou tente novamente.'))
         const failed: KitViralPayload = { ...kit, extraction_failed_for_script_id: scriptId, updated_at: new Date().toISOString() }
         setKit(failed)
         persistKitToPlan(failed, planContext, contentPlanIdRef)
@@ -1205,6 +1210,22 @@ export function KitViralDashboard() {
   }
 
   if (!kit?.script && !kit?.formatted_script) {
+    if (loadingFromPlan && (kitContext || draftContext)) {
+      return (
+        <div
+          data-slot="kit-viral-loading"
+          className="card-neon flex flex-col items-center justify-center rounded-xl border border-brand/30 bg-surface-raised p-12 text-center"
+        >
+          <Loader2 className="mb-4 h-10 w-10 animate-spin text-brand" />
+          <h2 className="mb-2 text-lg font-semibold text-foreground">
+            {t('kitViral.preparingKit', 'Preparando seu kit...')}
+          </h2>
+          <p className="max-w-md text-sm text-muted-foreground">
+            {t('kitViral.preparingKitDesc', 'Aguarde, a página será carregada em instantes.')}
+          </p>
+        </div>
+      )
+    }
     return (
       <div
         data-slot="kit-viral-empty"
@@ -1240,24 +1261,6 @@ export function KitViralDashboard() {
   const visualScriptChanged = scriptIdForVisual && kit?.visual_scenes_from_script_id !== scriptIdForVisual
   const visualFailedForScript = scriptIdForVisual && kit?.visual_scenes_failed_for_script_id === scriptIdForVisual
   const needsVisualScenes = scriptForReady.length >= 50 && (!hasVisualScenes || visualScriptChanged) && !visualFailedForScript
-  const showLoadingKit = (needsExtraction || extractingOverlay || needsVisualScenes || generatingVisualScriptAuto)
-
-  if (showLoadingKit) {
-    return (
-      <div
-        data-slot="kit-viral-loading"
-        className="card-neon flex min-h-[60vh] flex-col items-center justify-center gap-4 rounded-xl border bg-surface-raised p-12 text-center"
-      >
-        <Loader2 className="h-12 w-12 animate-spin text-brand" aria-hidden />
-        <p className="text-sm font-medium text-foreground">
-          {t('kitViral.preparingKit', 'Preparando seu kit...')}
-        </p>
-        <p className="text-xs text-muted-foreground max-w-sm">
-          {t('kitViral.preparingKitDesc', 'Aguarde, a página será carregada em instantes.')}
-        </p>
-      </div>
-    )
-  }
 
   return (
     <div data-slot="kit-viral-dashboard" className="space-y-6">
