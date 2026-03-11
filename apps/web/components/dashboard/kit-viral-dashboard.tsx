@@ -1392,7 +1392,7 @@ export function KitViralDashboard() {
         </div>
 
         {/* Direita: altura natural; a esquerda recebe essa altura via ref + useLayoutEffect */}
-        <div ref={rightColRef} className="flex flex-col gap-4">
+        <div ref={rightColRef} className="flex min-w-0 flex-col gap-4">
           <Card
             style={
               kit?.niche && nicheStyle.primary
@@ -1500,8 +1500,8 @@ export function KitViralDashboard() {
               />
               {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
               {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
-                <div className="space-y-1">
-                  <p className="text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
+                <div className="min-w-0 space-y-1">
+                  <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
                     {currentOverlayText}
                   </p>
                   <p className="text-center text-xs text-muted-foreground">
@@ -1635,7 +1635,7 @@ export function KitViralDashboard() {
 
           {/* Galeria de Versões (histórico de thumbnails) */}
           {thumbnailHistory.length > 0 && (
-            <div className="w-full max-w-[260px] mx-auto sm:max-w-[280px] md:max-w-[360px] lg:max-w-2xl">
+            <div className="w-full max-w-full">
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">
@@ -1646,7 +1646,7 @@ export function KitViralDashboard() {
                   </p>
                 </CardHeader>
                 <CardContent className="overflow-hidden">
-                  <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 sm:grid-cols-3">
+                  <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                   {thumbnailHistory.map((item) => {
                     const src = item.image_url?.startsWith('data:')
                       ? item.image_url

@@ -117,7 +117,7 @@ export function ThumbnailCard({
   const showEmpty = !showSkeleton && !showGenerating && !imageUrl && !downloadUrl
 
   return (
-    <div className="card-neon relative w-full max-w-[200px] mx-auto overflow-hidden rounded-xl border bg-card shadow-xl sm:max-w-[280px] md:max-w-[360px] lg:max-w-2xl">
+    <div className="card-neon relative w-full max-w-[320px] mx-auto overflow-hidden rounded-xl border bg-card shadow-xl sm:max-w-[400px] md:max-w-[480px] lg:max-w-2xl">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
         <div className="flex items-center gap-2">
@@ -159,7 +159,7 @@ export function ThumbnailCard({
             <img
               src={displaySrc}
               alt="Thumbnail gerada"
-              className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+              className="absolute inset-0 h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
               loading="eager"
               decoding="async"
             />
@@ -180,14 +180,14 @@ export function ThumbnailCard({
       </div>
 
       {/* Footer / Ações */}
-      <div className="flex items-center justify-between gap-2 p-4 bg-muted/20">
-        <div className="flex flex-col min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4 bg-muted/20 min-w-0">
+        <div className="flex shrink-0 flex-col min-w-0">
           <span className="text-[10px] font-bold uppercase tracking-tighter text-muted-foreground">
             Motor de geração
           </span>
           <span className="truncate text-xs font-mono text-foreground">{modelLabel}</span>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {showImage && (
             <Button
               type="button"
