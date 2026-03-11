@@ -56,7 +56,7 @@ jest.mock('@/components/dashboard/outlier-table', () => ({
   ),
 }));
 
-jest.mock('@/components/dashboard/explore-niches', () => ({
+jest.mock('@/components/dashboard/explorar-nichos', () => ({
   ExplorarNichos: () => <div data-testid="explorar-nichos">Explorar Nichos</div>,
 }));
 
@@ -139,36 +139,36 @@ describe('DashboardShell', () => {
 
   it('renders explorar nichos page', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'explorar-nichos',
+      currentPage: 'explore-niches',
       navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
-    
+
     expect(screen.getByTestId('explorar-nichos')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
   });
 
   it('renders rastreador canais page', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'rastreador-canais',
+      currentPage: 'channel-tracker',
       navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
-    
+
     expect(screen.getByTestId('rastreador-canais')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
   });
 
   it('renders configuracoes page', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'configuracoes',
+      currentPage: 'settings',
       navigateTo: jest.fn(),
     });
 
     render(<DashboardShell />);
-    
+
     expect(screen.getByTestId('configuracoes')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
   });
@@ -267,9 +267,9 @@ describe('DashboardShell', () => {
     expect(screen.queryByTestId('configuracoes')).not.toBeInTheDocument();
   });
 
-  it('renders ajuda page when currentPage is ajuda', () => {
+  it('renders ajuda page when currentPage is help', () => {
     mockUseNavigation.mockReturnValue({
-      currentPage: 'ajuda',
+      currentPage: 'help',
       navigateTo: jest.fn(),
     });
     render(<DashboardShell />);
@@ -312,6 +312,6 @@ describe('DashboardShell', () => {
     });
     render(<DashboardShell />);
     expect(screen.getByTestId('explorar-nichos')).toBeInTheDocument();
-    expect(mockNavigateTo).toHaveBeenCalledWith('explorar-nichos');
+    expect(mockNavigateTo).toHaveBeenCalledWith('explore-niches');
   });
 });

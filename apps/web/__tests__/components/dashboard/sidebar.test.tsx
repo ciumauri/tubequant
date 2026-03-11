@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom'
 import { Sidebar } from '@/components/dashboard/sidebar'
@@ -14,6 +14,10 @@ jest.mock('next/navigation', () => ({
 }))
 
 jest.mock('@/lib/contexts/locale-context', () => ({ useLocale: jest.fn() }))
+
+jest.mock('@/lib/api/sidebar-modules', () => ({
+  getSidebarModules: jest.fn().mockResolvedValue({}),
+}))
 
 jest.mock('@/components/dashboard/sidebar-context', () => ({
   useSidebar: jest.fn(),
@@ -132,12 +136,19 @@ describe('Sidebar', () => {
   it('toggleGroup expands/collapses group when group button is clicked', async () => {
     renderWithProviders(<Sidebar />)
     const desktopSidebar = document.querySelector('[data-slot="sidebar"]')
-    const creatorBtns = desktopSidebar!.querySelectorAll('button')
-    const creatorGroupBtn = Array.from(creatorBtns).find((b) => b.textContent?.includes('Creator'))
-    expect(creatorGroupBtn).toBeInTheDocument()
-    await userEvent.click(creatorGroupBtn!)
-    await userEvent.click(creatorGroupBtn!)
-    expect(creatorGroupBtn).toBeInTheDocument()
+    expect(desktopSidebar).toBeInTheDocument()
+    // Creator group is rendered as label (noSubmenu); use a group that renders as button (e.g. ferramentas)
+    await waitFor(() => {
+      const buttons = desktopSidebar!.querySelectorAll('button')
+      const groupBtn = Array.from(buttons).find((b) => /ferramentas|Ferramentas/i.test(b.textContent ?? ''))
+      expect(groupBtn).toBeInTheDocument()
+    })
+    const buttons = desktopSidebar!.querySelectorAll('button')
+    const groupBtn = Array.from(buttons).find((b) => /ferramentas|Ferramentas/i.test(b.textContent ?? ''))
+    expect(groupBtn).toBeTruthy()
+    await userEvent.click(groupBtn!)
+    await userEvent.click(groupBtn!)
+    expect(groupBtn).toBeInTheDocument()
   })
 
   it('shows admin nav when user role is ADMIN', async () => {

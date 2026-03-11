@@ -92,8 +92,8 @@ export interface KitViralPayload {
   /** Motor E: tier e modelo usados na última geração (standard = Imagen 4, pro = Nano Banana 2). */
   thumbnail_tier_at_generation?: 'pro' | 'cloudflare'
   thumbnail_model_used?: string
-  /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. */
-  scene_previews?: Array<{ image_url: string; download_url?: string | null } | null>
+  /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. image_url opcional quando só download_url está no storage. */
+  scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>
 }
 
 /** Carrega o kit do storage (por vídeo quando launchId/day/video informados, senão kit atual). */
@@ -115,11 +115,30 @@ export interface KitViralStorageOptions {
   videoIndex?: number
 }
 
+/**
+ * scene_previews com data URL enchem o sessionStorage (~5MB) e o setItem falha em silêncio.
+ * Persiste só download_url por cena (path no servidor); ao carregar, hidrata com fetch+auth.
+ */
+function sanitizeKitForStorage(payload: KitViralPayload): KitViralPayload {
+  const copy = { ...payload, updated_at: new Date().toISOString() }
+  if (copy.scene_previews?.length) {
+    copy.scene_previews = copy.scene_previews.map((p) => {
+      if (!p) return null
+      if (p.download_url && p.download_url.startsWith('/')) {
+        return { download_url: p.download_url }
+      }
+      // Sem storage no servidor: não guardar data URL (estoura quota)
+      return null
+    })
+  }
+  return copy
+}
+
 /** Persiste o kit no sessionStorage. Com options (launchId, dayNumber, videoIndex), salva no kit desse vídeo e também no kit "atual" (default). */
 export function saveKitToStorage(payload: KitViralPayload, options?: KitViralStorageOptions): void {
   if (typeof window === 'undefined') return
   try {
-    const toSave: KitViralPayload = { ...payload, updated_at: new Date().toISOString() }
+    const toSave = sanitizeKitForStorage(payload)
     const defaultKey = KIT_VIRAL_STORAGE_KEY
     sessionStorage.setItem(defaultKey, JSON.stringify(toSave))
     if (options?.launchId != null && options?.dayNumber != null && options?.videoIndex != null) {
@@ -484,6 +503,46 @@ export function KitViralDashboard() {
     }
     setKit(loadKitFromStorage())
   }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex])
+
+  /** Hidrata scene_previews guardadas só com download_url (path) → blob URL para <img> (auth). */
+  useEffect(() => {
+    if (!kit?.scene_previews?.length) return
+    const token = getStoredToken()
+    if (!token) return
+    const previews = kit.scene_previews
+    const needsHydration = previews.some(
+      (p) => p && p.download_url?.startsWith('/') && (!p.image_url || p.image_url.startsWith('/'))
+    )
+    if (!needsHydration) return
+    let cancelled = false
+    ;(async () => {
+      const next = await Promise.all(
+        previews.map(async (p) => {
+          if (!p?.download_url?.startsWith('/')) return p
+          if (p.image_url && !p.image_url.startsWith('/')) return p
+          try {
+            const r = await fetch(`${API_BASE_URL}${p.download_url}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+            if (!r.ok) return p
+            const blob = await r.blob()
+            const image_url = URL.createObjectURL(blob)
+            return { image_url, download_url: p.download_url }
+          } catch {
+            return p
+          }
+        })
+      )
+      if (cancelled) return
+      setKit((prev) => {
+        if (!prev) return prev
+        return { ...prev, scene_previews: next, updated_at: new Date().toISOString() }
+      })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex, kit?.scene_previews?.length])
 
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
   const thumbnailProjectId = kitContext

@@ -175,7 +175,7 @@ describe('KeywordAnalyzer', () => {
     const verVideosBtns = screen.getAllByRole('button', { name: /Ver vídeos/i })
     fireEvent.click(verVideosBtns[0])
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/dashboard\/videos\?.*q=.*cpm/))
+      expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/dashboard\/video-explorer\?.*q=.*cpm/))
     })
   })
 

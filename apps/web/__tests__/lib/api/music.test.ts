@@ -271,6 +271,7 @@ describe('music API', () => {
             remix_preset: 'lofi_study_mix',
             influence: 70,
             title: 'TubeQuant Remix',
+            model: 'V5',
             wait: true,
           }),
         })
@@ -291,6 +292,7 @@ describe('music API', () => {
             remix_preset: 'acoustic_soul',
             influence: 65,
             title: 'TubeQuant Remix',
+            model: 'V5',
             wait: false,
           }),
         })
