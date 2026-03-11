@@ -379,7 +379,12 @@ export function HybridDataConfigPage() {
         </div>
       </div>
 
-      <PriorityList config={config} onConfigChange={setConfig} />
+      <PriorityList
+        config={config}
+        onConfigChange={(newDataConfig) => {
+          setConfig((prev) => (prev ? { ...prev, ...newDataConfig } : null))
+        }}
+      />
     </div>
   )
 }

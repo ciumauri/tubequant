@@ -1031,6 +1031,7 @@ export interface ScriptGenerationResponse {
     hook_style?: string
     modeled?: boolean
     retention_level?: string
+    language?: string
   }
 }
 

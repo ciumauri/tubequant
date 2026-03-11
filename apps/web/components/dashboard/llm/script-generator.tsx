@@ -424,11 +424,10 @@ export function ScriptGenerator({ configs, niche, subniche, initialTopic, initia
           <div className="col-span-2">
             <Label htmlFor="retention-level" className="text-xs font-medium">{t('llmGen.retentionLevel', 'Nível de retenção')}</Label>
             <Select
-              id="retention-level"
               value={scriptRequest.retention_level || 'default'}
               onValueChange={(v: 'default' | 'hardcore') => setScriptRequest((prev) => ({ ...prev, retention_level: v }))}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger id="retention-level" className="h-8 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
