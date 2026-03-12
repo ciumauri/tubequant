@@ -42,11 +42,21 @@ class SunoAPIConfig(BaseModel):
     api_key: Optional[str] = None
 
 
+class AudioAPIConfig(BaseModel):
+    """Configuração de áudio TTS (ElevenLabs, AWS Polly, Noiz.ai, MeloTTS)."""
+    enabled: bool = False
+    provider: Optional[str] = None  # elevenlabs | aws_polly | noiz_ai | melo_tts
+    voice_id: Optional[str] = None
+    voice_settings: Optional[Dict[str, Any]] = None
+    provider_config: Optional[Dict[str, Dict[str, Any]]] = None
+
+
 class HybridConfigRequest(BaseModel):
     youtube_api: YouTubeAPIConfig = YouTubeAPIConfig()
     ytdlp: YTDLPConfig = YTDLPConfig()
     playwright: PlaywrightConfig = PlaywrightConfig()
     suno_api: SunoAPIConfig = SunoAPIConfig()
+    audio_api: Optional[AudioAPIConfig] = None
 
 
 class SourceTestResponse(BaseModel):
@@ -71,6 +81,8 @@ def get_config(
         config = service.get_config()
         if "suno_api" not in config:
             config["suno_api"] = {"enabled": False, "api_key": None}
+        if "audio_api" not in config:
+            config["audio_api"] = {"enabled": False, "provider": None, "provider_config": {}}
         return config
     except Exception as e:
         logger.error(f"Erro ao buscar configuração: {e}")
@@ -88,7 +100,13 @@ def save_config(
 ):
     """Salva configuração de dados híbridos."""
     try:
-        config_dict = config.model_dump()
+        config_dict = config.model_dump(exclude_none=True)
+        if config.audio_api is not None:
+            config_dict["audio_api"] = config.audio_api.model_dump(exclude_none=True)
+        # Merge com config existente para não perder seções não enviadas (ex.: audio_api)
+        service = get_hybrid_service(db, current_user)
+        existing = service.get_config()
+        config_dict = {**existing, **config_dict}
         logger.info(f"Configuração recebida para salvar: {config_dict}")
         logger.info(f"API key do YouTube: {repr(config.youtube_api.api_key)}")
         logger.info(f"Prioridades: YouTube={config.youtube_api.priority}, yt-dlp={config.ytdlp.priority}, Playwright={config.playwright.priority}")
@@ -113,7 +131,7 @@ def save_config(
                 detail="Chave da API Suno é obrigatória e deve ter pelo menos 10 caracteres quando Suno está habilitado"
             )
         service = get_hybrid_service(db, current_user)
-        result = service.save_config(config.model_dump())
+        result = service.save_config(config_dict)
         logger.info(f"Resultado do salvamento: {result}")
         return {"success": True, "message": "Configuração salva com sucesso"}
     except HTTPException:

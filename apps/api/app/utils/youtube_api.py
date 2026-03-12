@@ -103,6 +103,39 @@ def get_user_suno_api_key(db: Session, user: User) -> Optional[str]:
         return None
 
 
+def get_user_audio_config(db: Session, user: User) -> dict | None:
+    """
+    Obtém configuração de áudio (TTS) do usuário em Configuração de Dados Híbridos.
+    Retorna dict com provider, credentials, voice_id, voice_settings ou None se não configurado.
+    """
+    try:
+        config = db.query(HybridConfig).filter(HybridConfig.user_id == user.id).first()
+        if not config:
+            return None
+        config_data = json.loads(config.config_json)
+        audio_config = config_data.get("audio_api", {})
+        if not audio_config.get("enabled", False):
+            return None
+        provider = (audio_config.get("provider") or "").strip().lower()
+        if not provider:
+            return None
+        provider_config = audio_config.get("provider_config", {})
+        credentials = provider_config.get(provider, {})
+        if not credentials:
+            return None
+        return {
+            "provider": provider,
+            "credentials": credentials,
+            "voice_id": audio_config.get("voice_id"),
+            "voice_settings": audio_config.get("voice_settings") or {},
+        }
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error("Erro ao obter config de áudio do usuário %s: %s", user.id, e)
+        return None
+
+
 def validate_user_youtube_api_key(db: Session, user: User) -> str:
     """
     Valida e retorna a API key do YouTube do usuário.

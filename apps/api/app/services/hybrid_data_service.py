@@ -390,6 +390,11 @@ class HybridDataService:
                     "suno_api": {
                         "enabled": False,
                         "api_key": None
+                    },
+                    "audio_api": {
+                        "enabled": False,
+                        "provider": None,
+                        "provider_config": {}
                     }
                 }
         except Exception as e:
