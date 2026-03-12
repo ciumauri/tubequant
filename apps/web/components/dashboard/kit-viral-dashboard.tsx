@@ -18,9 +18,11 @@ import {
   Zap,
   Lightbulb,
   AlertTriangle,
+  RefreshCw,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card'
+import { ImageSkeleton } from '@/components/dashboard/skeletons'
 import { Dialog } from '@/components/ui/dialog'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -30,7 +32,6 @@ import { generateVisualScript, generateThumbnail, generateImage, predictCTR, get
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
-import { getNicheStyle } from '@/lib/niche-style'
 
 export interface KitViralPayload {
   script?: string
@@ -590,18 +591,22 @@ export function KitViralDashboard() {
     if (kitContext == null && draftContext == null) {
       contentPlanIdRef.current = null
       setKit(null)
+      setLoadingFromPlan(false)
       return
     }
 
+    setLoadingFromPlan(true)
     const loadFromPlan = async () => {
       let contentPlanId: string | null = null
       let dayIdx: number
       let vidIdx: number
+      let scriptLocale: string | undefined
       if (kitContext) {
         try {
           const roadmap = await getLaunchRoadmap()
           if (roadmap.launch_id === kitContext.launchId && roadmap.content_plan_id) {
             contentPlanId = roadmap.content_plan_id
+            if (roadmap.script_locale) scriptLocale = roadmap.script_locale
           }
         } catch {
           // ignore
@@ -611,6 +616,7 @@ export function KitViralDashboard() {
             const { launches } = await listLaunches()
             const launch = launches.find((l) => l.id === kitContext.launchId)
             contentPlanId = launch?.content_plan_id ?? null
+            if (launch?.script_locale) scriptLocale = launch.script_locale
           } catch {
             // ignore
           }
@@ -636,14 +642,16 @@ export function KitViralDashboard() {
       contentPlanIdRef.current = contentPlanId
       try {
         const res = await getContentPlanById(contentPlanId)
-        const plan = (res as { plan?: { plan_json?: string } }).plan ?? (res as { plan_json?: string })
+        const plan = (res as { plan?: { plan_json?: string; niche_name?: string; subniche_name?: string } }).plan ?? (res as { plan_json?: string; niche_name?: string; subniche_name?: string })
         const planData = JSON.parse(plan?.plan_json || '{}') as { niche?: string; subniche?: string; days?: Array<{ day?: number; videos?: Record<string, unknown>[] }> }
+        if (plan?.niche_name) planData.niche = plan.niche_name
+        if (plan?.subniche_name) planData.subniche = plan.subniche_name
         const days = planData.days ?? []
         const targetDay = kitContext ? kitContext.dayNumber : 9
         const dayEntry = days[dayIdx] ?? days.find((d) => (d as { day?: number }).day === targetDay)
         const videos = dayEntry?.videos ?? []
         const v = videos[vidIdx] as Record<string, unknown> | undefined
-        const language = planData.niche ? 'pt-BR' : 'pt-BR'
+        const language = scriptLocale ?? 'pt-BR'
         const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null
         setKit(fromPlan ?? null)
       } catch {
@@ -717,7 +725,7 @@ export function KitViralDashboard() {
     getThumbnailQuota()
       .then(setThumbnailQuota)
       .catch(() => setThumbnailQuota(null))
-    getThumbnailHistory({ project_id: thumbnailProjectId, limit: 3 })
+    getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 })
       .then((r) => setThumbnailHistory(r.items || []))
       .catch(() => setThumbnailHistory([]))
   }, [thumbnailProjectId, kit?.script, kit?.formatted_script, kit?.generated_image_url])
@@ -808,6 +816,42 @@ export function KitViralDashboard() {
   }, [galleryPreviewItem?.id, galleryPreviewItem?.image_url])
 
   const [extractingOverlay, setExtractingOverlay] = useState(false)
+
+  const handleRegenerateOverlayPhrases = async () => {
+    const script = (kit?.script || kit?.formatted_script || '').trim()
+    if (!script || script.length < 80 || !kit) return
+    setExtractingOverlay(true)
+    try {
+      const res = await extractThumbnailText(script, true, kit.language)
+      const rawMain = (res.thumb_overlay_text || '').trim().toUpperCase() || undefined
+      const main = rawMain ? (toShortOverlay(rawMain, 3) || rawMain) : undefined
+      const rawOpts = res.options?.length
+        ? [main, ...(res.options || []).map((o) => (o || '').trim().toUpperCase()).filter(Boolean)]
+        : main ? [main] : []
+      const uniqueOpts = Array.from(new Set(rawOpts.map((o) => toShortOverlay(o, 3) || o).filter(Boolean))) as string[]
+      const scriptId = script.slice(0, 400)
+      const updated: KitViralPayload = {
+        ...kit,
+        thumbnail_text: main,
+        short_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
+        extracted_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
+        extracted_thumb_overlay_text: main,
+        extracted_thumb_why: res.why ?? undefined,
+        extracted_from_script_id: scriptId,
+        extraction_failed_for_script_id: undefined,
+        selected_thumb_option_index: 0,
+        updated_at: new Date().toISOString(),
+      }
+      setKit(updated)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
+      toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
+    } catch {
+      toast.warning(t('kitViral.overlayExtractError', 'Overlay não extraído. Use o texto manualmente ou tente novamente.'))
+    } finally {
+      setExtractingOverlay(false)
+    }
+  }
+
   // Extrai as 3 palavras do roteiro para o CTR Advisor quando: não há opções OU o roteiro mudou (outro vídeo/script)
   useEffect(() => {
     const script = (kit?.script || kit?.formatted_script || '').trim()
@@ -937,10 +981,25 @@ export function KitViralDashboard() {
     setAnalyzingCTR(true)
     setCtrGaugeAnimated(null)
     try {
-      const imageId = downloadUrl?.includes('/') ? downloadUrl.split('/').pop() : undefined
+      const pathForId = downloadUrl ?? (imageUrl?.startsWith('/api/llm/generated-image/') ? imageUrl : null)
+      const imageId = pathForId?.includes('/') ? pathForId.split('/').pop()?.split('?')[0] : undefined
+      const hasStoragePath = Boolean((downloadUrl ?? imageUrl)?.trim()?.startsWith('/api/llm/generated-image/') && imageId)
+      const urlIsBlob = (imageUrl ?? '').startsWith('blob:')
+      const urlIsData = imageUrl?.trim()?.startsWith('data:')
+      // Sempre priorizar image_id quando temos storage (evita data URLs enormes e blob URLs)
+      const useImageId = hasStoragePath || urlIsBlob
+      const dataUrlTooBig = urlIsData && (imageUrl?.length ?? 0) > 1_500_000
+      if (useImageId && !imageId) {
+        toast.error(t('kitViral.ctrNeedStorage', 'Imagem não encontrada no storage. Regenere a thumbnail.'))
+        return
+      }
+      if (dataUrlTooBig && !useImageId) {
+        toast.error(t('kitViral.ctrImageTooBig', 'Thumbnail muito grande. Regenere para salvar e tente novamente.'))
+        return
+      }
       const res = await predictCTR({
-        image_url: imageUrl?.trim() || undefined,
-        image_id: !imageUrl?.trim() && imageId ? imageId : undefined,
+        image_url: (useImageId || dataUrlTooBig) ? undefined : (imageUrl?.trim() || undefined),
+        image_id: (useImageId && imageId) ? imageId : undefined,
         video_title: title.trim(),
       })
       const updated: KitViralPayload = {
@@ -995,6 +1054,7 @@ export function KitViralDashboard() {
       const res = await generateThumbnail({
         title: title.trim(),
         niche: kit?.niche,
+        subniche: kit?.subniche,
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
         model_tier: tier as 'pro' | 'cloudflare',
@@ -1022,7 +1082,7 @@ export function KitViralDashboard() {
           pro: { ...thumbnailQuota.pro, remaining: res.quota_remaining!, used: thumbnailQuota.pro.limit - res.quota_remaining! },
         })
       }
-      getThumbnailHistory({ project_id: thumbnailProjectId, limit: 3 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
+      getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
       if (res.image_url) {
         toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
       } else {
@@ -1187,7 +1247,6 @@ export function KitViralDashboard() {
   }, [kit?.visual_scenes, viralProductionGuide])
 
   /** Paleta do nicho para identidade visual (legendas / borda da thumb). */
-  const nicheStyle = useMemo(() => getNicheStyle(kit?.niche), [kit?.niche])
 
   const handleExportPdf = async () => {
     if (!narrationText?.trim()) {
@@ -1226,7 +1285,7 @@ export function KitViralDashboard() {
         >
           <Loader2 className="mb-4 h-10 w-10 animate-spin text-brand" />
           <h2 className="mb-2 text-lg font-semibold text-foreground">
-            {t('kitViral.preparingKit', 'Preparando seu kit...')}
+            {t('kitViral.preparingKit', 'Seu kit está sendo preparado')}
           </h2>
           <p className="max-w-md text-sm text-muted-foreground">
             {t('kitViral.preparingKitDesc', 'Aguarde, a página será carregada em instantes.')}
@@ -1393,13 +1452,7 @@ export function KitViralDashboard() {
 
         {/* Direita: altura natural; a esquerda recebe essa altura via ref + useLayoutEffect */}
         <div ref={rightColRef} className="flex min-w-0 flex-col gap-4">
-          <Card
-            style={
-              kit?.niche && nicheStyle.primary
-                ? { borderLeftWidth: '4px', borderLeftColor: nicheStyle.primary }
-                : undefined
-            }
-          >
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <ImageIcon className="h-4 w-4" />
@@ -1524,10 +1577,29 @@ export function KitViralDashboard() {
               {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
               {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
-                  <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <Gauge className="h-4 w-4" />
-                    {t('kitViral.ctrAdvisorTitle', 'CTR Advisor')}
-                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Gauge className="h-4 w-4" />
+                      {t('kitViral.ctrAdvisorTitle', 'CTR Advisor')}
+                    </h4>
+                    {(kit?.script || kit?.formatted_script || '').trim().length >= 80 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5 text-xs"
+                        onClick={handleRegenerateOverlayPhrases}
+                        disabled={extractingOverlay}
+                      >
+                        {extractingOverlay ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        {t('kitViral.regeneratePhrases', 'Regenerar as frases')}
+                      </Button>
+                    )}
+                  </div>
                   {/* Parte 1: Texto para overlay (pills ou texto) + Copiar texto para thumb */}
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-muted-foreground">
@@ -1614,6 +1686,16 @@ export function KitViralDashboard() {
                             ))}
                           </ul>
                         )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full gap-2 mt-2"
+                          onClick={handlePredictCTR}
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          {t('kitViral.ctrReanalyze', 'Reanalisar CTR')}
+                        </Button>
                       </>
                     ) : (
                       <Button
@@ -1646,7 +1728,7 @@ export function KitViralDashboard() {
                   </p>
                 </CardHeader>
                 <CardContent className="overflow-hidden">
-                  <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                  <div className="grid min-w-0 grid-cols-4 gap-1.5 sm:gap-2">
                   {thumbnailHistory.map((item) => {
                     const src = item.image_url?.startsWith('data:')
                       ? item.image_url
@@ -1664,14 +1746,16 @@ export function KitViralDashboard() {
                         <img
                           src={src}
                           alt=""
-                          className="h-20 w-full object-cover sm:h-24"
+                          className="h-16 w-full object-cover sm:h-20"
                         />
                       ) : (
-                        <div className="flex h-20 w-full items-center justify-center bg-muted sm:h-24">
+                        <div className="h-16 w-full sm:h-20">
                           {item.image_url?.startsWith('/') ? (
-                            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                            <ImageSkeleton className="h-full w-full rounded-none" />
                           ) : (
-                            <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                            <div className="flex h-full w-full items-center justify-center bg-muted">
+                              <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                            </div>
                           )}
                         </div>
                       )}
@@ -1814,9 +1898,7 @@ export function KitViralDashboard() {
                             }
                             if (p?.download_url || generatingSceneImageIndices.has(idx)) {
                               return (
-                                <div className="flex h-14 w-full items-center justify-center rounded border border-border bg-muted/30 sm:h-16">
-                                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                                </div>
+                                <ImageSkeleton className="h-14 w-full rounded border border-border sm:h-16" />
                               )
                             }
                             return <span className="text-xs text-muted-foreground">—</span>
@@ -1922,10 +2004,7 @@ export function KitViralDashboard() {
                   className="max-h-[70vh] w-full max-w-full rounded-lg object-contain"
                 />
               ) : (
-                <div className="flex items-center justify-center gap-2 text-muted-foreground">
-                  <Loader2 className="h-6 w-6 animate-spin" />
-                  <span className="text-sm">{t('kitViral.loading', 'A carregar...')}</span>
-                </div>
+                <ImageSkeleton className="min-h-[40vh] w-full max-w-full rounded-lg" />
               )}
             </div>
             <div className="flex justify-end gap-2">
@@ -1971,6 +2050,15 @@ export function KitViralDashboard() {
               </Button>
             </div>
           </div>
+          ) : (p?.download_url || p?.image_url) ? (
+            <div className="space-y-3">
+              <ImageSkeleton className="min-h-[40vh] w-full max-w-full rounded-lg" />
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setPreviewModalIndex(null)}>
+                  Fechar
+                </Button>
+              </div>
+            </div>
           ) : null
         })()}
       </Dialog>

@@ -238,17 +238,27 @@ def update_launch_state_niche(
     """
     Salva a escolha de nicho/subnicho do usuário (wizard). Não gera plano de conteúdo.
     Se o usuário já tiver um plano vinculado, atualiza o nicho do plano também (refazer o start).
+    Também atualiza plan_json com os nomes corretos para evitar Kit Viral exibir nicho errado.
     """
     state_repo = UserLaunchStateRepository(db)
     state = state_repo.set_niche(str(current_user.id), body.niche_id, body.subniche_id)
     if state and state.content_plan_id:
         try:
-            from app.repositories.niche_repository import ContentPlanRepository
+            from app.repositories.niche_repository import ContentPlanRepository, NicheRepository, SubnicheRepository
             plan_repo = ContentPlanRepository(db)
+            niche_repo = NicheRepository(db)
+            subniche_repo = SubnicheRepository(db)
             plan = plan_repo.get_by_id(str(state.content_plan_id))
             if plan and str(plan.user_id) == str(current_user.id):
                 plan.niche_id = body.niche_id
                 plan.subniche_id = body.subniche_id
+                niche = niche_repo.get_by_id(body.niche_id)
+                subniche = subniche_repo.get_by_id(body.subniche_id) if body.subniche_id else None
+                if plan.plan_json and niche:
+                    plan_data = json.loads(plan.plan_json)
+                    plan_data["niche"] = niche.name
+                    plan_data["subniche"] = subniche.name if subniche else niche.name
+                    plan.plan_json = json.dumps(plan_data, ensure_ascii=False)
                 plan_repo.update(plan)
         except Exception:
             pass
@@ -1018,14 +1028,34 @@ def get_content_plan(
 ):
     """
     Retorna detalhes de um plano de conteúdo específico.
+    Inclui niche_name e subniche_name do banco (prioridade sobre plan_json desatualizado).
     """
     plan_uc = GetContentPlanByIdUseCase(db)
     plan = plan_uc.execute(plan_id, current_user.id)
     progress_uc = GetPlanProgressUseCase(db)
     progress_result = progress_uc.execute(current_user.id, plan_id)
     progress_list, completion_rate = progress_result if progress_result else ([], 0.0)
+    plan_dict = {
+        "id": str(plan.id),
+        "user_id": str(plan.user_id),
+        "niche_id": plan.niche_id,
+        "subniche_id": plan.subniche_id,
+        "period_days": plan.period_days,
+        "plan_json": plan.plan_json,
+        "created_at": plan.created_at.isoformat() if plan.created_at else None,
+    }
+    if plan.niche_id:
+        from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+        niche_repo = NicheRepository(db)
+        subniche_repo = SubnicheRepository(db)
+        n = niche_repo.get_by_id(plan.niche_id)
+        s = subniche_repo.get_by_id(plan.subniche_id) if plan.subniche_id else None
+        if n:
+            plan_dict["niche_name"] = n.name
+        if s:
+            plan_dict["subniche_name"] = s.name
     return {
-        "plan": plan,
+        "plan": plan_dict,
         "progress": progress_list,
         "completion_rate": completion_rate
     }
@@ -1237,8 +1267,13 @@ def generate_plan_day_ideas(
     plan_uc = GetContentPlanByIdUseCase(db)
     plan = plan_uc.execute(plan_id, current_user.id)
     plan_data = json.loads(plan.plan_json) if plan.plan_json else {}
-    niche = plan_data.get("niche") or "Nicho"
-    subniche = plan_data.get("subniche") or niche
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    niche_obj = niche_repo.get_by_id(plan.niche_id) if plan.niche_id else None
+    subniche_obj = subniche_repo.get_by_id(plan.subniche_id) if plan.subniche_id else None
+    niche = (niche_obj.name if niche_obj else None) or plan_data.get("niche") or "Nicho"
+    subniche = (subniche_obj.name if subniche_obj else None) or plan_data.get("subniche") or niche
     days = plan_data.get("days", [])
     existing_titles = []
     for i, d in enumerate(days):
@@ -1316,8 +1351,14 @@ def generate_plan_day_scripts(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Gere as 3 ideias do dia antes de gerar os roteiros.",
         )
-    niche = plan_data.get("niche") or "Nicho"
-    subniche = plan_data.get("subniche") or niche
+    # Priorizar niche/subniche do banco (plan.niche_id/subniche_id) sobre plan_json (pode estar desatualizado)
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+    niche_repo = NicheRepository(db)
+    subniche_repo = SubnicheRepository(db)
+    niche_obj = niche_repo.get_by_id(plan.niche_id) if plan.niche_id else None
+    subniche_obj = subniche_repo.get_by_id(plan.subniche_id) if plan.subniche_id else None
+    niche = (niche_obj.name if niche_obj else None) or plan_data.get("niche") or "Nicho"
+    subniche = (subniche_obj.name if subniche_obj else None) or plan_data.get("subniche") or niche
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"

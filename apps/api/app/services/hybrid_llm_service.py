@@ -13,6 +13,44 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
+# Limite para Gemini Vision: imagens > 2MB ou > 1536px podem causar INVALID_ARGUMENT
+_VISION_MAX_BYTES = 2 * 1024 * 1024  # 2MB
+_VISION_MAX_DIM = 1536
+
+
+def _resize_image_for_vision(image_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
+    """Redimensiona/compacta imagem para evitar INVALID_ARGUMENT do Gemini Vision.
+    Sempre converte para JPEG para máxima compatibilidade."""
+    try:
+        import io
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(image_bytes))
+        if img.mode in ("RGBA", "P", "LA"):
+            img = img.convert("RGB")
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        w, h = img.size
+        needs_resize = len(image_bytes) > _VISION_MAX_BYTES or w > _VISION_MAX_DIM or h > _VISION_MAX_DIM
+        if needs_resize:
+            ratio = min(_VISION_MAX_DIM / w, _VISION_MAX_DIM / h, 1.0)
+            new_w, new_h = max(1, int(w * ratio)), max(1, int(h * ratio))
+            img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+
+        buf = io.BytesIO()
+        quality = 80
+        while quality >= 50:
+            buf.seek(0)
+            buf.truncate(0)
+            img.save(buf, format="JPEG", quality=quality, optimize=True)
+            if buf.tell() <= _VISION_MAX_BYTES:
+                break
+            quality -= 15
+        return buf.getvalue(), "image/jpeg"
+    except Exception as e:
+        logger.warning("Failed to resize image for vision, using original: %s", e)
+        return image_bytes, mime_type
+
 
 class LLMProvider(Enum):
     """Enum de provedores LLM suportados."""
@@ -608,16 +646,14 @@ class HybridLLMService:
             desired_output = max(max_tokens or 1024, 512)
             output_budget = (desired_output + 6000) if is_thinking_model else desired_output
 
-            b64 = base64.standard_b64encode(image_bytes).decode("ascii")
-            contents = [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"inline_data": {"mime_type": mime_type, "data": b64}},
-                        {"text": prompt},
-                    ],
-                }
-            ]
+            # Usar Part.from_bytes (formato recomendado pelo SDK) ou fallback para inline_data
+            try:
+                image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+                text_part = types.Part.from_text(text=prompt)
+                contents = [types.Content(role="user", parts=[image_part, text_part])]
+            except (TypeError, AttributeError):
+                b64 = base64.standard_b64encode(image_bytes).decode("ascii")
+                contents = [{"role": "user", "parts": [{"inline_data": {"mime_type": mime_type, "data": b64}}, {"text": prompt}]}]
 
             response = client.models.generate_content(
                 model=model_name,
@@ -712,6 +748,9 @@ class HybridLLMService:
             raise ValueError(
                 "O Simulador de CTR (Motor G) usa análise visual. Selecione o Gemini como LLM principal nas configurações."
             )
+
+        # Redimensionar/compactar se a imagem for grande (Gemini pode falhar com INVALID_ARGUMENT)
+        image_bytes, mime_type = _resize_image_for_vision(image_bytes, mime_type)
 
         start_time = time.time()
         result = self._generate_gemini_content_vision(

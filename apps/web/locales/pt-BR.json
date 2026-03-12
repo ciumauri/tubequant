@@ -1122,7 +1122,7 @@
     "extractSuccess": "Texto para overlay extraído do roteiro!",
     "overlayExtracted": "Pronto! Seu kit está preparado.",
     "overlayExtractError": "Não foi possível preparar o kit. Tente novamente.",
-    "preparingKit": "Preparando seu kit...",
+    "preparingKit": "Seu kit está sendo preparado",
     "preparingKitDesc": "Aguarde, a página será carregada em instantes.",
     "extractError": "Falha ao extrair texto.",
     "extractNeedScript": "Roteiro muito curto para extrair texto. Gere o roteiro primeiro.",
@@ -1152,7 +1152,14 @@
     "refazerCena": "Refazer cena",
     "generatingImage": "Gerando...",
     "sceneImageGenerated": "Imagem gerada! URL copiada.",
-    "sceneImageError": "Falha ao gerar imagem."
+    "sceneImageError": "Falha ao gerar imagem.",
+    "ctrNeedThumb": "Gere a thumbnail antes de analisar o CTR.",
+    "ctrNeedTitle": "Informe o título/tópico do vídeo.",
+    "ctrNeedStorage": "Imagem não encontrada no storage. Regenere a thumbnail.",
+    "ctrImageTooBig": "Thumbnail muito grande. Regenere para salvar e tente novamente.",
+    "ctrSuccess": "Análise de CTR concluída!",
+    "ctrError": "Falha ao analisar CTR.",
+    "ctrReanalyze": "Reanalisar CTR"
   },
   "musicStudio": {
     "title": "SUNO MASTER STUDIO",

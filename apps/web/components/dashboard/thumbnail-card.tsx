@@ -13,7 +13,7 @@ export interface ThumbnailCardProps {
   isGenerating: boolean
   onRegenerate: () => void
   modelLabel?: string
-  /** Skeleton quando true (ex.: kit ainda carregando). Cor de fundo #0f172a (slate-950). */
+  /** Skeleton quando true (ex.: kit ainda carregando). */
   isLoading?: boolean
   /** Toast de sucesso já é tratado pelo parent; opcional callback pós-download */
   onDownload?: () => void
@@ -135,13 +135,13 @@ export function ThumbnailCard({
       </div>
 
       {/* Área da imagem / canvas - aspect-video fixo evita layout shift ao carregar */}
-      <div className="relative w-full aspect-video min-h-0 bg-[#0f172a] flex items-center justify-center overflow-hidden group">
+      <div className="relative w-full aspect-video min-h-0 bg-muted flex items-center justify-center overflow-hidden group">
         {showSkeleton ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#0f172a]">
+          <div className="absolute inset-0 flex items-center justify-center bg-muted">
             <div className="h-full w-full animate-pulse rounded-none bg-muted/50" />
           </div>
         ) : showGenerating ? (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0f172a]/90 backdrop-blur-sm">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-muted/90 backdrop-blur-sm">
             <div className="absolute inset-0 overflow-hidden">
               <div className="h-1 w-full bg-linear-to-r from-transparent via-brand to-transparent absolute left-0 right-0 animate-thumb-scan" />
             </div>
@@ -151,8 +151,8 @@ export function ThumbnailCard({
             </p>
           </div>
         ) : showLoadingPath ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0f172a]/90">
-            <RefreshCw className="h-8 w-8 text-brand animate-spin" />
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-muted">
+            <div className="h-full w-full animate-pulse rounded-none bg-muted/50" />
           </div>
         ) : showImage && displaySrc ? (
           <>

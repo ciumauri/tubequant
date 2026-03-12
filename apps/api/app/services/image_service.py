@@ -8,7 +8,10 @@ import base64
 import io
 import logging
 import re
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -393,12 +396,7 @@ def generate_thumbnail_image(
             model=MODEL_IMAGEN_4_GENERATE,
         )
         return url, "Imagen 4", final_prompt
-    except ImageGenerationError as e:
-        logger.warning(
-            "Imagen 4 falhou (%s), acionando fallback para Gemini (Nano Banana 2). "
-            "Monitorar ThumbnailHistory.real_model_used para volume de fallbacks.",
-            getattr(e, "message", str(e)),
-        )
+    except ImageGenerationError:
         try:
             fallback_prompt = build_thumbnail_prompt_pro(ctx, clean_text or None)
             url = generate_image_via_gemini(
@@ -435,40 +433,61 @@ def _sanitize_overlay_text(text: Optional[str], max_chars: int = 30, max_words: 
 
 
 def _build_prompt_with_typography(visual_context: str, short_thumb_text: str) -> str:
-    """Formato estável validado: Central Visual (contexto do roteiro) + Typography Integration."""
+    """Formato estável: Central Visual + Typography. NUNCA inclui metadados Python no prompt."""
     text_clean = _sanitize_overlay_text(short_thumb_text)
     central = (visual_context or "").strip() or "Central visual based on the video topic."
     return (
         f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
         f"Central Visual: {central}. "
+        f"Depth of field, bokeh background, rim lighting to highlight the subject. "
         f'Typography Integration: Write the text "{text_clean}" in a massive, bold yellow font in the upper left corner. '
         "Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere."
     )
 
 
 def build_thumbnail_prompt_free(visual_context: str, text_overlay: Optional[str] = None) -> str:
-    """Free tier: Central Visual (contexto extraído do roteiro/título); com/sem overlay."""
+    """Free tier: Central Visual com depth of field, bokeh, rim lighting. TubeQuant Ultra."""
     if text_overlay and text_overlay.strip():
         return _build_prompt_with_typography(visual_context, text_overlay)
     central = (visual_context or "").strip() or "Central visual based on the video topic."
     return (
         f"Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: {central}. "
+        "Depth of field, bokeh background, rim lighting to highlight the subject. "
         "High contrast, viral YouTube thumbnail style, 8k resolution. "
         f"{_NO_TEXT_IN_IMAGE}"
     ).strip()
 
 
 def build_thumbnail_prompt_pro(visual_context: str, text_overlay: Optional[str] = None) -> str:
-    """Pro tier: Central Visual (contexto extraído do roteiro/título); com/sem overlay."""
+    """Pro tier: Central Visual com depth of field, bokeh, rim lighting. TubeQuant Ultra."""
     if text_overlay and text_overlay.strip():
         return _build_prompt_with_typography(visual_context, text_overlay)
     central = (visual_context or "").strip() or "Central visual based on the video topic."
     return (
         f"Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: {central}. "
+        "Depth of field, bokeh background, rim lighting to highlight the subject. "
         "High-fidelity, cinematic composition, professional style transfer, "
         "photorealistic, 8k, dramatic lighting, viral YouTube thumbnail. "
         f"{_NO_TEXT_IN_IMAGE}"
     ).strip()
+
+
+def _is_background_bright(img: "Image.Image", x: int, y: int, text_w: int, text_h: int) -> bool:
+    """
+    Analisa a luminosidade da região onde o texto será inserido usando ImageStat.
+    Retorna True se o fundo for claro (requer stroke extra para contraste).
+    """
+    from PIL import ImageStat
+    # Garantir que a região está dentro da imagem
+    x1 = max(0, x - 20)
+    y1 = max(0, y - 20)
+    x2 = min(img.size[0], x + text_w + 40)
+    y2 = min(img.size[1], y + text_h + 40)
+    region = img.crop((x1, y1, x2, y2))
+    stat = ImageStat.Stat(region)
+    # Média de luminosidade (R+G+B)/3; > 128 = fundo claro
+    mean_brightness = sum(stat.mean[:3]) / 3 if stat.mean else 0
+    return mean_brightness > 128
 
 
 def _data_url_to_image(data_url: str):
@@ -510,6 +529,76 @@ def _get_safe_zone_anchor(
     return pad_x, max(max_y - pad_y, pad_y)
 
 
+def _get_gradient_fill(
+    gradient_type: Literal["highlight", "impact"],
+    width: int,
+    height: int,
+) -> "Image.Image":
+    """
+    Retorna imagem de gradiente vertical para preenchimento de texto.
+    highlight: White -> Yellow (destaque). impact: White -> Red (impacto).
+    """
+    from PIL import Image
+    strip = Image.new("RGBA", (1, max(1, height)), (0, 0, 0, 0))
+    for y in range(strip.size[1]):
+        t = y / strip.size[1]
+        if gradient_type == "highlight":
+            r, g, b = 255, int(255 * (1 - t) + 218 * t), int(255 * (1 - t) + 0 * t)
+        else:
+            r, g, b = 255, int(255 * (1 - t) + 45 * t), int(255 * (1 - t) + 45 * t)
+        strip.putpixel((0, y), (r, g, b, 255))
+    return strip.resize((width, height), Image.Resampling.NEAREST)
+
+
+def _draw_text_lines(
+    overlay: "Image.Image",
+    draw: "ImageDraw.ImageDraw",
+    x: int,
+    y: int,
+    font: "ImageFont.FreeTypeFont",
+    stroke_width: int,
+    stroke_color: tuple,
+    lines: list[str],
+    line_colors: list[tuple],
+    line_heights: list[int],
+    line_spacing: int,
+) -> None:
+    """
+    Desenha texto em linhas (máx 2 palavras/linha). Cores sólidas, sem gradiente.
+    Sombra suave + contorno único.
+    """
+    shadow_offset = 4
+    shadow_color = (0, 0, 0, 140)
+    curr_y = y
+    for i, line in enumerate(lines):
+        fill = line_colors[min(i, len(line_colors) - 1)]
+        # 1. Sombra
+        draw.text((x + shadow_offset, curr_y + shadow_offset), line, font=font, fill=shadow_color)
+        # 2. Texto com contorno
+        _draw_word_stroke_fill(draw, x, curr_y, line, font, fill, stroke_color, stroke_width)
+        curr_y += line_heights[i] + line_spacing
+
+
+def _draw_word_stroke_fill(
+    draw: "ImageDraw.ImageDraw",
+    wx: int,
+    y: int,
+    word: str,
+    font,
+    fill: tuple,
+    stroke_color: tuple,
+    stroke_width: int,
+) -> None:
+    """Desenha uma palavra com contorno e preenchimento."""
+    try:
+        draw.text((wx, y), word, font=font, fill=fill, stroke_width=stroke_width, stroke_fill=stroke_color)
+    except TypeError:
+        for sdx, sdy in [(-2, -2), (-2, 0), (-2, 2), (0, -2), (0, 2), (2, -2), (2, 0), (2, 2),
+                         (-1, -1), (-1, 1), (1, -1), (1, 1)]:
+            draw.text((wx + sdx, y + sdy), word, font=font, fill=stroke_color)
+        draw.text((wx, y), word, font=font, fill=fill)
+
+
 def apply_text_overlay_safe_zone(
     data_url: str,
     text: str,
@@ -519,6 +608,7 @@ def apply_text_overlay_safe_zone(
 ) -> str:
     """
     Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
+    Estilo viral: sombra, brilho, cores por palavra (branco/amarelo/vermelho), contorno grosso.
     position_mode: top_left (padrão), top_right, bottom_left.
     font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10% (área menor).
     Retorna novo data URL (PNG).
@@ -529,13 +619,20 @@ def apply_text_overlay_safe_zone(
 
     img = _data_url_to_image(data_url)
     w, h = img.size
-    # Tamanho da fonte: ~10% da altura; aplicar font_scale
-    font_size = max(24, min(120, int(h * 0.10 * font_scale)))
+    # Tamanho da fonte: ~22% da altura para máximo destaque; aplicar font_scale
+    font_size = max(40, min(220, int(h * 0.22 * font_scale)))
     font = None
+    import os
+    _fonts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "fonts"))
     for path in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        os.path.join(_fonts_dir, "BebasNeue-Regular.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/SFNSDisplay.ttf",
     ):
         try:
             font = ImageFont.truetype(path, font_size)
@@ -547,23 +644,57 @@ def apply_text_overlay_safe_zone(
             font = ImageFont.load_default()
         except Exception:
             font = ImageFont.load_default()
-    # Desenhar em overlay RGBA para antialiasing e contorno
+    # Overlay RGBA para antialiasing
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    # Bbox para posicionar (PIL 8+: textbbox; antigo: textsize)
-    try:
-        bbox = draw.textbbox((0, 0), text.strip().upper(), font=font)
-        tw = bbox[2] - bbox[0]
-        th = bbox[3] - bbox[1]
-    except AttributeError:
-        tw, th = draw.textsize(text.strip().upper(), font=font)  # type: ignore[attr-defined]
+    txt = text.strip().upper()
+    words = txt.split()
+    # Máx 2 palavras por linha (estilo YouTube viral)
+    lines: list[str] = []
+    for i in range(0, len(words), 2):
+        lines.append(" ".join(words[i : i + 2]))
+    # Cores sólidas: amarelo na primeira linha, vermelho na última
+    yellow = (255, 235, 0, 255)
+    red = (255, 50, 50, 255)
+    line_colors: list[tuple] = []
+    for i in range(len(lines)):
+        if i == len(lines) - 1 and len(lines) > 1:
+            line_colors.append(red)
+        else:
+            line_colors.append(yellow)
+    # Dimensões: largura da linha mais longa, altura = soma das linhas
+    max_w = 0
+    total_h = 0
+    line_heights: list[int] = []
+    for line in lines:
+        try:
+            bbox = draw.textbbox((0, 0), line, font=font)
+            lw, lh = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        except AttributeError:
+            lw, lh = draw.textsize(line, font=font)  # type: ignore[attr-defined]
+        max_w = max(max_w, lw)
+        total_h += lh
+        line_heights.append(lh)
+    tw, th = max_w, total_h
+    line_spacing = int(font_size * 0.15) if len(lines) > 1 else 0
     x, y = _get_safe_zone_anchor(w, h, position_mode, tw, th)
-    # Amarelo forte (YouTube style) com sombra/contorno preto para legibilidade
-    yellow = (255, 220, 0, 255)
-    black = (0, 0, 0, 255)
-    for dx, dy in [(-2, -2), (-2, 2), (2, -2), (2, 2), (0, -1), (0, 1), (-1, 0), (1, 0)]:
-        draw.text((x + dx, y + dy), text.strip().upper(), font=font, fill=black)
-    draw.text((x, y), text.strip().upper(), font=font, fill=yellow)
+    stroke_color = (0, 0, 0, 255)
+    stroke_width = int(max(3, min(8, font_size // 18)))
+    if _is_background_bright(img, x, y, tw, th):
+        stroke_width += 2
+    _draw_text_lines(
+        overlay,
+        draw,
+        x,
+        y,
+        font,
+        stroke_width,
+        stroke_color,
+        lines,
+        line_colors,
+        line_heights,
+        line_spacing,
+    )
     out = Image.alpha_composite(img, overlay)
     # Converter para RGB para PNG (alguns clientes não aceitam RGBA)
     out_rgb = Image.new("RGB", out.size, (255, 255, 255))

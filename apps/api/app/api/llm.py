@@ -308,6 +308,7 @@ THUMBNAIL_QUOTA_PRO_PER_DAY = 100      # Gemini Pro (Nano Banana 2)
 class ThumbnailGenerateRequest(BaseModel):
     title: str = Field(..., min_length=1, description="Título do vídeo (reference_video_title ou topic)")
     niche: Optional[str] = Field(None, description="Nicho do projeto")
+    subniche: Optional[str] = Field(None, description="Sub-nicho do projeto")
     script: Optional[str] = Field(None, description="Roteiro do vídeo para extrair elemento visual central (gera thumb única por conteúdo)")
     thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
@@ -1085,6 +1086,7 @@ def generate_video_script(
 ESTILO DE GANCHO SOLICITADO: {hook_style_label}
 Template de referência: {hook_template}
 NICHO: {request_data.niche} / {request_data.subniche}
+IMPORTANTE: Use exemplos e analogias que reflitam EXATAMENTE este nicho. NUNCA use exemplos de aviação, aviões, aeronaves ou similares, exceto se o nicho for sobre isso.
 Duração alvo: {request_data.duration_minutes} minutos.
 Estilo do vídeo: {request_data.style or 'educational'}
 """
@@ -1312,6 +1314,7 @@ def _thumbnail_quota_used_today(db: Session, user_id: str, tier: str) -> int:
 
 VISUAL_CONTEXT_PROMPT = """Analyze this video script and extract the ONE most impactful image, object, or scene that summarizes the main mystery or revelation of the content.
 Reply with a single visual description in English: focus on form, color, and action. No preamble.
+{niche_constraint}
 Example: "A shadowy figure holding a glowing, ancient data drive."
 Script:
 ---
@@ -1323,12 +1326,17 @@ Example: "O Segredo do Egito" → "Ancient Egyptian pyramid"
 Title: {title}"""
 
 
-def _extract_visual_context_from_script(script: str, llm_service, user_id: str) -> Optional[str]:
+def _extract_visual_context_from_script(script: str, llm_service, user_id: str, niche: Optional[str] = None) -> Optional[str]:
     """Extrai elemento visual central do roteiro via Gemini (rápido/barato). Retorna None se falhar."""
     if not script or len(script.strip()) < 50:
         return None
+    niche_lower = (niche or "").lower()
+    is_aviation_niche = any(kw in niche_lower for kw in ("aviation", "airplane", "aircraft", "flight", "aerospace", "avião", "aviação"))
+    niche_constraint = ""
+    if niche and not is_aviation_niche:
+        niche_constraint = f"IMPORTANT: The video is about {niche}. The thumbnail must reflect this niche. Do NOT use airplanes, jets, propellers, or aviation imagery."
     try:
-        prompt = VISUAL_CONTEXT_PROMPT.format(script=(script.strip()[:12000]))
+        prompt = VISUAL_CONTEXT_PROMPT.format(script=(script.strip()[:12000]), niche_constraint=niche_constraint)
         result = llm_service.generate_content(
             user_id=user_id,
             prompt=prompt,
@@ -1455,8 +1463,9 @@ def generate_thumbnail(
         visual_context = (request_data.thumbnail_concept_used or "").strip()
         if not visual_context:
             if request_data.script and len((request_data.script or "").strip()) >= 50:
+                niche_ctx = ((request_data.niche or "") + (f" / {request_data.subniche}" if request_data.subniche else "")).strip()
                 visual_context = _extract_visual_context_from_script(
-                    request_data.script.strip(), llm_service, user_id_str
+                    request_data.script.strip(), llm_service, user_id_str, niche=niche_ctx.strip() or None
                 )
             if not visual_context:
                 visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
@@ -1712,20 +1721,20 @@ EXTRACT_THUMB_FORBIDDEN_WORDS = (
 
 EXTRACT_THUMB_TEXT_SYSTEM = """You are an aggressive YouTube thumbnail copywriter. Given a video script, extract a PUNCH overlay text (2-3 words max) for the thumbnail. NEVER use corporate or formal language.
 
-THREE OPTIONS (you MUST follow this structure for "options"):
-1) THE QUESTION: One option must be a short question that points to a failure or pain. Examples: "SISTEMA LENTO?", "CEGO NO ERRO?", "BUG INVISÍVEL?", "VAI CAIR?".
-2) THE RELIEF: One option must be the "magic solution" / relief. Examples: "ADEUS CAOS", "SOLUÇÃO FINAL", "ACHEI O ERRO!", "CONTROLE TOTAL".
-3) THE SECRET: One option must be "insider info" — what they don't tell you. Examples: "O SEGREDO", "NÃO TE CONTAM", "O QUE OCULTAM", "O JEITO CERTO".
+CRITICAL — YOU MUST OUTPUT EXACTLY 3 OPTIONS. The "options" array must have exactly 3 strings, no more, no less:
+1) THE QUESTION: A short question that points to a failure or pain. Examples (PT): "SISTEMA LENTO?", "CEGO NO ERRO?". Examples (EN): "BROKE FOR GOOD?", "BLIND TO BUGS?".
+2) THE RELIEF: The "magic solution" / relief. Examples (PT): "ADEUS CAOS", "SOLUÇÃO FINAL". Examples (EN): "DEBT FREE NOW", "FINAL FIX".
+3) THE SECRET: "Insider info" — what they don't tell you. Examples (PT): "O SEGREDO", "NÃO TE CONTAM". Examples (EN): "THEY HIDE THIS", "THE REAL TRICK".
 
 RULES:
-- Foco na Dor/Caos: Use terms the developer feels. Max 2-3 words. Short, visceral, CAPS.
+- Max 2-3 words per option. Short, visceral, CAPS.
 - FORBIDDEN WORDS (never use): Indústria, Economize, Milhares, Eficiência, Gestão, Fornecedor, "melhores práticas", "monitoramento total". If you use any of these, the output is invalid.
-- options: Array of exactly 3 strings in this order: [QUESTION, RELIEF, SECRET]. Example: ["SISTEMA CEGO?", "ADEUS CAOS", "NÃO TE CONTAM"].
+- options: Array of EXACTLY 3 strings: [QUESTION, RELIEF, SECRET]. Example: ["SISTEMA CEGO?", "ADEUS CAOS", "NÃO TE CONTAM"].
 
 Output format (JSON only, no markdown):
 - thumb_overlay_text: Your main suggestion in CAPS (2-3 words). Pick the strongest of the 3 angles.
-- why: One short phrase in Portuguese (e.g. "Ativa o medo de não saber o que está acontecendo").
-- options: Exactly 3 alternatives in CAPS: [pergunta que aponta falha, solução/alívio, insider/segredo].
+- why: One short phrase in the SAME language as the script (Portuguese if script is PT, English if script is EN).
+- options: Exactly 3 alternatives in CAPS, same language as the script: [question, relief, secret].
 
 Output ONLY: {"thumb_overlay_text": "...", "why": "...", "options": ["...", "...", "..."]}."""
 
@@ -1810,7 +1819,11 @@ def _build_extract_thumb_prompt(
     if use_english:
         lang_instruction = """
 
-IMPORTANT — SCRIPT LANGUAGE: The script is in ENGLISH. You MUST output thumb_overlay_text and ALL 3 options in ENGLISH only (same language as the script). Use CAPS. Examples: question = "BROKE FOR GOOD?", relief = "DEBT FREE NOW", secret = "THEY HIDE THIS". Keep the same structure (question / relief / secret) but in English."""
+CRITICAL — SCRIPT LANGUAGE: The script is in ENGLISH. You MUST output thumb_overlay_text, why, and ALL 3 options in ENGLISH only. Never use Portuguese. Examples: question = "BROKE FOR GOOD?", relief = "DEBT FREE NOW", secret = "THEY HIDE THIS". The "why" field must also be in English (e.g. "Triggers fear of not knowing what's happening")."""
+    else:
+        lang_instruction = """
+
+IMPORTANT — SCRIPT LANGUAGE: The script is in PORTUGUESE. Output thumb_overlay_text, why, and ALL 3 options in Portuguese only. Examples: "SISTEMA LENTO?", "ADEUS CAOS", "NÃO TE CONTAM"."""
     return f"""{EXTRACT_THUMB_TEXT_SYSTEM}{extra}{lang_instruction}
 
 SCRIPT:
@@ -1851,13 +1864,22 @@ def extract_thumbnail_text(
             )
             raw = (result.get("content") or "").strip()
             data = _parse_extract_thumb_json(raw)
-            thumb = (data.get("thumb_overlay_text") or "").strip().upper() or "ASSISTA AGORA"
+            use_english = (
+                (language and (language.lower().startswith("en") or language.upper() == "EN"))
+                or (not language and _script_looks_english(script))
+            )
+            default_thumb = "WATCH NOW" if use_english else "ASSISTA AGORA"
+            thumb = (data.get("thumb_overlay_text") or "").strip().upper() or default_thumb
             why = (data.get("why") or "").strip() or None
             opts = data.get("options")
             if isinstance(opts, list):
                 options = [str(x).strip().upper()[:50] for x in opts[:3] if x]
             else:
-                options = None
+                options = []
+            # Garantir sempre 3 opções: preencher com thumb se faltar
+            while len(options) < 3 and thumb:
+                options.append(thumb)
+            options = options[:3] if options else None
 
             # Filtro anti-chato: se qualquer texto tiver palavra proibida, retry
             if _contains_forbidden_thumb_word(thumb):
@@ -1899,8 +1921,18 @@ def predict_ctr(
     """
     try:
         image_url = request_data.image_url
-        if not image_url and request_data.image_id:
-            content = get_generated_image_content(request_data.image_id, current_user.id)
+        image_id = request_data.image_id
+        # blob: URLs não funcionam no servidor
+        if image_url and image_url.strip().lower().startswith("blob:"):
+            image_url = None
+        # Path do nosso storage (/api/llm/generated-image/xxx) requer auth; usar image_id
+        if image_url and "/generated-image/" in image_url and not image_id:
+            parts = image_url.rstrip("/").split("/")
+            if parts:
+                image_id = (parts[-1] or "").split("?")[0] or None
+                image_url = None
+        if not image_url and image_id:
+            content = get_generated_image_content(image_id, current_user.id)
             if content:
                 import base64
                 raw_bytes, media_type = content

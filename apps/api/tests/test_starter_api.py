@@ -673,9 +673,19 @@ class TestAdditionalEndpoints:
     def test_get_content_plan_success(self, mock_plan_uc_class, mock_progress_uc_class, client):
         """Testa obtenção de plano de conteúdo."""
         import uuid
+        from types import SimpleNamespace
+        from datetime import datetime
         mock_plan_id = str(uuid.uuid4())
         mock_plan_uc = Mock()
-        mock_plan_uc.execute.return_value = {"id": mock_plan_id, "user_id": str(uuid.uuid4()), "niche_id": 1, "period_days": 21}
+        mock_plan_uc.execute.return_value = SimpleNamespace(
+            id=mock_plan_id,
+            user_id=uuid.uuid4(),
+            niche_id=None,
+            subniche_id=None,
+            period_days=21,
+            plan_json="{}",
+            created_at=datetime.now(),
+        )
         mock_plan_uc_class.return_value = mock_plan_uc
         mock_progress_uc = Mock()
         mock_progress_uc.execute.return_value = ([], 0.0)

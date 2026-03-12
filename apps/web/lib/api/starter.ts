@@ -1367,6 +1367,7 @@ export async function predictCTR(params: {
 export async function generateThumbnail(params: {
   title: string
   niche?: string
+  subniche?: string
   /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
   script?: string
   thumbnail_text_hint?: string
@@ -1386,6 +1387,7 @@ export async function generateThumbnail(params: {
   const body: Record<string, unknown> = {
     title: params.title,
     niche: params.niche,
+    subniche: params.subniche,
     script: params.script,
     thumbnail_text_hint: params.thumbnail_text_hint,
     model_tier: params.model_tier ?? 'standard',

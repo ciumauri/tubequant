@@ -1117,7 +1117,7 @@
     "extractSuccess": "¡Texto para overlay extraído del guion!",
     "overlayExtracted": "¡Listo! Tu kit está preparado.",
     "overlayExtractError": "No se pudo preparar el kit. Intenta de nuevo.",
-    "preparingKit": "Preparando tu kit...",
+    "preparingKit": "Tu kit está siendo preparado",
     "preparingKitDesc": "Espere, la página se cargará en un momento.",
     "extractError": "Error al extraer el texto.",
     "extractNeedScript": "El guion es muy corto. Genera el guion primero.",
@@ -1142,7 +1142,14 @@
     "video2Short": "2.º vídeo",
     "video3Short": "3.º vídeo",
     "kitFromLaunch": "Kit de este vídeo de Mi Lanzamiento",
-    "backToLaunch": "Volver a Mi Lanzamiento"
+    "backToLaunch": "Volver a Mi Lanzamiento",
+    "ctrNeedThumb": "Genera la miniatura antes de analizar el CTR.",
+    "ctrNeedTitle": "Indica el título/tema del vídeo.",
+    "ctrNeedStorage": "Imagen no encontrada en el almacenamiento. Regenera la miniatura.",
+    "ctrImageTooBig": "Miniatura demasiado grande. Regenera para guardar e inténtalo de nuevo.",
+    "ctrSuccess": "¡Análisis de CTR completado!",
+    "ctrError": "Error al analizar el CTR.",
+    "ctrReanalyze": "Reanalizar CTR"
   },
   "musicStudio": {
     "title": "SUNO MASTER STUDIO",

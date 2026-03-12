@@ -17,6 +17,11 @@ export function Skeleton({ className }: SkeletonProps) {
   );
 }
 
+/** Skeleton para placeholder de imagens (Preview, galeria, cenas). */
+export function ImageSkeleton({ className }: SkeletonProps) {
+  return <Skeleton className={cn('rounded-lg', className)} />;
+}
+
 export function StatCardSkeleton() {
   return (
     <div className="rounded-xl border border-border bg-surface-raised p-4">
