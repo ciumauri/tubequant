@@ -43,7 +43,14 @@ services:
       - USD_BRL_EXCHANGE_RATE=${USD_BRL_EXCHANGE_RATE:-5.0}
       - CLOUDFLARE_IMAGE_WORKER_URL=${CLOUDFLARE_IMAGE_WORKER_URL:-}
       - CLOUDFLARE_IMAGE_WORKER_API_KEY=${CLOUDFLARE_IMAGE_WORKER_API_KEY:-}
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
       - PYTHONUNBUFFERED=1
+    volumes:
+      - tubequant_generated_images:/app/generated_images
     expose:
       - "8000"
     depends_on:
@@ -141,6 +148,8 @@ services:
 
 volumes:
   tubequant_postgres_data:
+    driver: local
+  tubequant_generated_images:
     driver: local
 
 networks:
