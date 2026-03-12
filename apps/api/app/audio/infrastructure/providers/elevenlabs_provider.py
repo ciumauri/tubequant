@@ -72,7 +72,7 @@ class ElevenLabsProvider(IAudioProvider):
             if resp.status_code == 429:
                 detail = "Limite de cota atingido. Tente novamente mais tarde."
             elif resp.status_code == 401:
-                detail = "API key inválida ou expirada."
+                detail = "API key inválida ou expirada. Verifique em Configurações → Áudio (TTS) e cadastre uma chave válida do ElevenLabs."
             raise AudioProviderError(
                 f"ElevenLabs retornou {resp.status_code}: {detail}",
                 provider="elevenlabs",

@@ -152,6 +152,7 @@
     "tabSecurity": "Segurança",
     "tabHybridData": "Dados Híbridos",
     "tabLLM": "Configurações LLM",
+    "tabAudio": "Áudio (TTS)",
     "saveChanges": "Salvar Alterações",
     "emailNotifications": "Notificações por Email",
     "emailNotificationsDesc": "Configure quais emails você deseja receber",

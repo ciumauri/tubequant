@@ -29,7 +29,7 @@ import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
-import { generateNarration, fetchAudioAsBlobUrl } from '@/lib/api/audio'
+import { generateNarration, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
@@ -519,6 +519,8 @@ export function KitViralDashboard() {
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
   const [generatingNarration, setGeneratingNarration] = useState(false)
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null)
+  const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([])
+  const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('')
   const [analyzingCTR, setAnalyzingCTR] = useState(false)
   const [ctrGaugeAnimated, setCtrGaugeAnimated] = useState<number | null>(null)
   /** Valor exibido no gauge (animado de 0 até a nota para efeito de “subida”). */
@@ -775,6 +777,19 @@ export function KitViralDashboard() {
       .catch(() => setThumbnailHistory([]))
   }, [thumbnailProjectId, kit?.script, kit?.formatted_script, kit?.generated_image_url])
 
+  useEffect(() => {
+    listAudioConfigs()
+      .then((configs) => {
+        const enabled = configs.filter((c) => c.is_enabled)
+        setAudioConfigs(enabled)
+        if (enabled.length > 0 && !selectedAudioConfigId) {
+          const primary = enabled.find((c) => c.is_primary) ?? enabled[0]
+          setSelectedAudioConfigId(primary.id)
+        }
+      })
+      .catch(() => setAudioConfigs([]))
+  }, [])
+
   /** Blob URLs para miniaturas da Galeria de Versões (quando image_url é path, requer auth). */
   const [galleryBlobUrls, setGalleryBlobUrls] = useState<Record<string, string>>({})
   const galleryBlobUrlsRef = useRef<Record<string, string>>({})
@@ -1023,7 +1038,11 @@ export function KitViralDashboard() {
           ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
           : `draft_${planContext.draftId}`
         : undefined
-      const res = await generateNarration({ text: text.trim(), project_id: projectId })
+      const res = await generateNarration({
+        text: text.trim(),
+        project_id: projectId,
+        config_id: selectedAudioConfigId || undefined,
+      })
       const updated: KitViralPayload = {
         ...kit!,
         audio_download_url: res.download_url,
@@ -1489,7 +1508,25 @@ export function KitViralDashboard() {
                     <Mic className="h-4 w-4" />
                     {t('kitViral.audioSection', 'Áudio (TTS)')}
                   </h4>
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {audioConfigs.length >= 1 && (
+                      <Select
+                        value={selectedAudioConfigId}
+                        onValueChange={setSelectedAudioConfigId}
+                      >
+                        <SelectTrigger className="h-8 w-[180px] text-xs">
+                          <SelectValue placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {audioConfigs.map((cfg) => (
+                            <SelectItem key={cfg.id} value={cfg.id}>
+                              {cfg.display_name || cfg.provider_id}
+                              {cfg.is_primary && ` (${t('kitViral.default', 'padrão')})`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -1539,7 +1576,11 @@ export function KitViralDashboard() {
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    {t('kitViral.audioHint', 'Configure o áudio em Configuração de Dados Híbridos (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS) e clique em "Gerar narração".')}
+                    {t('kitViral.audioHint', 'Configure o áudio em ')}
+                    <Link href="/dashboard/settings?tab=audio" className="text-brand hover:underline">
+                      {t('kitViral.audioConfigLink', 'Configurações → Áudio (TTS)')}
+                    </Link>
+                    {t('kitViral.audioHintSuffix', ': adicione chaves ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS.')}
                   </p>
                 )}
               </div>
