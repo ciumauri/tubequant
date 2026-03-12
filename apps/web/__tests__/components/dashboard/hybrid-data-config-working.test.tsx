@@ -44,6 +44,7 @@ const defaultConfig: HybridConfig = {
     use_proxy: false,
     priority: 3,
   },
+  suno_api: { enabled: false },
 }
 
 describe('HybridDataConfigPage', () => {

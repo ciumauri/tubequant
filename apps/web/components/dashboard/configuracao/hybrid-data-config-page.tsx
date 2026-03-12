@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff, Music2 } from 'lucide-react'
+import { CheckCircle, Database, Globe, Loader2, Eye, EyeOff, Music2, Mic } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/lib/utils/toast'
 import { t } from '@/lib/i18n/translate'
@@ -15,6 +15,7 @@ import {
   type SourceStatus,
   type DataSourceKey,
 } from '@/components/dashboard/configuracao/hybrid-data-config'
+import type { AudioAPIConfig, AudioProviderId } from '@/lib/api/hybrid-config'
 import {
   getHybridConfig,
   saveHybridConfig,
@@ -25,6 +26,12 @@ import {
 } from '@/lib/api/hybrid-config'
 
 const SUNO_CONFIG_DEFAULT = { enabled: false, api_key: undefined as string | undefined }
+
+const AUDIO_CONFIG_DEFAULT: AudioAPIConfig = {
+  enabled: false,
+  provider: 'elevenlabs',
+  provider_config: {},
+}
 
 // Usar os tipos locais para compatibilidade
 type LocalSourceStatus = {
@@ -68,7 +75,8 @@ export function HybridDataConfigPage() {
           ...data.playwright,
           priority: data.playwright.priority ?? 3
         },
-        suno_api: data.suno_api ?? SUNO_CONFIG_DEFAULT
+        suno_api: data.suno_api ?? SUNO_CONFIG_DEFAULT,
+        audio_api: data.audio_api ?? AUDIO_CONFIG_DEFAULT
       }
       setConfig(configWithDefaults)
     } catch (error) {
@@ -372,6 +380,144 @@ export function HybridDataConfigPage() {
                 <p className="text-xs text-muted-foreground">
                   {t('hybridData.sunoApiHint', 'Use sua própria chave da API Suno para Music Studio e Remix. Se desativado, usa a chave do servidor.')}
                 </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="rounded-xl border border-border bg-surface/50 p-5"
+          data-slot="hybrid-source-audio"
+        >
+          <div className="flex items-center gap-2">
+            <Mic className="size-4 text-foreground" />
+            <span className="text-sm font-medium text-foreground">{t('hybridData.sourceAudioApi', 'Áudio TTS (BYOK)')}</span>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t('hybridData.audioApiDesc', 'ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS. Configure em Configuração de Dados Híbridos para gerar narração no Kit Viral.')}
+          </p>
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="audio-enabled" className="min-w-0">
+                {t('hybridData.enableSource', 'Habilitar {{source}}').replace('{{source}}', t('hybridData.sourceAudioApi', 'Áudio TTS (BYOK)'))}
+              </Label>
+              <Switch
+                id="audio-enabled"
+                checked={config.audio_api?.enabled ?? false}
+                onCheckedChange={(enabled) =>
+                  setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), enabled } } : null)
+                }
+              />
+            </div>
+            {config.audio_api?.enabled && (
+              <div className="space-y-3">
+                <div>
+                  <Label htmlFor="audio-provider">{t('hybridData.audioProvider', 'Provedor')}</Label>
+                  <select
+                    id="audio-provider"
+                    value={config.audio_api.provider ?? 'elevenlabs'}
+                    onChange={(e) =>
+                      setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider: e.target.value as AudioProviderId } } : null)
+                    }
+                    className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm"
+                  >
+                    <option value="elevenlabs">ElevenLabs</option>
+                    <option value="aws_polly">AWS Polly</option>
+                    <option value="noiz_ai">Noiz.ai</option>
+                    <option value="melo_tts">MeloTTS</option>
+                  </select>
+                </div>
+                <div>
+                  <Label htmlFor="audio-voice-id">{t('hybridData.audioVoiceId', 'Voice ID')}</Label>
+                  <input
+                    id="audio-voice-id"
+                    type="text"
+                    value={config.audio_api.voice_id ?? ''}
+                    onChange={(e) =>
+                      setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), voice_id: e.target.value } } : null)
+                    }
+                    placeholder="pNInz6obpg8ndEao7m8p" className="mt-1 w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('hybridData.audioVoiceHint', 'ID da voz (ex.: ElevenLabs, Polly).')}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label>{t('hybridData.audioApiKeys', 'Credenciais (API keys)')}</Label>
+                  {config.audio_api.provider === 'elevenlabs' && (
+                    <div>
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={config.audio_api.provider_config?.elevenlabs?.api_key ?? ''}
+                        onChange={(e) =>
+                          setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), elevenlabs: { api_key: e.target.value } } } } : null)
+                        }
+                        placeholder="sk-..."
+                        className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                      />
+                    </div>
+                  )}
+                  {config.audio_api.provider === 'aws_polly' && (
+                    <div className="space-y-2">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={config.audio_api.provider_config?.aws_polly?.access_key ?? ''}
+                        onChange={(e) =>
+                          setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), aws_polly: { ...(prev.audio_api?.provider_config?.aws_polly ?? {}), access_key: e.target.value } } } } : null)
+                        }
+                        placeholder="Access Key"
+                        className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                      />
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={config.audio_api.provider_config?.aws_polly?.secret_key ?? ''}
+                        onChange={(e) =>
+                          setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), aws_polly: { ...(prev.audio_api?.provider_config?.aws_polly ?? {}), secret_key: e.target.value } } } } : null)
+                        }
+                        placeholder="Secret Key"
+                        className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                      />
+                      <input
+                        type="text"
+                        value={config.audio_api.provider_config?.aws_polly?.region ?? 'us-east-1'}
+                        onChange={(e) =>
+                          setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), aws_polly: { ...(prev.audio_api?.provider_config?.aws_polly ?? {}), region: e.target.value } } } } : null)
+                        }
+                        placeholder="Region"
+                        className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                      />
+                    </div>
+                  )}
+                  {config.audio_api.provider === 'noiz_ai' && (
+                    <input
+                      type={showApiKey ? 'text' : 'password'}
+                      value={config.audio_api.provider_config?.noiz_ai?.api_key ?? ''}
+                      onChange={(e) =>
+                        setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), noiz_ai: { api_key: e.target.value } } } } : null)
+                      }
+                      placeholder="API Key"
+                      className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                    />
+                  )}
+                  {config.audio_api.provider === 'melo_tts' && (
+                    <input
+                      type="text"
+                      value={config.audio_api.provider_config?.melo_tts?.api_url ?? ''}
+                      onChange={(e) =>
+                        setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), melo_tts: { api_url: e.target.value } } } } : null)
+                      }
+                      placeholder="http://localhost:8080"
+                      className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey(!showApiKey)}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    {showApiKey ? t('hybridData.hideKeys', 'Ocultar') : t('hybridData.showKeys', 'Mostrar')} chaves
+                  </button>
+                </div>
               </div>
             )}
           </div>

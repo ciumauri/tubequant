@@ -29,6 +29,7 @@ import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateNarration, fetchAudioAsBlobUrl } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
@@ -49,6 +50,8 @@ export interface KitViralPayload {
   selected_thumb_option_index?: number
   thumbnail_colors?: string
   audio_url?: string
+  /** Path da API para download (ex.: /api/audio/download/narration_xxx.mp3). */
+  audio_download_url?: string
   updated_at?: string
   /** Motor F: guia de cenas (timestamp, áudio, prompt visual). */
   visual_scenes?: VisualSceneItem[]
@@ -156,6 +159,8 @@ async function persistKitToPlan(
       title: titleToStore ?? existing.title,
       generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
       generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
+      audio_url: kit.audio_url ?? existing.audio_url,
+      audio_download_url: kit.audio_download_url ?? existing.audio_download_url,
       generated_thumbnail_text: kit.generated_thumbnail_text ?? existing.generated_thumbnail_text,
       generated_prompt_used: kit.generated_prompt_used ?? existing.generated_prompt_used,
       thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
@@ -199,6 +204,8 @@ function kitFromPlanVideo(
     extracted_from_script_id: v.extracted_from_script_id as string | undefined,
     generated_image_url: v.generated_image_url as string | undefined,
     generated_image_download_url: v.generated_image_download_url as string | undefined,
+    audio_url: v.audio_url as string | undefined,
+    audio_download_url: v.audio_download_url as string | undefined,
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
@@ -510,6 +517,8 @@ export function KitViralDashboard() {
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
+  const [generatingNarration, setGeneratingNarration] = useState(false)
+  const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null)
   const [analyzingCTR, setAnalyzingCTR] = useState(false)
   const [ctrGaugeAnimated, setCtrGaugeAnimated] = useState<number | null>(null)
   /** Valor exibido no gauge (animado de 0 até a nota para efeito de “subida”). */
@@ -712,6 +721,42 @@ export function KitViralDashboard() {
       cancelled = true
     }
   }, [kit?.scene_previews])
+
+  /** Blob URL para áudio (download_url requer auth). */
+  const audioBlobUrlRef = useRef<string | null>(null)
+  useEffect(() => {
+    const path = kit?.audio_download_url
+    if (!path?.startsWith('/')) {
+      if (audioBlobUrlRef.current) {
+        URL.revokeObjectURL(audioBlobUrlRef.current)
+        audioBlobUrlRef.current = null
+      }
+      setAudioBlobUrl(null)
+      return
+    }
+    let cancelled = false
+    fetchAudioAsBlobUrl(path)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        if (audioBlobUrlRef.current) URL.revokeObjectURL(audioBlobUrlRef.current)
+        audioBlobUrlRef.current = url
+        setAudioBlobUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setAudioBlobUrl(null)
+      })
+    return () => {
+      cancelled = true
+      if (audioBlobUrlRef.current) {
+        URL.revokeObjectURL(audioBlobUrlRef.current)
+        audioBlobUrlRef.current = null
+      }
+      setAudioBlobUrl(null)
+    }
+  }, [kit?.audio_download_url])
 
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
   const thumbnailProjectId = planContext
@@ -963,6 +1008,35 @@ export function KitViralDashboard() {
     await navigator.clipboard.writeText(text)
     setCopied(key)
     setTimeout(() => setCopied(null), 2000)
+  }
+
+  const handleGenerateNarration = async () => {
+    const text = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
+    if (!text?.trim()) {
+      toast.error(t('kitViral.audioErrorNoScript', 'Gere o roteiro primeiro.'))
+      return
+    }
+    setGeneratingNarration(true)
+    try {
+      const projectId = planContext
+        ? planContext.type === 'launch'
+          ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
+          : `draft_${planContext.draftId}`
+        : undefined
+      const res = await generateNarration({ text: text.trim(), project_id: projectId })
+      const updated: KitViralPayload = {
+        ...kit!,
+        audio_download_url: res.download_url,
+        updated_at: new Date().toISOString(),
+      }
+      setKit(updated)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
+      toast.success(t('kitViral.audioGenerated', 'Narração gerada com sucesso!'))
+    } catch (e) {
+      toast.error((e instanceof Error ? e.message : String(e)) || t('kitViral.audioError', 'Erro ao gerar narração. Configure o áudio em Configuração de Dados Híbridos.'))
+    } finally {
+      setGeneratingNarration(false)
+    }
   }
 
   const handlePredictCTR = async () => {
@@ -1408,28 +1482,52 @@ export function KitViralDashboard() {
               >
                 {scriptDisplay}
               </pre>
-              {/* Áudio (ElevenLabs): bloco na parte de baixo do roteiro */}
+              {/* Áudio (TTS BYOK): bloco na parte de baixo do roteiro */}
               <div className="shrink-0 space-y-3 rounded-lg border border-border bg-card p-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Mic className="h-4 w-4" />
-                    {t('kitViral.audioSection', 'Áudio (ElevenLabs)')}
+                    {t('kitViral.audioSection', 'Áudio (TTS)')}
                   </h4>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 gap-1 text-xs"
-                    onClick={() => copyToClipboard(narrationText, 'narration')}
-                  >
-                    <Copy className="h-3 w-3" />
-                    {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
-                  </Button>
+                  <div className="flex gap-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1 text-xs"
+                      onClick={() => copyToClipboard(narrationText, 'narration')}
+                    >
+                      <Copy className="h-3 w-3" />
+                      {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-8 gap-1 text-xs"
+                      onClick={handleGenerateNarration}
+                      disabled={generatingNarration || !narrationText?.trim()}
+                    >
+                      {generatingNarration ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          {t('kitViral.generating', 'Gerando…')}
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="h-3 w-3" />
+                          {t('kitViral.generateNarration', 'Gerar narração')}
+                        </>
+                      )}
+                    </Button>
+                  </div>
                 </div>
-                {kit.audio_url ? (
+                {(kit.audio_url || audioBlobUrl) ? (
                   <div className="space-y-2">
-                    <audio controls className="h-10 w-full rounded-lg bg-muted" src={kit.audio_url} />
+                    <audio
+                      controls
+                      className="h-10 w-full rounded-lg bg-muted"
+                      src={audioBlobUrl || kit.audio_url}
+                    />
                     <a
-                      href={kit.audio_url}
+                      href={audioBlobUrl || kit.audio_url}
                       download="narracao-tubequant.mp3"
                       target="_blank"
                       rel="noopener noreferrer"
@@ -1441,7 +1539,7 @@ export function KitViralDashboard() {
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    {t('kitViral.audioHint', 'Cole o texto acima no ElevenLabs ou Play.ht para gerar o áudio. Use o botão "Copiar texto limpo" para copiar só o texto de narração.')}
+                    {t('kitViral.audioHint', 'Configure o áudio em Configuração de Dados Híbridos (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS) e clique em "Gerar narração".')}
                   </p>
                 )}
               </div>

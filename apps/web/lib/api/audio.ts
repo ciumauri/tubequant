@@ -1,0 +1,62 @@
+'use client'
+
+import { getApiBaseUrl, getAuthHeaders } from './config'
+
+export interface AudioProvider {
+  id: string
+  name: string
+  docs?: string
+}
+
+export interface ListProvidersResponse {
+  providers: AudioProvider[]
+}
+
+export interface GenerateNarrationResponse {
+  file_path: string
+  download_url: string
+  provider: string
+}
+
+export async function listAudioProviders(): Promise<ListProvidersResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/providers`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao listar provedores de áudio')
+  return res.json()
+}
+
+export async function generateNarration(body: {
+  text: string
+  project_id?: string
+}): Promise<GenerateNarrationResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/generate-narration`, {
+    method: 'POST',
+    headers: {
+      ...getAuthHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Retorna URL absoluta para o áudio (requer auth no fetch). */
+export function getAudioDownloadUrl(downloadUrl: string): string {
+  const base = getApiBaseUrl().replace(/\/$/, '')
+  const path = downloadUrl.startsWith('/') ? downloadUrl : `/${downloadUrl}`
+  return `${base}${path}`
+}
+
+/** Busca o áudio com auth e retorna blob URL para uso em <audio src>. */
+export async function fetchAudioAsBlobUrl(downloadUrl: string): Promise<string> {
+  const url = getAudioDownloadUrl(downloadUrl)
+  const res = await fetch(url, { headers: getAuthHeaders() })
+  if (!res.ok) throw new Error('Erro ao carregar áudio')
+  const blob = await res.blob()
+  return URL.createObjectURL(blob)
+}
