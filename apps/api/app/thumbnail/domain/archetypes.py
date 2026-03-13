@@ -1,12 +1,294 @@
 """
 Arquétipos de thumbnails virais — genéricos para qualquer nicho.
-Thumbnail Viral Engine: tipo → visuals (múltiplos temas), overlay bank, emoção e score.
+Arquitetura: estrutura visual universal + objetos por nicho (parametrização).
+Pipeline: niche → archetype → visual (structure + niche_objects) → overlay → score.
 """
 
 import random
 import re
 
-# Arquétipos com hooks em vários temas (dinheiro, tech, saúde, sucesso, mistério, genérico)
+# ---------------------------------------------------------------------------
+# 1) Estruturas visuais universais (placeholders: {object}, {result})
+# Funcionam para qualquer nicho ao injetar objetos do NICHE_OBJECTS.
+# ---------------------------------------------------------------------------
+VISUAL_STRUCTURES = {
+    "explosion": [
+        "{object} exploding dramatically, fragments in air",
+        "{object} bursting open with energy",
+        "{object} shattering into pieces, dramatic motion",
+        "{object} breaking through a barrier, dramatic release",
+        "a barrier or lock exploding to reveal {object}",
+    ],
+    "transformation": [
+        "{object} transforming into {result}, dramatic motion",
+        "{object} turning into something powerful",
+        "{object} breaking apart into {result}",
+        "a dramatic before and after: {object} becoming {result}",
+        "{object} rising or evolving into {result}",
+    ],
+    "curiosity": [
+        "a hidden compartment revealing {object}",
+        "a locked {object} about to open",
+        "a secret door revealing {object}",
+        "a mysterious glowing {object} in a dark room",
+        "a curtain being pulled back to reveal {object}",
+    ],
+    "power": [
+        "someone controlling or holding {object}, victorious",
+        "a glowing powerful {object} in dramatic lighting",
+        "a massive pile of {object}, achievement",
+        "{object} as a symbol of authority or success",
+        "a champion or leader with {object}",
+    ],
+    "shock": [
+        "a person reacting to {object}, shocked expression",
+        "a dramatic reveal of {object}, before and after",
+        "{object} exposed or uncovered suddenly",
+        "a mask or barrier torn off revealing {object}",
+        "something unexpected: {object} in a chaos moment",
+    ],
+}
+
+# ---------------------------------------------------------------------------
+# 2) Objetos por nicho (object + result para preencher as estruturas)
+# Chave normalizada (finance, tech, fitness, etc.) usada por generate_visual.
+# ---------------------------------------------------------------------------
+NICHE_OBJECTS: dict[str, dict[str, list[str]]] = {
+    "finance": {
+        "object": [
+            "gold coins",
+            "cash stacks",
+            "a credit card",
+            "a bank vault",
+            "a pile of money",
+            "a piggy bank",
+            "a graph shooting upward",
+        ],
+        "result": [
+            "streams of money",
+            "gold coins",
+            "flying cash",
+            "wealth and growth",
+            "financial freedom",
+        ],
+    },
+    "fitness": {
+        "object": [
+            "a dumbbell",
+            "a muscular arm",
+            "a gym weight",
+            "a fitness tracker",
+            "a running shoe",
+        ],
+        "result": [
+            "massive strength",
+            "explosive energy",
+            "a transformed body",
+            "peak performance",
+        ],
+    },
+    "tech": {
+        "object": [
+            "a glowing AI brain",
+            "a laptop",
+            "a neural network",
+            "a server or data center",
+            "a smartphone",
+        ],
+        "result": [
+            "streams of data",
+            "digital energy",
+            "powerful software",
+            "connected systems",
+        ],
+    },
+    "productivity": {
+        "object": [
+            "a messy desk",
+            "a notebook",
+            "a calendar",
+            "a to-do list",
+            "a clock",
+        ],
+        "result": [
+            "perfect organization",
+            "a clean productivity system",
+            "clarity and focus",
+            "done tasks",
+        ],
+    },
+    "business": {
+        "object": [
+            "a podium",
+            "a trophy",
+            "a handshake",
+            "a contract",
+            "a chart going up",
+        ],
+        "result": [
+            "deal closed",
+            "victory and growth",
+            "partnership",
+            "success",
+        ],
+    },
+    "education": {
+        "object": [
+            "a book",
+            "a light bulb",
+            "a graduation cap",
+            "a student",
+            "a whiteboard",
+        ],
+        "result": [
+            "understanding",
+            "new skills",
+            "breakthrough idea",
+            "mastery",
+        ],
+    },
+    "gaming": {
+        "object": [
+            "a game controller",
+            "a character",
+            "a screen",
+            "a level or map",
+            "a power-up",
+        ],
+        "result": [
+            "victory screen",
+            "unlocked achievement",
+            "high score",
+            "epic moment",
+        ],
+    },
+    "self_improvement": {
+        "object": [
+            "a person breaking a chain",
+            "a mirror",
+            "a habit loop",
+            "a comfort zone",
+            "a goal",
+        ],
+        "result": [
+            "freedom",
+            "clarity",
+            "new identity",
+            "breakthrough",
+            "success",
+        ],
+    },
+    "storytelling": {
+        "object": [
+            "a book",
+            "a story",
+            "a character",
+            "a plot twist",
+            "a cliffhanger",
+        ],
+        "result": [
+            "revelation",
+            "emotional payoff",
+            "unexpected truth",
+            "resolution",
+        ],
+    },
+    "generic": {
+        "object": [
+            "a vault",
+            "a box or container",
+            "a door",
+            "a key",
+            "a symbol of change",
+            "something valuable",
+            "a barrier",
+        ],
+        "result": [
+            "revelation",
+            "success",
+            "transformation",
+            "breakthrough",
+            "power",
+        ],
+    },
+}
+
+# Mapeamento: nicho (string do usuário) → chave NICHE_OBJECTS
+_NICHE_TO_KEY: dict[str, str] = {
+    "finance": "finance",
+    "financ": "finance",
+    "finanças": "finance",
+    "dinheiro": "finance",
+    "money": "finance",
+    "invest": "finance",
+    "tech": "tech",
+    "tecnologia": "tech",
+    "technology": "tech",
+    "programação": "tech",
+    "software": "tech",
+    "fitness": "fitness",
+    "academia": "fitness",
+    "musculação": "fitness",
+    "saúde": "fitness",
+    "health": "fitness",
+    "productivity": "productivity",
+    "produtividade": "productivity",
+    "business": "business",
+    "negócios": "business",
+    "empreendedorismo": "business",
+    "education": "education",
+    "educação": "education",
+    "estudo": "education",
+    "gaming": "gaming",
+    "games": "gaming",
+    "jogos": "gaming",
+    "self improvement": "self_improvement",
+    "autodesenvolvimento": "self_improvement",
+    "storytelling": "storytelling",
+    "história": "storytelling",
+    "documentary": "storytelling",
+    "documentário": "storytelling",
+}
+
+
+def _resolve_niche_key(niche: str | None) -> str:
+    """Retorna a chave de NICHE_OBJECTS para o nicho informado, ou 'generic'."""
+    if not niche or not str(niche).strip():
+        return "generic"
+    norm = str(niche).strip().lower()
+    # Busca exata ou substring (ex.: "Finanças" → norm "finanças" → key "finance")
+    for key, canonical in _NICHE_TO_KEY.items():
+        if key in norm or norm in key:
+            return canonical
+    return "generic"
+
+
+def generate_visual(niche: str | None, archetype: str) -> str:
+    """
+    Gera um visual parametrizado: estrutura universal + objetos do nicho.
+    Funciona para qualquer nicho. Se o nicho não estiver mapeado, usa 'generic'.
+    """
+    structures = VISUAL_STRUCTURES.get(archetype)
+    if not structures:
+        # Fallback: primeiro arquétipo com estrutura genérica
+        archetype = list(VISUAL_STRUCTURES.keys())[0] if VISUAL_STRUCTURES else "explosion"
+        structures = VISUAL_STRUCTURES.get(archetype, ["{object} in a dramatic scene"])
+    niche_key = _resolve_niche_key(niche)
+    objects = NICHE_OBJECTS.get(niche_key, NICHE_OBJECTS["generic"])
+    obj_list = objects.get("object", NICHE_OBJECTS["generic"]["object"])
+    result_list = objects.get("result", NICHE_OBJECTS["generic"]["result"])
+    structure = random.choice(structures)
+    obj = random.choice(obj_list)
+    result = random.choice(result_list)
+    try:
+        return structure.format(object=obj, result=result)
+    except KeyError:
+        return structure.replace("{object}", obj).replace("{result}", result)
+
+
+# ---------------------------------------------------------------------------
+# Legado: hooks fixos por arquétipo (fallback quando não usar parametrização)
+# ---------------------------------------------------------------------------
 THUMBNAIL_ARCHETYPES = {
     "explosion": [
         # Dinheiro / negócios
@@ -141,25 +423,14 @@ def _hook_matches_niche(hook: str, keywords: list[str]) -> bool:
 
 def get_hooks_for_archetype(archetype: str, niche: str | None = None) -> list[str]:
     """
-    Retorna hooks do arquétipo. Se niche for informado, prefere hooks que combinem
-    com o tema (ex.: finanças → money, vault; tech → screen, data); senão retorna todos.
+    Retorna hooks do arquétipo. Se niche for informado, usa estrutura + objetos do nicho
+    (generate_visual) para variar; senão retorna a lista legada de THUMBNAIL_ARCHETYPES.
     """
+    if niche and str(niche).strip():
+        # Parametrização por nicho: gera vários visuais com estrutura + NICHE_OBJECTS
+        return [generate_visual(niche, archetype) for _ in range(8)]
     hooks = list(THUMBNAIL_ARCHETYPES.get(archetype, []))
-    if not hooks:
-        return []
-    niche_norm = _normalize_niche(niche)
-    if not niche_norm:
-        return hooks
-    # Encontrar keywords do nicho (pode ser substring: "Finanças" → "financ")
-    keywords: list[str] = []
-    for key, kws in _NICHE_TO_KEYWORDS.items():
-        if key in niche_norm or niche_norm in key:
-            keywords.extend(kws)
-    keywords = list(dict.fromkeys(keywords))
-    if not keywords:
-        return hooks
-    matching = [h for h in hooks if _hook_matches_niche(h, keywords)]
-    return matching if matching else hooks
+    return hooks if hooks else []
 
 
 def emotion_label_for_display(emotion_key: str) -> str:
