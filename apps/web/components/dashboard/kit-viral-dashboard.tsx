@@ -14,9 +14,6 @@ import {
   Loader2,
   Film,
   Gauge,
-  Eye,
-  Zap,
-  Lightbulb,
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react'
@@ -1827,30 +1824,12 @@ export function KitViralDashboard() {
                           <CTRGauge value={gaugeDisplayValue} />
                           <CTRStatusBadge statusKey={kit.ctr_status_key ?? 'potencial'} t={t} />
                         </div>
-                        {((kit.ctr_strengths?.length ?? 0) > 0 || kit.ctr_suggestion) && (
+                        {(kit.ctr_strengths?.length ?? 0) > 0 && (
                           <div className="space-y-2 text-xs">
-                            {kit.ctr_strengths && kit.ctr_strengths.length > 0 && (
-                              <p className="font-medium text-foreground">
-                                {t('kitViral.ctrStrengths', 'Pontos fortes')}: {kit.ctr_strengths.join(' ')}
-                              </p>
-                            )}
-                            {kit.ctr_suggestion && (
-                              <p className="italic text-muted-foreground">
-                                {t('kitViral.ctrSuggestion', 'Ajuste sugerido')}: {kit.ctr_suggestion}
-                              </p>
-                            )}
+                            <p className="font-medium text-foreground">
+                              {t('kitViral.ctrStrengths', 'Pontos fortes')}: {kit.ctr_strengths!.join(' ')}
+                            </p>
                           </div>
-                        )}
-                        {(kit.ctr_tips?.length ?? 0) > 0 && (
-                          <ul className="space-y-1.5">
-                            <li className="text-xs font-medium text-muted-foreground">{t('kitViral.ctrExpertTips', 'Dica do Expert')}</li>
-                            {kit.ctr_tips!.map((tip, i) => (
-                              <li key={i} className="flex items-start gap-2 text-xs text-foreground">
-                                {i % 3 === 0 ? <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" /> : i % 3 === 1 ? <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" /> : <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />}
-                                <span>{tip}</span>
-                              </li>
-                            ))}
-                          </ul>
                         )}
                         <Button
                           type="button"

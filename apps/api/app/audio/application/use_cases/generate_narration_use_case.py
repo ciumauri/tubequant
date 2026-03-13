@@ -32,28 +32,74 @@ def _get_ffmpeg_exe() -> str:
 
 
 def _concat_mp3_files(paths: List[str], output_path: str) -> None:
-    """Concatena vários MP3 em um só usando ffmpeg (imageio-ffmpeg ou sistema)."""
+    """Concatena vários MP3 em um só usando ffmpeg (concat demuxer ou filter concat)."""
     import shutil
     if len(paths) == 1:
         shutil.copy(paths[0], output_path)
         return
-    ffmpeg_exe = _get_ffmpeg_exe()
-    list_file = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False)
-    try:
-        for p in paths:
-            list_file.write(f"file '{os.path.abspath(p)}'\n")
-        list_file.close()
-        result = subprocess.run(
-            [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", list_file.name, "-c", "copy", output_path],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        if result.returncode != 0:
+    for p in paths:
+        if not os.path.isfile(p):
             raise AudioProviderError(
-                f"Falha ao concatenar áudios (ffmpeg): {result.stderr or result.stdout or 'erro desconhecido'}",
+                f"Arquivo de parte não encontrado: {p}",
                 provider="noiz_ai",
             )
+    ffmpeg_exe = _get_ffmpeg_exe()
+
+    last_stderr: List[str] = []
+
+    def _run_concat_demuxer() -> bool:
+        """Concat demuxer (-f concat). Retorna True se gerou arquivo válido."""
+        def _escape_path(path: str) -> str:
+            p = os.path.abspath(path).replace("\\", "/")
+            return p.replace("'", "'\\''")
+        list_file = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8")
+        try:
+            for p in paths:
+                list_file.write(f"file '{_escape_path(p)}'\n")
+            list_file.close()
+            result = subprocess.run(
+                [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", list_file.name, "-c", "copy", output_path],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if result.stderr:
+                last_stderr.append((result.stderr or "")[-800:])
+            return result.returncode == 0 and os.path.isfile(output_path) and os.path.getsize(output_path) > 0
+        finally:
+            try:
+                os.unlink(list_file.name)
+            except OSError:
+                pass
+
+    def _run_concat_filter() -> bool:
+        """Filter concat (compatível quando demuxer falha)."""
+        n = len(paths)
+        inputs = []
+        for p in paths:
+            inputs.extend(["-i", p])
+        # [0:a][1:a]...[n-1:a]concat=n=N:v=0:a=1[out]
+        filter_parts = "".join(f"[{i}:a]" for i in range(n))
+        filter_complex = f"{filter_parts}concat=n={n}:v=0:a=1[out]"
+        result = subprocess.run(
+            [ffmpeg_exe, "-y"] + inputs + ["-filter_complex", filter_complex, "-map", "[out]", output_path],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        return result.returncode == 0 and os.path.isfile(output_path) and os.path.getsize(output_path) > 0
+
+    try:
+        if _run_concat_demuxer():
+            return
+        logger.warning("Concat demuxer falhou ou arquivo vazio, tentando filter concat")
+        if _run_concat_filter():
+            return
+        err_detail = last_stderr[-1] if last_stderr else "sem stderr"
+        raise AudioProviderError(
+            f"Falha ao concatenar áudios (ffmpeg): {err_detail}",
+            provider="noiz_ai",
+        )
     except FileNotFoundError:
         raise AudioProviderError(
             "ffmpeg não encontrado. Instale o pacote imageio-ffmpeg (pip) ou ffmpeg no sistema.",
@@ -61,11 +107,6 @@ def _concat_mp3_files(paths: List[str], output_path: str) -> None:
         )
     except subprocess.TimeoutExpired:
         raise AudioProviderError("Timeout ao concatenar áudios.", provider="noiz_ai")
-    finally:
-        try:
-            os.unlink(list_file.name)
-        except OSError:
-            pass
 
 
 class GenerateNarrationUseCase:
