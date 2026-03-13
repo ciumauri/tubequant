@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import {
   Copy,
   Download,
+  Lightbulb,
   Mic,
   Image as ImageIcon,
   FileText,
@@ -26,7 +27,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -534,6 +535,8 @@ export function KitViralDashboard() {
   const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('cloudflare')
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
+  const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null)
+  const [loadingThumbnailIdeas, setLoadingThumbnailIdeas] = useState(false)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
@@ -1218,6 +1221,43 @@ export function KitViralDashboard() {
   const overlayTextFromCtr = Boolean(kit?.thumbnail_text?.trim() || shortThumbOptions?.length)
   const thumbnailHintForApi = currentOverlayText && isShortOverlay(currentOverlayText) ? currentOverlayText : (toShortOverlay(kit?.thumbnail_text) || undefined)
 
+  const handleLoadThumbnailIdeas = async () => {
+    const title = kit?.topic || (kit?.script ?? '').slice(0, 200) || ''
+    if (!title.trim()) {
+      toast.error(t('kitViral.thumbNeedTitle', 'Informe o título/tópico do vídeo no kit.'))
+      return
+    }
+    setLoadingThumbnailIdeas(true)
+    setThumbnailIdeas(null)
+    try {
+      const res = await getThumbnailVariations({
+        video_title: title.trim(),
+        niche: kit?.niche ?? undefined,
+        variations: 5,
+      })
+      setThumbnailIdeas(res.thumbnails ?? [])
+      if (!res.thumbnails?.length) toast.info(t('kitViral.noThumbnailIdeas', 'Nenhuma ideia retornada. Tente novamente.'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.thumbIdeasError', 'Falha ao carregar ideias de thumbnail.'))
+    } finally {
+      setLoadingThumbnailIdeas(false)
+    }
+  }
+
+  const handleUseThumbnailIdea = (variation: ThumbnailVariationItem) => {
+    const updated: KitViralPayload = {
+      ...kit!,
+      thumbnail_concept: variation.visual_hook,
+      generated_thumbnail_text: isShortOverlay(variation.text_overlay) ? variation.text_overlay : (toShortOverlay(variation.text_overlay) || undefined),
+      thumbnail_text: variation.text_overlay,
+      updated_at: new Date().toISOString(),
+    }
+    setKit(updated)
+    persistKitToPlan(updated, planContext, contentPlanIdRef)
+    setThumbnailIdeas(null)
+    toast.success(t('kitViral.ideaApplied', 'Ideia aplicada. Clique em "Gerar thumbnail" para gerar a imagem.'))
+  }
+
   const handleGenerateThumbnail = async (forcePro = false) => {
     const title = kit?.topic || (kit?.script ?? "").slice(0, 200) || ""
     if (!title.trim()) {
@@ -1818,6 +1858,42 @@ export function KitViralDashboard() {
                       </Select>
                     </div>
                   </div>
+              </div>
+              {/* Ideias de thumbnail (Thumbnail Prompt Engine): gera N variações para o usuário escolher. */}
+              <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('kitViral.thumbIdeasLabel', 'Ideias de thumbnail')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleLoadThumbnailIdeas}
+                  disabled={loadingThumbnailIdeas || !(kit?.topic?.trim() || (kit?.script ?? '').trim())}
+                >
+                  {loadingThumbnailIdeas ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Lightbulb className="mr-2 h-4 w-4" />
+                  )}
+                  {loadingThumbnailIdeas ? t('kitViral.loadingIdeas', 'Gerando ideias…') : t('kitViral.generateThumbIdeas', 'Gerar ideias de thumb')}
+                </Button>
+                {thumbnailIdeas && thumbnailIdeas.length > 0 && (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {thumbnailIdeas.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-col gap-1 rounded-md border border-border bg-surface p-2 text-left"
+                      >
+                        <p className="text-xs font-medium text-muted-foreground line-clamp-1">{item.visual_hook}</p>
+                        <p className="line-clamp-2 text-sm font-medium">{item.text_overlay}</p>
+                        <Button type="button" variant="secondary" size="sm" className="mt-1 w-fit" onClick={() => handleUseThumbnailIdea(item)}>
+                          {t('kitViral.useThisIdea', 'Usar esta')}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <ThumbnailCard
                 imageUrl={kit?.generated_image_url}

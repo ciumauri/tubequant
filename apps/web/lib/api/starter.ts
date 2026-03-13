@@ -1438,6 +1438,47 @@ export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatu
   return response.json()
 }
 
+/** Item de variação retornado por getThumbnailVariations. */
+export interface ThumbnailVariationItem {
+  video_title: string
+  visual_hook: string
+  image_prompt: string
+  text_overlay: string
+}
+
+/** Resposta de POST /api/thumbnails/generate. */
+export interface ThumbnailVariationsResponse {
+  video_title: string
+  thumbnails: ThumbnailVariationItem[]
+}
+
+/**
+ * Gera variações de ideias de thumbnail (Thumbnail Prompt Engine). Não gera imagem; retorna N ideias (visual_hook + image_prompt + text_overlay) para o usuário escolher e depois gerar com Motor E.
+ */
+export async function getThumbnailVariations(params: {
+  video_title: string
+  niche?: string | null
+  variations?: number
+}): Promise<ThumbnailVariationsResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: { video_title: string; niche?: string; variations?: number } = {
+    video_title: params.video_title.trim(),
+    variations: Math.min(20, Math.max(1, params.variations ?? 5)),
+  }
+  if (params.niche?.trim()) body.niche = params.niche.trim()
+  const response = await fetch(`${API_BASE_URL}/api/thumbnails/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar ideias de thumbnail')
+  }
+  return response.json()
+}
+
 /**
  * Gera thumbnail viral com IA (Motor E híbrido).
  * model_tier: 'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer plano + API key).
