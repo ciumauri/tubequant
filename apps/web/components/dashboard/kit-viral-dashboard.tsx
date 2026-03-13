@@ -1071,7 +1071,6 @@ export function KitViralDashboard() {
     }
     setKit(updated)
     persistKitToPlan(updated, planContext, contentPlanIdRef)
-    setThumbnailIdeas(null)
     toast.success(t('kitViral.ideaApplied', 'Ideia aplicada. Clique em "Gerar thumbnail" para gerar a imagem.'))
   }
 
@@ -1698,62 +1697,56 @@ export function KitViralDashboard() {
                   {loadingThumbnailIdeas ? t('kitViral.loadingIdeas', 'Gerando ideias…') : t('kitViral.generateThumbIdeas', 'Gerar ideias de thumb')}
                 </Button>
                 {thumbnailIdeas && thumbnailIdeas.length > 0 && (
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <div className="mt-3 grid grid-cols-1 gap-1.5">
                     {thumbnailIdeas.map((item, idx) => (
                       <div
                         key={idx}
-                        className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3 text-left"
+                        className="flex flex-col gap-1.5 rounded border border-border bg-surface p-2 text-left"
                       >
-                        <div className="space-y-1">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            {t('kitViral.visualHook', 'Visual')}
-                          </p>
-                          <p className="line-clamp-2 text-sm">{item.visual_hook}</p>
+                        <div className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.visualHook', 'Visual')}
+                            </p>
+                            <p className="line-clamp-1 text-xs">{item.visual_hook}</p>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.overlay', 'Overlay')}
+                            </p>
+                            <p className="line-clamp-1 text-xs font-medium">{item.text_overlay}</p>
+                          </div>
                         </div>
-                        <div className="space-y-1">
-                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            {t('kitViral.overlay', 'Overlay')}
-                          </p>
-                          <p className="line-clamp-2 text-sm font-medium">{item.text_overlay}</p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {(item.thumbnail_type != null && item.thumbnail_type !== '') && (
+                            <span className="text-muted-foreground">
+                              {t('kitViral.thumbType', 'Type')}: <span className="text-foreground">{item.thumbnail_type.charAt(0).toUpperCase() + item.thumbnail_type.slice(1)}</span>
+                            </span>
+                          )}
+                          {item.emotion != null && item.emotion !== '' && (
+                            <span className="text-muted-foreground">
+                              {t('kitViral.emotion', 'Emotion')}: <span className="text-foreground">{item.emotion}</span>
+                            </span>
+                          )}
+                          {item.ctr_score != null && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-muted-foreground">{t('kitViral.ctrPotential', 'CTR')}:</span>
+                              <Progress value={(item.ctr_score / 10) * 100} max={100} className="h-1.5 w-12" />
+                              <span className="tabular-nums">{item.ctr_score}</span>
+                            </span>
+                          )}
                         </div>
-                        {(item.thumbnail_type != null && item.thumbnail_type !== '') && (
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              {t('kitViral.thumbType', 'Type')}
-                            </p>
-                            <p className="text-sm">{item.thumbnail_type.charAt(0).toUpperCase() + item.thumbnail_type.slice(1)}</p>
-                          </div>
-                        )}
-                        {item.emotion != null && item.emotion !== '' && (
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              {t('kitViral.emotion', 'Emotion')}
-                            </p>
-                            <p className="text-sm">{item.emotion}</p>
-                          </div>
-                        )}
-                        {item.ctr_score != null && (
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              {t('kitViral.ctrPotential', 'CTR Potential')}
-                            </p>
-                            <div className="flex items-center gap-2">
-                              <Progress value={(item.ctr_score / 10) * 100} max={100} className="h-2 flex-1" />
-                              <span className="text-sm font-medium tabular-nums">{item.ctr_score}</span>
-                            </div>
-                          </div>
-                        )}
-                        <div className="mt-1 flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs"
+                            className="h-6 text-xs"
                             onClick={() => setThumbnailPreviewPrompt(item.image_prompt)}
                           >
                             {t('kitViral.previewPrompt', 'Preview Prompt')} →
                           </Button>
-                          <Button type="button" variant="secondary" size="sm" className="h-7 w-fit" onClick={() => handleUseThumbnailIdea(item)}>
+                          <Button type="button" variant="secondary" size="sm" className="h-6 text-xs" onClick={() => handleUseThumbnailIdea(item)}>
                             {t('kitViral.useThisIdea', 'Usar esta')}
                           </Button>
                         </div>
@@ -1771,6 +1764,28 @@ export function KitViralDashboard() {
                 isLoading={!kit}
                 onDownload={() => {}}
               />
+              {/* Overlay e copiar prompt: antes do Auto-Score */}
+              {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
+                <div className="min-w-0 space-y-1">
+                  <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
+                    {currentOverlayText}
+                  </p>
+                  <p className="text-center text-xs text-muted-foreground">
+                    {t('kitViral.overlayLabel', 'Texto para overlay')}
+                  </p>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1 text-xs"
+                  onClick={() => copyToClipboard(thumbPromptToCopy, 'thumb')}
+                >
+                  <Copy className="h-3 w-3" />
+                  {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
+                </Button>
+              </div>
               {kit?.thumbnail_audit && (kit.generated_image_url || kit.generated_image_download_url) && (
                 <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
@@ -1818,29 +1833,6 @@ export function KitViralDashboard() {
                   )}
                 </div>
               )}
-              {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
-              {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
-                <div className="min-w-0 space-y-1">
-                  <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
-                    {currentOverlayText}
-                  </p>
-                  <p className="text-center text-xs text-muted-foreground">
-                    {t('kitViral.overlayLabel', 'Texto para overlay')}
-                  </p>
-                </div>
-              )}
-              {/* Ações: copiar prompt + Refazer com Pro (se aplicável) */}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1 text-xs"
-                  onClick={() => copyToClipboard(thumbPromptToCopy, 'thumb')}
-                >
-                  <Copy className="h-3 w-3" />
-                  {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
-                </Button>
-              </div>
             </CardContent>
           </Card>
 
