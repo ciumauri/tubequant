@@ -18,6 +18,7 @@ from app.models.music_kit import MusicKit
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.models.audio_config import UserAudioConfig
 from app.models.narration_task import NarrationTask
+from app.models.image_generation_task import ImageGenerationTask
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
@@ -26,5 +27,5 @@ __all__ = [
     "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo", "YouTubeCategory",
     "LLMProvider", "UserLLMConfig", "LLMUsageLog", "HybridConfig",
     "CPMConfig", "CountryInfo", "ThumbnailHistory", "MusicKit", "SidebarModuleVisibility",
-    "UserAudioConfig", "NarrationTask",
+    "UserAudioConfig", "NarrationTask", "ImageGenerationTask",
 ]

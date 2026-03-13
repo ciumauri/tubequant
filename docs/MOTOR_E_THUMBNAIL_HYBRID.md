@@ -39,6 +39,13 @@ Retorna `(data_url, model_used_label)` para persistir no histórico (`"Imagen 4"
   - Resposta: `image_url`, `download_url` (se storage ativo), `prompt_used`, `thumbnail_text`, `model_used`, `tier_at_generation`, `quota_remaining`.  
   - Standard/Pro exige API key Gemini; Cloudflare usa Worker próprio. Pro exige plano Creator/Pro/Enterprise.
 
+- **POST** `/api/llm/generate-thumbnail-async`  
+  - Dispara geração em background (BackgroundTasks). Body igual a `generate-thumbnail` (não suporta `concept_only=true`).  
+  - Resposta imediata: `{ task_id, status_url }`. Polling em **GET** `/api/llm/image-task-status/{task_id}` para progresso e resultado. Ver **docs/IMAGE_ASYNC_FLOW.md**.
+
+- **GET** `/api/llm/image-task-status/{task_id}`  
+  - Status da tarefa de imagem (`thumbnail` ou `image`): `status`, `progress`, `current_step`, `result_image_url`, `result_download_url`, `result_metadata`, `error_message`.
+
 - **GET** `/api/llm/thumbnail-quota`  
   - Retorna `free` (Standard: used, limit 25, remaining) e `pro` (used, limit 100, remaining, available).
 
@@ -60,7 +67,7 @@ Retorna `(data_url, model_used_label)` para persistir no histórico (`"Imagen 4"
 ### Central do Kit Viral
 
 - Seletor **Standard (Imagen 4 - Grátis)** / **Pro (Nano Banana 2 - Requer Key)** no card “Estratégia de Thumbnail”.
-- Botão **“Gerar Thumbnail Viral com IA”** envia `model_tier` escolhido.
+- Botão **“Gerar Thumbnail Viral com IA”** usa fluxo assíncrono: chama `generateThumbnailAsync`, faz polling em `getImageTaskStatus` e exibe barra de progresso + `current_step` até concluir.
 - Quando a última geração foi Standard e o Pro está disponível: botão **“Refazer com Nano Banana Pro”**.
 - Exibição do modelo usado e quota restante (por tier).
 
@@ -82,7 +89,8 @@ Em cada aba de vídeo (1º, 2º, 3º vídeo do dia):
 | Standard (25/dia) | Imagen 4 Generate — `imagen-4.0-generate-001` |
 | Pro (100/dia) | Nano Banana 2 — `gemini-3.1-flash-image-preview` |
 | Histórico | `ThumbnailHistory` com `model_used` e `tier_at_generation` |
-| UI principal | Kit Viral: seletor Standard/Pro + quota + “Refazer com Nano Banana Pro” |
+| Async (thumbnail) | POST `generate-thumbnail-async`, GET `image-task-status/{task_id}`; ver **docs/IMAGE_ASYNC_FLOW.md** |
+| UI principal | Kit Viral: seletor Standard/Pro + quota + barra de progresso + “Refazer com Nano Banana Pro” |
 | UI Meu Lançamento | Por vídeo: Gerar cenas, Gerar thumbnail, Copiar ElevenLabs, Abrir Kit Viral |
 
 Ref.: https://ai.google.dev/gemini-api/docs/image-generation e https://ai.google.dev/gemini-api/docs/imagen

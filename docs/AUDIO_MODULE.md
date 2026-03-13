@@ -209,6 +209,8 @@ class IAudioProvider(ABC):
 | GET | `/api/audio/voices/{provider}` | Lista vozes do provedor (quando suportado) |
 | GET | `/api/audio/download/{file_path:path}` | Download do arquivo de áudio gerado |
 
+O fluxo assíncrono de **imagem/thumbnail** (BackgroundTasks + polling) segue o mesmo padrão; ver **docs/IMAGE_ASYNC_FLOW.md**.
+
 ---
 
 ## 8. TextSplitterService e NarrationTask

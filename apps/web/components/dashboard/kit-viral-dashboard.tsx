@@ -26,7 +26,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -517,6 +517,7 @@ export function KitViralDashboard() {
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
   const [generatingNarration, setGeneratingNarration] = useState(false)
   const [narrationProgress, setNarrationProgress] = useState<{ progress: number; current_step?: string } | null>(null)
+  const [thumbnailProgress, setThumbnailProgress] = useState<{ progress: number; current_step?: string } | null>(null)
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null)
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([])
   const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('')
@@ -1158,9 +1159,10 @@ export function KitViralDashboard() {
     const tier = forcePro ? 'pro' : thumbnailModelTier
 
     setGeneratingThumbnail(true)
+    setThumbnailProgress({ progress: 0, current_step: undefined })
     try {
       const scriptToSend = (kit?.script || kit?.formatted_script || '').trim()
-      const res = await generateThumbnail({
+      const { task_id } = await generateThumbnailAsync({
         title: title.trim(),
         niche: kit?.niche,
         subniche: kit?.subniche,
@@ -1171,37 +1173,45 @@ export function KitViralDashboard() {
         aspect_ratio: sceneImageAspectRatio,
         project_id: thumbnailProjectId,
       })
-      const thumbText = res.thumbnail_text ?? undefined
-      const thumbDownloadUrl = (res as { download_url?: string }).download_url ?? undefined
-      const updated: KitViralPayload = {
-        ...kit!,
-        generated_image_url: thumbDownloadUrl ? undefined : (res.image_url ?? undefined),
-        generated_image_download_url: thumbDownloadUrl ?? undefined,
-        generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
-        generated_prompt_used: res.prompt_used ?? undefined,
-        thumbnail_tier_at_generation: (res.tier_at_generation as 'pro' | 'cloudflare' | null) ?? undefined,
-        thumbnail_model_used: res.model_used ?? undefined,
-        updated_at: new Date().toISOString(),
+      const pollInterval = 1500
+      const poll = async (): Promise<void> => {
+        const status = await getImageTaskStatus(task_id)
+        setThumbnailProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
+        if (status.status === 'completed') {
+          const meta = (status.result_metadata || {}) as { thumbnail_text?: string; prompt_used?: string; tier_at_generation?: string; model_used?: string }
+          const thumbText = meta.thumbnail_text
+          const thumbDownloadUrl = status.result_download_url ?? undefined
+          const thumbImageUrl = status.result_image_url ?? undefined
+          const updated: KitViralPayload = {
+            ...kit!,
+            generated_image_url: thumbDownloadUrl ? undefined : thumbImageUrl,
+            generated_image_download_url: thumbDownloadUrl ?? undefined,
+            generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
+            generated_prompt_used: meta.prompt_used ?? undefined,
+            thumbnail_tier_at_generation: (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+            thumbnail_model_used: meta.model_used ?? undefined,
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
+          toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
+          return
+        }
+        if (status.status === 'failed') {
+          toast.error(status.error_message || t("kitViral.thumbError", "Falha ao gerar thumbnail."))
+          return
+        }
+        await new Promise((r) => setTimeout(r, pollInterval))
+        return poll()
       }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      if (res.quota_remaining != null && thumbnailQuota && tier === 'pro') {
-        setThumbnailQuota({
-          ...thumbnailQuota,
-          pro: { ...thumbnailQuota.pro, remaining: res.quota_remaining!, used: thumbnailQuota.pro.limit - res.quota_remaining! },
-        })
-      }
-      getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
-      if (res.image_url) {
-        toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
-      } else {
-        toast.warning(t("kitViral.thumbNoImage", "Geração falhou. Tente novamente ou outro modelo."))
-      }
+      await poll()
     } catch (e) {
       const msg = e instanceof Error ? e.message : t("kitViral.thumbError", "Falha ao gerar thumbnail.")
       toast.error(msg)
     } finally {
       setGeneratingThumbnail(false)
+      setThumbnailProgress(null)
     }
   }
 
@@ -1714,6 +1724,14 @@ export function KitViralDashboard() {
                 isLoading={!kit}
                 onDownload={() => {}}
               />
+              {generatingThumbnail && thumbnailProgress != null && (
+                <div className="mt-2 space-y-1">
+                  <Progress value={thumbnailProgress.progress} max={100} className="h-2" />
+                  {thumbnailProgress.current_step && (
+                    <p className="text-xs text-muted-foreground">{thumbnailProgress.current_step}</p>
+                  )}
+                </div>
+              )}
               {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
               {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="min-w-0 space-y-1">

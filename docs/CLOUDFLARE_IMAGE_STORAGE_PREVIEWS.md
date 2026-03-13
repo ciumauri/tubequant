@@ -45,7 +45,10 @@ Integração do **Cloudflare Image Worker** (Workers AI) para geração de image
 |--------|------|-----------|
 | **GET** | `/api/llm/generated-image/{image_id}` | Download de imagem gerada (autenticado; só o dono). `image_id` = nome do ficheiro (ex.: `123_thumb_abc123.jpg`). |
 | **POST** | `/api/llm/generate-image` | Gera imagem a partir de um prompt (Cloudflare Worker). Body: `{ "prompt": "..." }`. Resposta: `image_url` (data URL), `download_url` (path se storage ativo). |
+| **POST** | `/api/llm/generate-image-async` | Dispara geração de imagem em background. Retorna `{ task_id, status_url }`. Polling em **GET** `/api/llm/image-task-status/{task_id}`. Ver **docs/IMAGE_ASYNC_FLOW.md**. |
 | **POST** | `/api/llm/generate-thumbnail` | Gera thumbnail. `model_tier`: `"standard"` \| `"pro"` \| **`"cloudflare"`**. Resposta inclui `download_url` quando a imagem é salva no storage. |
+| **POST** | `/api/llm/generate-thumbnail-async` | Dispara geração de thumbnail em background. Retorna `{ task_id, status_url }`. Polling em **GET** `/api/llm/image-task-status/{task_id}`. Ver **docs/IMAGE_ASYNC_FLOW.md**. |
+| **GET** | `/api/llm/image-task-status/{task_id}` | Status da tarefa assíncrona (thumbnail ou image): `status`, `progress`, `current_step`, `result_image_url`, `result_download_url`, `result_metadata`, `error_message`. |
 
 Para o tier **cloudflare** em thumbnail não é necessária API key Gemini; são usados apenas `CLOUDFLARE_IMAGE_WORKER_*`. Standard e Pro continuam a usar Gemini (Imagen 4 / Nano Banana 2) e, com `GENERATED_IMAGES_STORAGE_PATH` definido, também gravam no storage e devolvem `download_url`.
 
@@ -78,7 +81,9 @@ Para o tier **cloudflare** em thumbnail não é necessária API key Gemini; são
 | Funcionalidade | Onde |
 |----------------|------|
 | Geração de imagem (prompt) | POST `/api/llm/generate-image` |
+| Geração de imagem assíncrona | POST `/api/llm/generate-image-async` + GET `/api/llm/image-task-status/{task_id}` |
 | Download de imagem salva | GET `/api/llm/generated-image/{image_id}` |
 | Thumbnail tier Cloudflare | POST `/api/llm/generate-thumbnail` com `model_tier: "cloudflare"` |
+| Thumbnail assíncrona | POST `/api/llm/generate-thumbnail-async` + GET `/api/llm/image-task-status/{task_id}`; ver **docs/IMAGE_ASYNC_FLOW.md** |
 | Storage local | `GENERATED_IMAGES_STORAGE_PATH`; ficheiros em `{user_id}_{thumb\|scene}_{uuid}.jpg` |
 | Previews das cenas | Coluna "Preview" no Guia de Produção; dados em `kit.scene_previews` |

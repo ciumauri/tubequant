@@ -1360,6 +1360,84 @@ export async function predictCTR(params: {
   return response.json()
 }
 
+/** Resposta ao disparar geração assíncrona de thumbnail. */
+export interface GenerateThumbnailAsyncResponse {
+  task_id: string
+  message?: string
+  status_url: string
+}
+
+/** Status da tarefa de geração de imagem (thumbnail ou cena). */
+export interface ImageTaskStatusResponse {
+  task_id: string
+  task_type: 'thumbnail' | 'image'
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  progress: number
+  current_step?: string | null
+  result_image_url?: string | null
+  result_download_url?: string | null
+  result_metadata?: Record<string, unknown> | null
+  error_message?: string | null
+}
+
+/**
+ * Dispara geração de thumbnail em background. Use getImageTaskStatus(task_id) para polling.
+ */
+export async function generateThumbnailAsync(params: {
+  title: string
+  niche?: string
+  subniche?: string
+  script?: string
+  thumbnail_text_hint?: string
+  model_tier?: 'pro' | 'cloudflare'
+  model?: string
+  aspect_ratio?: '16:9' | '9:16' | '1:1'
+  project_id?: string
+  thumbnail_concept_used?: string
+}): Promise<GenerateThumbnailAsyncResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, unknown> = {
+    title: params.title,
+    niche: params.niche,
+    subniche: params.subniche,
+    script: params.script,
+    thumbnail_text_hint: params.thumbnail_text_hint,
+    model_tier: params.model_tier ?? 'pro',
+    project_id: params.project_id,
+    concept_only: false,
+    thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
+  }
+  if (params.model?.trim()) body.model = params.model.trim()
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail-async`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar geração de thumbnail')
+  }
+  return response.json()
+}
+
+/**
+ * Consulta status da tarefa de geração de imagem (thumbnail ou cena).
+ */
+export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatusResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${API_BASE_URL}/api/llm/image-task-status/${encodeURIComponent(taskId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status')
+  }
+  return response.json()
+}
+
 /**
  * Gera thumbnail viral com IA (Motor E híbrido).
  * model_tier: 'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer plano + API key).

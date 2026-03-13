@@ -1,10 +1,11 @@
 """API endpoints para gerenciamento de LLMs com BYOK."""
 import json
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -29,7 +30,8 @@ from app.services.generated_image_storage import (
     storage_available,
 )
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_db, SessionLocal
+from app.models.image_generation_task import ImageGenerationTask
 
 router = APIRouter(prefix="/api/llm")
 
@@ -345,6 +347,33 @@ class GenerateImageRequest(BaseModel):
 class GenerateImageResponse(BaseModel):
     image_url: str = Field(..., description="Data URL da imagem (preview) ou URL de download se storage ativo")
     download_url: Optional[str] = Field(None, description="URL para download (GET /api/llm/generated-image/{id}); só preenchido se storage ativo")
+
+
+class GenerateThumbnailAsyncResponse(BaseModel):
+    """Resposta ao disparar geração assíncrona de thumbnail."""
+    task_id: str = Field(..., description="ID da tarefa para consultar status")
+    message: str = Field(default="Geração iniciada. Consulte o status pelo task_id.")
+    status_url: str = Field(..., description="URL para polling: GET /api/llm/image-task-status/{task_id}")
+
+
+class ImageTaskStatusResponse(BaseModel):
+    """Status da tarefa de geração de imagem (thumbnail ou image)."""
+    task_id: str = Field(..., description="ID da tarefa")
+    task_type: str = Field(..., description="thumbnail | image")
+    status: str = Field(..., description="pending | processing | completed | failed")
+    progress: int = Field(..., ge=0, le=100, description="Percentual 0–100")
+    current_step: Optional[str] = Field(None, description="Mensagem do passo atual")
+    result_image_url: Optional[str] = Field(None, description="URL da imagem ao concluir")
+    result_download_url: Optional[str] = Field(None, description="URL de download ao concluir")
+    result_metadata: Optional[Dict[str, Any]] = Field(None, description="prompt_used, thumbnail_text, model_used, etc.")
+    error_message: Optional[str] = Field(None, description="Mensagem de erro se status=failed")
+
+
+class GenerateImageAsyncResponse(BaseModel):
+    """Resposta ao disparar geração assíncrona de imagem (cena)."""
+    task_id: str = Field(..., description="ID da tarefa para consultar status")
+    message: str = Field(default="Geração iniciada. Consulte o status pelo task_id.")
+    status_url: str = Field(..., description="URL para polling: GET /api/llm/image-task-status/{task_id}")
 
 
 class ExtractThumbnailTextRequest(BaseModel):
@@ -1393,14 +1422,10 @@ def get_generated_image(
     )
 
 
-@router.post("/generate-image", response_model=GenerateImageResponse)
-def generate_image(
-    request_data: GenerateImageRequest,
-    current_user: User = Depends(get_current_user),
-):
+def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
     """
-    Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
-    Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
+    Lógica de geração de imagem via Cloudflare. Usada pelo endpoint síncrono e pelo worker assíncrono.
+    Levanta HTTPException em falha.
     """
     if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
         raise HTTPException(
@@ -1427,7 +1452,7 @@ def generate_image(
             raw_bytes, ext = data_url_to_bytes(data_url)
             image_id = save_generated_image(
                 raw_bytes,
-                current_user.id,
+                user_id,
                 prefix="scene",
                 extension=ext,
                 project_id=request_data.project_id,
@@ -1437,6 +1462,207 @@ def generate_image(
         except Exception:
             pass
     return GenerateImageResponse(image_url=data_url, download_url=download_url)
+
+
+@router.post("/generate-image", response_model=GenerateImageResponse)
+def generate_image(
+    request_data: GenerateImageRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
+    Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
+    """
+    return _execute_generate_image(str(current_user.id), request_data)
+
+
+def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
+    """
+    Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
+    Levanta HTTPException ou ImageGenerationError em falha.
+    """
+    llm_service = get_llm_service(db)
+    user_id_str = str(user.id)
+    plan = (user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    raw_tier = (request_data.model_tier or "pro").lower()
+    use_cloudflare = raw_tier == "cloudflare"
+    use_pro = not use_cloudflare  # apenas pro e cloudflare
+    tier_label = "cloudflare" if use_cloudflare else "pro"
+
+    title_clean = (request_data.title or "").strip()[:500]
+    # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
+    visual_context = (request_data.thumbnail_concept_used or "").strip()
+    if not visual_context:
+        if request_data.script and len((request_data.script or "").strip()) >= 50:
+            niche_ctx = ((request_data.niche or "") + (f" / {request_data.subniche}" if request_data.subniche else "")).strip()
+            visual_context = _extract_visual_context_from_script(
+                request_data.script.strip(), llm_service, user_id_str, niche=niche_ctx.strip() or None
+            )
+        if not visual_context:
+            visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
+        if not (visual_context or "").strip():
+            visual_context = "Dramatic scene about the video topic."
+
+    # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
+    if request_data.thumbnail_text_hint:
+        words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
+        thumbnail_text = " ".join(words) if words else "WATCH NOW"
+    else:
+        thumbnail_text = "WATCH NOW"
+
+    # Etapa 1: só conceito/prompt (não gera imagem, não consome quota)
+    if request_data.concept_only:
+        prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
+        return ThumbnailGenerateResponse(
+            image_url=None,
+            prompt_used=prompt_used,
+            thumbnail_text=thumbnail_text,
+            thumbnail_concept_used=visual_context.strip(),
+            model_used="",
+            tier_at_generation=tier_label,
+            quota_remaining=None,
+        )
+
+    # Etapa 2: gerar imagem
+    if use_cloudflare:
+        if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Geração com Cloudflare não configurada. Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
+            )
+        # Gera cena SEM texto no prompt; o texto é carimbado depois com PIL (evita duplicar/sobrepor)
+        prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
+        data_url = generate_image_cloudflare_worker(
+            prompt_no_text,
+            model=request_data.model,
+            aspect_ratio=request_data.aspect_ratio or "16:9",
+        )
+        if not data_url:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
+        try:
+            image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+        except ImageGenerationError:
+            image_url = data_url
+        prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
+        model_label = "TubeQuant AI"
+        download_url = None
+        if storage_available():
+            try:
+                raw_bytes, ext = data_url_to_bytes(image_url)
+                image_id = save_generated_image(
+                    raw_bytes,
+                    user.id,
+                    prefix="thumb",
+                    extension=ext,
+                    project_id=request_data.project_id,
+                )
+                if image_id:
+                    image_url = f"/api/llm/generated-image/{image_id}"
+                    download_url = image_url
+            except Exception:
+                pass
+        record = ThumbnailHistory(
+            user_id=user.id,
+            project_id=request_data.project_id,
+            image_url=download_url or image_url,
+            model_used=model_label,
+            real_model_used=None,
+            prompt_text=prompt_used,
+            ctr_score=None,
+            tier_at_generation=tier_label,
+        )
+        db.add(record)
+        db.commit()
+        return ThumbnailGenerateResponse(
+            image_url=image_url,
+            download_url=download_url,
+            prompt_used=prompt_used,
+            thumbnail_text=thumbnail_text,
+            thumbnail_concept_used=visual_context.strip(),
+            model_used=model_label,
+            tier_at_generation=tier_label,
+            quota_remaining=None,
+        )
+    gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
+    if not gemini_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Configure o Gemini nas configurações de LLM (sua API key) para gerar thumbnails.",
+        )
+    if use_pro:
+        if plan not in THUMBNAIL_PRO_PLANS:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail="Gemini Pro requer assinatura Creator, Pro ou Ultra. Faça upgrade para desbloquear.",
+            )
+        used_today = _thumbnail_quota_used_today(db, user_id_str, "pro")
+        if used_today >= THUMBNAIL_QUOTA_PRO_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Limite diário do Gemini Pro atingido ({THUMBNAIL_QUOTA_PRO_PER_DAY}/dia). Tente amanhã ou use TubeQuant AI.",
+            )
+        quota_limit = THUMBNAIL_QUOTA_PRO_PER_DAY
+    force_python_overlay = request_data.force_python_overlay is True or bool(thumbnail_text and thumbnail_text != "WATCH NOW")
+    image_url, model_label, prompt_used = generate_thumbnail_image(
+        visual_context.strip(),
+        api_key=gemini_key,
+        aspect_ratio="16:9",
+        tier="pro",
+        text_overlay=thumbnail_text,
+        force_python_overlay=force_python_overlay,
+    )
+    # Quando não usou force_python_overlay, carimba o texto via PIL (Safe Zone)
+    if not force_python_overlay:
+        try:
+            image_url = apply_text_overlay_safe_zone(
+                image_url, thumbnail_text, position_mode="top_left"
+            )
+        except ImageGenerationError:
+            pass
+
+    # Salvar no storage se configurado (usuário pode baixar depois)
+    download_url = None
+    if storage_available() and image_url and image_url.startswith("data:"):
+        try:
+            raw_bytes, ext = data_url_to_bytes(image_url)
+            image_id = save_generated_image(
+                raw_bytes,
+                user.id,
+                prefix="thumb",
+                extension=ext,
+                project_id=request_data.project_id,
+            )
+            if image_id:
+                download_url = f"/api/llm/generated-image/{image_id}"
+        except Exception:
+            pass
+
+    real_model_used = "Nano Banana 2" if "Fallback" in (model_label or "") else None
+    record = ThumbnailHistory(
+        user_id=user.id,
+        project_id=request_data.project_id,
+        image_url=download_url or image_url,
+        model_used=model_label,
+        real_model_used=real_model_used,
+        prompt_text=prompt_used,
+        ctr_score=None,
+        tier_at_generation=tier_label,
+    )
+    db.add(record)
+    db.commit()
+
+    quota_remaining = quota_limit - (used_today + 1)
+
+    return ThumbnailGenerateResponse(
+        image_url=image_url,
+        download_url=download_url,
+        prompt_used=prompt_used,
+        thumbnail_text=thumbnail_text,
+        thumbnail_concept_used=visual_context.strip(),
+        model_used=model_label,
+        tier_at_generation=tier_label,
+        quota_remaining=quota_remaining,
+    )
 
 
 @router.post("/generate-thumbnail", response_model=ThumbnailGenerateResponse)
@@ -1450,188 +1676,7 @@ def generate_thumbnail(
     Motor E: apenas Gemini Pro e TubeQuant AI. Salva no histórico qual motor foi usado.
     """
     try:
-        llm_service = get_llm_service(db)
-        user_id_str = str(current_user.id)
-        plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
-        raw_tier = (request_data.model_tier or "pro").lower()
-        use_cloudflare = raw_tier == "cloudflare"
-        use_pro = not use_cloudflare  # apenas pro e cloudflare
-        tier_label = "cloudflare" if use_cloudflare else "pro"
-
-        title_clean = (request_data.title or "").strip()[:500]
-        # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
-        visual_context = (request_data.thumbnail_concept_used or "").strip()
-        if not visual_context:
-            if request_data.script and len((request_data.script or "").strip()) >= 50:
-                niche_ctx = ((request_data.niche or "") + (f" / {request_data.subniche}" if request_data.subniche else "")).strip()
-                visual_context = _extract_visual_context_from_script(
-                    request_data.script.strip(), llm_service, user_id_str, niche=niche_ctx.strip() or None
-                )
-            if not visual_context:
-                visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
-            if not (visual_context or "").strip():
-                visual_context = "Dramatic scene about the video topic."
-
-        # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
-        if request_data.thumbnail_text_hint:
-            words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
-            thumbnail_text = " ".join(words) if words else "WATCH NOW"
-        else:
-            thumbnail_text = "WATCH NOW"
-
-        # Etapa 1: só conceito/prompt (não gera imagem, não consome quota)
-        if request_data.concept_only:
-            prompt_used = build_thumbnail_prompt_free(visual_context.strip(), thumbnail_text or None)
-            return ThumbnailGenerateResponse(
-                image_url=None,
-                prompt_used=prompt_used,
-                thumbnail_text=thumbnail_text,
-                thumbnail_concept_used=visual_context.strip(),
-                model_used="",
-                tier_at_generation=tier_label,
-                quota_remaining=None,
-            )
-
-        # Etapa 2: gerar imagem
-        if use_cloudflare:
-            if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail="Geração com Cloudflare não configurada. Defina CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
-                )
-            # Gera cena SEM texto no prompt; o texto é carimbado depois com PIL (evita duplicar/sobrepor)
-            prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
-            data_url = generate_image_cloudflare_worker(
-                prompt_no_text,
-                model=request_data.model,
-                aspect_ratio=request_data.aspect_ratio or "16:9",
-            )
-            if not data_url:
-                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
-            try:
-                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
-            except ImageGenerationError:
-                image_url = data_url
-            prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
-            model_label = "TubeQuant AI"
-            download_url = None
-            if storage_available():
-                try:
-                    raw_bytes, ext = data_url_to_bytes(image_url)
-                    image_id = save_generated_image(
-                        raw_bytes,
-                        current_user.id,
-                        prefix="thumb",
-                        extension=ext,
-                        project_id=request_data.project_id,
-                    )
-                    if image_id:
-                        image_url = f"/api/llm/generated-image/{image_id}"
-                        download_url = image_url
-                except Exception:
-                    pass
-            record = ThumbnailHistory(
-                user_id=current_user.id,
-                project_id=request_data.project_id,
-                image_url=download_url or image_url,
-                model_used=model_label,
-                real_model_used=None,
-                prompt_text=prompt_used,
-                ctr_score=None,
-                tier_at_generation=tier_label,
-            )
-            db.add(record)
-            db.commit()
-            return ThumbnailGenerateResponse(
-                image_url=image_url,
-                download_url=download_url,
-                prompt_used=prompt_used,
-                thumbnail_text=thumbnail_text,
-                thumbnail_concept_used=visual_context.strip(),
-                model_used=model_label,
-                tier_at_generation=tier_label,
-                quota_remaining=None,
-            )
-        gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
-        if not gemini_key:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Configure o Gemini nas configurações de LLM (sua API key) para gerar thumbnails.",
-            )
-        if use_pro:
-            if plan not in THUMBNAIL_PRO_PLANS:
-                raise HTTPException(
-                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Gemini Pro requer assinatura Creator, Pro ou Ultra. Faça upgrade para desbloquear.",
-                )
-            used_today = _thumbnail_quota_used_today(db, user_id_str, "pro")
-            if used_today >= THUMBNAIL_QUOTA_PRO_PER_DAY:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Limite diário do Gemini Pro atingido ({THUMBNAIL_QUOTA_PRO_PER_DAY}/dia). Tente amanhã ou use TubeQuant AI.",
-                )
-            quota_limit = THUMBNAIL_QUOTA_PRO_PER_DAY
-        force_python_overlay = request_data.force_python_overlay is True or bool(thumbnail_text and thumbnail_text != "WATCH NOW")
-        image_url, model_label, prompt_used = generate_thumbnail_image(
-            visual_context.strip(),
-            api_key=gemini_key,
-            aspect_ratio="16:9",
-            tier="pro",
-            text_overlay=thumbnail_text,
-            force_python_overlay=force_python_overlay,
-        )
-        # Quando não usou force_python_overlay, carimba o texto via PIL (Safe Zone)
-        if not force_python_overlay:
-            try:
-                image_url = apply_text_overlay_safe_zone(
-                    image_url, thumbnail_text, position_mode="top_left"
-                )
-            except ImageGenerationError:
-                pass
-
-        # Salvar no storage se configurado (usuário pode baixar depois)
-        download_url = None
-        if storage_available() and image_url and image_url.startswith("data:"):
-            try:
-                raw_bytes, ext = data_url_to_bytes(image_url)
-                image_id = save_generated_image(
-                    raw_bytes,
-                    current_user.id,
-                    prefix="thumb",
-                    extension=ext,
-                    project_id=request_data.project_id,
-                )
-                if image_id:
-                    download_url = f"/api/llm/generated-image/{image_id}"
-            except Exception:
-                pass
-
-        real_model_used = "Nano Banana 2" if "Fallback" in (model_label or "") else None
-        record = ThumbnailHistory(
-            user_id=current_user.id,
-            project_id=request_data.project_id,
-            image_url=download_url or image_url,
-            model_used=model_label,
-            real_model_used=real_model_used,
-            prompt_text=prompt_used,
-            ctr_score=None,
-            tier_at_generation=tier_label,
-        )
-        db.add(record)
-        db.commit()
-
-        quota_remaining = quota_limit - (used_today + 1)
-
-        return ThumbnailGenerateResponse(
-            image_url=image_url,
-            download_url=download_url,
-            prompt_used=prompt_used,
-            thumbnail_text=thumbnail_text,
-            thumbnail_concept_used=visual_context.strip(),
-            model_used=model_label,
-            tier_at_generation=tier_label,
-            quota_remaining=quota_remaining,
-        )
+        return _execute_generate_thumbnail(db, current_user, request_data)
     except HTTPException:
         raise
     except ImageGenerationError as e:
@@ -1660,6 +1705,204 @@ def generate_thumbnail(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Erro ao gerar thumbnail: {str(e)}",
         )
+
+
+def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dict[str, Any]) -> None:
+    """Worker em background para geração de thumbnail. Atualiza ImageGenerationTask com resultado ou erro."""
+    db = SessionLocal()
+    try:
+        task_uuid = uuid.UUID(task_id)
+        task = db.query(ImageGenerationTask).filter(
+            ImageGenerationTask.id == task_uuid,
+            ImageGenerationTask.user_id == user_id,
+        ).first()
+        if not task:
+            return
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            task.status = "failed"
+            task.error_message = "Usuário não encontrado."
+            db.commit()
+            return
+        task.status = "processing"
+        task.progress = 10
+        task.current_step = "Gerando thumbnail..."
+        db.commit()
+
+        request_data = ThumbnailGenerateRequest(**request_data_dict)
+        result = _execute_generate_thumbnail(db, user, request_data)
+
+        task.status = "completed"
+        task.progress = 100
+        task.current_step = "Concluído"
+        task.result_image_url = result.image_url
+        task.result_download_url = result.download_url
+        task.result_metadata = {
+            "prompt_used": result.prompt_used,
+            "thumbnail_text": result.thumbnail_text,
+            "thumbnail_concept_used": result.thumbnail_concept_used,
+            "model_used": result.model_used,
+            "tier_at_generation": result.tier_at_generation,
+        }
+        db.commit()
+    except HTTPException as e:
+        task = db.query(ImageGenerationTask).filter(ImageGenerationTask.id == uuid.UUID(task_id)).first()
+        if task:
+            task.status = "failed"
+            task.error_message = (e.detail if isinstance(e.detail, str) else str(e.detail))[:2000]
+            db.commit()
+    except Exception as e:
+        task = db.query(ImageGenerationTask).filter(ImageGenerationTask.id == uuid.UUID(task_id)).first()
+        if task:
+            task.status = "failed"
+            task.error_message = str(e)[:2000]
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/generate-thumbnail-async", response_model=GenerateThumbnailAsyncResponse)
+def generate_thumbnail_async(
+    request_data: ThumbnailGenerateRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
+):
+    """
+    Dispara geração de thumbnail em background. Retorna task_id para polling em GET /api/llm/image-task-status/{task_id}.
+    """
+    if request_data.concept_only:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="generate-thumbnail-async não suporta concept_only. Use o endpoint síncrono /generate-thumbnail para só conceito.",
+        )
+    task = ImageGenerationTask(
+        user_id=current_user.id,
+        task_type="thumbnail",
+        status="pending",
+        progress=0,
+        current_step="Na fila...",
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    payload = request_data.model_dump()
+    background_tasks.add_task(
+        _run_thumbnail_background,
+        str(task.id),
+        str(current_user.id),
+        payload,
+    )
+    return GenerateThumbnailAsyncResponse(
+        task_id=str(task.id),
+        status_url=f"/api/llm/image-task-status/{task.id}",
+    )
+
+
+@router.get("/image-task-status/{task_id}", response_model=ImageTaskStatusResponse)
+def get_image_task_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retorna status da tarefa de geração de imagem (thumbnail ou image)."""
+    try:
+        task_uuid = uuid.UUID(task_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="task_id inválido.")
+    task = db.query(ImageGenerationTask).filter(
+        ImageGenerationTask.id == task_uuid,
+        ImageGenerationTask.user_id == current_user.id,
+    ).first()
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tarefa não encontrada.")
+    return ImageTaskStatusResponse(
+        task_id=str(task.id),
+        task_type=task.task_type,
+        status=task.status,
+        progress=task.progress or 0,
+        current_step=task.current_step,
+        result_image_url=task.result_image_url,
+        result_download_url=task.result_download_url,
+        result_metadata=task.result_metadata,
+        error_message=task.error_message,
+    )
+
+
+def _run_image_background(task_id: str, user_id: str, request_data_dict: Dict[str, Any]) -> None:
+    """Worker em background para geração de imagem (cena) via Cloudflare. Atualiza ImageGenerationTask."""
+    db = SessionLocal()
+    try:
+        task_uuid = uuid.UUID(task_id)
+        task = db.query(ImageGenerationTask).filter(
+            ImageGenerationTask.id == task_uuid,
+            ImageGenerationTask.user_id == user_id,
+        ).first()
+        if not task:
+            return
+        task.status = "processing"
+        task.progress = 20
+        task.current_step = "Gerando imagem..."
+        db.commit()
+
+        request_data = GenerateImageRequest(**request_data_dict)
+        result = _execute_generate_image(user_id, request_data)
+
+        task.status = "completed"
+        task.progress = 100
+        task.current_step = "Concluído"
+        task.result_image_url = result.image_url
+        task.result_download_url = result.download_url
+        task.result_metadata = {}
+        db.commit()
+    except HTTPException as e:
+        task = db.query(ImageGenerationTask).filter(ImageGenerationTask.id == uuid.UUID(task_id)).first()
+        if task:
+            task.status = "failed"
+            task.error_message = (e.detail if isinstance(e.detail, str) else str(e.detail))[:2000]
+            db.commit()
+    except Exception as e:
+        task = db.query(ImageGenerationTask).filter(ImageGenerationTask.id == uuid.UUID(task_id)).first()
+        if task:
+            task.status = "failed"
+            task.error_message = str(e)[:2000]
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/generate-image-async", response_model=GenerateImageAsyncResponse)
+def generate_image_async(
+    request_data: GenerateImageRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Dispara geração de imagem (cena) em background via Cloudflare. Retorna task_id para polling em GET /api/llm/image-task-status/{task_id}.
+    """
+    task = ImageGenerationTask(
+        user_id=current_user.id,
+        task_type="image",
+        status="pending",
+        progress=0,
+        current_step="Na fila...",
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    payload = request_data.model_dump()
+    background_tasks.add_task(
+        _run_image_background,
+        str(task.id),
+        str(current_user.id),
+        payload,
+    )
+    return GenerateImageAsyncResponse(
+        task_id=str(task.id),
+        status_url=f"/api/llm/image-task-status/{task.id}",
+    )
 
 
 @router.get("/thumbnail-quota")
