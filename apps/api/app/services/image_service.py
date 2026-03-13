@@ -416,6 +416,62 @@ _NO_TEXT_IN_IMAGE = (
     "Pop culture references must be visual only: colors, shapes, icons; never actual text."
 )
 
+# Uma cena clara: máx. 3 elementos visuais (evita "chain + machine + gears + coins + symbols").
+MAX_VISUAL_COMPLEXITY_WORDS = 18
+
+# Linguagem explícita de ação aumenta chance do modelo gerar movimento dramático (não objeto estático).
+ACTION_WORDS = ("breaking", "exploding", "shattering", "transforming", "bursting", "snapping", "cracking")
+
+# Reescreve frases fracas para ação visual explícita (ex.: "snapping in half" → "breaking into two pieces mid-air").
+_ACTION_REWRITES = [
+    (r"snapping in half\s*dramatically?", "breaking into two pieces mid-air, dramatic motion, fragments separating"),
+    (r"snapping in half", "breaking into two pieces mid-air, fragments separating"),
+    (r"cracked in half", "cracked in half with pieces separating, dramatic motion"),
+    (r"breaking apart", "breaking apart, dramatic motion, pieces separating"),
+]
+
+_ONE_SCENE_RULE = "One simple scene only. Do not add extra elements, machines, or multiple subjects."
+
+_ACTION_SUFFIX = " Extreme close-up, strong focal point on the action. Rim lighting highlighting the motion."
+
+
+def _reinforce_action_visual(visual: str) -> str:
+    """
+    Reforça linguagem de ação para o modelo de imagem executar o movimento (não gerar objeto estático).
+    Ex.: "a credit card snapping in half" → "a credit card breaking into two pieces mid-air, fragments separating".
+    """
+    s = (visual or "").strip()
+    if not s:
+        return s
+    v_lower = s.lower()
+    for pattern, replacement in _ACTION_REWRITES:
+        s = re.sub(pattern, replacement, s, flags=re.IGNORECASE)
+        s = s.strip()
+    return s
+
+
+def _has_action_word(visual: str) -> bool:
+    v = (visual or "").lower()
+    return any(w in v for w in ACTION_WORDS)
+
+
+def _simplify_central_visual(visual: str, max_words: int = MAX_VISUAL_COMPLEXITY_WORDS) -> str:
+    """
+    Garante um único conceito visual (ex.: "a chain transforming into streams of money").
+    Se vier texto longo ou com muitos elementos, usa só a primeira frase ou primeiros max_words.
+    """
+    s = (visual or "").strip()
+    if not s:
+        return "Central visual based on the video topic."
+    # Primeira frase (até o primeiro ponto que termina frase)
+    first_sentence = s.split(".")[0].strip()
+    if first_sentence:
+        s = first_sentence
+    words = s.split()
+    if len(words) <= max_words:
+        return s
+    return " ".join(words[:max_words]).strip()
+
 
 def _sanitize_overlay_text(text: Optional[str], max_chars: int = 30, max_words: int = 4) -> str:
     """
@@ -433,39 +489,48 @@ def _sanitize_overlay_text(text: Optional[str], max_chars: int = 30, max_words: 
 
 
 def _build_prompt_with_typography(visual_context: str, short_thumb_text: str) -> str:
-    """Formato estável: Central Visual + Typography. NUNCA inclui metadados Python no prompt."""
+    """Formato estável: UMA cena central + typography. NUNCA inclui metadados Python no prompt."""
     text_clean = _sanitize_overlay_text(short_thumb_text)
-    central = (visual_context or "").strip() or "Central visual based on the video topic."
+    central = _simplify_central_visual(visual_context or "")
+    central = _reinforce_action_visual(central)
+    action_suffix = _ACTION_SUFFIX if _has_action_word(central) else ""
     return (
         f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
-        f"Central Visual: {central}. "
-        f"Depth of field, bokeh background, rim lighting to highlight the subject. "
+        f"Central Visual (one simple scene only): {central}. "
+        f"{_ONE_SCENE_RULE} "
+        f"Depth of field, dark blurred background with colorful bokeh lights, rim lighting to highlight the subject.{action_suffix} "
         f'Typography Integration: Write the text "{text_clean}" in a massive, bold yellow font in the upper left corner. '
         "Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere."
     )
 
 
 def build_thumbnail_prompt_free(visual_context: str, text_overlay: Optional[str] = None) -> str:
-    """Free tier: Central Visual com depth of field, bokeh, rim lighting. TubeQuant Ultra."""
+    """Free tier: UMA cena central (máx. complexidade), depth of field, bokeh, rim lighting."""
     if text_overlay and text_overlay.strip():
         return _build_prompt_with_typography(visual_context, text_overlay)
-    central = (visual_context or "").strip() or "Central visual based on the video topic."
+    central = _simplify_central_visual(visual_context or "")
+    central = _reinforce_action_visual(central)
+    action_suffix = _ACTION_SUFFIX if _has_action_word(central) else ""
     return (
-        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: {central}. "
-        "Depth of field, bokeh background, rim lighting to highlight the subject. "
+        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
+        f"Central Visual (one simple scene only): {central}. {_ONE_SCENE_RULE} "
+        f"Depth of field, dark blurred background with colorful bokeh lights, rim lighting to highlight the subject.{action_suffix} "
         "High contrast, viral YouTube thumbnail style, 8k resolution. "
         f"{_NO_TEXT_IN_IMAGE}"
     ).strip()
 
 
 def build_thumbnail_prompt_pro(visual_context: str, text_overlay: Optional[str] = None) -> str:
-    """Pro tier: Central Visual com depth of field, bokeh, rim lighting. TubeQuant Ultra."""
+    """Pro tier: UMA cena central (máx. complexidade), depth of field, bokeh, rim lighting."""
     if text_overlay and text_overlay.strip():
         return _build_prompt_with_typography(visual_context, text_overlay)
-    central = (visual_context or "").strip() or "Central visual based on the video topic."
+    central = _simplify_central_visual(visual_context or "")
+    central = _reinforce_action_visual(central)
+    action_suffix = _ACTION_SUFFIX if _has_action_word(central) else ""
     return (
-        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. Central Visual: {central}. "
-        "Depth of field, bokeh background, rim lighting to highlight the subject. "
+        f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
+        f"Central Visual (one simple scene only): {central}. {_ONE_SCENE_RULE} "
+        f"Depth of field, dark blurred background with colorful bokeh lights, rim lighting to highlight the subject.{action_suffix} "
         "High-fidelity, cinematic composition, professional style transfer, "
         "photorealistic, 8k, dramatic lighting, viral YouTube thumbnail. "
         f"{_NO_TEXT_IN_IMAGE}"

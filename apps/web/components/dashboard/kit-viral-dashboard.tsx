@@ -1126,17 +1126,14 @@ export function KitViralDashboard() {
   }, [kit?.ctr_score, ctrGaugeAnimated])
 
   // Overlay só do kit (veio do Meu Lançamento). Nunca usar título longo; nunca regerar.
-  const shortThumbOptions = kit?.short_thumb_options?.length ? kit.short_thumb_options : kit?.extracted_thumb_options
-  const selectedIndex = kit?.selected_thumb_option_index ?? 0
-  const rawFromOptions = shortThumbOptions?.[selectedIndex]?.trim()
+  // Overlay só da ideia selecionada ("Usar esta") ou da última geração — sem pills/CTR Advisor
   const rawFromKit = kit?.thumbnail_text?.trim()
   const rawFromGenerated = kit?.generated_thumbnail_text?.trim()
   const currentOverlayText =
-    (rawFromOptions && isShortOverlay(rawFromOptions) ? rawFromOptions : undefined) ??
-    (rawFromKit && isShortOverlay(rawFromKit) ? rawFromKit : toShortOverlay(rawFromKit) || undefined) ??
     (rawFromGenerated && isShortOverlay(rawFromGenerated) ? rawFromGenerated : toShortOverlay(rawFromGenerated) || undefined) ??
+    (rawFromKit && isShortOverlay(rawFromKit) ? rawFromKit : toShortOverlay(rawFromKit) || undefined) ??
     undefined
-  const thumbnailHintForApi = currentOverlayText && isShortOverlay(currentOverlayText) ? currentOverlayText : (toShortOverlay(kit?.thumbnail_text) || undefined)
+  const thumbnailHintForApi = currentOverlayText && isShortOverlay(currentOverlayText) ? currentOverlayText : (toShortOverlay(kit?.thumbnail_text ?? kit?.generated_thumbnail_text) || undefined)
 
   const handleLoadThumbnailIdeas = async () => {
     const title = kit?.topic || (kit?.script ?? '').slice(0, 200) || ''
@@ -1193,6 +1190,7 @@ export function KitViralDashboard() {
         subniche: kit?.subniche,
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
+        thumbnail_concept_used: kit?.thumbnail_concept?.trim() || undefined,
         model_tier: tier as 'pro' | 'cloudflare',
         model: tier === 'cloudflare' ? sceneImageModel : (tier === 'pro' ? effectiveSceneModel : undefined),
         aspect_ratio: sceneImageAspectRatio,
@@ -1900,53 +1898,22 @@ export function KitViralDashboard() {
                   {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                 </Button>
               </div>
-              {/* Overlay (ideias de thumb ou última geração) + Análise de CTR */}
-              {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url || kit?.generated_image_download_url) && (
+              {/* Overlay (só da ideia de thumb escolhida ou última geração) + Análise de CTR */}
+              {(kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
-                  {/* Parte 1: Overlay (pills legado ou texto atual) */}
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-muted-foreground">
                       {t('kitViral.overlayLabel', 'Texto para overlay')}
                     </p>
-                    {shortThumbOptions && shortThumbOptions.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {shortThumbOptions.map((opt, idx) => {
-                          const shortOpt = toShortOverlay(opt) || opt.trim()
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => {
-                                const updated: KitViralPayload = {
-                                  ...kit!,
-                                  short_thumb_options: shortThumbOptions.map(o => toShortOverlay(o) || o.trim()),
-                                  selected_thumb_option_index: idx,
-                                  thumbnail_text: shortOpt,
-                                  updated_at: new Date().toISOString(),
-                                }
-                                setKit(updated)
-                                persistKitToPlan(updated, planContext, contentPlanIdRef)
-                              }}
-                              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                                selectedIndex === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                              }`}
-                            >
-                              {shortOpt}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {currentOverlayText ? (
-                          <span className="text-lg font-bold uppercase tracking-wide text-foreground">
-                            {toShortOverlay(currentOverlayText) || currentOverlayText}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {currentOverlayText ? (
+                        <span className="text-lg font-bold uppercase tracking-wide text-foreground">
+                          {toShortOverlay(currentOverlayText) || currentOverlayText}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </div>
                   </div>
                   {/* Análise de CTR (thumb + título) */}
                   <div className="space-y-3 border-t border-border pt-3">

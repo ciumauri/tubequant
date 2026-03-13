@@ -13,6 +13,7 @@ from app.thumbnail.domain.archetypes import (
     THUMBNAIL_ARCHETYPES,
     emotion_label_for_display,
     generate_visual_from_title,
+    get_hooks_for_archetype,
 )
 from app.thumbnail.domain.prompt_builder import build_prompt
 
@@ -50,8 +51,8 @@ def generate_thumbnail_variations(video_title: str, count: int = 5, niche: str |
     results: list[dict] = []
     used_overlay_idx = 0
 
-    # 1–2 ideias baseadas no título (title → thumbnail)
-    title_based = generate_visual_from_title(video_title or "", max_visuals=2)
+    # 1–2 ideias baseadas no título (e nicho quando houver)
+    title_based = generate_visual_from_title(video_title or "", max_visuals=2, niche=niche)
     for archetype, visual in title_based:
         overlay = overlays[used_overlay_idx % len(overlays)]
         used_overlay_idx += 1
@@ -59,11 +60,12 @@ def generate_thumbnail_variations(video_title: str, count: int = 5, niche: str |
         if len(results) >= count:
             return results
 
-    # Restante: aleatório por arquétipo
+    # Restante: aleatório por arquétipo (hooks filtrados por nicho quando possível)
     archetypes = list(THUMBNAIL_ARCHETYPES.keys())
     for i in range(len(results), count):
         archetype = random.choice(archetypes)
-        visual = random.choice(THUMBNAIL_ARCHETYPES[archetype])
+        hooks = get_hooks_for_archetype(archetype, niche)
+        visual = random.choice(hooks) if hooks else random.choice(THUMBNAIL_ARCHETYPES[archetype])
         overlay = overlays[used_overlay_idx % len(overlays)]
         used_overlay_idx += 1
         results.append(_one_idea(video_title or "", archetype, visual, overlay))
