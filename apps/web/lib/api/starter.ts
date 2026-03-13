@@ -1367,6 +1367,27 @@ export interface GenerateThumbnailAsyncResponse {
   status_url: string
 }
 
+/** Thumbnail Auto-Score (Groq Vision): resultado da auditoria pós-geração. */
+export interface ThumbnailAudit {
+  technical_score: number
+  readability: 'Good' | 'Bad'
+  contrast_issue: boolean
+  /** Pontos fortes (o que funciona bem para CTR); preenchido pela Groq. */
+  strong_points?: string | null
+  critique: string
+  fix_suggestion: string
+}
+
+/** Metadados do resultado de geração de thumbnail (result_metadata do task status). */
+export interface ThumbnailResultMetadata {
+  prompt_used?: string
+  thumbnail_text?: string
+  thumbnail_concept_used?: string
+  model_used?: string
+  tier_at_generation?: string
+  thumbnail_audit?: ThumbnailAudit | null
+}
+
 /** Status da tarefa de geração de imagem (thumbnail ou cena). */
 export interface ImageTaskStatusResponse {
   task_id: string
@@ -1376,7 +1397,7 @@ export interface ImageTaskStatusResponse {
   current_step?: string | null
   result_image_url?: string | null
   result_download_url?: string | null
-  result_metadata?: Record<string, unknown> | null
+  result_metadata?: ThumbnailResultMetadata | Record<string, unknown> | null
   error_message?: string | null
 }
 

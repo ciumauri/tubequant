@@ -21,6 +21,9 @@ DEAD_ZONE_HEIGHT_RATIO = 0.15
 
 TextOverlayPosition = Literal["top_left", "top_right", "bottom_left"]
 
+# Presets de overlay para Auto-Fix (Thumbnail Auto-Score): contraste por tipo de fundo
+OverlayPreset = Literal["default", "dark_bg", "light_bg", "colorful"]
+
 DEFAULT_SIZE = "16:9"
 
 # Motor Standard (default): Imagen 4 Generate — 25 RPD no plano Basic
@@ -664,18 +667,48 @@ def _draw_word_stroke_fill(
         draw.text((wx, y), word, font=font, fill=fill)
 
 
+def _overlay_preset_colors(
+    preset: OverlayPreset,
+    lines: list[str],
+) -> tuple[list[tuple[int, int, int, int]], tuple[int, int, int, int], float]:
+    """
+    Retorna (line_colors, stroke_color, stroke_width_mult) para o preset.
+    Usado pelo Auto-Fix do Thumbnail Auto-Score.
+    """
+    yellow = (255, 235, 0, 255)
+    red = (255, 50, 50, 255)
+    white = (255, 255, 255, 255)
+    black = (0, 0, 0, 255)
+    if preset == "dark_bg":
+        return ([white] * len(lines), black, 1.0)
+    if preset == "light_bg":
+        return ([black] * len(lines), yellow, 1.2)
+    if preset == "colorful":
+        line_colors = [yellow] * len(lines)
+        if len(lines) > 1:
+            line_colors[-1] = red
+        return (line_colors, black, 1.5)
+    # default: viral amarelo/vermelho, contorno preto
+    line_colors = []
+    for i in range(len(lines)):
+        line_colors.append(red if (i == len(lines) - 1 and len(lines) > 1) else yellow)
+    return (line_colors, black, 1.0)
+
+
 def apply_text_overlay_safe_zone(
     data_url: str,
     text: str,
     position_mode: TextOverlayPosition = "top_left",
     *,
     font_scale: float = 1.0,
+    overlay_preset: OverlayPreset = "default",
 ) -> str:
     """
     Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
     Estilo viral: sombra, brilho, cores por palavra (branco/amarelo/vermelho), contorno grosso.
     position_mode: top_left (padrão), top_right, bottom_left.
     font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10% (área menor).
+    overlay_preset: default | dark_bg | light_bg | colorful (Auto-Fix Thumbnail Auto-Score).
     Retorna novo data URL (PNG).
     """
     if not text or not text.strip():
@@ -718,15 +751,7 @@ def apply_text_overlay_safe_zone(
     lines: list[str] = []
     for i in range(0, len(words), 2):
         lines.append(" ".join(words[i : i + 2]))
-    # Cores sólidas: amarelo na primeira linha, vermelho na última
-    yellow = (255, 235, 0, 255)
-    red = (255, 50, 50, 255)
-    line_colors: list[tuple] = []
-    for i in range(len(lines)):
-        if i == len(lines) - 1 and len(lines) > 1:
-            line_colors.append(red)
-        else:
-            line_colors.append(yellow)
+    line_colors, stroke_color, stroke_mult = _overlay_preset_colors(overlay_preset, lines)
     # Dimensões: largura da linha mais longa, altura = soma das linhas
     max_w = 0
     total_h = 0
@@ -743,9 +768,8 @@ def apply_text_overlay_safe_zone(
     tw, th = max_w, total_h
     line_spacing = int(font_size * 0.15) if len(lines) > 1 else 0
     x, y = _get_safe_zone_anchor(w, h, position_mode, tw, th)
-    stroke_color = (0, 0, 0, 255)
-    stroke_width = int(max(3, min(8, font_size // 18)))
-    if _is_background_bright(img, x, y, tw, th):
+    stroke_width = int(max(3, min(10, font_size // 18)) * stroke_mult)
+    if overlay_preset == "default" and _is_background_bright(img, x, y, tw, th):
         stroke_width += 2
     _draw_text_lines(
         overlay,

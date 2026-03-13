@@ -29,6 +29,7 @@ from app.services.generated_image_storage import (
     save_generated_image,
     storage_available,
 )
+from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.core.config import settings
 from app.core.database import get_db, SessionLocal
 from app.models.image_generation_task import ImageGenerationTask
@@ -334,6 +335,7 @@ class ThumbnailGenerateResponse(BaseModel):
     model_used: str = Field("Gemini Pro", description="Modelo usado: Gemini Pro | TubeQuant AI")
     tier_at_generation: str = Field("pro", description="pro | cloudflare")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
+    thumbnail_audit: Optional[Dict[str, Any]] = Field(None, description="Thumbnail Auto-Score (Groq Vision): technical_score, readability, contrast_issue, critique, fix_suggestion")
 
 
 class GenerateImageRequest(BaseModel):
@@ -1476,6 +1478,50 @@ def generate_image(
     return _execute_generate_image(str(current_user.id), request_data)
 
 
+def _audit_and_maybe_retry_overlay(
+    image_data_url: str,
+    raw_data_url: str,
+    thumbnail_text: str,
+    groq_api_key: str,
+    niche: Optional[str] = None,
+    archetype: str = "",
+    emotion: str = "",
+) -> tuple[str, Dict[str, Any]]:
+    """
+    Thumbnail Auto-Score: audita com Groq Vision; se score < 70 e contrast_issue, tenta uma vez
+    overlay com preset 'colorful' e fica com o melhor. Retorna (data_url_final, audit_dict).
+    """
+    auditor = ThumbnailAuditorService(groq_api_key)
+    audit = auditor.audit(
+        image_data_url,
+        niche=niche,
+        archetype=archetype,
+        expected_overlay=thumbnail_text,
+        emotion=emotion,
+    )
+    if audit["technical_score"] >= 70 or not audit["contrast_issue"]:
+        return image_data_url, audit
+    try:
+        retry_url = apply_text_overlay_safe_zone(
+            raw_data_url,
+            thumbnail_text,
+            position_mode="top_left",
+            overlay_preset="colorful",
+        )
+        audit_retry = auditor.audit(
+            retry_url,
+            niche=niche,
+            archetype=archetype,
+            expected_overlay=thumbnail_text,
+            emotion=emotion,
+        )
+        if audit_retry["technical_score"] > audit["technical_score"]:
+            return retry_url, audit_retry
+    except Exception:
+        pass
+    return image_data_url, audit
+
+
 def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
     """
     Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
@@ -1543,6 +1589,16 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
         except ImageGenerationError:
             image_url = data_url
+        thumbnail_audit = None
+        groq_key = llm_service.get_user_groq_api_key(user_id_str)
+        if groq_key and thumbnail_text and image_url.startswith("data:"):
+            try:
+                image_url, thumbnail_audit = _audit_and_maybe_retry_overlay(
+                    image_url, data_url, thumbnail_text, groq_key,
+                    niche=request_data.niche, archetype="", emotion="",
+                )
+            except Exception:
+                thumbnail_audit = None
         prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
         model_label = "TubeQuant AI"
         download_url = None
@@ -1582,6 +1638,7 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             model_used=model_label,
             tier_at_generation=tier_label,
             quota_remaining=None,
+            thumbnail_audit=thumbnail_audit,
         )
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
@@ -1611,6 +1668,7 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         text_overlay=thumbnail_text,
         force_python_overlay=force_python_overlay,
     )
+    raw_data_url = image_url  # imagem sem overlay Python (para Auto-Score retry)
     # Quando não usou force_python_overlay, carimba o texto via PIL (Safe Zone)
     if not force_python_overlay:
         try:
@@ -1619,6 +1677,26 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             )
         except ImageGenerationError:
             pass
+    thumbnail_audit = None
+    groq_key = llm_service.get_user_groq_api_key(user_id_str)
+    if groq_key and thumbnail_text and image_url and image_url.startswith("data:"):
+        try:
+            if force_python_overlay:
+                auditor = ThumbnailAuditorService(groq_key)
+                thumbnail_audit = auditor.audit(
+                    image_url,
+                    niche=request_data.niche,
+                    archetype="",
+                    expected_overlay=thumbnail_text,
+                    emotion="",
+                )
+            else:
+                image_url, thumbnail_audit = _audit_and_maybe_retry_overlay(
+                    image_url, raw_data_url, thumbnail_text, groq_key,
+                    niche=request_data.niche, archetype="", emotion="",
+                )
+        except Exception:
+            thumbnail_audit = None
 
     # Salvar no storage se configurado (usuário pode baixar depois)
     download_url = None
@@ -1662,6 +1740,7 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         model_used=model_label,
         tier_at_generation=tier_label,
         quota_remaining=quota_remaining,
+        thumbnail_audit=thumbnail_audit,
     )
 
 
@@ -1743,6 +1822,7 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
             "thumbnail_concept_used": result.thumbnail_concept_used,
             "model_used": result.model_used,
             "tier_at_generation": result.tier_at_generation,
+            "thumbnail_audit": result.thumbnail_audit,
         }
         db.commit()
     except HTTPException as e:

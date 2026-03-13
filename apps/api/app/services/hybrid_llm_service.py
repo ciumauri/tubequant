@@ -396,7 +396,14 @@ class HybridLLMService:
             if cfg.get("provider") == LLMProvider.GEMINI.value and cfg.get("api_key"):
                 return cfg["api_key"]
         return None
-    
+
+    def get_user_groq_api_key(self, user_id: str) -> Optional[str]:
+        """Retorna a API key Groq do usuário (qualquer config Groq habilitada) para Thumbnail Auto-Score / Vision."""
+        for cfg in self._get_all_full_configs(user_id):
+            if cfg.get("provider") == LLMProvider.GROQ.value and cfg.get("api_key"):
+                return cfg["api_key"]
+        return None
+
     def generate_content(self, user_id: str, prompt: str, request_type: str = "general",
                         provider: Optional[str] = None, model: Optional[str] = None,
                         max_tokens: Optional[int] = None, temperature: float = 0.7) -> Dict[str, Any]:

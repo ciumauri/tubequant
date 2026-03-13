@@ -40,7 +40,6 @@ jest.mock('@/lib/api/starter', () => {
       result_image_url: 'https://example.com/thumb.png',
       result_metadata: { thumbnail_text: 'CLICK', prompt_used: 'prompt', tier_at_generation: 'cloudflare', model_used: 'nano' },
     }),
-    predictCTR: jest.fn().mockResolvedValue({ score: 50, label: 'ok' }),
     getThumbnailQuota: jest.fn().mockResolvedValue(defaultQuota),
     getThumbnailHistory: jest.fn().mockResolvedValue({ items: [] }),
     getThumbnailVariations: jest.fn().mockResolvedValue({ video_title: '', thumbnails: [] }),
@@ -55,7 +54,6 @@ const starterApi = require('@/lib/api/starter') as {
   generateThumbnail: jest.Mock
   generateThumbnailAsync: jest.Mock
   getImageTaskStatus: jest.Mock
-  predictCTR: jest.Mock
   getThumbnailQuota: jest.Mock
   getThumbnailHistory: jest.Mock
   getThumbnailVariations: jest.Mock
@@ -109,7 +107,6 @@ describe('KitViralDashboard', () => {
       result_image_url: 'https://example.com/thumb.png',
       result_metadata: { thumbnail_text: 'CLICK', prompt_used: 'prompt', tier_at_generation: 'cloudflare', model_used: 'nano' },
     })
-    starterApi.predictCTR.mockClear()
     starterApi.getThumbnailQuota.mockResolvedValue(defaultQuota)
     starterApi.getThumbnailHistory.mockResolvedValue({ items: [] })
     starterApi.getThumbnailVariations.mockResolvedValue({ video_title: '', thumbnails: [] })
@@ -222,21 +219,8 @@ describe('KitViralDashboard', () => {
     })
   })
 
-  describe('with kit that has generated thumbnail and CTR', () => {
+  describe('with kit that has generated thumbnail', () => {
     const kitWithThumb: KitViralPayload = {
-      script: 'B'.repeat(150),
-      topic: 'CTR Test',
-      niche: 'Finance',
-      language: 'en',
-      generated_image_url: 'https://thumb.example/1.png',
-      ctr_score: 75,
-      ctr_status_key: 'potencial',
-      ctr_strengths: ['Strong hook'],
-      ctr_suggestion: 'Try brighter colors',
-      ctr_tips: ['Tip one'],
-    }
-    /** Kit with thumbnail but no CTR yet, so "Analisar CTR" button is visible */
-    const kitWithThumbNoCtr: KitViralPayload = {
       script: 'B'.repeat(150),
       topic: 'CTR Test',
       niche: 'Finance',
@@ -245,31 +229,14 @@ describe('KitViralDashboard', () => {
     }
 
     beforeEach(() => {
-      mockSearchParams = { draft_id: 'draft-ctr' }
+      mockSearchParams = { draft_id: 'draft-thumb' }
       starterApi.getContentPlanById.mockResolvedValue(planFromKit(kitWithThumb))
     })
 
-    it('shows CTR gauge and Analisar CTR when thumbnail exists', async () => {
+    it('shows thumbnail section and copy prompt when thumbnail exists', async () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      expect(screen.getByText(/Análise de CTR/)).toBeInTheDocument()
-    })
-
-    it('calls predictCTR when Analisar CTR is clicked', async () => {
-      starterApi.predictCTR.mockResolvedValue({
-        score: 82,
-        status_key: 'viral_ready',
-        strengths: ['Good'],
-        suggestion: undefined,
-        tips: [],
-      })
-      starterApi.getContentPlanById.mockResolvedValue(planFromKit(kitWithThumbNoCtr))
-      render(<KitViralDashboard />)
-      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      const btn = screen.getByRole('button', { name: /Analisar CTR/i })
-      fireEvent.click(btn)
-      await waitFor(() => expect(starterApi.predictCTR).toHaveBeenCalledWith(expect.objectContaining({ image_url: kitWithThumbNoCtr.generated_image_url, video_title: 'CTR Test' })))
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Análise de CTR|concluída/)))
+      expect(screen.getByRole('button', { name: /Copiar prompt da thumb/i })).toBeInTheDocument()
     })
   })
 
