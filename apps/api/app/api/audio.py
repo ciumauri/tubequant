@@ -120,13 +120,16 @@ def _run_narration_background(
         temp_paths: List[str] = []
         try:
             for i, chunk in enumerate(chunks):
-                part_path = os.path.join(base_dir, f"part_{task_id}_{i}.mp3")
+                # Atualiza progresso no início da parte para o polling refletir logo (evita "travou em 0%")
+                task.progress = int((i / len(chunks)) * 90)
+                task.current_step = f"Gerando parte {i + 1} de {len(chunks)}..."
+                db.commit()
+                part_path = os.path.abspath(os.path.join(base_dir, f"part_{task_id}_{i}.mp3"))
                 use_case.execute_single_chunk(
                     provider, chunk, credentials, settings_dict, part_path
                 )
-                temp_paths.append(os.path.abspath(part_path))
-                progress = int(((i + 1) / len(chunks)) * 90)
-                task.progress = progress
+                temp_paths.append(part_path)
+                task.progress = int(((i + 1) / len(chunks)) * 90)
                 task.current_step = f"Gerando parte {i + 1} de {len(chunks)}..."
                 db.commit()
             if len(temp_paths) == 1:
@@ -134,29 +137,28 @@ def _run_narration_background(
                 shutil.move(temp_paths[0], final_path)
             else:
                 _concat_mp3_files(temp_paths, final_path)
-            for p in temp_paths:
-                try:
-                    os.unlink(p)
-                except OSError:
-                    pass
-            task.progress = 100
-            task.status = "completed"
-            task.current_step = "Concluído"
             base_abs = os.path.abspath("storage/audio")
             rel_path = os.path.relpath(final_path, base_abs)
             task.result_path = rel_path.replace(os.sep, "/")
+            task.progress = 100
+            task.status = "completed"
+            task.current_step = "Concluído"
             db.commit()
             audio_svc.mark_last_used(user_id, config_id)
+            logger.info("Narração assíncrona concluída task_id=%s result_path=%s", task_id, task.result_path)
+            # Só remove temporários após commit OK; assim não perdemos arquivos se algo falhar depois
+            for p in temp_paths:
+                try:
+                    if os.path.isfile(p):
+                        os.unlink(p)
+                except OSError as err:
+                    logger.warning("Não foi possível remover temp %s: %s", p, err)
         except Exception as e:
-            logger.exception("Narração assíncrona falhou (task_id=%s)", task_id)
+            logger.exception("Narração assíncrona falhou (task_id=%s): %s", task_id, e)
             task.status = "failed"
             task.error_message = str(e)[:2000]
             db.commit()
-            for p in temp_paths:
-                try:
-                    os.unlink(p)
-                except OSError:
-                    pass
+            # Não apaga temp_paths em falha: arquivos parciais ficam para debug/recuperação
     finally:
         db.close()
 

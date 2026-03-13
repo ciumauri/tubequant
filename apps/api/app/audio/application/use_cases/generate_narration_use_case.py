@@ -22,19 +22,29 @@ DEFAULT_AUDIO_STORAGE = "storage/audio"
 MAX_CHARS_PER_CHUNK = 1500
 
 
+def _get_ffmpeg_exe() -> str:
+    """Retorna o path do ffmpeg: usa imageio-ffmpeg (bundled) ou 'ffmpeg' do sistema."""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+
 def _concat_mp3_files(paths: List[str], output_path: str) -> None:
-    """Concatena vários MP3 em um só usando ffmpeg."""
+    """Concatena vários MP3 em um só usando ffmpeg (imageio-ffmpeg ou sistema)."""
     import shutil
     if len(paths) == 1:
         shutil.copy(paths[0], output_path)
         return
+    ffmpeg_exe = _get_ffmpeg_exe()
     list_file = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False)
     try:
         for p in paths:
             list_file.write(f"file '{os.path.abspath(p)}'\n")
         list_file.close()
         result = subprocess.run(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file.name, "-c", "copy", output_path],
+            [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", list_file.name, "-c", "copy", output_path],
             capture_output=True,
             text=True,
             timeout=60,
@@ -46,7 +56,7 @@ def _concat_mp3_files(paths: List[str], output_path: str) -> None:
             )
     except FileNotFoundError:
         raise AudioProviderError(
-            "ffmpeg não encontrado. Instale para concatenar áudios de texto longo.",
+            "ffmpeg não encontrado. Instale o pacote imageio-ffmpeg (pip) ou ffmpeg no sistema.",
             provider="noiz_ai",
         )
     except subprocess.TimeoutExpired:
