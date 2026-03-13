@@ -60,3 +60,42 @@ def test_execute_propagates_audio_provider_error():
 
     with pytest.raises(AudioProviderError, match="quota"):
         use_case.execute("elevenlabs", "Hello", {"api_key": "x"}, {})
+
+
+def test_execute_single_chunk_calls_provider():
+    """execute_single_chunk gera áudio para um único trecho sem dividir."""
+    mock_provider = MagicMock()
+    mock_provider.generate_audio.return_value = "/tmp/out_part.mp3"
+
+    use_case = GenerateNarrationUseCase(providers={"elevenlabs": mock_provider})
+
+    result = use_case.execute_single_chunk(
+        provider_name="elevenlabs",
+        text="One sentence only.",
+        credentials={"api_key": "key"},
+        settings={"voice_id": "v1"},
+        output_path="/tmp/out_part.mp3",
+    )
+
+    assert result == "/tmp/out_part.mp3"
+    mock_provider.generate_audio.assert_called_once()
+    call_args = mock_provider.generate_audio.call_args[0]
+    assert call_args[0] == "One sentence only."
+    assert call_args[3] == "/tmp/out_part.mp3"
+
+
+def test_execute_single_chunk_raises_for_invalid_provider():
+    """execute_single_chunk levanta ValueError para provider inválido."""
+    use_case = GenerateNarrationUseCase(providers={})
+
+    with pytest.raises(ValueError, match="não suportado"):
+        use_case.execute_single_chunk("invalid", "text", {}, {}, "/tmp/out.mp3")
+
+
+def test_execute_single_chunk_raises_for_empty_text():
+    """execute_single_chunk levanta ValueError para texto vazio."""
+    mock_provider = MagicMock()
+    use_case = GenerateNarrationUseCase(providers={"elevenlabs": mock_provider})
+
+    with pytest.raises(ValueError, match="não pode estar vazio"):
+        use_case.execute_single_chunk("elevenlabs", "", {}, {}, "/tmp/out.mp3")

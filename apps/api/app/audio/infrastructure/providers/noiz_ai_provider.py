@@ -11,12 +11,16 @@ from typing import Any
 import httpx
 
 from app.audio.domain import IAudioProvider, AudioProviderError
+from app.audio.utils import get_noiz_proxy
 
 logger = logging.getLogger(__name__)
 
 NOIZ_BASE_URL = "https://noiz.ai/v1"
-# Endpoint de TTS conforme documentação (pode variar - verificar docs.noiz.ai)
-NOIZ_TTS_PATH = "/tts/generate"
+# Docs: https://docs.noiz.ai/api-documentation/text-to-speech
+NOIZ_TTS_PATH = "/text-to-speech"
+
+
+DEFAULT_VOICE_ID = "883b6b7c"  # The Mentor (Alex) — inglês
 
 
 class NoizAIProvider(IAudioProvider):
@@ -38,29 +42,45 @@ class NoizAIProvider(IAudioProvider):
         if not api_key:
             raise AudioProviderError("API key do Noiz.ai não configurada.", provider="noiz_ai")
 
-        voice_id = settings.get("voice_id") or "default"
+        voice_id = (settings.get("voice_id") or "").strip()
         speed = float(settings.get("speed", 1.0))
 
-        url = f"{NOIZ_BASE_URL}{NOIZ_TTS_PATH}"
-        headers = {
-            "Authorization": api_key,
-            "Content-Type": "application/json",
-        }
-        payload = {
-            "text": text,
-            "voice_id": voice_id,
-            "speed": speed,
-        }
+        if not voice_id:
+            voice_id = DEFAULT_VOICE_ID
 
-        try:
-            with httpx.Client(timeout=60.0) as client:
-                resp = client.post(url, json=payload, headers=headers)
-        except httpx.HTTPError as e:
-            logger.exception("Noiz.ai HTTP error")
-            raise AudioProviderError(
-                f"Falha ao conectar na API Noiz.ai: {e}",
-                provider="noiz_ai",
-            ) from e
+        proxy = get_noiz_proxy()
+        timeout = httpx.Timeout(120.0, connect=30.0)
+        url = f"{NOIZ_BASE_URL}{NOIZ_TTS_PATH}"
+        files = {
+            "text": (None, text),
+            "voice_id": (None, voice_id),
+            "speed": (None, str(speed)),
+            "output_format": (None, "mp3"),
+        }
+        headers = {"Authorization": api_key}
+
+        resp = None
+        for try_proxy in ([proxy] if proxy else [None]) + ([None] if proxy else []):
+            try:
+                with httpx.Client(timeout=timeout, proxy=try_proxy, trust_env=True) as client:
+                    resp = client.post(url, files=files, headers=headers)
+                break
+            except (httpx.ReadTimeout, httpx.ConnectTimeout) as e:
+                if try_proxy:
+                    logger.warning("Noiz.ai timeout com proxy, tentando sem proxy")
+                else:
+                    raise AudioProviderError(
+                        f"Falha ao conectar na API Noiz.ai: {e}",
+                        provider="noiz_ai",
+                    ) from e
+            except httpx.HTTPError as e:
+                raise AudioProviderError(
+                    f"Falha ao conectar na API Noiz.ai: {e}",
+                    provider="noiz_ai",
+                ) from e
+
+        if resp is None:
+            raise AudioProviderError("Falha ao conectar na API Noiz.ai.", provider="noiz_ai")
 
         if resp.status_code != 200:
             detail = resp.text[:500] if resp.text else "Erro desconhecido"

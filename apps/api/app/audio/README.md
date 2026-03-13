@@ -1,6 +1,6 @@
 # Módulo de Áudio (TTS)
 
-Geração de narração a partir de texto usando provedores externos (BYOK).
+Geração de narração a partir de texto usando provedores externos (BYOK). Suporta fluxo **síncrono** (textos curtos) e **assíncrono** (textos longos, com barra de progresso).
 
 ## Provedores
 
@@ -8,6 +8,24 @@ Geração de narração a partir de texto usando provedores externos (BYOK).
 - **aws_polly** — AWS Polly (boto3)
 - **noiz_ai** — Noiz.ai API
 - **melo_tts** — MeloTTS (local ou API REST)
+
+## Fluxo assíncrono (textos longos)
+
+Para evitar timeout (ex.: 502) em narrações de 10–20 minutos:
+
+1. **POST /api/audio/generate-narration-async** — recebe `{ text, project_id?, config_id? }`, cria uma `NarrationTask` e processa em background. Resposta imediata: `{ task_id, status_url }`.
+2. **GET /api/audio/status/{task_id}** — polling para obter `status`, `progress` (0–100), `current_step` (ex.: "Gerando parte 2 de 5..."), `download_url` quando `completed`.
+3. O worker em background usa **TextSplitterService** (quebra por sentenças, max 1500 caracteres), gera cada chunk, atualiza progresso e concatena os MP3 com ffmpeg.
+
+## TextSplitterService
+
+- **`app/audio/application/services/text_splitter_service.py`**
+- `split_by_sentences(text, max_chars=1500)` — divide o texto em chunks respeitando pontuação (`.!?;`), sem cortar no meio de frases, para manter a entonação da narração.
+
+## Modelo NarrationTask
+
+- Tabela `narration_tasks`: `id`, `user_id`, `config_id`, `project_id`, `status` (pending | processing | completed | failed), `progress`, `total_chunks`, `current_step`, `result_path`, `error_message`, `created_at`, `updated_at`.
+- Migration: `alembic/versions/038_narration_tasks.py`.
 
 ## Como adicionar um novo provider
 

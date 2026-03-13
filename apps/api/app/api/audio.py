@@ -5,19 +5,23 @@ Múltiplas configs por provedor (várias chaves).
 """
 import logging
 import os
+import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_db, SessionLocal
 from app.models.user import User
+from app.models.narration_task import NarrationTask
 from app.services.audio_config_service import AudioConfigService, AUDIO_PROVIDERS
 from app.audio.application.use_cases import GenerateNarrationUseCase
+from app.audio.application.use_cases.generate_narration_use_case import _concat_mp3_files
+from app.audio.application.services import TextSplitterService
 from app.audio.domain import AudioProviderError
 
 logger = logging.getLogger(__name__)
@@ -45,21 +49,299 @@ class GenerateNarrationResponse(BaseModel):
     provider: str = Field(..., description="Provedor usado (elevenlabs, aws_polly, etc.)")
 
 
+class GenerateNarrationAsyncResponse(BaseModel):
+    """Response ao disparar geração assíncrona."""
+    task_id: str = Field(..., description="ID da tarefa para consultar status")
+    message: str = Field(default="Geração iniciada. Consulte o status pelo task_id.")
+    status_url: str = Field(..., description="URL para polling: GET /api/audio/status/{task_id}")
+
+
+class NarrationStatusResponse(BaseModel):
+    """Status da tarefa de narração assíncrona."""
+    task_id: str = Field(..., description="ID da tarefa")
+    status: str = Field(..., description="pending | processing | completed | failed")
+    progress: int = Field(..., ge=0, le=100, description="Percentual 0–100")
+    total_chunks: Optional[int] = Field(None, description="Total de partes")
+    current_step: Optional[str] = Field(None, description="Ex.: Gerando parte 2 de 5...")
+    result_path: Optional[str] = Field(None, description="Path relativo quando completed")
+    download_url: Optional[str] = Field(None, description="URL para download quando completed")
+    error_message: Optional[str] = Field(None, description="Erro quando status=failed")
+
+
 def _get_use_case() -> GenerateNarrationUseCase:
     """Factory do use case."""
     return GenerateNarrationUseCase()
+
+
+def _run_narration_background(
+    task_id: str,
+    text: str,
+    user_id: str,
+    config_id: str,
+    project_id: Optional[str],
+) -> None:
+    """
+    Worker que roda em background: divide texto por sentenças, gera cada chunk,
+    atualiza progresso na tarefa, concatena e salva o path final.
+    """
+    db = SessionLocal()
+    try:
+        task = db.query(NarrationTask).filter(NarrationTask.id == task_id).first()
+        if not task:
+            logger.warning("NarrationTask %s não encontrada", task_id)
+            return
+        enc_key = settings.encryption_key or "default-encryption-key-change-in-production"
+        audio_svc = AudioConfigService(db, enc_key)
+        try:
+            provider, credentials, settings_dict = audio_svc.get_user_audio_credentials(
+                user_id, config_id
+            )
+        except ValueError:
+            task.status = "failed"
+            task.error_message = "Config de áudio não encontrada."
+            db.commit()
+            return
+        splitter = TextSplitterService()
+        chunks = splitter.split_by_sentences(text, max_chars=1500)
+        task.total_chunks = len(chunks)
+        task.status = "processing"
+        task.progress = 0
+        task.current_step = f"Gerando parte 1 de {len(chunks)}..." if chunks else "Preparando..."
+        db.commit()
+        use_case = _get_use_case()
+        storage_dir = "storage/audio"
+        if project_id:
+            base_dir = os.path.join(storage_dir, f"project_{project_id}")
+        else:
+            base_dir = storage_dir
+        os.makedirs(base_dir, exist_ok=True)
+        final_filename = f"narration_async_{uuid.uuid4().hex}.mp3"
+        final_path = os.path.abspath(os.path.join(base_dir, final_filename))
+        temp_paths: List[str] = []
+        try:
+            for i, chunk in enumerate(chunks):
+                part_path = os.path.join(base_dir, f"part_{task_id}_{i}.mp3")
+                use_case.execute_single_chunk(
+                    provider, chunk, credentials, settings_dict, part_path
+                )
+                temp_paths.append(os.path.abspath(part_path))
+                progress = int(((i + 1) / len(chunks)) * 90)
+                task.progress = progress
+                task.current_step = f"Gerando parte {i + 1} de {len(chunks)}..."
+                db.commit()
+            if len(temp_paths) == 1:
+                import shutil
+                shutil.move(temp_paths[0], final_path)
+            else:
+                _concat_mp3_files(temp_paths, final_path)
+            for p in temp_paths:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+            task.progress = 100
+            task.status = "completed"
+            task.current_step = "Concluído"
+            base_abs = os.path.abspath("storage/audio")
+            rel_path = os.path.relpath(final_path, base_abs)
+            task.result_path = rel_path.replace(os.sep, "/")
+            db.commit()
+            audio_svc.mark_last_used(user_id, config_id)
+        except Exception as e:
+            logger.exception("Narração assíncrona falhou (task_id=%s)", task_id)
+            task.status = "failed"
+            task.error_message = str(e)[:2000]
+            db.commit()
+            for p in temp_paths:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+    finally:
+        db.close()
+
+
+class TestConnectionRequest(BaseModel):
+    provider_id: str = Field(..., description="elevenlabs ou noiz_ai")
+    credentials: Dict[str, Any] = Field(..., description="api_key")
+
+
+class TestAudioRequest(BaseModel):
+    """Request para gerar áudio de teste (sem salvar config)."""
+    provider_id: str = Field(..., description="elevenlabs ou noiz_ai")
+    credentials: Dict[str, Any] = Field(..., description="api_key")
+    voice_id: Optional[str] = Field(None, description="ID da voz. Obrigatório para ElevenLabs; Noiz usa 'default' se vazio.")
+    model_id: Optional[str] = Field(None, description="Modelo (ElevenLabs). Default: eleven_multilingual_v2")
+
+
+@router.post("/test-connection")
+def test_audio_connection(
+    body: TestConnectionRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Testa se a API key funciona. Não salva nada."""
+    provider = (body.provider_id or "").strip().lower()
+    creds = body.credentials or {}
+    api_key = (creds.get("api_key") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="api_key é obrigatória")
+
+    if provider == "elevenlabs":
+        import httpx
+        from app.audio.utils import get_http_proxy
+
+        proxy = get_http_proxy()
+        try:
+            # Usa /v1/voices em vez de /v1/user — user exige permissão user_read; voices é o que importa para TTS
+            with httpx.Client(timeout=15.0, proxy=proxy, trust_env=True) as client:
+                r = client.get("https://api.elevenlabs.io/v1/voices", headers={"xi-api-key": api_key})
+            if r.status_code == 200:
+                return {"success": True, "message": "Conexão OK. Chave válida."}
+            # Diagnóstico: retorna status e corpo para identificar se é ElevenLabs ou proxy
+            body_preview = (r.text or "")[:200].replace("\n", " ")
+            msg = f"ElevenLabs retornou {r.status_code}"
+            if r.status_code == 401:
+                msg = "API key inválida ou expirada."
+            return {
+                "success": False,
+                "message": msg,
+                "debug": {
+                    "status": r.status_code,
+                    "body_preview": body_preview,
+                    "used_proxy": proxy is not None,
+                },
+            }
+        except Exception as e:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
+
+    if provider == "noiz_ai":
+        import httpx
+        from app.audio.utils import get_http_proxy
+
+        proxy = get_http_proxy()
+        try:
+            with httpx.Client(timeout=15.0, proxy=proxy, trust_env=True) as client:
+                r = client.get("https://noiz.ai/v1/voices", headers={"Authorization": api_key})
+            if r.status_code == 200:
+                return {"success": True, "message": "Conexão OK."}
+            body_preview = (r.text or "")[:200].replace("\n", " ")
+            return {
+                "success": False,
+                "message": "API key inválida." if r.status_code == 401 else f"Noiz.ai retornou {r.status_code}",
+                "debug": {"status": r.status_code, "body_preview": body_preview, "used_proxy": proxy is not None},
+            }
+        except Exception as e:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
+
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs ou noiz_ai.")
+
+
+# Vozes Noiz.ai em inglês (guest/built-in — NoizAI/skills)
+NOIZ_VOICES = [
+    {"id": "95814add", "name": "Science Narration", "type": "built-in"},
+    {"id": "883b6b7c", "name": "The Mentor (Alex)", "type": "built-in"},
+    {"id": "a845c7de", "name": "The Naturalist (Silas)", "type": "built-in"},
+    {"id": "5a68d66b", "name": "The Healer (Serena)", "type": "built-in"},
+    {"id": "0e4ab6ec", "name": "The Mentor (Maya)", "type": "built-in"},
+]
+
+TEST_AUDIO_PHRASE = "Olá, este é um teste de voz."
+
+
+@router.post("/test-audio", response_model=GenerateNarrationResponse)
+def test_audio_generation(
+    body: TestAudioRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Gera um áudio de teste com as credenciais e voice_id informados.
+    Não salva config. Útil para validar voz antes de salvar.
+    """
+    provider = (body.provider_id or "").strip().lower()
+    if provider not in ("elevenlabs", "noiz_ai"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs ou noiz_ai.")
+
+    creds = body.credentials or {}
+    api_key = (creds.get("api_key") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="api_key é obrigatória")
+
+    voice_id = (body.voice_id or "").strip()
+    if provider == "elevenlabs" and not voice_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="voice_id é obrigatório para ElevenLabs")
+    if not voice_id:
+        voice_id = "883b6b7c"  # Noiz.ai: The Mentor (Alex)
+
+    credentials = {"api_key": api_key}
+    settings: Dict[str, Any] = {"voice_id": voice_id}
+    if provider == "elevenlabs" and body.model_id:
+        settings["model_id"] = body.model_id.strip()
+
+    use_case = _get_use_case()
+    try:
+        file_path = use_case.execute(
+            provider_name=provider,
+            text=TEST_AUDIO_PHRASE,
+            credentials=credentials,
+            settings=settings,
+            project_id=None,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except AudioProviderError as e:
+        code = status.HTTP_400_BAD_REQUEST if e.status_code in (401, 404, 422) else status.HTTP_502_BAD_GATEWAY
+        if e.status_code == 429:
+            code = status.HTTP_429_TOO_MANY_REQUESTS
+        raise HTTPException(status_code=code, detail=e.message)
+
+    base_dir = os.path.abspath("storage/audio")
+    if file_path.startswith(base_dir):
+        rel_path = os.path.relpath(file_path, base_dir)
+    else:
+        rel_path = os.path.basename(file_path)
+    rel_path = rel_path.replace(os.sep, "/")
+    download_url = f"/api/audio/download/{rel_path}"
+
+    return GenerateNarrationResponse(
+        file_path=rel_path,
+        download_url=download_url,
+        provider=provider,
+    )
+
+
+# Vozes premade ElevenLabs (plano free) — IDs oficiais
+ELEVENLABS_VOICES = [
+    {"id": "pNInz6obpg8ndEao7m8p", "name": "Adam", "free": True},
+    {"id": "ErXw9S1kgoSYOQnuVLeB", "name": "Antoni", "free": True},
+    {"id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel", "free": True},
+    {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Bella", "free": True},
+]
+# Modelos: free = plano gratuito (10k chars/mês)
+ELEVENLABS_MODELS = [
+    {"id": "eleven_multilingual_v2", "name": "Multilingual v2", "free": True},
+    {"id": "eleven_multilingual_v1", "name": "Multilingual v1", "free": True},
+    {"id": "eleven_flash_v2_5", "name": "Flash v2.5 (rápido)", "free": False},
+    {"id": "eleven_turbo_v2_5", "name": "Turbo v2.5", "free": False},
+]
 
 
 @router.get("/providers")
 def list_providers():
     """
     Lista provedores de áudio disponíveis.
+    ElevenLabs inclui vozes e modelos (free/paid).
     """
     return {
         "providers": [
-            {"id": "elevenlabs", "name": "ElevenLabs", "docs": "https://elevenlabs.io/docs"},
+            {
+                "id": "elevenlabs",
+                "name": "ElevenLabs",
+                "docs": "https://elevenlabs.io/docs",
+                "voices": ELEVENLABS_VOICES,
+                "models": ELEVENLABS_MODELS,
+            },
             {"id": "aws_polly", "name": "AWS Polly", "docs": "https://docs.aws.amazon.com/polly/"},
-            {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai"},
+            {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
             {"id": "melo_tts", "name": "MeloTTS", "docs": "https://github.com/myshell-ai/MeloTTS"},
         ]
     }
@@ -264,6 +546,96 @@ def set_primary_audio_config(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Config não encontrada")
 
 
+@router.post("/generate-narration-async", response_model=GenerateNarrationAsyncResponse)
+def generate_narration_async(
+    request: GenerateNarrationRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    audio_svc: AudioConfigService = Depends(get_audio_config_service),
+):
+    """
+    Dispara a geração de narração em background. Retorna imediatamente com task_id.
+    Use GET /api/audio/status/{task_id} para polling e barra de progresso.
+    """
+    config_id = request.config_id or audio_svc.get_primary_config_id(str(current_user.id))
+    if not config_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Configure o áudio em Configurações de Áudio: "
+                "adicione pelo menos uma config e cadastre suas API keys."
+            ),
+        )
+    try:
+        audio_svc.get_user_audio_credentials(str(current_user.id), config_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Config de áudio não encontrada.",
+        )
+    try:
+        config_uuid = uuid.UUID(config_id) if config_id else None
+    except (ValueError, TypeError):
+        config_uuid = None
+    task = NarrationTask(
+        user_id=current_user.id,
+        config_id=config_uuid,
+        project_id=request.project_id,
+        status="pending",
+        progress=0,
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    background_tasks.add_task(
+        _run_narration_background,
+        str(task.id),
+        request.text,
+        str(current_user.id),
+        config_id,
+        request.project_id,
+    )
+    return GenerateNarrationAsyncResponse(
+        task_id=str(task.id),
+        status_url=f"/api/audio/status/{task.id}",
+    )
+
+
+@router.get("/status/{task_id}", response_model=NarrationStatusResponse)
+def get_narration_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna o status da tarefa de narração assíncrona (para polling e barra de progresso).
+    """
+    task = (
+        db.query(NarrationTask)
+        .filter(
+            NarrationTask.id == task_id,
+            NarrationTask.user_id == current_user.id,
+        )
+        .first()
+    )
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tarefa não encontrada")
+    download_url = None
+    if task.status == "completed" and task.result_path:
+        download_url = f"/api/audio/download/{task.result_path}"
+    return NarrationStatusResponse(
+        task_id=str(task.id),
+        status=task.status,
+        progress=task.progress or 0,
+        total_chunks=task.total_chunks,
+        current_step=task.current_step,
+        result_path=task.result_path,
+        download_url=download_url,
+        error_message=task.error_message,
+    )
+
+
 @router.post("/generate-narration", response_model=GenerateNarrationResponse)
 def generate_narration(
     request: GenerateNarrationRequest,
@@ -308,8 +680,8 @@ def generate_narration(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except AudioProviderError as e:
-        # 400 para chave inválida (evita confusão com JWT 401), 429 para rate limit
-        code = status.HTTP_400_BAD_REQUEST if e.status_code == 401 else status.HTTP_502_BAD_GATEWAY
+        # 400 para chave inválida, cota ou voz não encontrada; 429 para rate limit
+        code = status.HTTP_400_BAD_REQUEST if e.status_code in (401, 404, 422) else status.HTTP_502_BAD_GATEWAY
         if e.status_code == 429:
             code = status.HTTP_429_TOO_MANY_REQUESTS
         raise HTTPException(status_code=code, detail=e.message)

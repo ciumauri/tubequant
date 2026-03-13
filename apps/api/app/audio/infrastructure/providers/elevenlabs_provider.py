@@ -4,12 +4,11 @@ API: https://api.elevenlabs.io/v1/text-to-speech/{voice_id}
 Docs: https://elevenlabs.io/docs/api-reference/text-to-speech/convert
 """
 import logging
-import os
-from typing import Any
 
 import httpx
 
 from app.audio.domain import IAudioProvider, AudioProviderError
+from app.audio.utils import get_http_proxy
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +56,9 @@ class ElevenLabsProvider(IAudioProvider):
             "voice_settings": voice_settings,
         }
 
+        proxy = get_http_proxy()
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=60.0, proxy=proxy, trust_env=True) as client:
                 resp = client.post(url, json=payload, headers=headers)
         except httpx.HTTPError as e:
             logger.exception("ElevenLabs HTTP error")
@@ -70,9 +70,19 @@ class ElevenLabsProvider(IAudioProvider):
         if resp.status_code != 200:
             detail = resp.text[:500] if resp.text else "Erro desconhecido"
             if resp.status_code == 429:
-                detail = "Limite de cota atingido. Tente novamente mais tarde."
+                detail = (
+                    "Limite de cota atingido (10k chars/mês no plano free). "
+                    "Tente MeloTTS em Configurações → Áudio (100% gratuito) ou aguarde o próximo mês."
+                )
+            elif resp.status_code == 422:
+                detail = (
+                    "Cota de caracteres esgotada ou parâmetros inválidos. "
+                    "Use MeloTTS (gratuito) em Configurações → Áudio ou aguarde renovação da cota."
+                )
             elif resp.status_code == 401:
                 detail = "API key inválida ou expirada. Verifique em Configurações → Áudio (TTS) e cadastre uma chave válida do ElevenLabs."
+            elif resp.status_code == 404:
+                detail = "Voz não encontrada. A ElevenLabs pode ter alterado os IDs. Em Configurações → Áudio, edite a config e escolha outra voz (Adam, Antoni, Rachel, Bella)."
             raise AudioProviderError(
                 f"ElevenLabs retornou {resp.status_code}: {detail}",
                 provider="elevenlabs",

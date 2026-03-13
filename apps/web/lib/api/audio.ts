@@ -2,10 +2,24 @@
 
 import { getApiBaseUrl, getAuthHeaders } from './config'
 
+export interface AudioProviderVoice {
+  id: string
+  name: string
+  free?: boolean
+}
+
+export interface AudioProviderModel {
+  id: string
+  name: string
+  free?: boolean
+}
+
 export interface AudioProvider {
   id: string
   name: string
   docs?: string
+  voices?: AudioProviderVoice[]
+  models?: AudioProviderModel[]
 }
 
 export interface ListProvidersResponse {
@@ -33,6 +47,23 @@ export interface GenerateNarrationResponse {
   file_path: string
   download_url: string
   provider: string
+}
+
+export interface GenerateNarrationAsyncResponse {
+  task_id: string
+  message?: string
+  status_url: string
+}
+
+export interface NarrationStatusResponse {
+  task_id: string
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  progress: number
+  total_chunks?: number
+  current_step?: string
+  result_path?: string
+  download_url?: string
+  error_message?: string
 }
 
 export async function listAudioProviders(): Promise<ListProvidersResponse> {
@@ -119,6 +150,40 @@ export async function toggleAudioConfig(configId: string): Promise<{ id: string;
   return res.json()
 }
 
+export async function testAudioGeneration(body: {
+  provider_id: string
+  credentials: Record<string, unknown>
+  voice_id: string
+  model_id?: string
+}): Promise<GenerateNarrationResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/test-audio`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao gerar áudio de teste')
+  }
+  return res.json()
+}
+
+export async function testAudioConnection(
+  providerId: string,
+  credentials: Record<string, unknown>
+): Promise<{ success: boolean; message: string; debug?: { status: number; body_preview: string; used_proxy: boolean } }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/test-connection`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider_id: providerId, credentials }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao testar conexão')
+  }
+  return res.json()
+}
+
 export async function setPrimaryAudioConfig(configId: string): Promise<{ id: string; is_primary: boolean }> {
   const res = await fetch(`${getApiBaseUrl()}/api/audio/configs/${configId}/set-primary`, {
     method: 'PATCH',
@@ -140,6 +205,39 @@ export async function generateNarration(body: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Dispara geração de narração em background; retorna task_id para polling. */
+export async function generateNarrationAsync(body: {
+  text: string
+  project_id?: string
+  config_id?: string
+}): Promise<GenerateNarrationAsyncResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/generate-narration-async`, {
+    method: 'POST',
+    headers: {
+      ...getAuthHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Consulta status da tarefa de narração assíncrona (para barra de progresso). */
+export async function getNarrationStatus(taskId: string): Promise<NarrationStatusResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/status/${taskId}`, {
+    headers: getAuthHeaders(),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))

@@ -1,18 +1,61 @@
 """
 Use case: gera narração (TTS) a partir do texto usando o provider escolhido pelo usuário.
 Orquestra providers (ElevenLabs, AWS Polly, Noiz.ai, MeloTTS) com BYOK.
+Texto longo é dividido por sentenças (TextSplitterService) para evitar timeout e manter entonação.
 """
 import logging
 import os
+import subprocess
+import tempfile
 import uuid
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from app.audio.domain import IAudioProvider, AudioProviderError
+from app.audio.application.services import TextSplitterService
 
 logger = logging.getLogger(__name__)
 
 # Diretório padrão para áudios gerados
 DEFAULT_AUDIO_STORAGE = "storage/audio"
+
+# Limite por chunk (sentenças completas) — evita timeout e limite da API
+MAX_CHARS_PER_CHUNK = 1500
+
+
+def _concat_mp3_files(paths: List[str], output_path: str) -> None:
+    """Concatena vários MP3 em um só usando ffmpeg."""
+    import shutil
+    if len(paths) == 1:
+        shutil.copy(paths[0], output_path)
+        return
+    list_file = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False)
+    try:
+        for p in paths:
+            list_file.write(f"file '{os.path.abspath(p)}'\n")
+        list_file.close()
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file.name, "-c", "copy", output_path],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode != 0:
+            raise AudioProviderError(
+                f"Falha ao concatenar áudios (ffmpeg): {result.stderr or result.stdout or 'erro desconhecido'}",
+                provider="noiz_ai",
+            )
+    except FileNotFoundError:
+        raise AudioProviderError(
+            "ffmpeg não encontrado. Instale para concatenar áudios de texto longo.",
+            provider="noiz_ai",
+        )
+    except subprocess.TimeoutExpired:
+        raise AudioProviderError("Timeout ao concatenar áudios.", provider="noiz_ai")
+    finally:
+        try:
+            os.unlink(list_file.name)
+        except OSError:
+            pass
 
 
 class GenerateNarrationUseCase:
@@ -71,7 +114,8 @@ class GenerateNarrationUseCase:
                 f"Disponíveis: {', '.join(self.providers.keys())}"
             )
 
-        if not (text or "").strip():
+        text = (text or "").strip()
+        if not text:
             raise ValueError("O texto para narração não pode estar vazio.")
 
         filename = f"narration_{uuid.uuid4().hex}.mp3"
@@ -81,8 +125,26 @@ class GenerateNarrationUseCase:
         else:
             output_path = os.path.join(self.storage_dir, filename)
 
+        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        chunks = TextSplitterService.split_by_sentences(text, max_chars=MAX_CHARS_PER_CHUNK)
+        logger.info("Narração: %d chunk(s) (total %d chars)", len(chunks), len(text))
+
         try:
-            return provider.generate_audio(text, credentials, settings, output_path)
+            if len(chunks) == 1:
+                return provider.generate_audio(text, credentials, settings, output_path)
+            # Vários chunks: gera cada um e concatena
+            temp_paths: List[str] = []
+            for i, chunk in enumerate(chunks):
+                part_path = output_path.replace(".mp3", f"_part{i}.mp3")
+                provider.generate_audio(chunk, credentials, settings, part_path)
+                temp_paths.append(part_path)
+            _concat_mp3_files(temp_paths, output_path)
+            for p in temp_paths:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+            return os.path.abspath(output_path)
         except AudioProviderError:
             raise
         except Exception as e:
@@ -91,3 +153,27 @@ class GenerateNarrationUseCase:
                 f"Erro ao gerar narração ({provider_name}): {e}",
                 provider=provider_name,
             ) from e
+
+    def execute_single_chunk(
+        self,
+        provider_name: str,
+        text: str,
+        credentials: Dict[str, str],
+        settings: Dict[str, Any],
+        output_path: str,
+    ) -> str:
+        """
+        Gera áudio para um único trecho (sem divisão em chunks).
+        Usado pelo pipeline assíncrono para gerar cada parte e reportar progresso.
+        """
+        provider = self.providers.get((provider_name or "").lower())
+        if not provider:
+            raise ValueError(
+                f"Provedor de áudio '{provider_name}' não suportado. "
+                f"Disponíveis: {', '.join(self.providers.keys())}"
+            )
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("O texto para narração não pode estar vazio.")
+        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        return provider.generate_audio(text, credentials, settings, output_path)

@@ -84,6 +84,9 @@ app/
 │   │   ├── __init__.py
 │   │   └── audio_provider_interface.py   # IAudioProvider (contrato)
 │   ├── application/
+│   │   ├── services/
+│   │   │   ├── __init__.py
+│   │   │   └── text_splitter_service.py  # Quebra texto por sentenças (max 1500 chars)
 │   │   └── use_cases/
 │   │       ├── __init__.py
 │   │       └── generate_narration_use_case.py
@@ -97,6 +100,8 @@ app/
 │           └── melo_tts_provider.py
 ├── api/
 │   └── audio.py                          # Router /api/audio
+├── models/
+│   └── narration_task.py                 # NarrationTask (tarefas assíncronas)
 └── utils/
     └── youtube_api.py                    # get_user_audio_config()
 ```
@@ -147,14 +152,25 @@ Configuração em `HybridConfig.config_json`:
 
 ## 5. Fluxo de Execução
 
-1. **API** `POST /api/audio/generate-narration` recebe `{ text, project_id? }`
+### 5.1 Geração síncrona (texto curto)
+
+1. **API** `POST /api/audio/generate-narration` recebe `{ text, project_id?, config_id? }`
 2. **Use Case** `GenerateNarrationUseCase.execute()`:
-   - Obtém `audio_config` do usuário via `get_user_audio_config(db, user)`
-   - Valida provider e credenciais
-   - Gera `output_path` único (ex.: `storage/audio/narration_{uuid}.mp3`)
-   - Chama provider correspondente
+   - Obtém credenciais via `AudioConfigService.get_user_audio_credentials(user_id, config_id)`
+   - Divide o texto com **TextSplitterService.split_by_sentences(text, max_chars=1500)**
+   - Gera um áudio por chunk (ou um único áudio se houver um chunk), concatena com ffmpeg se necessário
    - Retorna path do arquivo gerado
 3. **Provider** (infra) faz chamada HTTP/API e grava o áudio em `output_path`
+
+### 5.2 Geração assíncrona (texto longo, evita 502)
+
+1. **API** `POST /api/audio/generate-narration-async` recebe `{ text, project_id?, config_id? }`
+2. Cria registro em **NarrationTask** (status `pending`), enfileira worker em **BackgroundTasks** e responde imediatamente com `{ task_id, status_url }`.
+3. **Worker** `_run_narration_background`:
+   - Atualiza task para `processing`, usa **TextSplitterService.split_by_sentences(text, max_chars=1500)**
+   - Para cada chunk: chama `GenerateNarrationUseCase.execute_single_chunk()`, grava áudio temporário, atualiza `progress` e `current_step` na task
+   - Concatena os MP3 com ffmpeg, grava path em `result_path`, atualiza task para `completed` (ou `failed` em erro)
+4. **Front-end** faz polling em **GET /api/audio/status/{task_id}** para exibir barra de progresso e, ao concluir, `download_url`.
 
 ---
 
@@ -186,13 +202,35 @@ class IAudioProvider(ABC):
 
 | Método | Path | Descrição |
 |--------|------|-----------|
-| POST | `/api/audio/generate-narration` | Gera narração a partir do texto |
+| POST | `/api/audio/generate-narration` | Gera narração a partir do texto (síncrono) |
+| POST | `/api/audio/generate-narration-async` | Dispara geração em background; retorna `task_id` e `status_url` |
+| GET | `/api/audio/status/{task_id}` | Status da tarefa assíncrona (progress, current_step, download_url quando completed) |
 | GET | `/api/audio/providers` | Lista provedores disponíveis |
 | GET | `/api/audio/voices/{provider}` | Lista vozes do provedor (quando suportado) |
+| GET | `/api/audio/download/{file_path:path}` | Download do arquivo de áudio gerado |
 
 ---
 
-## 8. Como Adicionar um Novo Provider
+## 8. TextSplitterService e NarrationTask
+
+### TextSplitterService
+
+Serviço de domínio para dividir textos longos em chunks sem cortar sentenças (mantém entonação do TTS).
+
+- **Método:** `TextSplitterService.split_by_sentences(text: str, max_chars: int = 1500) -> list[str]`
+- Quebra em fim de sentença (`.!?;`); se uma sentença exceder `max_chars`, quebra por vírgula ou por tamanho.
+- Usado pelo use case síncrono e pelo worker assíncrono.
+
+### NarrationTask (tarefas assíncronas)
+
+- **Tabela:** `narration_tasks`
+- **Campos:** `id`, `user_id`, `config_id`, `project_id`, `status`, `progress`, `total_chunks`, `current_step`, `result_path`, `error_message`, `created_at`, `updated_at`
+- **Status:** `pending` → `processing` → `completed` ou `failed`
+- Migration: `038_narration_tasks.py`
+
+---
+
+## 9. Como Adicionar um Novo Provider
 
 1. Criar `app/audio/infrastructure/providers/novo_provider.py`
 2. Implementar `IAudioProvider`
@@ -202,14 +240,15 @@ class IAudioProvider(ABC):
 
 ---
 
-## 9. Testes
+## 10. Testes
 
-- `tests/test_audio_api.py` — endpoints com TestClient e mocks
-- `tests/test_audio_use_cases.py` — GenerateNarrationUseCase com MockProvider
+- `tests/test_audio_api.py` — endpoints com TestClient e mocks (generate-narration, generate-narration-async, status, test-audio, etc.)
+- `tests/test_audio_use_cases.py` — GenerateNarrationUseCase e execute_single_chunk com MockProvider
+- `tests/test_text_splitter_service.py` — TextSplitterService.split_by_sentences
 - `tests/test_audio_providers.py` — providers com patch em requests/boto3
 
 ---
 
-## 10. Sincronização Áudio-Visual (Futuro)
+## 11. Sincronização Áudio-Visual (Futuro)
 
 O áudio gerado pode ser sincronizado com as cenas do Guia de Produção (Motor F). O tempo de cada segmento de áudio permite exibir thumbnails/cenas no momento exato da fala. Isso será implementado em fase posterior.

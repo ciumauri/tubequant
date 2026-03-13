@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from app.audio.domain import IAudioProvider, AudioProviderError
+from app.audio.utils import get_http_proxy
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +57,9 @@ class MeloTTSProvider(IAudioProvider):
             "speed": float(settings.get("speed", 1.0)),
         }
 
+        proxy = get_http_proxy()
         try:
-            with httpx.Client(timeout=120.0) as client:
+            with httpx.Client(timeout=120.0, proxy=proxy, trust_env=True) as client:
                 resp = client.post(url, json=payload)
         except httpx.HTTPError as e:
             logger.exception("MeloTTS API error")

@@ -21,6 +21,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Progress } from '@/components/ui/progress'
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card'
 import { ImageSkeleton } from '@/components/dashboard/skeletons'
 import { Dialog } from '@/components/ui/dialog'
@@ -29,7 +30,7 @@ import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
-import { generateNarration, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
+import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
@@ -518,6 +519,7 @@ export function KitViralDashboard() {
   const [exportingPdf, setExportingPdf] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
   const [generatingNarration, setGeneratingNarration] = useState(false)
+  const [narrationProgress, setNarrationProgress] = useState<{ progress: number; current_step?: string } | null>(null)
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null)
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([])
   const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('')
@@ -1032,29 +1034,46 @@ export function KitViralDashboard() {
       return
     }
     setGeneratingNarration(true)
+    setNarrationProgress({ progress: 0, current_step: undefined })
     try {
       const projectId = planContext
         ? planContext.type === 'launch'
           ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
           : `draft_${planContext.draftId}`
         : undefined
-      const res = await generateNarration({
+      const { task_id } = await generateNarrationAsync({
         text: text.trim(),
         project_id: projectId,
         config_id: selectedAudioConfigId || undefined,
       })
-      const updated: KitViralPayload = {
-        ...kit!,
-        audio_download_url: res.download_url,
-        updated_at: new Date().toISOString(),
+      const pollInterval = 1500
+      const poll = async (): Promise<void> => {
+        const status = await getNarrationStatus(task_id)
+        setNarrationProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
+        if (status.status === 'completed' && status.download_url) {
+          const updated: KitViralPayload = {
+            ...kit!,
+            audio_download_url: status.download_url,
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          toast.success(t('kitViral.audioGenerated', 'Narração gerada com sucesso!'))
+          return
+        }
+        if (status.status === 'failed') {
+          toast.error(status.error_message || t('kitViral.audioError', 'Erro ao gerar narração.'))
+          return
+        }
+        await new Promise((r) => setTimeout(r, pollInterval))
+        return poll()
       }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      toast.success(t('kitViral.audioGenerated', 'Narração gerada com sucesso!'))
+      await poll()
     } catch (e) {
       toast.error((e instanceof Error ? e.message : String(e)) || t('kitViral.audioError', 'Erro ao gerar narração. Configure o áudio em Configuração de Dados Híbridos.'))
     } finally {
       setGeneratingNarration(false)
+      setNarrationProgress(null)
     }
   }
 
@@ -1555,6 +1574,14 @@ export function KitViralDashboard() {
                       )}
                     </Button>
                   </div>
+                  {generatingNarration && narrationProgress != null && (
+                    <div className="mt-2 space-y-1">
+                      <Progress value={narrationProgress.progress} max={100} className="h-2" />
+                      {narrationProgress.current_step && (
+                        <p className="text-xs text-muted-foreground">{narrationProgress.current_step}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {(kit.audio_url || audioBlobUrl) ? (
                   <div className="space-y-2">
