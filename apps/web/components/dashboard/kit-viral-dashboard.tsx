@@ -537,6 +537,7 @@ export function KitViralDashboard() {
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
   const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null)
   const [loadingThumbnailIdeas, setLoadingThumbnailIdeas] = useState(false)
+  const [thumbnailPreviewPrompt, setThumbnailPreviewPrompt] = useState<string | null>(null)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
@@ -1883,13 +1884,50 @@ export function KitViralDashboard() {
                     {thumbnailIdeas.map((item, idx) => (
                       <div
                         key={idx}
-                        className="flex flex-col gap-1 rounded-md border border-border bg-surface p-2 text-left"
+                        className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3 text-left"
                       >
-                        <p className="text-xs font-medium text-muted-foreground line-clamp-1">{item.visual_hook}</p>
-                        <p className="line-clamp-2 text-sm font-medium">{item.text_overlay}</p>
-                        <Button type="button" variant="secondary" size="sm" className="mt-1 w-fit" onClick={() => handleUseThumbnailIdea(item)}>
-                          {t('kitViral.useThisIdea', 'Usar esta')}
-                        </Button>
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            {t('kitViral.visualHook', 'Visual')}
+                          </p>
+                          <p className="line-clamp-2 text-sm">{item.visual_hook}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            {t('kitViral.overlay', 'Overlay')}
+                          </p>
+                          <p className="line-clamp-2 text-sm font-medium">{item.text_overlay}</p>
+                        </div>
+                        {item.emotion != null && item.emotion !== '' && (
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.emotion', 'Emotion')}
+                            </p>
+                            <p className="text-sm">{item.emotion}</p>
+                          </div>
+                        )}
+                        {item.ctr_score != null && (
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.ctrPotential', 'CTR Potential')}
+                            </p>
+                            <p className="text-sm font-medium">{item.ctr_score}/10</p>
+                          </div>
+                        )}
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => setThumbnailPreviewPrompt(item.image_prompt)}
+                          >
+                            {t('kitViral.previewPrompt', 'Preview Prompt')} →
+                          </Button>
+                          <Button type="button" variant="secondary" size="sm" className="h-7 w-fit" onClick={() => handleUseThumbnailIdea(item)}>
+                            {t('kitViral.useThisIdea', 'Usar esta')}
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2328,6 +2366,28 @@ export function KitViralDashboard() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Modal de preview do prompt de thumbnail (ideias de thumb) */}
+      <Dialog
+        open={thumbnailPreviewPrompt !== null}
+        onOpenChange={(open) => !open && setThumbnailPreviewPrompt(null)}
+        title={t('kitViral.promptPreview', 'Preview do prompt')}
+        showCloseButton={true}
+        className="max-w-2xl w-full"
+      >
+        {thumbnailPreviewPrompt != null && (
+          <div className="space-y-3">
+            <pre className="whitespace-pre-wrap rounded-lg border border-border bg-muted/20 p-3 text-left text-sm font-mono">
+              {thumbnailPreviewPrompt}
+            </pre>
+            <div className="flex justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setThumbnailPreviewPrompt(null)}>
+                {t('common.close', 'Fechar')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
 
       {/* Modal de preview da galeria (clique na miniatura para abrir) */}
       <Dialog

@@ -1444,6 +1444,9 @@ export interface ThumbnailVariationItem {
   visual_hook: string
   image_prompt: string
   text_overlay: string
+  thumbnail_type?: string | null
+  emotion?: string | null
+  ctr_score?: number | null
 }
 
 /** Resposta de POST /api/thumbnails/generate. */

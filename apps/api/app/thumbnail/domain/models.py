@@ -12,9 +12,12 @@ class ThumbnailRequest(BaseModel):
 
 
 class ThumbnailPrompt(BaseModel):
-    """Uma variação de prompt de thumbnail (visual hook + prompt de imagem + overlay)."""
+    """Uma variação de prompt de thumbnail (visual hook + prompt + overlay + emotion + CTR)."""
 
     video_title: str = Field(..., description="Título do vídeo")
     visual_hook: str = Field(..., description="Conceito visual central (hook)")
     image_prompt: str = Field(..., description="Prompt para geração de imagem (sem texto na imagem)")
     text_overlay: str = Field(..., description="Sugestão de texto para overlay na thumbnail")
+    thumbnail_type: str | None = Field(None, description="Tipo: shock, curiosity, transformation, discovery")
+    emotion: str | None = Field(None, description="Emoção sugerida (ex.: Shock, Curiosity)")
+    ctr_score: float | None = Field(None, ge=0, le=10, description="Potencial de CTR heurístico (0–10)")
