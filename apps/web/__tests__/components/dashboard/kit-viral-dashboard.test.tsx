@@ -32,10 +32,18 @@ jest.mock('@/lib/api/starter', () => {
     ...actual,
     generateVisualScript: jest.fn().mockResolvedValue({ scenes: defaultScenes }),
     generateThumbnail: jest.fn().mockResolvedValue({ image_url: '', prompt_used: '' }),
+    generateThumbnailAsync: jest.fn().mockResolvedValue({ task_id: 'task-1' }),
+    getImageTaskStatus: jest.fn().mockResolvedValue({
+      status: 'completed',
+      progress: 100,
+      result_download_url: 'https://example.com/thumb.png',
+      result_image_url: 'https://example.com/thumb.png',
+      result_metadata: { thumbnail_text: 'CLICK', prompt_used: 'prompt', tier_at_generation: 'cloudflare', model_used: 'nano' },
+    }),
     predictCTR: jest.fn().mockResolvedValue({ score: 50, label: 'ok' }),
     getThumbnailQuota: jest.fn().mockResolvedValue(defaultQuota),
     getThumbnailHistory: jest.fn().mockResolvedValue({ items: [] }),
-    extractThumbnailText: jest.fn().mockResolvedValue({ thumb_overlay_text: 'CLICK', options: ['CLICK'] }),
+    getThumbnailVariations: jest.fn().mockResolvedValue({ video_title: '', thumbnails: [] }),
     exportProductionGuide: jest.fn().mockResolvedValue(new Blob(['pdf'], { type: 'application/pdf' })),
     getContentPlanById: jest.fn(),
     updatePlanDay: jest.fn().mockResolvedValue({}),
@@ -45,10 +53,12 @@ jest.mock('@/lib/api/starter', () => {
 const starterApi = require('@/lib/api/starter') as {
   generateVisualScript: jest.Mock
   generateThumbnail: jest.Mock
+  generateThumbnailAsync: jest.Mock
+  getImageTaskStatus: jest.Mock
   predictCTR: jest.Mock
   getThumbnailQuota: jest.Mock
   getThumbnailHistory: jest.Mock
-  extractThumbnailText: jest.Mock
+  getThumbnailVariations: jest.Mock
   exportProductionGuide: jest.Mock
   getContentPlanById: jest.Mock
   updatePlanDay: jest.Mock
@@ -91,10 +101,18 @@ describe('KitViralDashboard', () => {
     mockSearchParams = {}
     starterApi.generateVisualScript.mockClear()
     starterApi.generateThumbnail.mockClear()
+    starterApi.generateThumbnailAsync.mockResolvedValue({ task_id: 'task-1' })
+    starterApi.getImageTaskStatus.mockResolvedValue({
+      status: 'completed',
+      progress: 100,
+      result_download_url: 'https://example.com/thumb.png',
+      result_image_url: 'https://example.com/thumb.png',
+      result_metadata: { thumbnail_text: 'CLICK', prompt_used: 'prompt', tier_at_generation: 'cloudflare', model_used: 'nano' },
+    })
     starterApi.predictCTR.mockClear()
     starterApi.getThumbnailQuota.mockResolvedValue(defaultQuota)
     starterApi.getThumbnailHistory.mockResolvedValue({ items: [] })
-    starterApi.extractThumbnailText.mockResolvedValue({ thumb_overlay_text: 'CLICK', options: ['CLICK'] })
+    starterApi.getThumbnailVariations.mockResolvedValue({ video_title: '', thumbnails: [] })
     starterApi.exportProductionGuide.mockResolvedValue(new Blob(['pdf'], { type: 'application/pdf' }))
     starterApi.getContentPlanById.mockReset()
     starterApi.updatePlanDay.mockResolvedValue({})
@@ -158,21 +176,14 @@ describe('KitViralDashboard', () => {
       await waitFor(() => expect(screen.getByText('Scene 1')).toBeInTheDocument())
     })
 
-    it('calls generateThumbnail when Gerar Thumbnail Viral is clicked', async () => {
-      starterApi.generateThumbnail.mockResolvedValue({
-        image_url: 'https://example.com/thumb.png',
-        thumbnail_text: 'CLICK',
-        prompt_used: 'prompt',
-        tier_at_generation: 'free',
-        model_used: 'nano',
-        quota_remaining: 9,
-      })
+    it('calls generateThumbnailAsync when Gerar Thumbnail Viral is clicked', async () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      const btn = screen.getByRole('button', { name: /GERAR VIRAL/i })
+      const btn = screen.getByRole('button', { name: /GERAR VIRAL|Regenerar viral/i })
       fireEvent.click(btn)
-      await waitFor(() => expect(starterApi.generateThumbnail).toHaveBeenCalledWith(expect.objectContaining({ title: 'Test Topic', niche: 'Tech' })))
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Thumbnail gerada|sucesso/)))
+      await waitFor(() => expect(starterApi.generateThumbnailAsync).toHaveBeenCalledWith(expect.objectContaining({ title: 'Test Topic', niche: 'Tech' })))
+      await waitFor(() => expect(starterApi.getImageTaskStatus).toHaveBeenCalledWith('task-1'))
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Thumbnail|sucesso/i)))
     })
 
     it('toggles thumbnail model tier standard/pro', async () => {
@@ -241,7 +252,7 @@ describe('KitViralDashboard', () => {
     it('shows CTR gauge and Analisar CTR when thumbnail exists', async () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument())
-      expect(screen.getByText(/Análise de Performance \(CTR\)/)).toBeInTheDocument()
+      expect(screen.getByText(/Análise de CTR/)).toBeInTheDocument()
     })
 
     it('calls predictCTR when Analisar CTR is clicked', async () => {

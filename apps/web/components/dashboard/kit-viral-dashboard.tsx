@@ -27,7 +27,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -43,7 +43,7 @@ export interface KitViralPayload {
   topic?: string
   thumbnail_concept?: string
   thumbnail_text?: string
-  /** 3 opções de frase curta (gatilho de curiosidade) do CTR Advisor. */
+  /** Opções de overlay (legado; preferir overlay vindo das ideias de thumb). */
   short_thumb_options?: string[]
   /** Índice da opção escolhida (0, 1, 2). */
   selected_thumb_option_index?: number
@@ -73,7 +73,7 @@ export interface KitViralPayload {
   extracted_thumb_why?: string
   /** @deprecated use short_thumb_options */
   extracted_thumb_options?: string[]
-  /** Fingerprint do roteiro usado na última extração do CTR Advisor (para re-extrair quando o script mudar). */
+  /** Fingerprint do roteiro usado na última extração de overlay (legado). */
   extracted_from_script_id?: string
   /** Quando a extração falha para este script, não ficar em loading eternamente. */
   extraction_failed_for_script_id?: string
@@ -944,89 +944,6 @@ export function KitViralDashboard() {
     return () => {}
   }, [galleryPreviewItem?.id, galleryPreviewItem?.image_url])
 
-  const [extractingOverlay, setExtractingOverlay] = useState(false)
-
-  const handleRegenerateOverlayPhrases = async () => {
-    const script = (kit?.script || kit?.formatted_script || '').trim()
-    if (!script || script.length < 80 || !kit) return
-    setExtractingOverlay(true)
-    try {
-      const res = await extractThumbnailText(script, true, kit.language)
-      const rawMain = (res.thumb_overlay_text || '').trim().toUpperCase() || undefined
-      const main = rawMain ? (toShortOverlay(rawMain, 3) || rawMain) : undefined
-      const rawOpts = res.options?.length
-        ? [main, ...(res.options || []).map((o) => (o || '').trim().toUpperCase()).filter(Boolean)]
-        : main ? [main] : []
-      const uniqueOpts = Array.from(new Set(rawOpts.map((o) => toShortOverlay(o, 3) || o).filter(Boolean))) as string[]
-      const scriptId = script.slice(0, 400)
-      const updated: KitViralPayload = {
-        ...kit,
-        thumbnail_text: main,
-        short_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-        extracted_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-        extracted_thumb_overlay_text: main,
-        extracted_thumb_why: res.why ?? undefined,
-        extracted_from_script_id: scriptId,
-        extraction_failed_for_script_id: undefined,
-        selected_thumb_option_index: 0,
-        updated_at: new Date().toISOString(),
-      }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
-    } catch {
-      toast.warning(t('kitViral.overlayExtractError', 'Overlay não extraído. Use o texto manualmente ou tente novamente.'))
-    } finally {
-      setExtractingOverlay(false)
-    }
-  }
-
-  // Extrai as 3 palavras do roteiro para o CTR Advisor quando: não há opções OU o roteiro mudou (outro vídeo/script)
-  useEffect(() => {
-    const script = (kit?.script || kit?.formatted_script || '').trim()
-    const scriptId = script.length >= 80 ? script.slice(0, 400) : ''
-    const hasNoExtractedOptions = !(kit?.short_thumb_options?.length || kit?.extracted_thumb_options?.length)
-    const scriptChanged = scriptId && kit?.extracted_from_script_id !== scriptId
-    const alreadyFailed = scriptId && kit?.extraction_failed_for_script_id === scriptId
-    const shouldExtract = script.length >= 80 && (hasNoExtractedOptions || scriptChanged) && !alreadyFailed && !extractingOverlay && kit
-    if (!shouldExtract) return
-    setExtractingOverlay(true)
-    extractThumbnailText(script, false, kit.language)
-      .then((res) => {
-        const rawMain = (res.thumb_overlay_text || '').trim().toUpperCase() || undefined
-        const main = rawMain ? (toShortOverlay(rawMain, 3) || rawMain) : undefined
-        const rawOpts = res.options?.length
-          ? [main, ...(res.options || []).map((o) => (o || '').trim().toUpperCase()).filter(Boolean)]
-          : main ? [main] : []
-        const uniqueOpts = Array.from(new Set(rawOpts.map((o) => toShortOverlay(o, 3) || o).filter(Boolean))) as string[]
-        const updated: KitViralPayload = {
-          ...kit,
-          thumbnail_text: main,
-          short_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-          extracted_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-          extracted_thumb_overlay_text: main,
-          extracted_thumb_why: res.why ?? undefined,
-          extracted_from_script_id: scriptId,
-          extraction_failed_for_script_id: undefined,
-          selected_thumb_option_index: 0,
-          updated_at: new Date().toISOString(),
-        }
-        setKit(updated)
-        persistKitToPlan(updated, planContext, contentPlanIdRef)
-        if (uniqueOpts.length) {
-          toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
-        }
-      })
-      .catch(() => {
-        toast.warning(t('kitViral.overlayExtractError', 'Overlay não extraído. Use o texto manualmente ou tente novamente.'))
-        const failed: KitViralPayload = { ...kit, extraction_failed_for_script_id: scriptId, updated_at: new Date().toISOString() }
-        setKit(failed)
-        persistKitToPlan(failed, planContext, contentPlanIdRef)
-      })
-      .finally(() => setExtractingOverlay(false))
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- scriptId drives re-extract when script changes; kit in body for latest ref
-  }, [kit?.script, kit?.formatted_script, kit?.extracted_from_script_id, kit?.extraction_failed_for_script_id, kit?.short_thumb_options?.length, kit?.extracted_thumb_options?.length, extractingOverlay])
-
   // Gera guia visual de cenas na primeira abertura (ou quando o script mudou); persiste no kit
   const [generatingVisualScriptAuto, setGeneratingVisualScriptAuto] = useState(false)
   useEffect(() => {
@@ -1219,7 +1136,6 @@ export function KitViralDashboard() {
     (rawFromKit && isShortOverlay(rawFromKit) ? rawFromKit : toShortOverlay(rawFromKit) || undefined) ??
     (rawFromGenerated && isShortOverlay(rawFromGenerated) ? rawFromGenerated : toShortOverlay(rawFromGenerated) || undefined) ??
     undefined
-  const overlayTextFromCtr = Boolean(kit?.thumbnail_text?.trim() || shortThumbOptions?.length)
   const thumbnailHintForApi = currentOverlayText && isShortOverlay(currentOverlayText) ? currentOverlayText : (toShortOverlay(kit?.thumbnail_text) || undefined)
 
   const handleLoadThumbnailIdeas = async () => {
@@ -1898,6 +1814,14 @@ export function KitViralDashboard() {
                           </p>
                           <p className="line-clamp-2 text-sm font-medium">{item.text_overlay}</p>
                         </div>
+                        {(item.thumbnail_type != null && item.thumbnail_type !== '') && (
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.thumbType', 'Type')}
+                            </p>
+                            <p className="text-sm">{item.thumbnail_type.charAt(0).toUpperCase() + item.thumbnail_type.slice(1)}</p>
+                          </div>
+                        )}
                         {item.emotion != null && item.emotion !== '' && (
                           <div className="space-y-1">
                             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1911,7 +1835,10 @@ export function KitViralDashboard() {
                             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                               {t('kitViral.ctrPotential', 'CTR Potential')}
                             </p>
-                            <p className="text-sm font-medium">{item.ctr_score}/10</p>
+                            <div className="flex items-center gap-2">
+                              <Progress value={(item.ctr_score / 10) * 100} max={100} className="h-2 flex-1" />
+                              <span className="text-sm font-medium tabular-nums">{item.ctr_score}</span>
+                            </div>
                           </div>
                         )}
                         <div className="mt-1 flex flex-wrap gap-2">
@@ -1957,7 +1884,7 @@ export function KitViralDashboard() {
                     {currentOverlayText}
                   </p>
                   <p className="text-center text-xs text-muted-foreground">
-                    {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
+                    {t('kitViral.overlayLabel', 'Texto para overlay')}
                   </p>
                 </div>
               )}
@@ -1973,36 +1900,13 @@ export function KitViralDashboard() {
                   {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                 </Button>
               </div>
-              {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
+              {/* Overlay (ideias de thumb ou última geração) + Análise de CTR */}
               {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url || kit?.generated_image_download_url) && (
                 <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Gauge className="h-4 w-4" />
-                      {t('kitViral.ctrAdvisorTitle', 'CTR Advisor')}
-                    </h4>
-                    {(kit?.script || kit?.formatted_script || '').trim().length >= 80 && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5 text-xs"
-                        onClick={handleRegenerateOverlayPhrases}
-                        disabled={extractingOverlay}
-                      >
-                        {extractingOverlay ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        {t('kitViral.regeneratePhrases', 'Regenerar as frases')}
-                      </Button>
-                    )}
-                  </div>
-                  {/* Parte 1: Texto para overlay (pills ou texto) + Copiar texto para thumb */}
+                  {/* Parte 1: Overlay (pills legado ou texto atual) */}
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-muted-foreground">
-                      {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
+                      {t('kitViral.overlayLabel', 'Texto para overlay')}
                     </p>
                     {shortThumbOptions && shortThumbOptions.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
@@ -2044,10 +1948,10 @@ export function KitViralDashboard() {
                       </div>
                     )}
                   </div>
-                  {/* Parte 2: Análise de Performance (Analisar CTR ou gauge) */}
+                  {/* Análise de CTR (thumb + título) */}
                   <div className="space-y-3 border-t border-border pt-3">
                     <p className="text-xs font-medium text-muted-foreground">
-                      {t('kitViral.ctrTitle', 'Análise de Performance (CTR)')}
+                      {t('kitViral.ctrTitle', 'Análise de CTR')}
                     </p>
                     {analyzingCTR ? (
                       <div className="flex flex-col items-center gap-2 py-4">

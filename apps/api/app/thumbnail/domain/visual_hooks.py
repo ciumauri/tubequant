@@ -1,7 +1,7 @@
 """Visual hooks — conceitos visuais fortes que geram curiosidade e cliques (OBJECT + ACTION + EMOTION)."""
 
-# Tipos de thumbnail para variação real (shock, curiosity, transformation, discovery)
-THUMBNAIL_TYPES = ("shock", "curiosity", "transformation", "discovery")
+# Tipos de thumbnail para variação real (shock, curiosity, transformation, discovery, power)
+THUMBNAIL_TYPES = ("shock", "curiosity", "transformation", "discovery", "power")
 
 # Hooks agrupados por tipo para gerar variedade
 HOOKS_BY_TYPE = {
@@ -40,6 +40,15 @@ HOOKS_BY_TYPE = {
         "a vault exploding with gold coins",
         "a cracked piggy bank revealing gold coins",
         "a briefcase opening to reveal glowing cash",
+    ],
+    "power": [
+        "a businessman surrounded by glowing stacks of cash",
+        "a rocket made of cash launching upward",
+        "a graph line shooting upward through the roof",
+        "a hand catching falling gold coins",
+        "a treasure chest overflowing with money",
+        "a crown made of gold coins",
+        "a dark room with neon money symbols",
     ],
 }
 

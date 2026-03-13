@@ -1656,7 +1656,7 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                   </>
                                                 )}
 
-                                                {/* CTR Advisor, título sugerido, overlay e conceito da thumb: só no Kit Viral */}
+                                                {/* Overlay, análise de CTR e conceito da thumb: só no Kit Viral */}
                                                 <Button
                                                   type="button"
                                                   variant="default"

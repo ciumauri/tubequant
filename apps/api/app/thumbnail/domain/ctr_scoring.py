@@ -1,47 +1,73 @@
-"""Pontuação heurística de CTR para thumbnails (visual hook + overlay)."""
+"""Pontuação de CTR em 4 fatores: curiosity, motion, contrast, emotion."""
+
+CURIOSITY_WORDS = [
+    "hidden",
+    "secret",
+    "behind",
+    "revealing",
+    "unknown",
+]
+
+# Palavras de movimento (ação = mais cliques). Exploding/breaking têm peso maior.
+MOTION_WORDS = [
+    "breaking",
+    "exploding",
+    "transforming",
+    "launching",
+    "revealing",
+    "apart",
+    "bursting",
+    "opening",
+    "shooting",
+    "turning",
+    "activating",
+]
+MOTION_STRONG = {"exploding", "breaking", "bursting"}  # +3 cada; demais +2
+
+CONTRAST_WORDS = [
+    "glowing",
+    "gold",
+    "dark",
+    "neon",
+    "bright",
+    "coins",  # often "gold coins" = contraste visual
+]
+
+EMOTION_VALUES = {
+    "shock": 3,
+    "curiosity": 3,
+    "discovery": 3,
+    "transformation": 2,
+    "power": 2,
+}
 
 
-def score_thumbnail(visual: str, overlay: str) -> float:
+def calculate_ctr_score(visual: str, overlay: str, emotion: str | None = None) -> float:
     """
-    Calcula uma pontuação simples de potencial de CTR (0–10) com base em palavras-chave
-    que tendem a performar bem em thumbnails virais.
+    Calcula potencial de CTR (0–10) com base em 4 fatores:
+    curiosity (visual), motion (visual), contrast (visual), emotion (tipo).
     """
-    score = 0.0
     v = (visual or "").lower()
-    o = (overlay or "").lower()
+    score = 0.0
 
-    # Visual: ação dramática
-    if "breaking" in v or "break" in v:
-        score += 2.5
-    if "exploding" in v or "explosion" in v or "burst" in v:
-        score += 2.5
-    if "shooting" in v or "launching" in v:
-        score += 1.5
-    if "transforming" in v or "turning into" in v:
-        score += 1.5
-    if "revealing" in v or "reveal" in v:
-        score += 1.5
-    if "shocked" in v or "shock" in v:
-        score += 2.0
-    if "glowing" in v or "dramatic" in v:
-        score += 1.0
-    if "cracked" in v or "snapping" in v or "tearing" in v:
-        score += 1.5
+    for word in CURIOSITY_WORDS:
+        if word in v:
+            score += 2
 
-    # Overlay: frases de curiosidade/urgência
-    if "secret" in o:
-        score += 2.0
-    if "nobody" in o:
-        score += 2.0
-    if "hidden" in o or "truth" in o:
-        score += 1.5
-    if "changes everything" in o or "this is why" in o:
-        score += 1.5
-    if "exposed" in o or "lie" in o or "trap" in o:
-        score += 1.5
-    if "before it's too late" in o or "do this now" in o:
-        score += 1.0
-    if "stop" in o or "wrong" in o:
-        score += 1.0
+    for word in MOTION_WORDS:
+        if word in v:
+            score += 3 if word in MOTION_STRONG else 2
+
+    for word in CONTRAST_WORDS:
+        if word in v:
+            score += 1
+
+    emotion_key = (emotion or "").strip().lower()
+    score += EMOTION_VALUES.get(emotion_key, 1)
 
     return min(round(score, 1), 10.0)
+
+
+def score_thumbnail(visual: str, overlay: str, emotion: str | None = None) -> float:
+    """Alias para calculate_ctr_score (compatibilidade)."""
+    return calculate_ctr_score(visual, overlay, emotion)

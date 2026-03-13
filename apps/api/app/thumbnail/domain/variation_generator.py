@@ -1,62 +1,71 @@
-"""Gera múltiplas variações de prompts de thumbnail (visual hook + overlay + image prompt + tipo + emotion + CTR)."""
+"""
+Gera variações de thumbnails por arquétipos virais.
+Cada ideia: tipo (archetype) → visual, overlay, emotion, ctr_score, image_prompt.
+Inclui 1–2 ideias baseadas no título (title → thumbnail) quando video_title é passado.
+"""
 
 import random
 
-from app.thumbnail.domain.ctr_scoring import score_thumbnail
-from app.thumbnail.domain.overlay_generator import OVERLAY_TEXTS
+from app.thumbnail.domain.archetypes import (
+    ARCHETYPE_EMOTION,
+    ARCHETYPE_SCORE,
+    OVERLAY_BANK,
+    THUMBNAIL_ARCHETYPES,
+    emotion_label_for_display,
+    generate_visual_from_title,
+)
 from app.thumbnail.domain.prompt_builder import build_prompt
-from app.thumbnail.domain.visual_hooks import HOOKS_BY_TYPE, THUMBNAIL_TYPES
 
 
-def _emotion_from_type(thumbnail_type: str) -> str:
-    """Mapeia tipo para rótulo de emoção (ex.: shock -> Shock)."""
-    return thumbnail_type.capitalize() if thumbnail_type else ""
-
-
-def _build_pool_by_type(count: int) -> list[tuple[str, str]]:
-    """Monta lista (visual_hook, thumbnail_type) garantindo variedade por tipo."""
-    pool: list[tuple[str, str]] = []
-    types_order = list(THUMBNAIL_TYPES)
-    random.shuffle(types_order)
-    idx_by_type = {t: 0 for t in THUMBNAIL_TYPES}
-    for i in range(count):
-        t = types_order[i % len(types_order)]
-        hooks = HOOKS_BY_TYPE.get(t, [])
-        if not hooks:
-            continue
-        pos = idx_by_type[t] % len(hooks)
-        idx_by_type[t] += 1
-        pool.append((hooks[pos], t))
-    random.shuffle(pool)
-    return pool[:count]
+def _one_idea(
+    video_title: str,
+    archetype: str,
+    visual: str,
+    overlay: str,
+) -> dict:
+    emotion_key = ARCHETYPE_EMOTION.get(archetype, "curiosity")
+    score = ARCHETYPE_SCORE.get(archetype, 7)
+    return {
+        "video_title": video_title,
+        "visual_hook": visual,
+        "image_prompt": build_prompt(visual),
+        "text_overlay": overlay,
+        "thumbnail_type": archetype,
+        "emotion": emotion_label_for_display(emotion_key),
+        "ctr_score": float(score),
+    }
 
 
 def generate_thumbnail_variations(video_title: str, count: int = 5, niche: str | None = None) -> list[dict]:
     """
-    Gera `count` variações de thumbnail com tipo (shock/curiosity/transformation/discovery),
-    emotion, image_prompt e ctr_score. Nicho reservado para futura filtragem.
+    Gera `count` ideias de thumbnail usando arquétipos virais.
+    As primeiras 1–2 ideias podem vir do título (generate_visual_from_title);
+    o restante é aleatório por arquétipo.
     """
-    hook_type_pool = _build_pool_by_type(count)
-    if count > len(OVERLAY_TEXTS):
-        overlays_pool = OVERLAY_TEXTS * (count // len(OVERLAY_TEXTS) + 1)
-    else:
-        overlays_pool = list(OVERLAY_TEXTS)
-    random.shuffle(overlays_pool)
+    overlays = list(OVERLAY_BANK)
+    if count > len(overlays):
+        overlays = overlays * (count // len(overlays) + 1)
+    random.shuffle(overlays)
 
-    results = []
-    for i in range(count):
-        visual, thumbnail_type = hook_type_pool[i % len(hook_type_pool)]
-        overlay = overlays_pool[i % len(overlays_pool)]
-        prompt = build_prompt(visual)
-        ctr = score_thumbnail(visual, overlay)
-        emotion = _emotion_from_type(thumbnail_type)
-        results.append({
-            "video_title": video_title,
-            "visual_hook": visual,
-            "image_prompt": prompt,
-            "text_overlay": overlay,
-            "thumbnail_type": thumbnail_type,
-            "emotion": emotion,
-            "ctr_score": ctr,
-        })
+    results: list[dict] = []
+    used_overlay_idx = 0
+
+    # 1–2 ideias baseadas no título (title → thumbnail)
+    title_based = generate_visual_from_title(video_title or "", max_visuals=2)
+    for archetype, visual in title_based:
+        overlay = overlays[used_overlay_idx % len(overlays)]
+        used_overlay_idx += 1
+        results.append(_one_idea(video_title or "", archetype, visual, overlay))
+        if len(results) >= count:
+            return results
+
+    # Restante: aleatório por arquétipo
+    archetypes = list(THUMBNAIL_ARCHETYPES.keys())
+    for i in range(len(results), count):
+        archetype = random.choice(archetypes)
+        visual = random.choice(THUMBNAIL_ARCHETYPES[archetype])
+        overlay = overlays[used_overlay_idx % len(overlays)]
+        used_overlay_idx += 1
+        results.append(_one_idea(video_title or "", archetype, visual, overlay))
+
     return results
