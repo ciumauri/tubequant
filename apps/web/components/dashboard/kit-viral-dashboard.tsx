@@ -50,6 +50,8 @@ export interface KitViralPayload {
   audio_url?: string
   /** Path da API para download (ex.: /api/audio/download/narration_xxx.mp3). */
   audio_download_url?: string
+  /** Narração por config de áudio (config_id -> download_url). Quando existe, o player mostra só a do modelo selecionado; o botão "Gerar narração" só aparece se não houver narração para esse modelo. */
+  narration_by_config?: Record<string, { download_url: string }>
   updated_at?: string
   /** Motor F: guia de cenas (timestamp, áudio, prompt visual). */
   visual_scenes?: VisualSceneItem[]
@@ -159,6 +161,7 @@ async function persistKitToPlan(
       generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
       audio_url: kit.audio_url ?? existing.audio_url,
       audio_download_url: kit.audio_download_url ?? existing.audio_download_url,
+      narration_by_config: kit.narration_by_config ?? existing.narration_by_config,
       generated_thumbnail_text: kit.generated_thumbnail_text ?? existing.generated_thumbnail_text,
       generated_prompt_used: kit.generated_prompt_used ?? existing.generated_prompt_used,
       thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
@@ -204,6 +207,7 @@ function kitFromPlanVideo(
     generated_image_download_url: v.generated_image_download_url as string | undefined,
     audio_url: v.audio_url as string | undefined,
     audio_download_url: v.audio_download_url as string | undefined,
+    narration_by_config: v.narration_by_config as Record<string, { download_url: string }> | undefined,
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
@@ -724,10 +728,22 @@ export function KitViralDashboard() {
     }
   }, [kit?.scene_previews])
 
+  /** URL da narração do modelo atualmente selecionado. Só usa narration_by_config; narrações antigas (só audio_download_url) ficam no bloco "Narração anterior". */
+  const currentNarrationUrl = kit && selectedAudioConfigId
+    ? kit.narration_by_config?.[selectedAudioConfigId]?.download_url
+    : undefined
+
+  /** Narração antiga (kit só tem audio_download_url, sem narration_by_config). Mostrada em bloco separado para não misturar com o modelo selecionado. */
+  const hasLegacyNarration = Boolean(
+    kit?.audio_download_url &&
+    (!kit.narration_by_config || Object.keys(kit.narration_by_config).length === 0)
+  )
+  const legacyNarrationUrl = hasLegacyNarration ? kit!.audio_download_url! : undefined
+
   /** Blob URL para áudio (download_url requer auth). */
   const audioBlobUrlRef = useRef<string | null>(null)
   useEffect(() => {
-    const path = kit?.audio_download_url
+    const path = currentNarrationUrl
     if (!path?.startsWith('/')) {
       if (audioBlobUrlRef.current) {
         URL.revokeObjectURL(audioBlobUrlRef.current)
@@ -758,7 +774,56 @@ export function KitViralDashboard() {
       }
       setAudioBlobUrl(null)
     }
-  }, [kit?.audio_download_url])
+  }, [currentNarrationUrl])
+
+  /** Blob para narração legada (ex.: "Narração anterior") quando não há narration_by_config. Se o carregamento falhar (ex.: arquivo excluído), não exibimos o bloco. */
+  const [legacyAudioBlobUrl, setLegacyAudioBlobUrl] = useState<string | null>(null)
+  const [legacyAudioLoadFailed, setLegacyAudioLoadFailed] = useState(false)
+  const legacyAudioBlobUrlRef = useRef<string | null>(null)
+  useEffect(() => {
+    const path = legacyNarrationUrl
+    if (!path?.startsWith('/')) {
+      if (legacyAudioBlobUrlRef.current) {
+        URL.revokeObjectURL(legacyAudioBlobUrlRef.current)
+        legacyAudioBlobUrlRef.current = null
+      }
+      setLegacyAudioBlobUrl(null)
+      setLegacyAudioLoadFailed(false)
+      return
+    }
+    setLegacyAudioLoadFailed(false)
+    let cancelled = false
+    fetchAudioAsBlobUrl(path)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        if (legacyAudioBlobUrlRef.current) URL.revokeObjectURL(legacyAudioBlobUrlRef.current)
+        legacyAudioBlobUrlRef.current = url
+        setLegacyAudioBlobUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLegacyAudioBlobUrl(null)
+          setLegacyAudioLoadFailed(true)
+          setKit((prev) => {
+            if (!prev?.audio_download_url) return prev
+            const next = { ...prev, audio_download_url: undefined, updated_at: new Date().toISOString() }
+            persistKitToPlan(next, planContext, contentPlanIdRef)
+            return next
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+      if (legacyAudioBlobUrlRef.current) {
+        URL.revokeObjectURL(legacyAudioBlobUrlRef.current)
+        legacyAudioBlobUrlRef.current = null
+      }
+      setLegacyAudioBlobUrl(null)
+    }
+  }, [legacyNarrationUrl])
 
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
   const thumbnailProjectId = planContext
@@ -1049,9 +1114,12 @@ export function KitViralDashboard() {
         const status = await getNarrationStatus(task_id)
         setNarrationProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
         if (status.status === 'completed' && status.download_url) {
+          const configId = selectedAudioConfigId || 'default'
+          const prevByConfig = kit?.narration_by_config ?? {}
           const updated: KitViralPayload = {
             ...kit!,
             audio_download_url: status.download_url,
+            narration_by_config: { ...prevByConfig, [configId]: { download_url: status.download_url } },
             updated_at: new Date().toISOString(),
           }
           setKit(updated)
@@ -1562,24 +1630,26 @@ export function KitViralDashboard() {
                       <Copy className="h-3 w-3" />
                       {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
                     </Button>
-                    <Button
-                      size="sm"
-                      className="h-8 gap-1 text-xs"
-                      onClick={handleGenerateNarration}
-                      disabled={generatingNarration || !narrationText?.trim()}
-                    >
-                      {generatingNarration ? (
-                        <>
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          {t('kitViral.generating', 'Gerando…')}
-                        </>
-                      ) : (
-                        <>
-                          <Mic className="h-3 w-3" />
-                          {t('kitViral.generateNarration', 'Gerar narração')}
-                        </>
-                      )}
-                    </Button>
+                    {!currentNarrationUrl && (
+                      <Button
+                        size="sm"
+                        className="h-8 gap-1 text-xs"
+                        onClick={handleGenerateNarration}
+                        disabled={generatingNarration || !narrationText?.trim()}
+                      >
+                        {generatingNarration ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            {t('kitViral.generating', 'Gerando…')}
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="h-3 w-3" />
+                            {t('kitViral.generateNarration', 'Gerar narração')}
+                          </>
+                        )}
+                      </Button>
+                    )}
                   </div>
                   {generatingNarration && narrationProgress != null && (
                     <div className="mt-2 space-y-1">
@@ -1590,25 +1660,59 @@ export function KitViralDashboard() {
                     </div>
                   )}
                 </div>
-                {(kit.audio_url || audioBlobUrl) ? (
-                  <div className="space-y-2">
-                    <audio
-                      controls
-                      className="h-10 w-full rounded-lg bg-muted"
-                      src={audioBlobUrl || kit.audio_url}
-                    />
-                    <a
-                      href={audioBlobUrl || kit.audio_url}
-                      download="narracao-tubequant.mp3"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
-                    >
-                      <Download className="h-4 w-4" />
-                      {t('kitViral.downloadNarration', 'Download Narração')}
-                    </a>
+                {hasLegacyNarration && !legacyAudioLoadFailed && (
+                  <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 p-3">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.legacyNarrationLabel', 'Narração anterior (modelo não identificado)')}
+                    </p>
+                    {legacyAudioBlobUrl || kit.audio_url ? (
+                      <>
+                        <audio
+                          controls
+                          className="h-10 w-full rounded-lg bg-muted"
+                          src={legacyAudioBlobUrl || kit.audio_url}
+                        />
+                        <a
+                          href={legacyAudioBlobUrl || kit.audio_url}
+                          download="narracao-tubequant.mp3"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                        >
+                          <Download className="h-4 w-4" />
+                          {t('kitViral.downloadNarration', 'Download Narração')}
+                        </a>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t('kitViral.loadingAudio', 'Carregando áudio…')}</p>
+                    )}
                   </div>
-                ) : (
+                )}
+                {currentNarrationUrl ? (
+                  <div className="space-y-2">
+                    {audioBlobUrl || kit.audio_url ? (
+                      <>
+                        <audio
+                          controls
+                          className="h-10 w-full rounded-lg bg-muted"
+                          src={audioBlobUrl || kit.audio_url}
+                        />
+                        <a
+                          href={audioBlobUrl || kit.audio_url}
+                          download="narracao-tubequant.mp3"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                        >
+                          <Download className="h-4 w-4" />
+                          {t('kitViral.downloadNarration', 'Download Narração')}
+                        </a>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t('kitViral.loadingAudio', 'Carregando áudio…')}</p>
+                    )}
+                  </div>
+                ) : (!hasLegacyNarration || legacyAudioLoadFailed) && !currentNarrationUrl ? (
                   <p className="text-xs text-muted-foreground">
                     {t('kitViral.audioHint', 'Configure o áudio em ')}
                     <Link href="/dashboard/settings?tab=audio" className="text-brand hover:underline">
@@ -1616,7 +1720,7 @@ export function KitViralDashboard() {
                     </Link>
                     {t('kitViral.audioHintSuffix', ': adicione chaves ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS.')}
                   </p>
-                )}
+                ) : null}
               </div>
             </CardContent>
             </Card>
