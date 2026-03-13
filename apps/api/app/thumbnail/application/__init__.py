@@ -1,0 +1,3 @@
+from app.thumbnail.application.generate_thumbnail_variations_usecase import GenerateThumbnailVariationsUseCase
+
+__all__ = ["GenerateThumbnailVariationsUseCase"]

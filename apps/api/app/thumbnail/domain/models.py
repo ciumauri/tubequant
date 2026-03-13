@@ -1,0 +1,20 @@
+"""Modelos de entrada/saída do Thumbnail Prompt Engine."""
+
+from pydantic import BaseModel, Field
+
+
+class ThumbnailRequest(BaseModel):
+    """Request para geração de variações de prompts de thumbnail."""
+
+    video_title: str = Field(..., min_length=1, description="Título do vídeo")
+    niche: str | None = Field(None, description="Nicho do canal (opcional)")
+    variations: int = Field(5, ge=1, le=20, description="Número de variações (1–20)")
+
+
+class ThumbnailPrompt(BaseModel):
+    """Uma variação de prompt de thumbnail (visual hook + prompt de imagem + overlay)."""
+
+    video_title: str = Field(..., description="Título do vídeo")
+    visual_hook: str = Field(..., description="Conceito visual central (hook)")
+    image_prompt: str = Field(..., description="Prompt para geração de imagem (sem texto na imagem)")
+    text_overlay: str = Field(..., description="Sugestão de texto para overlay na thumbnail")
