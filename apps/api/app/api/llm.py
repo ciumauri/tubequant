@@ -30,6 +30,7 @@ from app.services.generated_image_storage import (
     storage_available,
 )
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
+from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 from app.core.config import settings
 from app.core.database import get_db, SessionLocal
 from app.models.image_generation_task import ImageGenerationTask
@@ -1478,62 +1479,6 @@ def generate_image(
     return _execute_generate_image(str(current_user.id), request_data)
 
 
-# Qualidade Premium: nota mínima para aprovar thumbnail sem auto-fix (Ciclo de Qualidade Total)
-THUMBNAIL_APPROVED_SCORE = 80
-
-
-def _audit_and_maybe_retry_overlay(
-    image_data_url: str,
-    raw_data_url: str,
-    thumbnail_text: str,
-    groq_api_key: str,
-    niche: Optional[str] = None,
-    archetype: str = "",
-    emotion: str = "",
-) -> tuple[str, Dict[str, Any]]:
-    """
-    Ciclo de Qualidade Total: audita com Groq Vision; se score < THUMBNAIL_APPROVED_SCORE (80),
-    tenta auto-fix com presets alternativos (colorful, dark_bg, light_bg) e fica com o melhor.
-    Retorna (data_url_final, audit_dict).
-    """
-    auditor = ThumbnailAuditorService(groq_api_key)
-    audit = auditor.audit(
-        image_data_url,
-        niche=niche,
-        archetype=archetype,
-        expected_overlay=thumbnail_text,
-        emotion=emotion,
-    )
-    if audit["technical_score"] >= THUMBNAIL_APPROVED_SCORE:
-        return image_data_url, audit
-
-    best_url = image_data_url
-    best_audit = audit
-    for preset in ("colorful", "dark_bg", "light_bg"):
-        try:
-            retry_url = apply_text_overlay_safe_zone(
-                raw_data_url,
-                thumbnail_text,
-                position_mode="top_left",
-                overlay_preset=preset,
-            )
-            audit_retry = auditor.audit(
-                retry_url,
-                niche=niche,
-                archetype=archetype,
-                expected_overlay=thumbnail_text,
-                emotion=emotion,
-            )
-            if audit_retry["technical_score"] > best_audit["technical_score"]:
-                best_url = retry_url
-                best_audit = audit_retry
-            if best_audit["technical_score"] >= THUMBNAIL_APPROVED_SCORE:
-                break
-        except Exception:
-            continue
-    return best_url, best_audit
-
-
 def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
     """
     Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
@@ -1597,20 +1542,22 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         )
         if not data_url:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
-        try:
-            image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
-        except ImageGenerationError:
-            image_url = data_url
-        thumbnail_audit = None
         groq_key = llm_service.get_user_groq_api_key(user_id_str)
-        if groq_key and thumbnail_text and image_url.startswith("data:"):
+        quality_guard = ThumbnailQualityGuardService(groq_key)
+        try:
+            image_url, thumbnail_audit = quality_guard.run(
+                data_url,
+                thumbnail_text,
+                niche=request_data.niche,
+                archetype="",
+                emotion="",
+            )
+        except Exception:
             try:
-                image_url, thumbnail_audit = _audit_and_maybe_retry_overlay(
-                    image_url, data_url, thumbnail_text, groq_key,
-                    niche=request_data.niche, archetype="", emotion="",
-                )
-            except Exception:
-                thumbnail_audit = None
+                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+            except ImageGenerationError:
+                image_url = data_url
+            thumbnail_audit = None
         prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
         model_label = "TubeQuant AI"
         download_url = None
@@ -1680,20 +1627,14 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         text_overlay=thumbnail_text,
         force_python_overlay=force_python_overlay,
     )
-    raw_data_url = image_url  # imagem sem overlay Python (para Auto-Score retry)
-    # Quando não usou force_python_overlay, carimba o texto via PIL (Safe Zone)
-    if not force_python_overlay:
-        try:
-            image_url = apply_text_overlay_safe_zone(
-                image_url, thumbnail_text, position_mode="top_left"
-            )
-        except ImageGenerationError:
-            pass
+    raw_data_url = image_url  # imagem sem overlay Python (para Quality Guard auto-fix)
     thumbnail_audit = None
     groq_key = llm_service.get_user_groq_api_key(user_id_str)
-    if groq_key and thumbnail_text and image_url and image_url.startswith("data:"):
-        try:
-            if force_python_overlay:
+    if force_python_overlay:
+        # Overlay veio do modelo; só auditar (sem raw para auto-fix).
+        if groq_key and thumbnail_text and image_url and image_url.startswith("data:"):
+            try:
+                # Overlay veio do modelo; não há imagem bruta para auto-fix, só auditoria.
                 auditor = ThumbnailAuditorService(groq_key)
                 thumbnail_audit = auditor.audit(
                     image_url,
@@ -1702,13 +1643,26 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
                     expected_overlay=thumbnail_text,
                     emotion="",
                 )
-            else:
-                image_url, thumbnail_audit = _audit_and_maybe_retry_overlay(
-                    image_url, raw_data_url, thumbnail_text, groq_key,
-                    niche=request_data.niche, archetype="", emotion="",
-                )
+            except Exception:
+                thumbnail_audit = None
+    else:
+        # Overlay em Python: Quality Guard orquestra overlay + auditoria + auto-fix.
+        quality_guard = ThumbnailQualityGuardService(groq_key)
+        try:
+            image_url, thumbnail_audit = quality_guard.run(
+                raw_data_url,
+                thumbnail_text,
+                niche=request_data.niche,
+                archetype="",
+                emotion="",
+            )
         except Exception:
-            thumbnail_audit = None
+            try:
+                image_url = apply_text_overlay_safe_zone(
+                    raw_data_url, thumbnail_text, position_mode="top_left"
+                )
+            except ImageGenerationError:
+                pass
 
     # Salvar no storage se configurado (usuário pode baixar depois)
     download_url = None
