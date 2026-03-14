@@ -33,7 +33,7 @@ export async function getNichesExplore(): Promise<NicheExploreResponse> {
   const token = getStoredToken()
   const headers = getAuthHeaders()
   
-  const response = await fetch(`${API_BASE_URL}/api/niches/explore`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/niches/explore`, {
     method: 'GET',
     headers,
   })

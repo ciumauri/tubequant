@@ -17,7 +17,7 @@ import {
   Type,
   Lightbulb,
 } from 'lucide-react'
-import { API_BASE_URL } from '@/lib/api/config'
+import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { ScriptGenerator } from './script-generator'
 import { TitleGenerator } from './title-generator'
@@ -70,7 +70,7 @@ export function LLMContentPanel({ niche, subniche, initialTitle, initialChannel,
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      const response = await fetch(`${API_BASE_URL}/api/starter/llm-configs`, {
+      const response = await fetch(`${getApiBaseUrl()}/api/starter/llm-configs`, {
         method: 'GET',
         headers,
       })

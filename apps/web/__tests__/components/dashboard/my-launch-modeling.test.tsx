@@ -12,7 +12,7 @@ import {
 import { analyzeCTR, generatePlanDayIdeas, generatePlanDayScripts } from '@/lib/api/starter'
 import { getStoredToken } from '@/lib/api/auth'
 
-jest.mock('@/lib/api/config', () => ({ API_BASE_URL: 'http://api.test' }))
+jest.mock('@/lib/api/config', () => ({ getApiBaseUrl: () => 'http://api.test' }))
 jest.mock('@/lib/api/auth')
 
 const mockGetStoredToken = getStoredToken as jest.MockedFunction<typeof getStoredToken>

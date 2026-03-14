@@ -2,7 +2,7 @@
  * API de administração: listagem e exclusão de usuários (requer role ADMIN).
  */
 
-import { API_BASE_URL } from './config'
+import { getApiBaseUrl } from './config'
 import { getStoredToken } from './auth'
 
 export type AdminUserRole = 'USER' | 'ADMIN'
@@ -23,7 +23,7 @@ export interface AdminUsersResponse {
   limit: number
 }
 
-const ADMIN_API = `${API_BASE_URL}/api/admin`
+const getAdminApiBase = () => `${getApiBaseUrl()}/api/admin`
 
 async function adminFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken()
@@ -65,11 +65,11 @@ export async function adminListUsers(options: {
   if (options.role) params.append('role', options.role)
   if (options.search_email) params.append('search_email', options.search_email)
 
-  return adminFetch<AdminUsersResponse>(`${ADMIN_API}/users?${params.toString()}`)
+  return adminFetch<AdminUsersResponse>(`${getAdminApiBase()}/users?${params.toString()}`)
 }
 
 export async function adminDeleteUser(userId: string): Promise<void> {
-  await adminFetch<void>(`${ADMIN_API}/users/${userId}`, { method: 'DELETE' })
+  await adminFetch<void>(`${getAdminApiBase()}/users/${userId}`, { method: 'DELETE' })
 }
 
 export type SubscriptionPlan = 'starter' | 'creator' | 'pro' | 'enterprise'
@@ -82,7 +82,7 @@ export const PLAN_LABELS: Record<SubscriptionPlan, string> = {
 }
 
 export async function adminUpdateUserPlan(userId: string, plan: SubscriptionPlan): Promise<AdminUser> {
-  return adminFetch<AdminUser>(`${ADMIN_API}/users/${userId}/plan`, {
+  return adminFetch<AdminUser>(`${getAdminApiBase()}/users/${userId}/plan`, {
     method: 'PATCH',
     body: JSON.stringify({ plan }),
   })

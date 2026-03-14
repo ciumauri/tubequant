@@ -3,7 +3,7 @@
  */
 import { adminListUsers, adminDeleteUser } from '@/lib/api/admin-users'
 
-jest.mock('@/lib/api/config', () => ({ API_BASE_URL: 'http://api.test' }))
+jest.mock('@/lib/api/config', () => ({ getApiBaseUrl: () => 'http://api.test' }))
 jest.mock('@/lib/api/auth', () => ({ getStoredToken: jest.fn() }))
 
 const mockGetStoredToken = require('@/lib/api/auth').getStoredToken as jest.Mock

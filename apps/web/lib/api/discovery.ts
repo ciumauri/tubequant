@@ -1,7 +1,7 @@
 /**
  * API de Discovery — mesmo padrão do auth.ts
  */
-import { API_BASE_URL, getApiBaseUrl } from './config';
+import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
 
 export interface ChannelResult {
@@ -37,7 +37,7 @@ export async function searchChannels(params: {
   if (params.country) searchParams.set('country', params.country);
   if (params.max_results) searchParams.set('max_results', params.max_results.toString());
 
-  const response = await fetch(`${API_BASE_URL}/api/discovery/search?${searchParams}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/discovery/search?${searchParams}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
@@ -73,7 +73,7 @@ export async function getNiches(): Promise<NicheResult[]> {
   const token = getStoredToken();
   if (!token) throw new Error('Faça login para ver os nichos');
 
-  const response = await fetch(`${API_BASE_URL}/api/discovery/niches`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/discovery/niches`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
@@ -116,7 +116,7 @@ export async function getRecommendations(params: {
   searchParams.set('niche', params.niche);
   if (params.limit) searchParams.set('limit', params.limit.toString());
 
-  const response = await fetch(`${API_BASE_URL}/api/discovery/recommendations?${searchParams}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/discovery/recommendations?${searchParams}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
