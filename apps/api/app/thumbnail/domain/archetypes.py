@@ -21,9 +21,8 @@ VISUAL_STRUCTURES = {
     ],
     "transformation": [
         "{object} transforming into {result}, dramatic motion",
-        "{object} turning into something powerful",
         "{object} breaking apart into {result}",
-        "a dramatic before and after: {object} becoming {result}",
+        "{object} becoming {result}, dramatic change",
         "{object} rising or evolving into {result}",
     ],
     "curiosity": [
@@ -42,12 +41,70 @@ VISUAL_STRUCTURES = {
     ],
     "shock": [
         "a person reacting to {object}, shocked expression",
-        "a dramatic reveal of {object}, before and after",
         "{object} exposed or uncovered suddenly",
         "a mask or barrier torn off revealing {object}",
-        "something unexpected: {object} in a chaos moment",
+        "{object} in a chaos moment, dramatic reaction",
     ],
 }
+
+# ---------------------------------------------------------------------------
+# 3) Filtro de palavras vagas — evita prompts que modelos de imagem não materializam
+# ---------------------------------------------------------------------------
+VAGUE_WORDS = [
+    "something",  # palavra vaga em qualquer contexto
+    "something valuable",
+    "something powerful",
+    "something dramatic",
+    "something big",
+    "something important",
+    "before and after",
+]
+
+# Objetos concretos que indicam visual renderizável (pelo menos um deve aparecer)
+CONCRETE_OBJECT_WORDS = [
+    "door", "safe", "vault", "chain", "card", "coin", "coins", "brain", "laptop",
+    "dumbbell", "book", "rocket", "key", "envelope", "box", "lock", "barrier",
+    "piggy", "bank", "cash", "money", "trophy", "podium", "arm", "weight",
+    "screen", "phone", "server", "desk", "notebook", "calendar", "crown",
+    "chest", "compartment", "curtain", "mask", "hand", "person",
+]
+
+
+def is_visual_valid(visual: str) -> bool:
+    """Rejeita visuals com palavras vagas (modelos de imagem não materializam)."""
+    if not visual or not visual.strip():
+        return False
+    v = visual.lower()
+    for phrase in VAGUE_WORDS:
+        if phrase in v:
+            return False
+    return True
+
+
+def has_concrete_object(visual: str) -> bool:
+    """Exige pelo menos um objeto concreto no visual."""
+    if not visual or not visual.strip():
+        return False
+    v = visual.lower()
+    return any(obj in v for obj in CONCRETE_OBJECT_WORDS)
+
+
+def validate_visual(visual: str) -> bool:
+    """Valida: sem palavras vagas e com objeto concreto."""
+    return is_visual_valid(visual) and has_concrete_object(visual)
+
+
+def generate_visual_safe(niche: str | None, archetype: str, max_attempts: int = 10) -> str:
+    """
+    Gera um visual parametrizado válido (sem palavras vagas, com objeto concreto).
+    Tenta até max_attempts vezes; se nenhum passar, retorna o último gerado.
+    """
+    last = ""
+    for _ in range(max_attempts):
+        last = generate_visual(niche, archetype)
+        if validate_visual(last):
+            return last
+    return last
 
 # ---------------------------------------------------------------------------
 # 2) Objetos por nicho (object + result para preencher as estruturas)
@@ -423,12 +480,20 @@ def _hook_matches_niche(hook: str, keywords: list[str]) -> bool:
 
 def get_hooks_for_archetype(archetype: str, niche: str | None = None) -> list[str]:
     """
-    Retorna hooks do arquétipo. Se niche for informado, usa estrutura + objetos do nicho
-    (generate_visual) para variar; senão retorna a lista legada de THUMBNAIL_ARCHETYPES.
+    Retorna hooks do arquétipo. Se niche for informado, usa generate_visual_safe
+    (visuals válidos: sem palavras vagas, com objeto concreto); senão retorna a lista legada.
     """
     if niche and str(niche).strip():
-        # Parametrização por nicho: gera vários visuais com estrutura + NICHE_OBJECTS
-        return [generate_visual(niche, archetype) for _ in range(8)]
+        seen: set[str] = set()
+        out: list[str] = []
+        for _ in range(16):
+            if len(out) >= 8:
+                break
+            v = generate_visual_safe(niche, archetype)
+            if v not in seen:
+                seen.add(v)
+                out.append(v)
+        return out if out else [generate_visual_safe(niche, archetype)]
     hooks = list(THUMBNAIL_ARCHETYPES.get(archetype, []))
     return hooks if hooks else []
 

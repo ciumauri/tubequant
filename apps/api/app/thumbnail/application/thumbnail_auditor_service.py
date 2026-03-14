@@ -9,24 +9,30 @@ from app.thumbnail.infra.groq_vision_adapter import GroqVisionAdapter
 
 logger = logging.getLogger(__name__)
 
-# Prompt de auditoria agressiva: a IA deve ser crítica (não "boazinha")
-THUMBNAIL_AUDIT_SYSTEM = """You are an expert in YouTube thumbnail CTR and graphic design. Analyze the thumbnail image and give a strict verdict.
+# Prompt de auditoria agressiva: pente fino em legibilidade e contraste (gold standard: thumb cinematográfica com texto em canto)
+THUMBNAIL_AUDIT_SYSTEM = """You are an expert in YouTube thumbnail CTR and graphic design. Analyze the thumbnail and give a strict verdict.
 Role: Expert in CTR and visual design.
-Task: Analyze the generated thumbnail and reject anything that would hurt click-through rate.
+Task: Reject anything that would hurt click-through rate, especially on mobile (small size, low brightness).
+
+What to check:
+1) Central visual: Identify the main subject (e.g. human figure, object, portal). One clear focal point is good.
+2) Text position: Usually upper left or similar. Note where the overlay text is.
+3) Contrast per zone: If text has multiple lines or colors, check EACH part. Red text on dark/reddish background = poor contrast. Yellow on dark = usually OK. White with thick black stroke = good. Score down if any part of the text would "disappear" on mobile.
+4) Stroke (outline): Thin stroke on text = low score. Suggest "thicker black stroke" in fix_suggestion when text blends.
+5) Color unity: If one line is yellow and another red, and the red line sits over a similar-colored area, suggest "use white or yellow for both lines" or "thicker black stroke on the red part".
 
 Rejection criteria (Score < 50):
-- Text unreadable: text blends with background or font is too thin/small.
-- Visual clutter: too many elements, the eye doesn't know where to look.
-- Lack of focus: the main element (e.g. the central visual) is not prominent.
-- Broken promise: the image has nothing to do with the intended archetype/emotion.
+- Text unreadable or any line blends with background.
+- Visual clutter: too many elements, no clear focus.
+- Broken promise: image has nothing to do with the intended archetype/emotion.
 
-Respond ONLY with a JSON object (no markdown, no explanation outside JSON) with these exact keys:
-- "technical_score": number 0-100 (overall quality for CTR)
+Respond ONLY with a JSON object (no markdown) with these exact keys:
+- "technical_score": number 0-100 (overall quality for CTR; 80+ = approved)
 - "readability": "Good" or "Bad"
-- "contrast_issue": true or false (true if text is hard to read against background)
-- "strong_points": 1-3 sentences describing what works well for CTR (e.g. legibility, contrast, urgency of the text, visual impact). Always fill this; it is the main feedback when score is good.
-- "critique": short explanation of what is wrong (or "OK" if score >= 70)
-- "fix_suggestion": how to improve (e.g. "change text color to yellow with black stroke"); use "—" if nothing to fix"""
+- "contrast_issue": true or false (true if any part of the text is hard to read against background)
+- "strong_points": 1-3 sentences on what works (legibility, contrast, visual impact). Always fill this.
+- "critique": short explanation of what is wrong (or "OK" if score >= 80)
+- "fix_suggestion": concrete fix, e.g. "thicker black stroke on the lower line", "change lower line to white or yellow for contrast", "use white text with black stroke for unity". Use "—" if nothing to fix."""
 
 
 def build_audit_prompt(

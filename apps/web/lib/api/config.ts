@@ -64,7 +64,7 @@ export const getApiBaseUrl = (): string => {
   return url;
 };
 
-/** Usado por auth/discovery: valor no carregamento do módulo. Em produção a URL vem do layout (runtime). */
+/** Base URL da API (valor no carregamento do módulo). Preferir getApiBaseUrl() quando a URL pode mudar em runtime (ex.: injetada no layout). */
 export const API_BASE_URL = getApiBaseUrl();
 
 /** Headers padrão para requisições JSON. */

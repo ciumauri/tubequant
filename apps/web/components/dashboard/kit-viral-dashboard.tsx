@@ -88,6 +88,8 @@ export interface KitViralPayload {
   thumbnail_model_used?: string
   /** Thumbnail Auto-Score (Groq Vision): auditoria pós-geração quando o usuário tem Groq BYOK. */
   thumbnail_audit?: ThumbnailAudit | null
+  /** Ideias de thumbnail geradas (Visual, Overlay, Type, Emotion, CTR). Persiste no plano junto com o vídeo. */
+  thumbnail_ideas?: ThumbnailVariationItem[] | null
   /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. image_url opcional quando só download_url está no storage. */
   scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>
 }
@@ -169,6 +171,7 @@ async function persistKitToPlan(
       thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
       thumbnail_model_used: kit.thumbnail_model_used ?? existing.thumbnail_model_used,
       thumbnail_audit: kit.thumbnail_audit ?? existing.thumbnail_audit,
+      thumbnail_ideas: kit.thumbnail_ideas ?? existing.thumbnail_ideas,
       visual_scenes: kit.visual_scenes ?? existing.visual_scenes,
       visual_scenes_from_script_id: kit.visual_scenes_from_script_id ?? existing.visual_scenes_from_script_id,
       short_thumb_options: kit.short_thumb_options ?? existing.short_thumb_options,
@@ -217,6 +220,7 @@ function kitFromPlanVideo(
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as 'pro' | 'cloudflare' | undefined,
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
     thumbnail_audit: v.thumbnail_audit as ThumbnailAudit | undefined,
+    thumbnail_ideas: (v.thumbnail_ideas as ThumbnailVariationItem[] | undefined) ?? undefined,
   }
 }
 
@@ -666,6 +670,7 @@ export function KitViralDashboard() {
         const language = scriptLocale ?? 'pt-BR'
         const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null
         setKit(fromPlan ?? null)
+        setThumbnailIdeas(fromPlan?.thumbnail_ideas ?? null)
       } catch {
         setKit(null)
       } finally {
@@ -1052,8 +1057,14 @@ export function KitViralDashboard() {
         niche: kit?.niche ?? undefined,
         variations: 5,
       })
-      setThumbnailIdeas(res.thumbnails ?? [])
-      if (!res.thumbnails?.length) toast.info(t('kitViral.noThumbnailIdeas', 'Nenhuma ideia retornada. Tente novamente.'))
+      const ideas = res.thumbnails ?? []
+      setThumbnailIdeas(ideas)
+      if (kit && ideas.length > 0) {
+        const updated: KitViralPayload = { ...kit, thumbnail_ideas: ideas, updated_at: new Date().toISOString() }
+        setKit(updated)
+        persistKitToPlan(updated, planContext, contentPlanIdRef)
+      }
+      if (!ideas.length) toast.info(t('kitViral.noThumbnailIdeas', 'Nenhuma ideia retornada. Tente novamente.'))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t('kitViral.thumbIdeasError', 'Falha ao carregar ideias de thumbnail.'))
     } finally {
@@ -1755,17 +1766,8 @@ export function KitViralDashboard() {
                   </div>
                 )}
               </div>
-              <ThumbnailCard
-                imageUrl={kit?.generated_image_url}
-                downloadUrl={kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)}
-                isGenerating={generatingThumbnail}
-                onRegenerate={() => handleGenerateThumbnail()}
-                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Tubequant AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
-                isLoading={!kit}
-                onDownload={() => {}}
-              />
-              {/* Overlay e copiar prompt: antes do Auto-Score */}
-              {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
+              {/* Overlay e copiar prompt: acima da geração da thumb */}
+              {currentOverlayText && (
                 <div className="min-w-0 space-y-1">
                   <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
                     {currentOverlayText}
@@ -1786,6 +1788,15 @@ export function KitViralDashboard() {
                   {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                 </Button>
               </div>
+              <ThumbnailCard
+                imageUrl={kit?.generated_image_url}
+                downloadUrl={kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)}
+                isGenerating={generatingThumbnail}
+                onRegenerate={() => handleGenerateThumbnail()}
+                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Tubequant AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
+                isLoading={!kit}
+                onDownload={() => {}}
+              />
               {kit?.thumbnail_audit && (kit.generated_image_url || kit.generated_image_download_url) && (
                 <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
@@ -1795,6 +1806,12 @@ export function KitViralDashboard() {
                   <div className="flex flex-col items-center">
                     <AutoScoreGauge value={kit.thumbnail_audit.technical_score} />
                     <AutoScoreStatusBadge score={kit.thumbnail_audit.technical_score} t={t} />
+                    {kit.thumbnail_audit.technical_score >= 80 && (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t('kitViral.ctrValidatedByAI', 'CTR Validado por IA')}: {kit.thumbnail_audit.technical_score}/100
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 flex-wrap justify-center border-t border-border pt-2">
                     <span className={`text-xs font-medium ${kit.thumbnail_audit.readability === 'Good' ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'}`}>

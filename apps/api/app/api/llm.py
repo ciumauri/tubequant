@@ -1478,6 +1478,10 @@ def generate_image(
     return _execute_generate_image(str(current_user.id), request_data)
 
 
+# Qualidade Premium: nota mínima para aprovar thumbnail sem auto-fix (Ciclo de Qualidade Total)
+THUMBNAIL_APPROVED_SCORE = 80
+
+
 def _audit_and_maybe_retry_overlay(
     image_data_url: str,
     raw_data_url: str,
@@ -1488,8 +1492,9 @@ def _audit_and_maybe_retry_overlay(
     emotion: str = "",
 ) -> tuple[str, Dict[str, Any]]:
     """
-    Thumbnail Auto-Score: audita com Groq Vision; se score < 70 e contrast_issue, tenta uma vez
-    overlay com preset 'colorful' e fica com o melhor. Retorna (data_url_final, audit_dict).
+    Ciclo de Qualidade Total: audita com Groq Vision; se score < THUMBNAIL_APPROVED_SCORE (80),
+    tenta auto-fix com presets alternativos (colorful, dark_bg, light_bg) e fica com o melhor.
+    Retorna (data_url_final, audit_dict).
     """
     auditor = ThumbnailAuditorService(groq_api_key)
     audit = auditor.audit(
@@ -1499,27 +1504,34 @@ def _audit_and_maybe_retry_overlay(
         expected_overlay=thumbnail_text,
         emotion=emotion,
     )
-    if audit["technical_score"] >= 70 or not audit["contrast_issue"]:
+    if audit["technical_score"] >= THUMBNAIL_APPROVED_SCORE:
         return image_data_url, audit
-    try:
-        retry_url = apply_text_overlay_safe_zone(
-            raw_data_url,
-            thumbnail_text,
-            position_mode="top_left",
-            overlay_preset="colorful",
-        )
-        audit_retry = auditor.audit(
-            retry_url,
-            niche=niche,
-            archetype=archetype,
-            expected_overlay=thumbnail_text,
-            emotion=emotion,
-        )
-        if audit_retry["technical_score"] > audit["technical_score"]:
-            return retry_url, audit_retry
-    except Exception:
-        pass
-    return image_data_url, audit
+
+    best_url = image_data_url
+    best_audit = audit
+    for preset in ("colorful", "dark_bg", "light_bg"):
+        try:
+            retry_url = apply_text_overlay_safe_zone(
+                raw_data_url,
+                thumbnail_text,
+                position_mode="top_left",
+                overlay_preset=preset,
+            )
+            audit_retry = auditor.audit(
+                retry_url,
+                niche=niche,
+                archetype=archetype,
+                expected_overlay=thumbnail_text,
+                emotion=emotion,
+            )
+            if audit_retry["technical_score"] > best_audit["technical_score"]:
+                best_url = retry_url
+                best_audit = audit_retry
+            if best_audit["technical_score"] >= THUMBNAIL_APPROVED_SCORE:
+                break
+        except Exception:
+            continue
+    return best_url, best_audit
 
 
 def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:

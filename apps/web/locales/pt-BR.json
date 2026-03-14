@@ -1165,6 +1165,7 @@
     "autoScoreViral": "Viral Ready",
     "autoScorePotencial": "Potencial (bom desempenho)",
     "strongPoints": "Pontos fortes",
+    "ctrValidatedByAI": "CTR Validado por IA",
     "textFromCtrAdvisor": "Texto para overlay (CTR Advisor)",
     "textFromLastGeneration": "Texto da última geração",
     "whyItWorks": "Por que funciona",
