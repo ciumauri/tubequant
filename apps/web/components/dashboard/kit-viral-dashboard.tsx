@@ -16,6 +16,7 @@ import {
   Film,
   Gauge,
   AlertTriangle,
+  RefreshCw,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
@@ -26,7 +27,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivot, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -534,6 +535,9 @@ export function KitViralDashboard() {
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
   const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null)
   const [loadingThumbnailIdeas, setLoadingThumbnailIdeas] = useState(false)
+  const [pivotModalOpen, setPivotModalOpen] = useState(false)
+  const [pivotFeedback, setPivotFeedback] = useState('')
+  const [pivotLoading, setPivotLoading] = useState(false)
   const [thumbnailPreviewPrompt, setThumbnailPreviewPrompt] = useState<string | null>(null)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
@@ -1083,6 +1087,45 @@ export function KitViralDashboard() {
     setKit(updated)
     persistKitToPlan(updated, planContext, contentPlanIdRef)
     toast.success(t('kitViral.ideaApplied', 'Ideia aplicada. Clique em "Gerar thumbnail" para gerar a imagem.'))
+  }
+
+  /** URL da thumb atual para o pivot (backend extrai image_id deste path). */
+  const pivotCurrentImageUrl = kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)
+  const canStrategicPivot = Boolean(pivotCurrentImageUrl && pivotCurrentImageUrl.includes('generated-image/'))
+
+  const handleStrategicPivot = async () => {
+    if (!kit || !pivotFeedback.trim() || !pivotCurrentImageUrl) return
+    setPivotLoading(true)
+    try {
+      const res = await thumbnailPivot({
+        feedback: pivotFeedback.trim(),
+        overlay_text: currentOverlayText || kit.generated_thumbnail_text || undefined,
+        current_image_url: pivotCurrentImageUrl,
+        project_id: thumbnailProjectId ?? undefined,
+        niche: kit.niche,
+        archetype: kit.thumbnail_concept ? '' : undefined,
+      })
+      const updated: KitViralPayload = {
+        ...kit,
+        generated_image_url: res.download_url ?? res.image_url ?? undefined,
+        generated_image_download_url: res.download_url ?? undefined,
+        generated_thumbnail_text: res.thumbnail_text ?? undefined,
+        generated_prompt_used: res.prompt_used ?? undefined,
+        thumbnail_audit: res.thumbnail_audit ?? undefined,
+        thumbnail_concept: res.thumbnail_concept_used ?? kit.thumbnail_concept,
+        thumbnail_model_used: res.model_used,
+        updated_at: new Date().toISOString(),
+      }
+      setKit(updated)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
+      setPivotModalOpen(false)
+      setPivotFeedback('')
+      toast.success(t('kitViral.pivotSuccess', 'Nova thumbnail gerada com base no seu feedback.'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.pivotError', 'Falha na Regeneração Estratégica.'))
+    } finally {
+      setPivotLoading(false)
+    }
   }
 
   const handleGenerateThumbnail = async (forcePro = false) => {
@@ -1787,6 +1830,17 @@ export function KitViralDashboard() {
                   <Copy className="h-3 w-3" />
                   {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                 </Button>
+                {canStrategicPivot && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+                    onClick={() => setPivotModalOpen(true)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {t('kitViral.refineStrategy', 'Refinar Estratégia')}
+                  </Button>
+                )}
               </div>
               <ThumbnailCard
                 imageUrl={kit?.generated_image_url}
@@ -2123,6 +2177,36 @@ export function KitViralDashboard() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Modal Regeneração Estratégica: feedback → Groq sugere novo prompt → nova thumb */}
+      <Dialog
+        open={pivotModalOpen}
+        onOpenChange={(open) => !open && !pivotLoading && (setPivotModalOpen(false), setPivotFeedback(''))}
+        title={t('kitViral.refineStrategy', 'Refinar Estratégia')}
+        description={t('kitViral.pivotModalDesc', 'Descreva o que quer mudar na thumbnail. A IA analisará a imagem atual e gerará uma nova versão.')}
+        showCloseButton={true}
+        loading={pivotLoading}
+        className="max-w-lg w-full"
+      >
+        <div className="space-y-4">
+          <textarea
+            value={pivotFeedback}
+            onChange={(e) => setPivotFeedback(e.target.value)}
+            placeholder={t('kitViral.pivotPlaceholder', 'Ex: mais sombrio, menos texto, cores mais fortes, foco no rosto...')}
+            className="min-h-[100px] w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            disabled={pivotLoading}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => !pivotLoading && (setPivotModalOpen(false), setPivotFeedback(''))} disabled={pivotLoading}>
+              {t('common.cancel', 'Cancelar')}
+            </Button>
+            <Button size="sm" className="gap-2 bg-indigo-600 hover:bg-indigo-500 font-bold" onClick={handleStrategicPivot} disabled={pivotLoading || !pivotFeedback.trim()}>
+              {pivotLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {pivotLoading ? t('common.loading', 'Gerando...') : t('kitViral.pivotSubmit', 'Gerar nova versão')}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       {/* Modal de preview do prompt de thumbnail (ideias de thumb) */}
       <Dialog

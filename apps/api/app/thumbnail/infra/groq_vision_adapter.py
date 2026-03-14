@@ -56,3 +56,30 @@ class GroqVisionAdapter:
         except json.JSONDecodeError as e:
             logger.warning("Groq Vision retornou conteúdo não-JSON: %s", e)
             return {"raw": content}
+
+    def suggest_text(self, image_data_url: str, prompt: str) -> str:
+        """
+        Envia imagem + prompt e retorna a resposta em texto livre (sem JSON).
+        Usado pelo Pivot: Groq sugere um novo image prompt com base no feedback.
+        """
+        if not image_data_url or not image_data_url.startswith("data:"):
+            raise ValueError("image_data_url deve ser um data URL (data:image/...;base64,...)")
+
+        from openai import OpenAI
+
+        client = OpenAI(api_key=self.api_key, base_url=GROQ_BASE_URL)
+        response = client.chat.completions.create(
+            model=GROQ_VISION_MODEL,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": image_data_url}},
+                    ],
+                }
+            ],
+            max_tokens=1024,
+            temperature=0.4,
+        )
+        return (response.choices[0].message.content or "").strip()

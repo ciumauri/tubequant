@@ -1262,13 +1262,15 @@ export async function generateVisualScript(script: string): Promise<VisualScript
 /** Resposta da geração de thumbnail (Motor E: Standard = Imagen 4, Pro = Nano Banana 2). */
 export interface ThumbnailGenerateResponse {
   image_url: string | null
+  download_url?: string | null
   prompt_used: string
   thumbnail_text: string | null
   /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
   thumbnail_concept_used?: string | null
   model_used?: string
-  tier_at_generation?: 'standard' | 'pro'
+  tier_at_generation?: 'standard' | 'pro' | 'cloudflare'
   quota_remaining?: number
+  thumbnail_audit?: ThumbnailAudit | null
 }
 
 /** Quota de thumbnails (free e pro) para o dia. */
@@ -1455,6 +1457,43 @@ export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatu
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
     throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status')
+  }
+  return response.json()
+}
+
+/** Parâmetros para Regeneração Estratégica (thumbnail-pivot): Groq analisa thumb + feedback e gera nova versão. */
+export interface ThumbnailPivotParams {
+  feedback: string
+  overlay_text?: string
+  current_image_url: string
+  project_id?: string
+  niche?: string
+  archetype?: string
+}
+
+/**
+ * Regeneração Estratégica: envia thumb atual + feedback; Groq sugere novo prompt,
+ * Cloudflare gera nova imagem e Quality Guard aplica overlay + auditoria.
+ */
+export async function thumbnailPivot(params: ThumbnailPivotParams): Promise<ThumbnailGenerateResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, string | undefined> = {
+    feedback: params.feedback.trim(),
+    current_image_url: params.current_image_url,
+    overlay_text: params.overlay_text ?? undefined,
+    project_id: params.project_id ?? undefined,
+    niche: params.niche ?? undefined,
+    archetype: params.archetype ?? undefined,
+  }
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-pivot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha na Regeneração Estratégica')
   }
   return response.json()
 }

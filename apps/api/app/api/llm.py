@@ -31,6 +31,7 @@ from app.services.generated_image_storage import (
 )
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
+from app.thumbnail.application.thumbnail_pivot_service import ThumbnailPivotService
 from app.core.config import settings
 from app.core.database import get_db, SessionLocal
 from app.models.image_generation_task import ImageGenerationTask
@@ -337,6 +338,16 @@ class ThumbnailGenerateResponse(BaseModel):
     tier_at_generation: str = Field("pro", description="pro | cloudflare")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
     thumbnail_audit: Optional[Dict[str, Any]] = Field(None, description="Thumbnail Auto-Score (Groq Vision): technical_score, readability, contrast_issue, critique, fix_suggestion")
+
+
+class ThumbnailPivotRequest(BaseModel):
+    """Regeneração Estratégica: feedback do usuário para refinar a thumbnail com Groq + Cloudflare + Quality Guard."""
+    project_id: Optional[str] = Field(None, description="ID do projeto para salvar no storage/histórico")
+    feedback: str = Field(..., min_length=1, max_length=2000, description="O que o usuário quer mudar (ex: mais sombrio, menos texto)")
+    overlay_text: Optional[str] = Field("WATCH NOW", description="Texto do overlay na nova thumb")
+    current_image_url: Optional[str] = Field(None, description="URL da thumbnail atual (ex: /api/llm/generated-image/{id}) para a Groq analisar")
+    niche: Optional[str] = Field(None, description="Nicho do vídeo")
+    archetype: Optional[str] = Field("", description="Arquétipo da thumb (ex: curiosity, shock)")
 
 
 class GenerateImageRequest(BaseModel):
@@ -1750,6 +1761,112 @@ def generate_thumbnail(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Erro ao gerar thumbnail: {str(e)}",
         )
+
+
+def _thumbnail_pivot_image_to_data_url(current_image_url: str, user_id: int) -> Optional[str]:
+    """Extrai image_id de URL do nosso storage e retorna data URL (base64) ou None."""
+    if not current_image_url or "generated-image/" not in current_image_url:
+        return None
+    raw = current_image_url.split("generated-image/")[-1].split("?")[0].strip("/")
+    if not raw:
+        return None
+    result = get_generated_image_content(raw, user_id)
+    if not result:
+        return None
+    import base64
+    bytes_data, media_type = result
+    b64 = base64.standard_b64encode(bytes_data).decode("ascii")
+    return f"data:{media_type};base64,{b64}"
+
+
+@router.post("/thumbnail-pivot", response_model=ThumbnailGenerateResponse)
+def thumbnail_pivot(
+    request_data: ThumbnailPivotRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
+):
+    """
+    Regeneração Estratégica: Groq analisa a thumb atual + feedback, sugere novo prompt,
+    gera nova imagem no Cloudflare e aplica ThumbnailQualityGuard (overlay + auditoria + auto-fix).
+    Requer Groq BYOK e Cloudflare configurado.
+    """
+    if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Regeneração Estratégica exige Cloudflare configurado (CLOUDFLARE_IMAGE_WORKER_*).",
+        )
+    llm_service = get_llm_service(db)
+    groq_key = llm_service.get_user_groq_api_key(str(current_user.id))
+    if not groq_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Configure a chave Groq nas configurações de LLM para usar Regeneração Estratégica.",
+        )
+    image_data_url = None
+    if request_data.current_image_url:
+        image_data_url = _thumbnail_pivot_image_to_data_url(request_data.current_image_url, current_user.id)
+    if not image_data_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Envie a URL da thumbnail atual (current_image_url) para a IA analisar e sugerir mudanças.",
+        )
+    overlay_text = (request_data.overlay_text or "").strip() or "WATCH NOW"
+    try:
+        pivot = ThumbnailPivotService(groq_key)
+        out = pivot.run(
+            image_data_url,
+            request_data.feedback.strip(),
+            overlay_text,
+            niche=request_data.niche,
+            archetype=request_data.archetype or "",
+            aspect_ratio="16:9",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Falha na Regeneração Estratégica: {str(e)}",
+        )
+    image_url = out["image_url"]
+    download_url = None
+    if storage_available() and image_url and image_url.startswith("data:"):
+        try:
+            raw_bytes, ext = data_url_to_bytes(image_url)
+            image_id = save_generated_image(
+                raw_bytes,
+                current_user.id,
+                prefix="thumb",
+                extension=ext,
+                project_id=request_data.project_id,
+            )
+            if image_id:
+                image_url = f"/api/llm/generated-image/{image_id}"
+                download_url = image_url
+        except Exception:
+            pass
+    record = ThumbnailHistory(
+        user_id=current_user.id,
+        project_id=request_data.project_id,
+        image_url=download_url or image_url,
+        model_used=out["model_used"],
+        real_model_used=None,
+        prompt_text=out["prompt_used"],
+        ctr_score=None,
+        tier_at_generation=out["tier_at_generation"],
+    )
+    db.add(record)
+    db.commit()
+    return ThumbnailGenerateResponse(
+        image_url=image_url,
+        download_url=download_url,
+        prompt_used=out["prompt_used"],
+        thumbnail_text=out["thumbnail_text"],
+        thumbnail_concept_used=out["thumbnail_concept_used"],
+        model_used=out["model_used"],
+        tier_at_generation=out["tier_at_generation"],
+        quota_remaining=None,
+        thumbnail_audit=out.get("thumbnail_audit"),
+    )
 
 
 def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dict[str, Any]) -> None:
