@@ -30,7 +30,7 @@ import {
   Wrench,
   LayoutList,
 } from 'lucide-react'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { useSidebar } from './sidebar-context'

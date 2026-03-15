@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { CheckCircle, Play, TrendingUp, Users } from 'lucide-react'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 
 export function HeroSection() {
   const [email, setEmail] = useState('')

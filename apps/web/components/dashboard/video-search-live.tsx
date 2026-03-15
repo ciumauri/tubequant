@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import { ExternalLink, Globe, Loader2, Search, Sparkles, Star, X } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'

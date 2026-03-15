@@ -2,6 +2,7 @@
 
 import { getApiBaseUrl } from './config'
 import { getStoredToken } from './auth'
+import { LaunchLimitError, type LaunchLimitExceededError } from './launch-limit-error'
 
 // Types para o Starter AI
 /** Nicho do Starter (segmento para planos/CPM). O campo category é agrupamento do nicho, não categoria YouTube. */
@@ -481,20 +482,8 @@ export interface LaunchesListResponse {
   active_count: number
 }
 
-export interface LaunchLimitExceededError {
-  error_code: 'LAUNCH_LIMIT_EXCEEDED'
-  plan: string
-  limit: number
-  current: number
-  upgrade_to: string
-}
-
-export class LaunchLimitError extends Error {
-  constructor(public readonly info: LaunchLimitExceededError) {
-    super('LAUNCH_LIMIT_EXCEEDED')
-    this.name = 'LaunchLimitError'
-  }
-}
+export type { LaunchLimitExceededError } from './launch-limit-error'
+export { LaunchLimitError } from './launch-limit-error'
 
 /** Lista todos os lançamentos do usuário */
 export async function listLaunches(): Promise<LaunchesListResponse> {
@@ -1649,6 +1638,21 @@ export async function getThumbnailHistory(params?: {
     { headers: { Authorization: `Bearer ${token}` } }
   )
   if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails')
+  return response.json()
+}
+
+/** Remove um item da Galeria de Versões (histórico). */
+export async function deleteThumbnailFromHistory(historyId: string): Promise<{ ok: boolean; id: string }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-history/${encodeURIComponent(historyId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao excluir da galeria')
+  }
   return response.json()
 }
 

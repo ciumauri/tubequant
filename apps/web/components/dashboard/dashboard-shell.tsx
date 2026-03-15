@@ -38,7 +38,7 @@ import { KeywordAnalyzer } from '@/components/dashboard/keyword-analyzer'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 
 function PageContent() {
   useLocale()

@@ -4,6 +4,8 @@ Regeneração Estratégica (Smart Pivot): Groq analisa thumb + feedback e sugere
 Fluxo: imagem atual + feedback → Groq (Diretor de Arte) → novo image prompt
 → Cloudflare gera nova imagem → ThumbnailQualityGuardService (overlay + auditoria + auto-fix).
 """
+import base64
+import io
 import logging
 import re
 from typing import Any
@@ -34,6 +36,32 @@ def _build_pivot_prompt(feedback: str, archetype: str, niche: str) -> str:
         f"{arch_ctx}{niche_ctx}\n\n"
         "Output only the new image prompt:"
     ).strip()
+
+
+def _resize_data_url_for_vision(data_url: str, max_size: int = 768) -> str:
+    """Reduz a imagem para evitar limite de payload da API Groq (mantém aspect ratio)."""
+    if not data_url or not data_url.startswith("data:") or "," not in data_url:
+        return data_url
+    try:
+        header, b64 = data_url.split(",", 1)
+        raw_bytes = base64.standard_b64decode(b64)
+        from PIL import Image
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        w, h = img.size
+        if w <= max_size and h <= max_size:
+            return data_url
+        if w >= h:
+            new_w, new_h = max_size, max(1, int(h * max_size / w))
+        else:
+            new_w, new_h = max(1, int(w * max_size / h)), max_size
+        img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=85)
+        out_b64 = base64.standard_b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{out_b64}"
+    except Exception as e:
+        logger.warning("Resize for vision failed, using original: %s", e)
+        return data_url
 
 
 def _clean_suggested_prompt(raw: str) -> str:
@@ -92,22 +120,30 @@ class ThumbnailPivotService:
             new_concept = "Dramatic cinematic thumbnail scene, high contrast, viral style."
 
         full_prompt = build_thumbnail_prompt_free(new_concept, None)
-        data_url = generate_image_cloudflare_worker(
-            full_prompt,
-            model=model,
-            aspect_ratio=aspect_ratio or "16:9",
-        )
+        try:
+            data_url = generate_image_cloudflare_worker(
+                full_prompt,
+                model=model,
+                aspect_ratio=aspect_ratio or "16:9",
+            )
+        except Exception as e:
+            logger.exception("Cloudflare generate_image failed: %s", e)
+            raise RuntimeError(f"Cloudflare Worker: {e}") from e
         if not data_url:
             raise RuntimeError("Falha ao gerar imagem no Cloudflare Worker.")
 
         overlay = (overlay_text or "").strip() or "WATCH NOW"
-        image_url, thumbnail_audit = self._quality_guard.run(
-            data_url,
-            overlay,
-            niche=niche,
-            archetype=archetype,
-            emotion="",
-        )
+        try:
+            image_url, thumbnail_audit = self._quality_guard.run(
+                data_url,
+                overlay,
+                niche=niche,
+                archetype=archetype,
+                emotion="",
+            )
+        except Exception as e:
+            logger.exception("Quality Guard run failed: %s", e)
+            raise
 
         prompt_used = f"{full_prompt}\n\nTypography overlay (Python): \"{overlay}\""
         return {

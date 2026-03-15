@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAuth } from '@/lib/contexts/auth-context'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import {
   User,
   Bell,

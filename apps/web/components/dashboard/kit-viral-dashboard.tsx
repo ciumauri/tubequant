@@ -17,17 +17,18 @@ import {
   Gauge,
   AlertTriangle,
   RefreshCw,
+  X,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card'
 import { ImageSkeleton } from '@/components/dashboard/skeletons'
 import { Dialog } from '@/components/ui/dialog'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivot, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivot, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -538,6 +539,7 @@ export function KitViralDashboard() {
   const [pivotModalOpen, setPivotModalOpen] = useState(false)
   const [pivotFeedback, setPivotFeedback] = useState('')
   const [pivotLoading, setPivotLoading] = useState(false)
+  const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
   const [thumbnailPreviewPrompt, setThumbnailPreviewPrompt] = useState<string | null>(null)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
@@ -1927,47 +1929,74 @@ export function KitViralDashboard() {
                       : item.image_url?.startsWith('/')
                         ? galleryBlobUrls[String(item.id)]
                         : undefined
+                    const isDeleting = deletingGalleryId === item.id
                     return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
-                      onClick={() => setGalleryPreviewItem(item)}
                       className="group relative min-w-0 overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
                     >
-                      {src ? (
-                        <img
-                          src={src}
-                          alt=""
-                          className="h-16 w-full object-cover sm:h-20"
-                        />
-                      ) : (
-                        <div className="h-16 w-full sm:h-20">
-                          {item.image_url?.startsWith('/') ? (
-                            <ImageSkeleton className="h-full w-full rounded-none" />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-muted">
-                              <ImageIcon className="h-8 w-8 text-muted-foreground" />
-                            </div>
-                          )}
+                      <button
+                        type="button"
+                        onClick={() => setGalleryPreviewItem(item)}
+                        className="block h-full w-full text-left"
+                      >
+                        {src ? (
+                          <img
+                            src={src}
+                            alt=""
+                            className="h-16 w-full object-cover sm:h-20"
+                          />
+                        ) : (
+                          <div className="h-16 w-full sm:h-20">
+                            {item.image_url?.startsWith('/') ? (
+                              <ImageSkeleton className="h-full w-full rounded-none" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-muted">
+                                <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-1.5 text-left">
+                          <span className="text-[10px] font-medium text-white">
+                            {item.model_used}
+                            {item.ctr_score != null ? ` · ${item.ctr_score}%` : ''}
+                          </span>
                         </div>
-                      )}
-                      <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-1.5 text-left">
-                        <span className="text-[10px] font-medium text-white">
-                          {item.model_used}
-                          {item.ctr_score != null ? ` · ${item.ctr_score}%` : ''}
-                        </span>
-                      </div>
-                      {item.tier_at_generation === 'pro' && (
-                        <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                          Gemini Pro
-                        </span>
-                      )}
-                      {item.tier_at_generation === 'cloudflare' && (
-                        <span className="absolute right-1 top-1 rounded bg-sky-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                          TubeQuant AI
-                        </span>
-                      )}
-                    </button>
+                        {item.tier_at_generation === 'pro' && (
+                          <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            Gemini Pro
+                          </span>
+                        )}
+                        {item.tier_at_generation === 'cloudflare' && (
+                          <span className="absolute right-1 top-1 rounded bg-sky-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            TubeQuant AI
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('kitViral.deleteFromGallery', 'Excluir da galeria')}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (isDeleting) return
+                          setDeletingGalleryId(item.id)
+                          deleteThumbnailFromHistory(item.id)
+                            .then(() => {
+                              setThumbnailHistory((prev) => prev.filter((i) => i.id !== item.id))
+                              toast.success(t('kitViral.deletedFromGallery', 'Removido da galeria.'))
+                            })
+                            .catch((err) => {
+                              toast.error(err instanceof Error ? err.message : t('kitViral.deleteGalleryError', 'Não foi possível excluir.'))
+                            })
+                            .finally(() => setDeletingGalleryId(null))
+                        }}
+                        disabled={isDeleting}
+                        className="absolute right-1 top-1 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-destructive/90 text-destructive-foreground opacity-0 transition-opacity hover:bg-destructive group-hover:opacity-100 disabled:opacity-50"
+                      >
+                        {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
                     )
                   })}
                 </div>

@@ -1772,6 +1772,8 @@ def _thumbnail_pivot_image_to_data_url(current_image_url: str, user_id: int) -> 
         return None
     result = get_generated_image_content(raw, user_id)
     if not result:
+        import logging
+        logging.getLogger(__name__).warning("thumbnail-pivot: image not found in storage id=%r user_id=%s", raw, user_id)
         return None
     import base64
     bytes_data, media_type = result
@@ -1823,6 +1825,9 @@ def thumbnail_pivot(
             aspect_ratio="16:9",
         )
     except Exception as e:
+        import logging
+        log = logging.getLogger(__name__)
+        log.exception("thumbnail-pivot failed: %s", e)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Falha na Regeneração Estratégica: {str(e)}",
@@ -2117,6 +2122,28 @@ def get_thumbnail_history(
             for r in rows
         ],
     }
+
+
+@router.delete("/thumbnail-history/{history_id}")
+def delete_thumbnail_from_history(
+    history_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remove um item da Galeria de Versões (só do histórico; arquivo no storage permanece)."""
+    try:
+        uid = uuid.UUID(history_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID inválido")
+    row = db.query(ThumbnailHistory).filter(
+        ThumbnailHistory.id == uid,
+        ThumbnailHistory.user_id == current_user.id,
+    ).first()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thumbnail não encontrada")
+    db.delete(row)
+    db.commit()
+    return {"ok": True, "id": history_id}
 
 
 # Palavras proibidas no texto de overlay (modo corporativo). Se a IA retornar alguma, forçar retry.
