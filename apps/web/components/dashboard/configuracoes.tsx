@@ -2,8 +2,9 @@
 
 import type { ReactNode } from 'react'
 import { useState, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { useAuth } from '@/lib/contexts/auth-context'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import {
   User,
   Bell,
@@ -20,6 +21,7 @@ import {
   Key,
   CreditCard,
   ChevronRight,
+  Mic,
 } from 'lucide-react'
 import { Dialog, DialogHeader, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -29,6 +31,7 @@ import { t } from '@/lib/i18n/translate'
 import { changePassword as apiChangePassword, exportUserData, deleteAccount } from '@/lib/api/auth'
 import { HybridDataConfigPage } from './configuracao/hybrid-data-config-page'
 import { LLMConfigs } from './llm-configs'
+import { AudioConfigs } from './audio-configs'
 
 const SETTINGS_STORAGE_KEY = 'tubequant_settings'
 
@@ -93,7 +96,7 @@ function saveSettings(notificacoes: StoredNotifications, preferencias: StoredPre
   }
 }
 
-type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos' | 'llm'
+type SettingsTab = 'perfil' | 'notificacoes' | 'preferencias' | 'seguranca' | 'dados_hibridos' | 'llm' | 'audio'
 
 const tabs: { id: SettingsTab; labelKey: string; icon: typeof User }[] = [
   { id: 'perfil', labelKey: 'settings.tabProfile', icon: User },
@@ -102,6 +105,7 @@ const tabs: { id: SettingsTab; labelKey: string; icon: typeof User }[] = [
   { id: 'seguranca', labelKey: 'settings.tabSecurity', icon: Shield },
   { id: 'dados_hibridos', labelKey: 'settings.tabHybridData', icon: Database },
   { id: 'llm', labelKey: 'settings.tabLLM', icon: Key },
+  { id: 'audio', labelKey: 'settings.tabAudio', icon: Mic },
 ]
 
 interface ToggleSwitchProps {
@@ -626,7 +630,15 @@ function SegurancaTab() {
 
 export function Configuracoes() {
   useLocale()
+  const searchParams = useSearchParams()
+  const tabParam = (searchParams?.get('tab') ?? null) as SettingsTab | null
   const [activeTab, setActiveTab] = useState<SettingsTab>('perfil')
+
+  useEffect(() => {
+    if (tabParam && tabs.some((t) => t.id === tabParam)) {
+      setActiveTab(tabParam)
+    }
+  }, [tabParam])
 
   return (
     <div data-slot="configuracoes-page" className="flex flex-col gap-6">
@@ -657,6 +669,7 @@ export function Configuracoes() {
         {activeTab === 'seguranca' && <SegurancaTab />}
         {activeTab === 'dados_hibridos' && <HybridDataConfigPage />}
         {activeTab === 'llm' && <LLMConfigs />}
+        {activeTab === 'audio' && <AudioConfigs />}
       </div>
 
       {(activeTab === 'notificacoes' || activeTab === 'preferencias') && (

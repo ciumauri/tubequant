@@ -13,7 +13,7 @@ import { getStoredToken } from '@/lib/api/auth'
 global.fetch = jest.fn()
 
 jest.mock('@/lib/api/config', () => ({
-  API_BASE_URL: 'http://api.test',
+  getApiBaseUrl: () => 'http://api.test',
 }))
 jest.mock('@/lib/api/auth')
 const mockGetStoredToken = getStoredToken as jest.MockedFunction<typeof getStoredToken>

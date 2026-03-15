@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
   Copy,
   Download,
+  Lightbulb,
   Mic,
   Image as ImageIcon,
   FileText,
@@ -14,21 +15,21 @@ import {
   Loader2,
   Film,
   Gauge,
-  Eye,
-  Zap,
-  Lightbulb,
   AlertTriangle,
   RefreshCw,
+  X,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Progress } from '@/components/ui/progress'
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card'
 import { ImageSkeleton } from '@/components/dashboard/skeletons'
 import { Dialog } from '@/components/ui/dialog'
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateImage, predictCTR, getThumbnailQuota, getThumbnailHistory, extractThumbnailText, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
+import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import { toast } from '@/lib/utils/toast'
@@ -43,12 +44,16 @@ export interface KitViralPayload {
   topic?: string
   thumbnail_concept?: string
   thumbnail_text?: string
-  /** 3 opções de frase curta (gatilho de curiosidade) do CTR Advisor. */
+  /** Opções de overlay (legado; preferir overlay vindo das ideias de thumb). */
   short_thumb_options?: string[]
   /** Índice da opção escolhida (0, 1, 2). */
   selected_thumb_option_index?: number
   thumbnail_colors?: string
   audio_url?: string
+  /** Path da API para download (ex.: /api/audio/download/narration_xxx.mp3). */
+  audio_download_url?: string
+  /** Narração por config de áudio (config_id -> download_url). Quando existe, o player mostra só a do modelo selecionado; o botão "Gerar narração" só aparece se não houver narração para esse modelo. */
+  narration_by_config?: Record<string, { download_url: string }>
   updated_at?: string
   /** Motor F: guia de cenas (timestamp, áudio, prompt visual). */
   visual_scenes?: VisualSceneItem[]
@@ -69,7 +74,7 @@ export interface KitViralPayload {
   extracted_thumb_why?: string
   /** @deprecated use short_thumb_options */
   extracted_thumb_options?: string[]
-  /** Fingerprint do roteiro usado na última extração do CTR Advisor (para re-extrair quando o script mudar). */
+  /** Fingerprint do roteiro usado na última extração de overlay (legado). */
   extracted_from_script_id?: string
   /** Quando a extração falha para este script, não ficar em loading eternamente. */
   extraction_failed_for_script_id?: string
@@ -83,6 +88,10 @@ export interface KitViralPayload {
   /** Motor E: tier e modelo usados na última geração (standard = Imagen 4, pro = Nano Banana 2). */
   thumbnail_tier_at_generation?: 'pro' | 'cloudflare'
   thumbnail_model_used?: string
+  /** Thumbnail Auto-Score (Groq Vision): auditoria pós-geração quando o usuário tem Groq BYOK. */
+  thumbnail_audit?: ThumbnailAudit | null
+  /** Ideias de thumbnail geradas (Visual, Overlay, Type, Emotion, CTR). Persiste no plano junto com o vídeo. */
+  thumbnail_ideas?: ThumbnailVariationItem[] | null
   /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. image_url opcional quando só download_url está no storage. */
   scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>
 }
@@ -156,10 +165,15 @@ async function persistKitToPlan(
       title: titleToStore ?? existing.title,
       generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
       generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
+      audio_url: kit.audio_url ?? existing.audio_url,
+      audio_download_url: kit.audio_download_url ?? existing.audio_download_url,
+      narration_by_config: kit.narration_by_config ?? existing.narration_by_config,
       generated_thumbnail_text: kit.generated_thumbnail_text ?? existing.generated_thumbnail_text,
       generated_prompt_used: kit.generated_prompt_used ?? existing.generated_prompt_used,
       thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
       thumbnail_model_used: kit.thumbnail_model_used ?? existing.thumbnail_model_used,
+      thumbnail_audit: kit.thumbnail_audit ?? existing.thumbnail_audit,
+      thumbnail_ideas: kit.thumbnail_ideas ?? existing.thumbnail_ideas,
       visual_scenes: kit.visual_scenes ?? existing.visual_scenes,
       visual_scenes_from_script_id: kit.visual_scenes_from_script_id ?? existing.visual_scenes_from_script_id,
       short_thumb_options: kit.short_thumb_options ?? existing.short_thumb_options,
@@ -192,6 +206,7 @@ function kitFromPlanVideo(
     subniche: planData.subniche ?? planData.niche ?? '',
     language,
     thumbnail_concept: v.thumbnail_concept as string | undefined,
+    thumbnail_text: v.thumbnail_text as string | undefined,
     visual_scenes: v.visual_scenes as VisualSceneItem[] | undefined,
     visual_scenes_from_script_id: v.visual_scenes_from_script_id as string | undefined,
     short_thumb_options: v.short_thumb_options as string[] | undefined,
@@ -199,11 +214,16 @@ function kitFromPlanVideo(
     extracted_from_script_id: v.extracted_from_script_id as string | undefined,
     generated_image_url: v.generated_image_url as string | undefined,
     generated_image_download_url: v.generated_image_download_url as string | undefined,
+    audio_url: v.audio_url as string | undefined,
+    audio_download_url: v.audio_download_url as string | undefined,
+    narration_by_config: v.narration_by_config as Record<string, { download_url: string }> | undefined,
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as 'pro' | 'cloudflare' | undefined,
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
+    thumbnail_audit: v.thumbnail_audit as ThumbnailAudit | undefined,
+    thumbnail_ideas: (v.thumbnail_ideas as ThumbnailVariationItem[] | undefined) ?? undefined,
   }
 }
 
@@ -412,13 +432,8 @@ function copyTextForThumbFormat(shortThumbText: string): string {
   return `Typography Integration: Large bold text saying "${t}".`
 }
 
-/** Easing ease-out para animação do gauge (valor sobe e desacelera no fim). */
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3)
-}
-
-/** Gauge semicírculo 0-100: gradiente Vermelho (0-40) -> Amarelo (41-75) -> Verde (76-100). Nota no centro. */
-function CTRGauge({ value }: { value: number }) {
+/** Gauge semicircular 0–100: gradiente Vermelho (0–40) → Amarelo (41–75) → Verde (76–100). Usado no Auto-Score. */
+function AutoScoreGauge({ value }: { value: number }) {
   const v = Math.max(0, Math.min(100, value))
   const r = 48
   const circumference = Math.PI * r
@@ -429,7 +444,7 @@ function CTRGauge({ value }: { value: number }) {
     <div className="relative inline-flex items-center justify-center" style={{ width: 120, height: 72 }}>
       <svg width="120" height="72" viewBox="0 0 120 72" className="overflow-visible">
         <defs>
-          <linearGradient id="ctr-gauge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id="auto-score-gauge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="rgb(239,68,68)" />
             <stop offset="40%" stopColor="rgb(234,179,8)" />
             <stop offset="75%" stopColor="rgb(34,197,94)" />
@@ -446,7 +461,7 @@ function CTRGauge({ value }: { value: number }) {
         <path
           d={`M ${24} ${72 - 24} A ${r} ${r} 0 0 1 ${120 - 24} ${72 - 24}`}
           fill="none"
-          stroke="url(#ctr-gauge-gradient)"
+          stroke="url(#auto-score-gauge-gradient)"
           strokeWidth="10"
           strokeLinecap="round"
           strokeDasharray={`${circumference} ${circumference}`}
@@ -465,32 +480,33 @@ function CTRGauge({ value }: { value: number }) {
   )
 }
 
-function CTRStatusBadge({
-  statusKey,
+/** Badge de status do Auto-Score (baixo / potencial / viral). */
+function AutoScoreStatusBadge({
+  score,
   t,
 }: {
-  statusKey: string
+  score: number
   t: (key: string, fallback: string) => string
 }) {
-  if (statusKey === 'flop_risk') {
+  if (score < 50) {
     return (
       <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2.5 py-0.5 text-xs font-medium text-red-600 dark:text-red-400">
         <AlertTriangle className="h-3 w-3" />
-        {t('kitViral.ctrFlopRisk', 'FLOP RISK (Vulnerável ao algoritmo)')}
+        {t('kitViral.autoScoreLow', 'Ajustar (legibilidade/contraste)')}
       </span>
     )
   }
-  if (statusKey === 'viral_ready') {
+  if (score >= 76) {
     return (
       <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-        🔥 {t('kitViral.ctrViralReady', 'VIRAL READY (Alta probabilidade de clique)')}
+        🔥 {t('kitViral.autoScoreViral', 'Viral Ready')}
       </span>
     )
   }
   return (
     <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
       <CheckCircle2 className="h-3 w-3" />
-      {t('kitViral.ctrPotencial', 'POTENCIAL (Bom desempenho)')}
+      {t('kitViral.autoScorePotencial', 'Potencial (bom desempenho)')}
     </span>
   )
 }
@@ -510,15 +526,23 @@ export function KitViralDashboard() {
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false)
-  const [analyzingCTR, setAnalyzingCTR] = useState(false)
-  const [ctrGaugeAnimated, setCtrGaugeAnimated] = useState<number | null>(null)
-  /** Valor exibido no gauge (animado de 0 até a nota para efeito de “subida”). */
-  const [gaugeDisplayValue, setGaugeDisplayValue] = useState(0)
-  const gaugeAnimationRef = useRef<number | null>(null)
-  const gaugeValueRef = useRef(0)
+  const [generatingNarration, setGeneratingNarration] = useState(false)
+  const [narrationProgress, setNarrationProgress] = useState<{ progress: number; current_step?: string } | null>(null)
+  const [thumbnailProgress, setThumbnailProgress] = useState<{ progress: number; current_step?: string } | null>(null)
+  const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null)
+  const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([])
+  const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('')
   const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('cloudflare')
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null)
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([])
+  const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null)
+  const [loadingThumbnailIdeas, setLoadingThumbnailIdeas] = useState(false)
+  const [pivotModalOpen, setPivotModalOpen] = useState(false)
+  const [pivotFeedback, setPivotFeedback] = useState('')
+  const [pivotLoading, setPivotLoading] = useState(false)
+  const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
+  const [thumbnailPreviewPrompt, setThumbnailPreviewPrompt] = useState<string | null>(null)
+  const lastPivotDataUrlRef = useRef<{ dataUrl: string; pathUrl: string } | null>(null)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
@@ -654,6 +678,7 @@ export function KitViralDashboard() {
         const language = scriptLocale ?? 'pt-BR'
         const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null
         setKit(fromPlan ?? null)
+        setThumbnailIdeas(fromPlan?.thumbnail_ideas ?? null)
       } catch {
         setKit(null)
       } finally {
@@ -713,6 +738,103 @@ export function KitViralDashboard() {
     }
   }, [kit?.scene_previews])
 
+  /** URL da narração do modelo atualmente selecionado. Só usa narration_by_config; narrações antigas (só audio_download_url) ficam no bloco "Narração anterior". */
+  const currentNarrationUrl = kit && selectedAudioConfigId
+    ? kit.narration_by_config?.[selectedAudioConfigId]?.download_url
+    : undefined
+
+  /** Narração antiga (kit só tem audio_download_url, sem narration_by_config). Mostrada em bloco separado para não misturar com o modelo selecionado. */
+  const hasLegacyNarration = Boolean(
+    kit?.audio_download_url &&
+    (!kit.narration_by_config || Object.keys(kit.narration_by_config).length === 0)
+  )
+  const legacyNarrationUrl = hasLegacyNarration ? kit!.audio_download_url! : undefined
+
+  /** Blob URL para áudio (download_url requer auth). */
+  const audioBlobUrlRef = useRef<string | null>(null)
+  useEffect(() => {
+    const path = currentNarrationUrl
+    if (!path?.startsWith('/')) {
+      if (audioBlobUrlRef.current) {
+        URL.revokeObjectURL(audioBlobUrlRef.current)
+        audioBlobUrlRef.current = null
+      }
+      setAudioBlobUrl(null)
+      return
+    }
+    let cancelled = false
+    fetchAudioAsBlobUrl(path)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        if (audioBlobUrlRef.current) URL.revokeObjectURL(audioBlobUrlRef.current)
+        audioBlobUrlRef.current = url
+        setAudioBlobUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setAudioBlobUrl(null)
+      })
+    return () => {
+      cancelled = true
+      if (audioBlobUrlRef.current) {
+        URL.revokeObjectURL(audioBlobUrlRef.current)
+        audioBlobUrlRef.current = null
+      }
+      setAudioBlobUrl(null)
+    }
+  }, [currentNarrationUrl])
+
+  /** Blob para narração legada (ex.: "Narração anterior") quando não há narration_by_config. Se o carregamento falhar (ex.: arquivo excluído), não exibimos o bloco. */
+  const [legacyAudioBlobUrl, setLegacyAudioBlobUrl] = useState<string | null>(null)
+  const [legacyAudioLoadFailed, setLegacyAudioLoadFailed] = useState(false)
+  const legacyAudioBlobUrlRef = useRef<string | null>(null)
+  useEffect(() => {
+    const path = legacyNarrationUrl
+    if (!path?.startsWith('/')) {
+      if (legacyAudioBlobUrlRef.current) {
+        URL.revokeObjectURL(legacyAudioBlobUrlRef.current)
+        legacyAudioBlobUrlRef.current = null
+      }
+      setLegacyAudioBlobUrl(null)
+      setLegacyAudioLoadFailed(false)
+      return
+    }
+    setLegacyAudioLoadFailed(false)
+    let cancelled = false
+    fetchAudioAsBlobUrl(path)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        if (legacyAudioBlobUrlRef.current) URL.revokeObjectURL(legacyAudioBlobUrlRef.current)
+        legacyAudioBlobUrlRef.current = url
+        setLegacyAudioBlobUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLegacyAudioBlobUrl(null)
+          setLegacyAudioLoadFailed(true)
+          setKit((prev) => {
+            if (!prev?.audio_download_url) return prev
+            const next = { ...prev, audio_download_url: undefined, updated_at: new Date().toISOString() }
+            persistKitToPlan(next, planContext, contentPlanIdRef)
+            return next
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+      if (legacyAudioBlobUrlRef.current) {
+        URL.revokeObjectURL(legacyAudioBlobUrlRef.current)
+        legacyAudioBlobUrlRef.current = null
+      }
+      setLegacyAudioBlobUrl(null)
+    }
+  }, [legacyNarrationUrl])
+
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
   const thumbnailProjectId = planContext
     ? planContext.type === 'launch'
@@ -730,6 +852,19 @@ export function KitViralDashboard() {
       .catch(() => setThumbnailHistory([]))
   }, [thumbnailProjectId, kit?.script, kit?.formatted_script, kit?.generated_image_url])
 
+  useEffect(() => {
+    listAudioConfigs()
+      .then((configs) => {
+        const enabled = configs.filter((c) => c.is_enabled)
+        setAudioConfigs(enabled)
+        if (enabled.length > 0 && !selectedAudioConfigId) {
+          const primary = enabled.find((c) => c.is_primary) ?? enabled[0]
+          setSelectedAudioConfigId(primary.id)
+        }
+      })
+      .catch(() => setAudioConfigs([]))
+  }, [])
+
   /** Blob URLs para miniaturas da Galeria de Versões (quando image_url é path, requer auth). */
   const [galleryBlobUrls, setGalleryBlobUrls] = useState<Record<string, string>>({})
   const galleryBlobUrlsRef = useRef<Record<string, string>>({})
@@ -745,23 +880,26 @@ export function KitViralDashboard() {
     const token = getStoredToken()
     if (!token) return () => {}
     let cancelled = false
-    Promise.all(
-      items.map(async (item) => {
-        if (!item.image_url?.startsWith('/')) return null
+    const fetchWithRetry = async (item: (typeof items)[0], retries = 2): Promise<{ id: string; url: string } | null> => {
+      if (!item.image_url?.startsWith('/')) return null
+      const base = getApiBaseUrl()
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        if (cancelled) return null
         try {
-          const base = getApiBaseUrl()
           const r = await fetch(`${base}${item.image_url}`, {
             headers: { Authorization: `Bearer ${token}` },
           })
-          if (!r.ok || cancelled) return null
+          if (!r.ok) return null
           const blob = await r.blob()
           if (cancelled) return null
           return { id: String(item.id), url: URL.createObjectURL(blob) }
         } catch {
-          return null
+          if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 600))
         }
-      })
-    ).then((results) => {
+      }
+      return null
+    }
+    Promise.all(items.map((item) => fetchWithRetry(item))).then((results) => {
       if (cancelled) {
         results.forEach((r) => r && URL.revokeObjectURL(r.url))
         return
@@ -815,89 +953,6 @@ export function KitViralDashboard() {
     return () => {}
   }, [galleryPreviewItem?.id, galleryPreviewItem?.image_url])
 
-  const [extractingOverlay, setExtractingOverlay] = useState(false)
-
-  const handleRegenerateOverlayPhrases = async () => {
-    const script = (kit?.script || kit?.formatted_script || '').trim()
-    if (!script || script.length < 80 || !kit) return
-    setExtractingOverlay(true)
-    try {
-      const res = await extractThumbnailText(script, true, kit.language)
-      const rawMain = (res.thumb_overlay_text || '').trim().toUpperCase() || undefined
-      const main = rawMain ? (toShortOverlay(rawMain, 3) || rawMain) : undefined
-      const rawOpts = res.options?.length
-        ? [main, ...(res.options || []).map((o) => (o || '').trim().toUpperCase()).filter(Boolean)]
-        : main ? [main] : []
-      const uniqueOpts = Array.from(new Set(rawOpts.map((o) => toShortOverlay(o, 3) || o).filter(Boolean))) as string[]
-      const scriptId = script.slice(0, 400)
-      const updated: KitViralPayload = {
-        ...kit,
-        thumbnail_text: main,
-        short_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-        extracted_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-        extracted_thumb_overlay_text: main,
-        extracted_thumb_why: res.why ?? undefined,
-        extracted_from_script_id: scriptId,
-        extraction_failed_for_script_id: undefined,
-        selected_thumb_option_index: 0,
-        updated_at: new Date().toISOString(),
-      }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
-    } catch {
-      toast.warning(t('kitViral.overlayExtractError', 'Overlay não extraído. Use o texto manualmente ou tente novamente.'))
-    } finally {
-      setExtractingOverlay(false)
-    }
-  }
-
-  // Extrai as 3 palavras do roteiro para o CTR Advisor quando: não há opções OU o roteiro mudou (outro vídeo/script)
-  useEffect(() => {
-    const script = (kit?.script || kit?.formatted_script || '').trim()
-    const scriptId = script.length >= 80 ? script.slice(0, 400) : ''
-    const hasNoExtractedOptions = !(kit?.short_thumb_options?.length || kit?.extracted_thumb_options?.length)
-    const scriptChanged = scriptId && kit?.extracted_from_script_id !== scriptId
-    const alreadyFailed = scriptId && kit?.extraction_failed_for_script_id === scriptId
-    const shouldExtract = script.length >= 80 && (hasNoExtractedOptions || scriptChanged) && !alreadyFailed && !extractingOverlay && kit
-    if (!shouldExtract) return
-    setExtractingOverlay(true)
-    extractThumbnailText(script, false, kit.language)
-      .then((res) => {
-        const rawMain = (res.thumb_overlay_text || '').trim().toUpperCase() || undefined
-        const main = rawMain ? (toShortOverlay(rawMain, 3) || rawMain) : undefined
-        const rawOpts = res.options?.length
-          ? [main, ...(res.options || []).map((o) => (o || '').trim().toUpperCase()).filter(Boolean)]
-          : main ? [main] : []
-        const uniqueOpts = Array.from(new Set(rawOpts.map((o) => toShortOverlay(o, 3) || o).filter(Boolean))) as string[]
-        const updated: KitViralPayload = {
-          ...kit,
-          thumbnail_text: main,
-          short_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-          extracted_thumb_options: uniqueOpts.length ? uniqueOpts : undefined,
-          extracted_thumb_overlay_text: main,
-          extracted_thumb_why: res.why ?? undefined,
-          extracted_from_script_id: scriptId,
-          extraction_failed_for_script_id: undefined,
-          selected_thumb_option_index: 0,
-          updated_at: new Date().toISOString(),
-        }
-        setKit(updated)
-        persistKitToPlan(updated, planContext, contentPlanIdRef)
-        if (uniqueOpts.length) {
-          toast.success(t('kitViral.overlayExtracted', 'Pronto! Seu kit está preparado.'))
-        }
-      })
-      .catch(() => {
-        toast.warning(t('kitViral.overlayExtractError', 'Overlay não extraído. Use o texto manualmente ou tente novamente.'))
-        const failed: KitViralPayload = { ...kit, extraction_failed_for_script_id: scriptId, updated_at: new Date().toISOString() }
-        setKit(failed)
-        persistKitToPlan(failed, planContext, contentPlanIdRef)
-      })
-      .finally(() => setExtractingOverlay(false))
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- scriptId drives re-extract when script changes; kit in body for latest ref
-  }, [kit?.script, kit?.formatted_script, kit?.extracted_from_script_id, kit?.extraction_failed_for_script_id, kit?.short_thumb_options?.length, kit?.extracted_thumb_options?.length, extractingOverlay])
-
   // Gera guia visual de cenas na primeira abertura (ou quando o script mudou); persiste no kit
   const [generatingVisualScriptAuto, setGeneratingVisualScriptAuto] = useState(false)
   useEffect(() => {
@@ -930,117 +985,230 @@ export function KitViralDashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kit in body for latest ref
   }, [kit?.script, kit?.formatted_script, kit?.visual_scenes?.length, kit?.visual_scenes_from_script_id, kit?.visual_scenes_failed_for_script_id, generatingVisualScriptAuto])
 
-  useEffect(() => {
-    if (ctrGaugeAnimated == null) return
-    const duration = 1000
-    const startVal = gaugeValueRef.current
-    const endVal = ctrGaugeAnimated
-    const startTime = performance.now()
-    const cancel = () => {
-      if (gaugeAnimationRef.current != null) {
-        cancelAnimationFrame(gaugeAnimationRef.current)
-        gaugeAnimationRef.current = null
-      }
-    }
-    const tick = (now: number) => {
-      const elapsed = now - startTime
-      const t = Math.min(elapsed / duration, 1)
-      const eased = easeOutCubic(t)
-      const next = Math.round(startVal + (endVal - startVal) * eased)
-      gaugeValueRef.current = next
-      setGaugeDisplayValue(next)
-      if (t < 1) {
-        gaugeAnimationRef.current = requestAnimationFrame(tick)
-      } else {
-        gaugeAnimationRef.current = null
-      }
-    }
-    gaugeAnimationRef.current = requestAnimationFrame(tick)
-    return cancel
-  }, [ctrGaugeAnimated])
-
   const copyToClipboard = async (text: string, key: 'script' | 'narration' | 'thumb') => {
     await navigator.clipboard.writeText(text)
     setCopied(key)
     setTimeout(() => setCopied(null), 2000)
   }
 
-  const handlePredictCTR = async () => {
-    const imageUrl = kit?.generated_image_url
-    const downloadUrl = kit?.generated_image_download_url
-    const title = kit?.topic || (kit?.script ?? '').slice(0, 150) || ''
-    const hasImage = imageUrl?.trim() || (downloadUrl?.trim() && downloadUrl.startsWith('/'))
-    if (!hasImage) {
-      toast.error(t('kitViral.ctrNeedThumb', 'Gere a thumbnail antes de analisar o CTR.'))
+  const handleGenerateNarration = async () => {
+    const text = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
+    if (!text?.trim()) {
+      toast.error(t('kitViral.audioErrorNoScript', 'Gere o roteiro primeiro.'))
       return
     }
-    if (!title.trim()) {
-      toast.error(t('kitViral.ctrNeedTitle', 'Informe o título/tópico do vídeo.'))
-      return
-    }
-    setAnalyzingCTR(true)
-    setCtrGaugeAnimated(null)
+    setGeneratingNarration(true)
+    setNarrationProgress({ progress: 0, current_step: undefined })
     try {
-      const pathForId = downloadUrl ?? (imageUrl?.startsWith('/api/llm/generated-image/') ? imageUrl : null)
-      const imageId = pathForId?.includes('/') ? pathForId.split('/').pop()?.split('?')[0] : undefined
-      const hasStoragePath = Boolean((downloadUrl ?? imageUrl)?.trim()?.startsWith('/api/llm/generated-image/') && imageId)
-      const urlIsBlob = (imageUrl ?? '').startsWith('blob:')
-      const urlIsData = imageUrl?.trim()?.startsWith('data:')
-      // Sempre priorizar image_id quando temos storage (evita data URLs enormes e blob URLs)
-      const useImageId = hasStoragePath || urlIsBlob
-      const dataUrlTooBig = urlIsData && (imageUrl?.length ?? 0) > 1_500_000
-      if (useImageId && !imageId) {
-        toast.error(t('kitViral.ctrNeedStorage', 'Imagem não encontrada no storage. Regenere a thumbnail.'))
-        return
-      }
-      if (dataUrlTooBig && !useImageId) {
-        toast.error(t('kitViral.ctrImageTooBig', 'Thumbnail muito grande. Regenere para salvar e tente novamente.'))
-        return
-      }
-      const res = await predictCTR({
-        image_url: (useImageId || dataUrlTooBig) ? undefined : (imageUrl?.trim() || undefined),
-        image_id: (useImageId && imageId) ? imageId : undefined,
-        video_title: title.trim(),
+      const projectId = planContext
+        ? planContext.type === 'launch'
+          ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
+          : `draft_${planContext.draftId}`
+        : undefined
+      const { task_id } = await generateNarrationAsync({
+        text: text.trim(),
+        project_id: projectId,
+        config_id: selectedAudioConfigId || undefined,
       })
-      const updated: KitViralPayload = {
-        ...kit!,
-        ctr_score: res.score,
-        ctr_status_key: res.status_key,
-        ctr_strengths: res.strengths ?? [],
-        ctr_suggestion: res.suggestion ?? undefined,
-        ctr_tips: res.tips ?? [],
-        updated_at: new Date().toISOString(),
+      const pollInterval = 1500
+      const poll = async (): Promise<void> => {
+        const status = await getNarrationStatus(task_id)
+        setNarrationProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
+        if (status.status === 'completed' && status.download_url) {
+          const configId = selectedAudioConfigId || 'default'
+          const prevByConfig = kit?.narration_by_config ?? {}
+          const updated: KitViralPayload = {
+            ...kit!,
+            audio_download_url: status.download_url,
+            narration_by_config: { ...prevByConfig, [configId]: { download_url: status.download_url } },
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          toast.success(t('kitViral.audioGenerated', 'Narração gerada com sucesso!'))
+          return
+        }
+        if (status.status === 'failed') {
+          toast.error(status.error_message || t('kitViral.audioError', 'Erro ao gerar narração.'))
+          return
+        }
+        await new Promise((r) => setTimeout(r, pollInterval))
+        return poll()
       }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      setCtrGaugeAnimated(res.score)
-      toast.success(t('kitViral.ctrSuccess', 'Análise de CTR concluída!'))
+      await poll()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('kitViral.ctrError', 'Falha ao analisar CTR.'))
+      toast.error((e instanceof Error ? e.message : String(e)) || t('kitViral.audioError', 'Erro ao gerar narração. Configure o áudio em Configuração de Dados Híbridos.'))
     } finally {
-      setAnalyzingCTR(false)
+      setGeneratingNarration(false)
+      setNarrationProgress(null)
     }
   }
 
-  useEffect(() => {
-    if (kit?.ctr_score != null && ctrGaugeAnimated === null) setCtrGaugeAnimated(kit.ctr_score)
-  }, [kit?.ctr_score, ctrGaugeAnimated])
-
   // Overlay só do kit (veio do Meu Lançamento). Nunca usar título longo; nunca regerar.
-  const shortThumbOptions = kit?.short_thumb_options?.length ? kit.short_thumb_options : kit?.extracted_thumb_options
-  const selectedIndex = kit?.selected_thumb_option_index ?? 0
-  const rawFromOptions = shortThumbOptions?.[selectedIndex]?.trim()
+  // Overlay só da ideia selecionada ("Usar esta") ou da última geração — sem pills/CTR Advisor
   const rawFromKit = kit?.thumbnail_text?.trim()
   const rawFromGenerated = kit?.generated_thumbnail_text?.trim()
   const currentOverlayText =
-    (rawFromOptions && isShortOverlay(rawFromOptions) ? rawFromOptions : undefined) ??
-    (rawFromKit && isShortOverlay(rawFromKit) ? rawFromKit : toShortOverlay(rawFromKit) || undefined) ??
     (rawFromGenerated && isShortOverlay(rawFromGenerated) ? rawFromGenerated : toShortOverlay(rawFromGenerated) || undefined) ??
+    (rawFromKit && isShortOverlay(rawFromKit) ? rawFromKit : toShortOverlay(rawFromKit) || undefined) ??
     undefined
-  const overlayTextFromCtr = Boolean(kit?.thumbnail_text?.trim() || shortThumbOptions?.length)
-  const thumbnailHintForApi = currentOverlayText && isShortOverlay(currentOverlayText) ? currentOverlayText : (toShortOverlay(kit?.thumbnail_text) || undefined)
+  const thumbnailHintForApi = currentOverlayText && isShortOverlay(currentOverlayText) ? currentOverlayText : (toShortOverlay(kit?.thumbnail_text ?? kit?.generated_thumbnail_text) || undefined)
+
+  const handleLoadThumbnailIdeas = async () => {
+    const title = kit?.topic || (kit?.script ?? '').slice(0, 200) || ''
+    if (!title.trim()) {
+      toast.error(t('kitViral.thumbNeedTitle', 'Informe o título/tópico do vídeo no kit.'))
+      return
+    }
+    setLoadingThumbnailIdeas(true)
+    setThumbnailIdeas(null)
+    try {
+      const res = await getThumbnailVariations({
+        video_title: title.trim(),
+        niche: kit?.niche ?? undefined,
+        variations: 5,
+      })
+      const ideas = res.thumbnails ?? []
+      setThumbnailIdeas(ideas)
+      if (kit && ideas.length > 0) {
+        const updated: KitViralPayload = { ...kit, thumbnail_ideas: ideas, updated_at: new Date().toISOString() }
+        setKit(updated)
+        persistKitToPlan(updated, planContext, contentPlanIdRef)
+      }
+      if (!ideas.length) toast.info(t('kitViral.noThumbnailIdeas', 'Nenhuma ideia retornada. Tente novamente.'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.thumbIdeasError', 'Falha ao carregar ideias de thumbnail.'))
+    } finally {
+      setLoadingThumbnailIdeas(false)
+    }
+  }
+
+  const handleUseThumbnailIdea = (variation: ThumbnailVariationItem) => {
+    const updated: KitViralPayload = {
+      ...kit!,
+      thumbnail_concept: variation.visual_hook,
+      generated_thumbnail_text: isShortOverlay(variation.text_overlay) ? variation.text_overlay : (toShortOverlay(variation.text_overlay) || undefined),
+      thumbnail_text: variation.text_overlay,
+      updated_at: new Date().toISOString(),
+    }
+    setKit(updated)
+    persistKitToPlan(updated, planContext, contentPlanIdRef)
+    toast.success(t('kitViral.ideaApplied', 'Ideia aplicada. Clique em "Gerar thumbnail" para gerar a imagem.'))
+  }
+
+  /** URL da thumb atual para o pivot (backend extrai image_id deste path). */
+  const pivotCurrentImageUrl = kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)
+  const canStrategicPivot = Boolean(pivotCurrentImageUrl && pivotCurrentImageUrl.includes('generated-image/'))
+
+  /** Extrai o id da imagem do storage a partir da URL (path ou absoluta) para comparação. */
+  const getPreviewImageId = (url: string | undefined) => {
+    if (!url || !url.includes('generated-image/')) return null
+    return url.split('generated-image/')[1]?.split('?')[0]?.replace(/^\/+/, '') || null
+  }
+
+  /** Chamado quando o fetch da imagem falha. Não limpamos o kit para não apagar a thumb recém-gerada (ex.: após pivot). */
+  const handlePreviewLoadError = useCallback(() => {
+    // Não limpar URLs: após pivot/geração o fetch pode falhar por timing ou rede; manter a URL evita preview vazio.
+  }, [])
+
+  /** Define a thumbnail da galeria como a do preview (e para Refinar Estratégia). */
+  const handleUseGalleryItemAsPreview = (galleryItem: ThumbnailHistoryItem) => {
+    if (!kit) return
+    lastPivotDataUrlRef.current = null
+    const imageUrl = galleryItem.image_url
+    const isPath = imageUrl?.startsWith('/')
+    const updated: KitViralPayload = {
+      ...kit,
+      generated_image_url: isPath ? undefined : imageUrl,
+      generated_image_download_url: isPath ? imageUrl : undefined,
+      generated_prompt_used: galleryItem.prompt_text ?? kit.generated_prompt_used,
+      thumbnail_model_used: galleryItem.model_used ?? kit.thumbnail_model_used,
+      thumbnail_audit: undefined,
+      updated_at: new Date().toISOString(),
+    }
+    setKit(updated)
+    persistKitToPlan(updated, planContext, contentPlanIdRef)
+    setGalleryPreviewItem(null)
+    toast.success(t('kitViral.galleryItemSetAsPreview', 'Thumbnail selecionada para o preview. Use "Refinar Estratégia" com ela.'))
+  }
+
+  const handleStrategicPivot = async () => {
+    if (!kit || !pivotFeedback.trim() || !pivotCurrentImageUrl) return
+    setPivotLoading(true)
+    setGeneratingThumbnail(true)
+    setThumbnailProgress({ progress: 0, current_step: undefined })
+    try {
+      const { task_id } = await thumbnailPivotAsync({
+        feedback: pivotFeedback.trim(),
+        overlay_text: currentOverlayText || kit.generated_thumbnail_text || undefined,
+        current_image_url: pivotCurrentImageUrl,
+        project_id: thumbnailProjectId ?? undefined,
+        niche: kit.niche,
+        archetype: kit.thumbnail_concept ? '' : undefined,
+      })
+      const pollInterval = 1500
+      const poll = async (): Promise<void> => {
+        const status = await getImageTaskStatus(task_id)
+        setThumbnailProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
+        if (status.status === 'completed') {
+          const meta = (status.result_metadata || {}) as {
+            thumbnail_text?: string
+            prompt_used?: string
+            tier_at_generation?: string
+            model_used?: string
+            thumbnail_audit?: ThumbnailAudit | null
+            thumbnail_concept_used?: string
+          }
+          const thumbDownloadUrl = status.result_download_url ?? undefined
+          const thumbImageUrl = status.result_image_url ?? undefined
+          const updated: KitViralPayload = {
+            ...kit!,
+            generated_image_url: thumbDownloadUrl ? undefined : thumbImageUrl,
+            generated_image_download_url: thumbDownloadUrl ?? undefined,
+            generated_thumbnail_text: isShortOverlay(meta.thumbnail_text) ? meta.thumbnail_text : (toShortOverlay(meta.thumbnail_text) || undefined),
+            generated_prompt_used: meta.prompt_used ?? undefined,
+            thumbnail_concept: meta.thumbnail_concept_used ?? kit?.thumbnail_concept,
+            thumbnail_tier_at_generation: (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+            thumbnail_model_used: meta.model_used ?? undefined,
+            thumbnail_audit: meta.thumbnail_audit ?? undefined,
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          lastPivotDataUrlRef.current = null
+          const toPersist: KitViralPayload =
+            thumbDownloadUrl
+              ? { ...updated, generated_image_url: thumbDownloadUrl }
+              : updated
+          await persistKitToPlan(toPersist, planContext, contentPlanIdRef)
+          getThumbnailHistory({ project_id: thumbnailProjectId ?? undefined, limit: 50 })
+            .then((r) => setThumbnailHistory(r.items ?? []))
+            .catch(() => {})
+          setPivotModalOpen(false)
+          setPivotFeedback('')
+          toast.success(t('kitViral.pivotSuccess', 'Nova thumbnail gerada com base no seu feedback.'))
+          return
+        }
+        if (status.status === 'failed') {
+          setPivotModalOpen(false)
+          setPivotFeedback('')
+          toast.error(status.error_message || t('kitViral.pivotError', 'Falha na Regeneração Estratégica.'))
+          return
+        }
+        await new Promise((r) => setTimeout(r, pollInterval))
+        return poll()
+      }
+      await poll()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.pivotError', 'Falha na Regeneração Estratégica.'))
+    } finally {
+      setPivotLoading(false)
+      setGeneratingThumbnail(false)
+      setThumbnailProgress(null)
+    }
+  }
 
   const handleGenerateThumbnail = async (forcePro = false) => {
+    lastPivotDataUrlRef.current = null
     const title = kit?.topic || (kit?.script ?? "").slice(0, 200) || ""
     if (!title.trim()) {
       toast.error(t("kitViral.thumbNeedTitle", "Informe o título/tópico do vídeo no kit."))
@@ -1049,50 +1217,61 @@ export function KitViralDashboard() {
     const tier = forcePro ? 'pro' : thumbnailModelTier
 
     setGeneratingThumbnail(true)
+    setThumbnailProgress({ progress: 0, current_step: undefined })
     try {
       const scriptToSend = (kit?.script || kit?.formatted_script || '').trim()
-      const res = await generateThumbnail({
+      const { task_id } = await generateThumbnailAsync({
         title: title.trim(),
         niche: kit?.niche,
         subniche: kit?.subniche,
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
+        thumbnail_concept_used: kit?.thumbnail_concept?.trim() || undefined,
         model_tier: tier as 'pro' | 'cloudflare',
         model: tier === 'cloudflare' ? sceneImageModel : (tier === 'pro' ? effectiveSceneModel : undefined),
         aspect_ratio: sceneImageAspectRatio,
         project_id: thumbnailProjectId,
       })
-      const thumbText = res.thumbnail_text ?? undefined
-      const thumbDownloadUrl = (res as { download_url?: string }).download_url ?? undefined
-      const updated: KitViralPayload = {
-        ...kit!,
-        generated_image_url: thumbDownloadUrl ? undefined : (res.image_url ?? undefined),
-        generated_image_download_url: thumbDownloadUrl ?? undefined,
-        generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
-        generated_prompt_used: res.prompt_used ?? undefined,
-        thumbnail_tier_at_generation: (res.tier_at_generation as 'pro' | 'cloudflare' | null) ?? undefined,
-        thumbnail_model_used: res.model_used ?? undefined,
-        updated_at: new Date().toISOString(),
+      const pollInterval = 1500
+      const poll = async (): Promise<void> => {
+        const status = await getImageTaskStatus(task_id)
+        setThumbnailProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
+        if (status.status === 'completed') {
+          const meta = (status.result_metadata || {}) as { thumbnail_text?: string; prompt_used?: string; tier_at_generation?: string; model_used?: string; thumbnail_audit?: ThumbnailAudit | null }
+          const thumbText = meta.thumbnail_text
+          const thumbDownloadUrl = status.result_download_url ?? undefined
+          const thumbImageUrl = status.result_image_url ?? undefined
+          const updated: KitViralPayload = {
+            ...kit!,
+            generated_image_url: thumbDownloadUrl ? undefined : thumbImageUrl,
+            generated_image_download_url: thumbDownloadUrl ?? undefined,
+            generated_thumbnail_text: isShortOverlay(thumbText) ? thumbText : (toShortOverlay(thumbText) || undefined),
+            generated_prompt_used: meta.prompt_used ?? undefined,
+            thumbnail_tier_at_generation: (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+            thumbnail_model_used: meta.model_used ?? undefined,
+            thumbnail_audit: meta.thumbnail_audit ?? undefined,
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
+          toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
+          return
+        }
+        if (status.status === 'failed') {
+          toast.error(status.error_message || t("kitViral.thumbError", "Falha ao gerar thumbnail."))
+          return
+        }
+        await new Promise((r) => setTimeout(r, pollInterval))
+        return poll()
       }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      if (res.quota_remaining != null && thumbnailQuota && tier === 'pro') {
-        setThumbnailQuota({
-          ...thumbnailQuota,
-          pro: { ...thumbnailQuota.pro, remaining: res.quota_remaining!, used: thumbnailQuota.pro.limit - res.quota_remaining! },
-        })
-      }
-      getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 }).then((r) => setThumbnailHistory(r.items || [])).catch(() => {})
-      if (res.image_url) {
-        toast.success(t("kitViral.thumbGenerated", "Thumbnail viralizada com sucesso! 🚀"))
-      } else {
-        toast.warning(t("kitViral.thumbNoImage", "Geração falhou. Tente novamente ou outro modelo."))
-      }
+      await poll()
     } catch (e) {
       const msg = e instanceof Error ? e.message : t("kitViral.thumbError", "Falha ao gerar thumbnail.")
       toast.error(msg)
     } finally {
       setGeneratingThumbnail(false)
+      setThumbnailProgress(null)
     }
   }
 
@@ -1408,42 +1587,132 @@ export function KitViralDashboard() {
               >
                 {scriptDisplay}
               </pre>
-              {/* Áudio (ElevenLabs): bloco na parte de baixo do roteiro */}
+              {/* Áudio (TTS BYOK): bloco na parte de baixo do roteiro */}
               <div className="shrink-0 space-y-3 rounded-lg border border-border bg-card p-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Mic className="h-4 w-4" />
-                    {t('kitViral.audioSection', 'Áudio (ElevenLabs)')}
+                    {t('kitViral.audioSection', 'Áudio (TTS)')}
                   </h4>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 gap-1 text-xs"
-                    onClick={() => copyToClipboard(narrationText, 'narration')}
-                  >
-                    <Copy className="h-3 w-3" />
-                    {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
-                  </Button>
-                </div>
-                {kit.audio_url ? (
-                  <div className="space-y-2">
-                    <audio controls className="h-10 w-full rounded-lg bg-muted" src={kit.audio_url} />
-                    <a
-                      href={kit.audio_url}
-                      download="narracao-tubequant.mp3"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                  <div className="flex flex-wrap items-center gap-2">
+                    {audioConfigs.length >= 1 && (
+                      <Select
+                        value={selectedAudioConfigId}
+                        onValueChange={setSelectedAudioConfigId}
+                      >
+                        <SelectTrigger className="h-8 w-[180px] text-xs">
+                          <SelectValue placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {audioConfigs.map((cfg) => (
+                            <SelectItem key={cfg.id} value={cfg.id}>
+                              {cfg.display_name || cfg.provider_id}
+                              {cfg.is_primary && ` (${t('kitViral.default', 'padrão')})`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1 text-xs"
+                      onClick={() => copyToClipboard(narrationText, 'narration')}
                     >
-                      <Download className="h-4 w-4" />
-                      {t('kitViral.downloadNarration', 'Download Narração')}
-                    </a>
+                      <Copy className="h-3 w-3" />
+                      {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
+                    </Button>
+                    {!currentNarrationUrl && (
+                      <Button
+                        size="sm"
+                        className="h-8 gap-1 text-xs"
+                        onClick={handleGenerateNarration}
+                        disabled={generatingNarration || !narrationText?.trim()}
+                      >
+                        {generatingNarration ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            {t('kitViral.generating', 'Gerando…')}
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="h-3 w-3" />
+                            {t('kitViral.generateNarration', 'Gerar narração')}
+                          </>
+                        )}
+                      </Button>
+                    )}
                   </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {t('kitViral.audioHint', 'Cole o texto acima no ElevenLabs ou Play.ht para gerar o áudio. Use o botão "Copiar texto limpo" para copiar só o texto de narração.')}
-                  </p>
+                  {generatingNarration && narrationProgress != null && (
+                    <div className="mt-2 space-y-1">
+                      <Progress value={narrationProgress.progress} max={100} className="h-2" />
+                      {narrationProgress.current_step && (
+                        <p className="text-xs text-muted-foreground">{narrationProgress.current_step}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {hasLegacyNarration && !legacyAudioLoadFailed && (
+                  <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 p-3">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.legacyNarrationLabel', 'Narração anterior (modelo não identificado)')}
+                    </p>
+                    {legacyAudioBlobUrl || kit.audio_url ? (
+                      <>
+                        <audio
+                          controls
+                          className="h-10 w-full rounded-lg bg-muted"
+                          src={legacyAudioBlobUrl || kit.audio_url}
+                        />
+                        <a
+                          href={legacyAudioBlobUrl || kit.audio_url}
+                          download="narracao-tubequant.mp3"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                        >
+                          <Download className="h-4 w-4" />
+                          {t('kitViral.downloadNarration', 'Download Narração')}
+                        </a>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t('kitViral.loadingAudio', 'Carregando áudio…')}</p>
+                    )}
+                  </div>
                 )}
+                {currentNarrationUrl ? (
+                  <div className="space-y-2">
+                    {audioBlobUrl || kit.audio_url ? (
+                      <>
+                        <audio
+                          controls
+                          className="h-10 w-full rounded-lg bg-muted"
+                          src={audioBlobUrl || kit.audio_url}
+                        />
+                        <a
+                          href={audioBlobUrl || kit.audio_url}
+                          download="narracao-tubequant.mp3"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
+                        >
+                          <Download className="h-4 w-4" />
+                          {t('kitViral.downloadNarration', 'Download Narração')}
+                        </a>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{t('kitViral.loadingAudio', 'Carregando áudio…')}</p>
+                    )}
+                  </div>
+                ) : (!hasLegacyNarration || legacyAudioLoadFailed) && !currentNarrationUrl ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('kitViral.audioHint', 'Configure o áudio em ')}
+                    <Link href="/dashboard/settings?tab=audio" className="text-brand hover:underline">
+                      {t('kitViral.audioConfigLink', 'Configurações → Áudio (TTS)')}
+                    </Link>
+                    {t('kitViral.audioHintSuffix', ': adicione chaves ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS.')}
+                  </p>
+                ) : null}
               </div>
             </CardContent>
             </Card>
@@ -1542,27 +1811,95 @@ export function KitViralDashboard() {
                     </div>
                   </div>
               </div>
-              <ThumbnailCard
-                imageUrl={kit?.generated_image_url}
-                downloadUrl={kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)}
-                isGenerating={generatingThumbnail}
-                onRegenerate={() => handleGenerateThumbnail()}
-                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Tubequant AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
-                isLoading={!kit}
-                onDownload={() => {}}
-              />
-              {/* Overlay como legenda só quando já existe thumbnail gerada; senão fica só no bloco abaixo (opções + copy). */}
-              {currentOverlayText && (kit?.generated_image_url || kit?.generated_image_download_url) && (
+              {/* Ideias de thumbnail (Thumbnail Prompt Engine): gera N variações para o usuário escolher. */}
+              <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('kitViral.thumbIdeasLabel', 'Ideias de thumbnail')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleLoadThumbnailIdeas}
+                  disabled={loadingThumbnailIdeas || !(kit?.topic?.trim() || (kit?.script ?? '').trim())}
+                >
+                  {loadingThumbnailIdeas ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Lightbulb className="mr-2 h-4 w-4" />
+                  )}
+                  {loadingThumbnailIdeas ? t('kitViral.loadingIdeas', 'Gerando ideias…') : t('kitViral.generateThumbIdeas', 'Gerar ideias de thumb')}
+                </Button>
+                {thumbnailIdeas && thumbnailIdeas.length > 0 && (
+                  <div className="mt-3 grid grid-cols-1 gap-1.5">
+                    {thumbnailIdeas.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-col gap-1.5 rounded border border-border bg-surface p-2 text-left"
+                      >
+                        <div className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.visualHook', 'Visual')}
+                            </p>
+                            <p className="line-clamp-1 text-xs">{item.visual_hook}</p>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {t('kitViral.overlay', 'Overlay')}
+                            </p>
+                            <p className="line-clamp-1 text-xs font-medium">{item.text_overlay}</p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {(item.thumbnail_type != null && item.thumbnail_type !== '') && (
+                            <span className="text-muted-foreground">
+                              {t('kitViral.thumbType', 'Type')}: <span className="text-foreground">{item.thumbnail_type.charAt(0).toUpperCase() + item.thumbnail_type.slice(1)}</span>
+                            </span>
+                          )}
+                          {item.emotion != null && item.emotion !== '' && (
+                            <span className="text-muted-foreground">
+                              {t('kitViral.emotion', 'Emotion')}: <span className="text-foreground">{item.emotion}</span>
+                            </span>
+                          )}
+                          {item.ctr_score != null && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-muted-foreground">{t('kitViral.ctrPotential', 'CTR')}:</span>
+                              <Progress value={(item.ctr_score / 10) * 100} max={100} className="h-1.5 w-12" />
+                              <span className="tabular-nums">{item.ctr_score}</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 text-xs"
+                            onClick={() => setThumbnailPreviewPrompt(item.image_prompt)}
+                          >
+                            {t('kitViral.previewPrompt', 'Preview Prompt')} →
+                          </Button>
+                          <Button type="button" variant="secondary" size="sm" className="h-6 text-xs" onClick={() => handleUseThumbnailIdea(item)}>
+                            {t('kitViral.useThisIdea', 'Usar esta')}
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {/* Overlay e copiar prompt: acima da geração da thumb */}
+              {currentOverlayText && (
                 <div className="min-w-0 space-y-1">
                   <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
                     {currentOverlayText}
                   </p>
                   <p className="text-center text-xs text-muted-foreground">
-                    {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
+                    {t('kitViral.overlayLabel', 'Texto para overlay')}
                   </p>
                 </div>
               )}
-              {/* Ações: copiar prompt + Refazer com Pro (se aplicável) */}
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
@@ -1573,143 +1910,87 @@ export function KitViralDashboard() {
                   <Copy className="h-3 w-3" />
                   {copied === 'thumb' ? t('common.copied', 'Copiado!') : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
                 </Button>
+                {canStrategicPivot && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+                    onClick={() => setPivotModalOpen(true)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {t('kitViral.refineStrategy', 'Refinar Estratégia')}
+                  </Button>
+                )}
               </div>
-              {/* CTR Advisor unificado: overlay (opções + copiar) + análise (Analisar CTR / gauge) */}
-              {(shortThumbOptions?.length || kit?.thumbnail_text || kit?.generated_thumbnail_text || currentOverlayText || kit?.generated_image_url || kit?.generated_image_download_url) && (
-                <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/30 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Gauge className="h-4 w-4" />
-                      {t('kitViral.ctrAdvisorTitle', 'CTR Advisor')}
-                    </h4>
-                    {(kit?.script || kit?.formatted_script || '').trim().length >= 80 && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="gap-1.5 text-xs"
-                        onClick={handleRegenerateOverlayPhrases}
-                        disabled={extractingOverlay}
-                      >
-                        {extractingOverlay ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        {t('kitViral.regeneratePhrases', 'Regenerar as frases')}
-                      </Button>
+              <ThumbnailCard
+                imageUrl={
+                  kit?.generated_image_url?.startsWith('data:')
+                    ? kit.generated_image_url
+                    : lastPivotDataUrlRef.current &&
+                        (kit?.generated_image_download_url === lastPivotDataUrlRef.current.pathUrl ||
+                          kit?.generated_image_url === lastPivotDataUrlRef.current.pathUrl)
+                      ? lastPivotDataUrlRef.current.dataUrl
+                      : kit?.generated_image_url
+                }
+                downloadUrl={kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)}
+                isGenerating={generatingThumbnail}
+                onRegenerate={() => handleGenerateThumbnail()}
+                modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Tubequant AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
+                isLoading={!kit}
+                onDownload={() => {}}
+                onLoadError={handlePreviewLoadError}
+              />
+              {kit?.thumbnail_audit && (kit.generated_image_url || kit.generated_image_download_url) && (
+                <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+                    <Gauge className="h-3.5 w-3.5" />
+                    {t('kitViral.autoScore', 'Auto-Score')}
+                  </p>
+                  <div className="flex flex-col items-center">
+                    <AutoScoreGauge value={kit.thumbnail_audit.technical_score} />
+                    <AutoScoreStatusBadge score={kit.thumbnail_audit.technical_score} t={t} />
+                    {kit.thumbnail_audit.technical_score >= 80 && (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t('kitViral.ctrValidatedByAI', 'CTR Validado por IA')}: {kit.thumbnail_audit.technical_score}/100
+                      </p>
                     )}
                   </div>
-                  {/* Parte 1: Texto para overlay (pills ou texto) + Copiar texto para thumb */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      {overlayTextFromCtr ? t('kitViral.textFromCtrAdvisor', 'Texto para overlay (CTR Advisor)') : t('kitViral.textFromLastGeneration', 'Texto da última geração')}
-                    </p>
-                    {shortThumbOptions && shortThumbOptions.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {shortThumbOptions.map((opt, idx) => {
-                          const shortOpt = toShortOverlay(opt) || opt.trim()
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => {
-                                const updated: KitViralPayload = {
-                                  ...kit!,
-                                  short_thumb_options: shortThumbOptions.map(o => toShortOverlay(o) || o.trim()),
-                                  selected_thumb_option_index: idx,
-                                  thumbnail_text: shortOpt,
-                                  updated_at: new Date().toISOString(),
-                                }
-                                setKit(updated)
-                                persistKitToPlan(updated, planContext, contentPlanIdRef)
-                              }}
-                              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                                selectedIndex === idx ? 'bg-brand text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                              }`}
-                            >
-                              {shortOpt}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {currentOverlayText ? (
-                          <span className="text-lg font-bold uppercase tracking-wide text-foreground">
-                            {toShortOverlay(currentOverlayText) || currentOverlayText}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </div>
+                  <div className="flex items-center gap-3 flex-wrap justify-center border-t border-border pt-2">
+                    <span className={`text-xs font-medium ${kit.thumbnail_audit.readability === 'Good' ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                      {kit.thumbnail_audit.readability === 'Good' ? t('kitViral.readabilityGood', 'Legível') : t('kitViral.readabilityBad', 'Legibilidade baixa')}
+                    </span>
+                    {kit.thumbnail_audit.contrast_issue && (
+                      <span className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        {t('kitViral.contrastIssue', 'Contraste')}
+                      </span>
                     )}
                   </div>
-                  {/* Parte 2: Análise de Performance (Analisar CTR ou gauge) */}
-                  <div className="space-y-3 border-t border-border pt-3">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      {t('kitViral.ctrTitle', 'Análise de Performance (CTR)')}
-                    </p>
-                    {analyzingCTR ? (
-                      <div className="flex flex-col items-center gap-2 py-4">
-                        <Loader2 className="h-8 w-8 animate-spin text-brand" />
-                        <p className="text-xs text-muted-foreground">{t('kitViral.ctrAnalyzing', 'Analisando thumb + título...')}</p>
-                      </div>
-                    ) : kit.ctr_score != null && ctrGaugeAnimated != null ? (
-                      <>
-                        <div className="flex flex-col items-center">
-                          <CTRGauge value={gaugeDisplayValue} />
-                          <CTRStatusBadge statusKey={kit.ctr_status_key ?? 'potencial'} t={t} />
-                        </div>
-                        {((kit.ctr_strengths?.length ?? 0) > 0 || kit.ctr_suggestion) && (
-                          <div className="space-y-2 text-xs">
-                            {kit.ctr_strengths && kit.ctr_strengths.length > 0 && (
-                              <p className="font-medium text-foreground">
-                                {t('kitViral.ctrStrengths', 'Pontos fortes')}: {kit.ctr_strengths.join(' ')}
-                              </p>
-                            )}
-                            {kit.ctr_suggestion && (
-                              <p className="italic text-muted-foreground">
-                                {t('kitViral.ctrSuggestion', 'Ajuste sugerido')}: {kit.ctr_suggestion}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                        {(kit.ctr_tips?.length ?? 0) > 0 && (
-                          <ul className="space-y-1.5">
-                            <li className="text-xs font-medium text-muted-foreground">{t('kitViral.ctrExpertTips', 'Dica do Expert')}</li>
-                            {kit.ctr_tips!.map((tip, i) => (
-                              <li key={i} className="flex items-start gap-2 text-xs text-foreground">
-                                {i % 3 === 0 ? <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" /> : i % 3 === 1 ? <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" /> : <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />}
-                                <span>{tip}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="w-full gap-2 mt-2"
-                          onClick={handlePredictCTR}
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                          {t('kitViral.ctrReanalyze', 'Reanalisar CTR')}
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="w-full gap-2"
-                        onClick={handlePredictCTR}
-                      >
-                        <Gauge className="h-4 w-4" />
-                        {t('kitViral.ctrAnalyze', 'Analisar CTR (Thumb + Título)')}
-                      </Button>
-                    )}
-                  </div>
+                  {(kit.thumbnail_audit.strong_points?.trim() ?? '') && (
+                    <div className="space-y-1 border-t border-border pt-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {t('kitViral.strongPoints', 'Pontos fortes')}:
+                      </p>
+                      <p className="text-xs text-foreground leading-relaxed">
+                        {kit.thumbnail_audit.strong_points!.trim()}
+                      </p>
+                    </div>
+                  )}
+                  {kit.thumbnail_audit.critique && kit.thumbnail_audit.critique !== '—' && kit.thumbnail_audit.critique !== 'OK' && (
+                    <p className="text-xs text-muted-foreground border-t border-border pt-2">{kit.thumbnail_audit.critique}</p>
+                  )}
+                  {kit.thumbnail_audit.fix_suggestion && kit.thumbnail_audit.fix_suggestion !== '—' && (
+                    <p className="text-xs text-muted-foreground italic">{kit.thumbnail_audit.fix_suggestion}</p>
+                  )}
+                </div>
+              )}
+              {generatingThumbnail && thumbnailProgress != null && (
+                <div className="mt-2 space-y-1">
+                  <Progress value={thumbnailProgress.progress} max={100} className="h-2" />
+                  {thumbnailProgress.current_step && (
+                    <p className="text-xs text-muted-foreground">{thumbnailProgress.current_step}</p>
+                  )}
                 </div>
               )}
             </CardContent>
@@ -1735,47 +2016,101 @@ export function KitViralDashboard() {
                       : item.image_url?.startsWith('/')
                         ? galleryBlobUrls[String(item.id)]
                         : undefined
+                    const isDeleting = deletingGalleryId === item.id
                     return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
-                      onClick={() => setGalleryPreviewItem(item)}
                       className="group relative min-w-0 overflow-hidden rounded-lg border border-border bg-muted/30 transition hover:border-brand/50"
                     >
-                      {src ? (
-                        <img
-                          src={src}
-                          alt=""
-                          className="h-16 w-full object-cover sm:h-20"
-                        />
-                      ) : (
-                        <div className="h-16 w-full sm:h-20">
-                          {item.image_url?.startsWith('/') ? (
-                            <ImageSkeleton className="h-full w-full rounded-none" />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-muted">
-                              <ImageIcon className="h-8 w-8 text-muted-foreground" />
-                            </div>
-                          )}
+                      <button
+                        type="button"
+                        onClick={() => setGalleryPreviewItem(item)}
+                        className="block h-full w-full text-left"
+                      >
+                        {src ? (
+                          <img
+                            src={src}
+                            alt=""
+                            className="h-16 w-full object-cover sm:h-20"
+                          />
+                        ) : (
+                          <div className="h-16 w-full sm:h-20">
+                            {item.image_url?.startsWith('/') ? (
+                              <ImageSkeleton className="h-full w-full rounded-none" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-muted">
+                                <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-1.5 text-left">
+                          <span className="text-[10px] font-medium text-white">
+                            {item.model_used}
+                            {item.ctr_score != null ? ` · ${item.ctr_score}%` : ''}
+                          </span>
                         </div>
-                      )}
-                      <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-black/80 to-transparent p-1.5 text-left">
-                        <span className="text-[10px] font-medium text-white">
-                          {item.model_used}
-                          {item.ctr_score != null ? ` · ${item.ctr_score}%` : ''}
-                        </span>
-                      </div>
-                      {item.tier_at_generation === 'pro' && (
-                        <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                          Gemini Pro
-                        </span>
-                      )}
-                      {item.tier_at_generation === 'cloudflare' && (
-                        <span className="absolute right-1 top-1 rounded bg-sky-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                          TubeQuant AI
-                        </span>
-                      )}
-                    </button>
+                        {item.tier_at_generation === 'pro' && (
+                          <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            Gemini Pro
+                          </span>
+                        )}
+                        {item.tier_at_generation === 'cloudflare' && (
+                          <span className="absolute right-1 top-1 rounded bg-sky-500/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            TubeQuant AI
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('kitViral.deleteFromGallery', 'Excluir da galeria')}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (isDeleting) return
+                          setDeletingGalleryId(item.id)
+                          deleteThumbnailFromHistory(item.id)
+                            .then(async () => {
+                              const currentId = getPreviewImageId(kit?.generated_image_download_url || kit?.generated_image_url)
+                              const deletedId = getPreviewImageId(item.image_url)
+                              const wasCurrentPreview = currentId != null && deletedId != null && currentId === deletedId
+                              const next = thumbnailHistory.filter((i) => i.id !== item.id)
+                              setThumbnailHistory(next)
+                              if (wasCurrentPreview && kit) {
+                                const nextKit: KitViralPayload = next.length > 0
+                                  ? {
+                                      ...kit,
+                                      generated_image_url: next[0].image_url?.startsWith('/') ? undefined : next[0].image_url,
+                                      generated_image_download_url: next[0].image_url?.startsWith('/') ? next[0].image_url : undefined,
+                                      generated_prompt_used: next[0].prompt_text ?? kit.generated_prompt_used,
+                                      thumbnail_model_used: next[0].model_used ?? kit.thumbnail_model_used,
+                                      thumbnail_audit: undefined,
+                                      updated_at: new Date().toISOString(),
+                                    }
+                                  : {
+                                      ...kit,
+                                      generated_image_url: undefined,
+                                      generated_image_download_url: undefined,
+                                      generated_prompt_used: undefined,
+                                      thumbnail_model_used: undefined,
+                                      thumbnail_audit: undefined,
+                                      updated_at: new Date().toISOString(),
+                                    }
+                                setKit(nextKit)
+                                await persistKitToPlan(nextKit, planContext, contentPlanIdRef)
+                              }
+                              toast.success(t('kitViral.deletedFromGallery', 'Removido da galeria.'))
+                            })
+                            .catch((err) => {
+                              toast.error(err instanceof Error ? err.message : t('kitViral.deleteGalleryError', 'Não foi possível excluir.'))
+                            })
+                            .finally(() => setDeletingGalleryId(null))
+                        }}
+                        disabled={isDeleting}
+                        className="absolute right-1 top-1 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-destructive/90 text-destructive-foreground opacity-0 transition-opacity hover:bg-destructive group-hover:opacity-100 disabled:opacity-50"
+                      >
+                        {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
                     )
                   })}
                 </div>
@@ -1986,6 +2321,63 @@ export function KitViralDashboard() {
         </CardContent>
       </Card>
 
+      {/* Modal Regeneração Estratégica: feedback → Groq sugere novo prompt → nova thumb */}
+      <Dialog
+        open={pivotModalOpen}
+        onOpenChange={(open) => !open && !pivotLoading && (setPivotModalOpen(false), setPivotFeedback(''))}
+        title={t('kitViral.refineStrategy', 'Refinar Estratégia')}
+        description={t('kitViral.pivotModalDesc', 'Descreva o que quer mudar na thumbnail. A IA analisará a imagem atual e gerará uma nova versão.')}
+        showCloseButton={true}
+        loading={pivotLoading}
+        className="max-w-lg w-full"
+      >
+        <div className="space-y-4">
+          <textarea
+            value={pivotFeedback}
+            onChange={(e) => setPivotFeedback(e.target.value)}
+            placeholder={t('kitViral.pivotPlaceholder', 'Ex: mais sombrio, menos texto, cores mais fortes, foco no rosto...')}
+            className="min-h-[100px] w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            disabled={pivotLoading}
+          />
+          {pivotLoading && (
+            <p className="text-xs text-muted-foreground">
+              {t('kitViral.pivotTakesTime', 'Gerando nova imagem no Cloudflare (pode levar ~1 min, como o Gerar Viral).')}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => !pivotLoading && (setPivotModalOpen(false), setPivotFeedback(''))} disabled={pivotLoading}>
+              {t('common.cancel', 'Cancelar')}
+            </Button>
+            <Button size="sm" className="gap-2 bg-indigo-600 hover:bg-indigo-500 font-bold" onClick={handleStrategicPivot} disabled={pivotLoading || !pivotFeedback.trim()}>
+              {pivotLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {pivotLoading ? t('common.loading', 'Gerando...') : t('kitViral.pivotSubmit', 'Gerar nova versão')}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Modal de preview do prompt de thumbnail (ideias de thumb) */}
+      <Dialog
+        open={thumbnailPreviewPrompt !== null}
+        onOpenChange={(open) => !open && setThumbnailPreviewPrompt(null)}
+        title={t('kitViral.promptPreview', 'Preview do prompt')}
+        showCloseButton={true}
+        className="max-w-2xl w-full"
+      >
+        {thumbnailPreviewPrompt != null && (
+          <div className="space-y-3">
+            <pre className="whitespace-pre-wrap rounded-lg border border-border bg-muted/20 p-3 text-left text-sm font-mono">
+              {thumbnailPreviewPrompt}
+            </pre>
+            <div className="flex justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setThumbnailPreviewPrompt(null)}>
+                {t('common.close', 'Fechar')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
       {/* Modal de preview da galeria (clique na miniatura para abrir) */}
       <Dialog
         open={galleryPreviewItem !== null}
@@ -2008,6 +2400,10 @@ export function KitViralDashboard() {
               )}
             </div>
             <div className="flex justify-end gap-2">
+              <Button variant="default" size="sm" className="gap-1.5" onClick={() => galleryPreviewItem && handleUseGalleryItemAsPreview(galleryPreviewItem)}>
+                <ImageIcon className="h-4 w-4" />
+                {t('kitViral.useAsPreview', 'Usar no preview')}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => galleryPreviewItem && handleDownloadGalleryItem(galleryPreviewItem)}>
                 <Download className="h-4 w-4 mr-1" />
                 {t('common.download', 'Baixar')}

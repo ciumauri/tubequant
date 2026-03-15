@@ -1,0 +1,263 @@
+'use client'
+
+import { getApiBaseUrl, getAuthHeaders } from './config'
+
+export interface AudioProviderVoice {
+  id: string
+  name: string
+  free?: boolean
+}
+
+export interface AudioProviderModel {
+  id: string
+  name: string
+  free?: boolean
+}
+
+export interface AudioProvider {
+  id: string
+  name: string
+  docs?: string
+  voices?: AudioProviderVoice[]
+  models?: AudioProviderModel[]
+}
+
+export interface ListProvidersResponse {
+  providers: AudioProvider[]
+}
+
+export interface AudioConfig {
+  id: string
+  provider_id: string
+  display_name: string
+  voice_id?: string
+  voice_settings: Record<string, unknown>
+  custom_settings: Record<string, unknown>
+  last_used_at?: string
+  created_at?: string
+  is_enabled: boolean
+  is_primary: boolean
+}
+
+export interface AudioConfigWithCredentials extends AudioConfig {
+  credentials: Record<string, unknown>
+}
+
+export interface GenerateNarrationResponse {
+  file_path: string
+  download_url: string
+  provider: string
+}
+
+export interface GenerateNarrationAsyncResponse {
+  task_id: string
+  message?: string
+  status_url: string
+}
+
+export interface NarrationStatusResponse {
+  task_id: string
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  progress: number
+  total_chunks?: number
+  current_step?: string
+  result_path?: string
+  download_url?: string
+  error_message?: string
+}
+
+export async function listAudioProviders(): Promise<ListProvidersResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/providers`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao listar provedores de áudio')
+  return res.json()
+}
+
+export async function listAudioConfigs(): Promise<AudioConfig[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao listar configs de áudio')
+  return res.json()
+}
+
+export async function createAudioConfig(body: {
+  provider_id: string
+  display_name?: string
+  credentials: Record<string, unknown>
+  voice_id?: string
+  voice_settings?: Record<string, unknown>
+}): Promise<AudioConfig> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao criar config')
+  }
+  return res.json()
+}
+
+export async function updateAudioConfig(
+  configId: string,
+  body: {
+    display_name?: string
+    credentials?: Record<string, unknown>
+    voice_id?: string
+    voice_settings?: Record<string, unknown>
+  }
+): Promise<AudioConfig> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs/${configId}`, {
+    method: 'PUT',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao atualizar config')
+  }
+  return res.json()
+}
+
+export async function getAudioConfigCredentials(configId: string): Promise<AudioConfigWithCredentials> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs/${configId}/credentials`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao obter credenciais')
+  return res.json()
+}
+
+export async function deleteAudioConfig(configId: string): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs/${configId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao excluir config')
+  }
+}
+
+export async function toggleAudioConfig(configId: string): Promise<{ id: string; is_enabled: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs/${configId}/toggle`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao alternar config')
+  return res.json()
+}
+
+export async function testAudioGeneration(body: {
+  provider_id: string
+  credentials: Record<string, unknown>
+  voice_id: string
+  model_id?: string
+}): Promise<GenerateNarrationResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/test-audio`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao gerar áudio de teste')
+  }
+  return res.json()
+}
+
+export async function testAudioConnection(
+  providerId: string,
+  credentials: Record<string, unknown>
+): Promise<{ success: boolean; message: string; debug?: { status: number; body_preview: string; used_proxy: boolean } }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/test-connection`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider_id: providerId, credentials }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao testar conexão')
+  }
+  return res.json()
+}
+
+export async function setPrimaryAudioConfig(configId: string): Promise<{ id: string; is_primary: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/configs/${configId}/set-primary`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) throw new Error('Erro ao definir config primária')
+  return res.json()
+}
+
+export async function generateNarration(body: {
+  text: string
+  project_id?: string
+  config_id?: string
+}): Promise<GenerateNarrationResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/generate-narration`, {
+    method: 'POST',
+    headers: {
+      ...getAuthHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Dispara geração de narração em background; retorna task_id para polling. */
+export async function generateNarrationAsync(body: {
+  text: string
+  project_id?: string
+  config_id?: string
+}): Promise<GenerateNarrationAsyncResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/generate-narration-async`, {
+    method: 'POST',
+    headers: {
+      ...getAuthHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Consulta status da tarefa de narração assíncrona (para barra de progresso). */
+export async function getNarrationStatus(taskId: string): Promise<NarrationStatusResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/status/${taskId}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || `Erro ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Retorna URL absoluta para o áudio (requer auth no fetch). */
+export function getAudioDownloadUrl(downloadUrl: string): string {
+  const base = getApiBaseUrl().replace(/\/$/, '')
+  const path = downloadUrl.startsWith('/') ? downloadUrl : `/${downloadUrl}`
+  return `${base}${path}`
+}
+
+/** Busca o áudio com auth e retorna blob URL para uso em <audio src>. */
+export async function fetchAudioAsBlobUrl(downloadUrl: string): Promise<string> {
+  const url = getAudioDownloadUrl(downloadUrl)
+  const res = await fetch(url, { headers: getAuthHeaders() })
+  if (!res.ok) throw new Error('Erro ao carregar áudio')
+  const blob = await res.blob()
+  return URL.createObjectURL(blob)
+}

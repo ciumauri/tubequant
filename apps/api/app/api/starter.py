@@ -65,6 +65,7 @@ from app.starter.application.use_cases import (
     SetVideoIdeaSelectionUseCase,
 )
 from app.core.database import get_db
+from app.models.thumbnail_history import ThumbnailHistory
 from app.repositories.niche_repository import UserLaunchStateRepository, UserLaunchRepository, UserLaunchProgressRepository
 from app.schemas.starter import LaunchCreateRequest, LaunchUpdateRequest, LaunchesListResponse, LaunchListItem
 from sqlalchemy.orm import Session
@@ -1020,6 +1021,51 @@ def get_user_content_plans(
         )
 
 
+def _valid_thumbnail_image_ids(db: Session, user_id, project_id: str):
+    """IDs de imagem que ainda existem no thumbnail_history do projeto (galeria)."""
+    rows = db.query(ThumbnailHistory.image_url).filter(
+        ThumbnailHistory.user_id == user_id,
+        ThumbnailHistory.project_id == project_id,
+    ).all()
+    ids = set()
+    for (url,) in rows:
+        if url and "generated-image/" in url:
+            img_id = url.split("generated-image/")[-1].split("?")[0].strip("/")
+            if img_id:
+                ids.add(img_id)
+    return ids
+
+
+def _sanitize_plan_json_preview_urls(plan_json: Optional[str], valid_image_ids: set) -> Optional[str]:
+    """
+    Remove do plan_json as URLs de preview de thumbnail que não estão mais na galeria
+    (thumbnail_history). Assim o front não tenta carregar thumb excluída.
+    Se valid_image_ids estiver vazio, qualquer URL de generated-image é removida.
+    """
+    if not plan_json:
+        return plan_json
+    try:
+        data = json.loads(plan_json)
+    except (TypeError, json.JSONDecodeError):
+        return plan_json
+    days = data.get("days") or []
+    for day in days:
+        videos = day.get("videos") or []
+        for video in videos:
+            if not isinstance(video, dict):
+                continue
+            for key in ("generated_image_download_url", "generated_image_url"):
+                url = video.get(key)
+                if not url or "generated-image/" not in str(url):
+                    continue
+                img_id = str(url).split("generated-image/")[-1].split("?")[0].strip("/")
+                if img_id and img_id not in valid_image_ids:
+                    video["generated_image_download_url"] = None
+                    video["generated_image_url"] = None
+                    break
+    return json.dumps(data, ensure_ascii=False)
+
+
 @router.get("/content-plan/{plan_id}")
 def get_content_plan(
     plan_id: str,
@@ -1029,19 +1075,22 @@ def get_content_plan(
     """
     Retorna detalhes de um plano de conteúdo específico.
     Inclui niche_name e subniche_name do banco (prioridade sobre plan_json desatualizado).
+    Sanitiza plan_json: URLs de preview de thumb que não estão mais na galeria são removidas.
     """
     plan_uc = GetContentPlanByIdUseCase(db)
     plan = plan_uc.execute(plan_id, current_user.id)
     progress_uc = GetPlanProgressUseCase(db)
     progress_result = progress_uc.execute(current_user.id, plan_id)
     progress_list, completion_rate = progress_result if progress_result else ([], 0.0)
+    valid_ids = _valid_thumbnail_image_ids(db, current_user.id, plan_id)
+    plan_json_sanitized = _sanitize_plan_json_preview_urls(plan.plan_json, valid_ids)
     plan_dict = {
         "id": str(plan.id),
         "user_id": str(plan.user_id),
         "niche_id": plan.niche_id,
         "subniche_id": plan.subniche_id,
         "period_days": plan.period_days,
-        "plan_json": plan.plan_json,
+        "plan_json": plan_json_sanitized,
         "created_at": plan.created_at.isoformat() if plan.created_at else None,
     }
     if plan.niche_id:

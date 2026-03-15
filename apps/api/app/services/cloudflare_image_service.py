@@ -4,11 +4,16 @@ Ref: https://github.com/syednomishah/cloudflare-image-worker
 API: POST com body { "prompt": "..." }, Authorization: Bearer <API_KEY>, resposta = imagem JPEG.
 """
 import base64
+import logging
 from typing import Optional
 
 import httpx
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+MIN_IMAGE_BODY_BYTES = 10_000
 
 
 # Proporções comuns para vídeo/thumbnail (width, height). Default 16:9.
@@ -58,7 +63,7 @@ def generate_image_cloudflare_worker(
         proxies = {"http://": proxy, "https://": proxy}
 
     try:
-        with httpx.Client(proxies=proxies, timeout=60.0) as client:
+        with httpx.Client(proxies=proxies, timeout=120.0) as client:
             r = client.post(
                 url if url.endswith("/") else f"{url}/",
                 headers={
@@ -69,10 +74,35 @@ def generate_image_cloudflare_worker(
             )
             r.raise_for_status()
             body = r.content
-    except Exception:
+    except httpx.HTTPStatusError as e:
+        body_snippet = (e.response.content or b"")[:500]
+        try:
+            body_snippet = body_snippet.decode("utf-8", errors="replace")
+        except Exception:
+            body_snippet = "<binary>"
+        logger.warning(
+            "Cloudflare worker HTTP error %s: %s",
+            e.response.status_code,
+            body_snippet,
+        )
+        return None
+    except Exception as e:
+        logger.warning("Cloudflare worker request failed: %s", e)
         return None
 
-    if not body:
+    if not body or len(body) < MIN_IMAGE_BODY_BYTES:
+        body_preview = ""
+        if body:
+            try:
+                body_preview = body[:500].decode("utf-8", errors="replace")
+            except Exception:
+                body_preview = "<binary>"
+        logger.warning(
+            "Cloudflare worker returned too small body (len=%s, min=%s). Preview: %s",
+            len(body) if body else 0,
+            MIN_IMAGE_BODY_BYTES,
+            body_preview or "(empty)",
+        )
         return None
     b64 = base64.b64encode(body).decode("ascii")
     return f"data:image/jpeg;base64,{b64}"

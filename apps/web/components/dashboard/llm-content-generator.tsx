@@ -25,7 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n/translate'
-import { API_BASE_URL } from '@/lib/api/config'
+import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
 import {
   generateVideoScript,
@@ -107,7 +107,7 @@ export function LLMContentGenerator({ niche, subniche, onContentGenerated }: Con
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
       
-      const response = await fetch(`${API_BASE_URL}/api/starter/llm-configs`, {
+      const response = await fetch(`${getApiBaseUrl()}/api/starter/llm-configs`, {
         method: 'GET',
         headers
       })

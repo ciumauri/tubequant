@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import { Link } from '@/components/link'
 import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap, ExternalLink } from 'lucide-react';
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v=';

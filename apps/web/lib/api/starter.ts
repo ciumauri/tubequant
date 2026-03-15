@@ -1,7 +1,8 @@
 'use client'
 
-import { API_BASE_URL, getApiBaseUrl } from './config'
+import { getApiBaseUrl } from './config'
 import { getStoredToken } from './auth'
+import { LaunchLimitError, type LaunchLimitExceededError } from './launch-limit-error'
 
 // Types para o Starter AI
 /** Nicho do Starter (segmento para planos/CPM). O campo category é agrupamento do nicho, não categoria YouTube. */
@@ -207,7 +208,7 @@ export async function getNiches(params?: {
   if (params?.sort_by) searchParams.set('sort_by', params.sort_by)
   if (params?.order) searchParams.set('order', params.order)
 
-  const response = await fetch(`${API_BASE_URL}/api/starter/niches?${searchParams.toString()}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/niches?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch niches')
@@ -218,7 +219,7 @@ export async function getNicheById(id: number): Promise<NicheWithScore> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
 
-  const response = await fetch(`${API_BASE_URL}/api/starter/niches/${id}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/niches/${id}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch niche')
@@ -237,7 +238,7 @@ export async function getSubnichesByNicheId(
   if (params?.limit) searchParams.set('limit', params.limit.toString())
   if (params?.offset) searchParams.set('offset', params.offset.toString())
 
-  const response = await fetch(`${API_BASE_URL}/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch subniches')
@@ -256,7 +257,7 @@ export async function getVideoFormatsBySubnicheId(
   if (params?.limit) searchParams.set('limit', params.limit.toString())
   if (params?.offset) searchParams.set('offset', params.offset.toString())
 
-  const response = await fetch(`${API_BASE_URL}/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch video formats')
@@ -273,7 +274,7 @@ export async function getNicheExampleChannels(nicheName: string): Promise<NicheE
   if (!token) return { niche: nicheName, example_channels: [] }
   const searchParams = new URLSearchParams({ niche: nicheName })
   const response = await fetch(
-    `${API_BASE_URL}/api/starter/niches/example-channels?${searchParams.toString()}`,
+    `${getApiBaseUrl()}/api/starter/niches/example-channels?${searchParams.toString()}`,
     { headers: { Authorization: `Bearer ${token}` } }
   )
   if (!response.ok) return { niche: nicheName, example_channels: [] }
@@ -291,7 +292,7 @@ export async function getNicheRpmBenchmark(nicheName: string): Promise<NicheRpmB
   if (!token) return null
   const searchParams = new URLSearchParams({ niche: nicheName })
   const response = await fetch(
-    `${API_BASE_URL}/api/starter/niches/rpm-benchmark?${searchParams.toString()}`,
+    `${getApiBaseUrl()}/api/starter/niches/rpm-benchmark?${searchParams.toString()}`,
     { headers: { Authorization: `Bearer ${token}` } }
   )
   if (!response.ok) return null
@@ -311,7 +312,7 @@ export interface NicheIntelligenceResponse {
 export async function getNicheIntelligence(nicheId: number): Promise<NicheIntelligenceResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/niche-intelligence/${nicheId}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/niche-intelligence/${nicheId}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch niche intelligence')
@@ -322,7 +323,7 @@ export async function getNicheIntelligence(nicheId: number): Promise<NicheIntell
 export async function getSubnicheIntelligence(subnicheId: number): Promise<NicheIntelligenceResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/subniche-intelligence/${subnicheId}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/subniche-intelligence/${subnicheId}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch subniche intelligence')
@@ -376,7 +377,7 @@ export interface LaunchRoadmapUpdateRequest {
 export async function getLaunchRoadmap(): Promise<LaunchRoadmapResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launch-roadmap`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-roadmap`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch launch roadmap')
@@ -386,7 +387,7 @@ export async function getLaunchRoadmap(): Promise<LaunchRoadmapResponse> {
 export async function updateLaunchRoadmapTask(body: LaunchRoadmapUpdateRequest): Promise<void> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launch-roadmap`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-roadmap`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body)
@@ -421,7 +422,7 @@ export interface ChannelConfigChecklistResponse {
 export async function getChannelConfigChecklist(): Promise<ChannelConfigChecklistResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/channel-config-checklist`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/channel-config-checklist`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch channel config checklist')
@@ -432,7 +433,7 @@ export async function getChannelConfigChecklist(): Promise<ChannelConfigChecklis
 export async function saveLaunchStateNiche(nicheId: number, subnicheId?: number): Promise<void> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launch-state`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-state`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ niche_id: nicheId, subniche_id: subnicheId ?? null })
@@ -444,7 +445,7 @@ export async function saveLaunchStateNiche(nicheId: number, subnicheId?: number)
 export async function resetLaunchState(): Promise<void> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launch-state/reset`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-state/reset`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` }
   })
@@ -481,26 +482,14 @@ export interface LaunchesListResponse {
   active_count: number
 }
 
-export interface LaunchLimitExceededError {
-  error_code: 'LAUNCH_LIMIT_EXCEEDED'
-  plan: string
-  limit: number
-  current: number
-  upgrade_to: string
-}
-
-export class LaunchLimitError extends Error {
-  constructor(public readonly info: LaunchLimitExceededError) {
-    super('LAUNCH_LIMIT_EXCEEDED')
-    this.name = 'LaunchLimitError'
-  }
-}
+export type { LaunchLimitExceededError } from './launch-limit-error'
+export { LaunchLimitError } from './launch-limit-error'
 
 /** Lista todos os lançamentos do usuário */
 export async function listLaunches(): Promise<LaunchesListResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Falha ao listar lançamentos')
@@ -519,7 +508,7 @@ export async function createLaunch(
   const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' }
   if (params?.target_market) body.target_market = params.target_market
   if (params?.script_locale) body.script_locale = params.script_locale
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body)
@@ -536,7 +525,7 @@ export async function createLaunch(
 export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/archive`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/archive`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}` },
   })
@@ -548,7 +537,7 @@ export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
 export async function setActiveLaunch(launchId: string): Promise<void> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/active`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/active`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}` }
   })
@@ -567,7 +556,7 @@ export interface KeywordFavoriteItem {
 export async function getKeywordFavorites(launchId: string): Promise<KeywordFavoriteItem[]> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/keyword-favorites`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/keyword-favorites`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Falha ao carregar favoritos')
@@ -585,7 +574,7 @@ export async function toggleKeywordFavorite(
 ): Promise<{ is_favorited: boolean }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/keyword-favorites`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/keyword-favorites`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -614,7 +603,7 @@ export interface OutlierFavoriteItem {
 export async function getOutlierFavorites(launchId: string): Promise<OutlierFavoriteItem[]> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/outlier-favorites`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/outlier-favorites`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Falha ao carregar favoritos')
@@ -636,7 +625,7 @@ export async function toggleOutlierFavorite(
 ): Promise<{ is_favorited: boolean }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/outlier-favorites/${videoId}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/outlier-favorites/${videoId}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(meta ?? {}),
@@ -655,7 +644,7 @@ export interface ValidationProgress {
 export async function getValidationProgress(launchId: string): Promise<ValidationProgress> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/validation-progress`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Falha ao carregar progresso')
@@ -665,7 +654,7 @@ export async function getValidationProgress(launchId: string): Promise<Validatio
 export async function markAlertViewed(launchId: string): Promise<void> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/validation-progress/alert-viewed`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress/alert-viewed`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` }
   })
@@ -675,7 +664,7 @@ export async function markAlertViewed(launchId: string): Promise<void> {
 export async function incrementValidationSearch(launchId: string): Promise<{ searches_count: number }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}/validation-progress/increment-search`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress/increment-search`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` }
   })
@@ -702,7 +691,7 @@ export async function updateLaunch(
   if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
   if (data.target_market !== undefined) body.target_market = data.target_market
   if (data.script_locale !== undefined) body.script_locale = data.script_locale
-  const response = await fetch(`${API_BASE_URL}/api/starter/launches/${launchId}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body)
@@ -714,7 +703,7 @@ export async function updateLaunch(
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
   const token = getStoredToken()
   
-  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/niches`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
     headers: {} // Removido temporariamente para testar
   })
   if (!response.ok) throw new Error('Failed to fetch scraped niches')
@@ -726,7 +715,7 @@ export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
 export async function getScrapedSubniches(nicheId?: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
   const token = getStoredToken()
   
-  const response = await fetch(`${API_BASE_URL}/api/dashboard/scraped-videos/subniches`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/subniches`, {
     headers: {} // Removido temporariamente para testar
   })
   if (!response.ok) throw new Error('Failed to fetch scraped subniches')
@@ -778,7 +767,7 @@ export async function getRecommendations(
     searchParams.set('experience_level', expMap[request.experience_level] || 'beginner')
   }
 
-  const response = await fetch(`${API_BASE_URL}/api/starter/recommendations?${searchParams.toString()}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/recommendations?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to get recommendations')
@@ -801,7 +790,7 @@ export async function generateContentPlan(
     effort: request.effort ?? '30min',
     mode: request.mode ?? 'viral',
   }
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -816,7 +805,7 @@ export async function generateContentPlan(
 export async function getContentPlanStatus(): Promise<ContentPlanStatusResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/status`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/status`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch content plan status')
@@ -830,7 +819,7 @@ export async function getContentPlans(
   if (!token) throw new Error('Usuário não autenticado')
   const searchParams = new URLSearchParams()
   if (params?.limit) searchParams.set('limit', params.limit.toString())
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan?${searchParams.toString()}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan?${searchParams.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch content plans')
@@ -840,7 +829,7 @@ export async function getContentPlans(
 export async function getContentPlanById(id: string): Promise<ContentPlan> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${id}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${id}`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch content plan')
@@ -859,7 +848,7 @@ export async function createKitDraft(body: {
 }): Promise<{ draft_id: string }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/kit-drafts`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/kit-drafts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -874,7 +863,7 @@ export async function updateContentPlanProgress(
 ): Promise<ProgressUpdateResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${planId}/progress`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -891,7 +880,7 @@ export async function getContentPlanProgress(
 ): Promise<{ progress: UserProgress[]; completion_rate: number; total_steps?: number; completed_steps?: number; pending_steps?: number; skipped_steps?: number }> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}/progress`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${planId}/progress`, {
     headers: { Authorization: `Bearer ${token}` }
   })
   if (!response.ok) throw new Error('Failed to fetch progress')
@@ -901,7 +890,7 @@ export async function getContentPlanProgress(
 export async function deleteContentPlan(planId: string): Promise<void> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/starter/content-plan/${planId}`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${planId}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` }
   })
@@ -915,7 +904,7 @@ export async function generateDayVariation(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(
-    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/variation`,
+    `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/variation`,
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
   )
   if (!response.ok) throw new Error('Falha ao gerar variação')
@@ -931,7 +920,7 @@ export async function updatePlanDay(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(
-    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}`,
+    `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -957,7 +946,7 @@ export async function generatePlanDayIdeas(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(
-    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
+    `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -977,7 +966,7 @@ export async function generatePlanDayScripts(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(
-    `${API_BASE_URL}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
+    `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -1141,7 +1130,7 @@ export async function generateVideoScript(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
 
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate-script`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-script`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1159,7 +1148,7 @@ export async function generateVideoTitles(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
 
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate-titles`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-titles`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1177,7 +1166,7 @@ export async function generateVideoIdeas(
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
 
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate-ideas`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-ideas`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1212,7 +1201,7 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
 ...
 10. Décimo Nome`
 
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 2048, temperature: 0.9 })
@@ -1234,7 +1223,7 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
 export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisorResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/llm/ctr-advisor`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/ctr-advisor`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(request),
@@ -1250,7 +1239,7 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
 export async function generateVisualScript(script: string): Promise<VisualScriptResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate-visual-script`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-visual-script`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ script }),
@@ -1262,13 +1251,15 @@ export async function generateVisualScript(script: string): Promise<VisualScript
 /** Resposta da geração de thumbnail (Motor E: Standard = Imagen 4, Pro = Nano Banana 2). */
 export interface ThumbnailGenerateResponse {
   image_url: string | null
+  download_url?: string | null
   prompt_used: string
   thumbnail_text: string | null
   /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
   thumbnail_concept_used?: string | null
   model_used?: string
-  tier_at_generation?: 'standard' | 'pro'
+  tier_at_generation?: 'standard' | 'pro' | 'cloudflare'
   quota_remaining?: number
+  thumbnail_audit?: ThumbnailAudit | null
 }
 
 /** Quota de thumbnails (free e pro) para o dia. */
@@ -1307,7 +1298,7 @@ export async function extractThumbnailText(
 ): Promise<ExtractThumbnailTextResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/llm/extract-thumbnail-text`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/extract-thumbnail-text`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
@@ -1348,7 +1339,7 @@ export async function predictCTR(params: {
   }
   if (params.image_url?.trim()) body.image_url = params.image_url.trim()
   if (params.image_id?.trim()) body.image_id = params.image_id.trim()
-  const response = await fetch(`${API_BASE_URL}/api/llm/predict-ctr`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/predict-ctr`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -1356,6 +1347,186 @@ export async function predictCTR(params: {
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
     throw new Error((err as { detail?: string }).detail ?? 'Falha ao analisar CTR')
+  }
+  return response.json()
+}
+
+/** Resposta ao disparar geração assíncrona de thumbnail. */
+export interface GenerateThumbnailAsyncResponse {
+  task_id: string
+  message?: string
+  status_url: string
+}
+
+/** Thumbnail Auto-Score (Groq Vision): resultado da auditoria pós-geração. */
+export interface ThumbnailAudit {
+  technical_score: number
+  readability: 'Good' | 'Bad'
+  contrast_issue: boolean
+  /** Pontos fortes (o que funciona bem para CTR); preenchido pela Groq. */
+  strong_points?: string | null
+  critique: string
+  fix_suggestion: string
+}
+
+/** Metadados do resultado de geração de thumbnail (result_metadata do task status). */
+export interface ThumbnailResultMetadata {
+  prompt_used?: string
+  thumbnail_text?: string
+  thumbnail_concept_used?: string
+  model_used?: string
+  tier_at_generation?: string
+  thumbnail_audit?: ThumbnailAudit | null
+}
+
+/** Status da tarefa de geração de imagem (thumbnail ou cena). */
+export interface ImageTaskStatusResponse {
+  task_id: string
+  task_type: 'thumbnail' | 'image'
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  progress: number
+  current_step?: string | null
+  result_image_url?: string | null
+  result_download_url?: string | null
+  result_metadata?: ThumbnailResultMetadata | Record<string, unknown> | null
+  error_message?: string | null
+}
+
+/**
+ * Dispara geração de thumbnail em background. Use getImageTaskStatus(task_id) para polling.
+ */
+export async function generateThumbnailAsync(params: {
+  title: string
+  niche?: string
+  subniche?: string
+  script?: string
+  thumbnail_text_hint?: string
+  model_tier?: 'pro' | 'cloudflare'
+  model?: string
+  aspect_ratio?: '16:9' | '9:16' | '1:1'
+  project_id?: string
+  thumbnail_concept_used?: string
+}): Promise<GenerateThumbnailAsyncResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, unknown> = {
+    title: params.title,
+    niche: params.niche,
+    subniche: params.subniche,
+    script: params.script,
+    thumbnail_text_hint: params.thumbnail_text_hint,
+    model_tier: params.model_tier ?? 'pro',
+    project_id: params.project_id,
+    concept_only: false,
+    thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
+  }
+  if (params.model?.trim()) body.model = params.model.trim()
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-thumbnail-async`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar geração de thumbnail')
+  }
+  return response.json()
+}
+
+/**
+ * Consulta status da tarefa de geração de imagem (thumbnail ou cena).
+ */
+export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatusResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/image-task-status/${encodeURIComponent(taskId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status')
+  }
+  return response.json()
+}
+
+/** Parâmetros para Regeneração Estratégica (thumbnail-pivot): Groq analisa thumb + feedback e gera nova versão. */
+export interface ThumbnailPivotParams {
+  feedback: string
+  overlay_text?: string
+  current_image_url: string
+  project_id?: string
+  niche?: string
+  archetype?: string
+}
+
+/**
+ * Regeneração Estratégica (async, igual ao Gerar Viral). Dispara o pivot em background.
+ * Use getImageTaskStatus(task_id) para polling até status === 'completed'.
+ */
+export const thumbnailPivotAsync = async (params: ThumbnailPivotParams): Promise<GenerateThumbnailAsyncResponse> => {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, string | undefined> = {
+    feedback: params.feedback.trim(),
+    current_image_url: params.current_image_url,
+    overlay_text: params.overlay_text ?? undefined,
+    project_id: params.project_id ?? undefined,
+    niche: params.niche ?? undefined,
+    archetype: params.archetype ?? undefined,
+  }
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-pivot-async`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha na Regeneração Estratégica')
+  }
+  return response.json()
+}
+
+/** Item de variação retornado por getThumbnailVariations. */
+export interface ThumbnailVariationItem {
+  video_title: string
+  visual_hook: string
+  image_prompt: string
+  text_overlay: string
+  thumbnail_type?: string | null
+  emotion?: string | null
+  ctr_score?: number | null
+}
+
+/** Resposta de POST /api/thumbnails/generate. */
+export interface ThumbnailVariationsResponse {
+  video_title: string
+  thumbnails: ThumbnailVariationItem[]
+}
+
+/**
+ * Gera variações de ideias de thumbnail (Thumbnail Prompt Engine). Não gera imagem; retorna N ideias (visual_hook + image_prompt + text_overlay) para o usuário escolher e depois gerar com Motor E.
+ */
+export async function getThumbnailVariations(params: {
+  video_title: string
+  niche?: string | null
+  variations?: number
+}): Promise<ThumbnailVariationsResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: { video_title: string; niche?: string; variations?: number } = {
+    video_title: params.video_title.trim(),
+    variations: Math.min(20, Math.max(1, params.variations ?? 5)),
+  }
+  if (params.niche?.trim()) body.niche = params.niche.trim()
+  const response = await fetch(`${getApiBaseUrl()}/api/thumbnails/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar ideias de thumbnail')
   }
   return response.json()
 }
@@ -1397,7 +1568,7 @@ export async function generateThumbnail(params: {
   }
   if (params.model?.trim()) body.model = params.model.trim()
   if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate-thumbnail`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-thumbnail`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -1428,7 +1599,7 @@ export async function generateImage(params: {
   if (params.model?.trim()) body.model = params.model.trim()
   if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
   if (params.project_id?.trim()) body.project_id = params.project_id.trim()
-  const response = await fetch(`${API_BASE_URL}/api/llm/generate-image`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -1444,7 +1615,7 @@ export async function generateImage(params: {
 export async function getThumbnailQuota(): Promise<ThumbnailQuotaResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/llm/thumbnail-quota`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-quota`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!response.ok) throw new Error('Falha ao obter quota de thumbnails')
@@ -1463,10 +1634,25 @@ export async function getThumbnailHistory(params?: {
   if (params?.limit) search.set('limit', String(params.limit))
   const qs = search.toString()
   const response = await fetch(
-    `${API_BASE_URL}/api/llm/thumbnail-history${qs ? `?${qs}` : ''}`,
+    `${getApiBaseUrl()}/api/llm/thumbnail-history${qs ? `?${qs}` : ''}`,
     { headers: { Authorization: `Bearer ${token}` } }
   )
   if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails')
+  return response.json()
+}
+
+/** Remove um item da Galeria de Versões (histórico). */
+export async function deleteThumbnailFromHistory(historyId: string): Promise<{ ok: boolean; id: string }> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-history/${encodeURIComponent(historyId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao excluir da galeria')
+  }
   return response.json()
 }
 
@@ -1483,7 +1669,7 @@ export async function exportProductionGuide(params: {
 }): Promise<Blob> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${API_BASE_URL}/api/llm/export-production-guide`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/export-production-guide`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({

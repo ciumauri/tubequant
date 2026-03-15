@@ -95,8 +95,9 @@ class TestHybridConfig:
         """Testa salvamento de configuração."""
         mock_service = MagicMock()
         mock_service.save_config.return_value = True
+        mock_service.get_config.return_value = {}  # para merge no save_config
         mock_get_service.return_value = mock_service
-        
+
         config_data = {
             "youtube_api": {
                 "enabled": True,

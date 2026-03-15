@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { HybridDataConfigPage } from '@/components/dashboard/configuracao/hybrid-data-config-page'
 import { toast } from '@/lib/utils/toast'
@@ -44,6 +44,7 @@ const defaultConfig: HybridConfig = {
     use_proxy: false,
     priority: 3,
   },
+  suno_api: { enabled: false },
 }
 
 describe('HybridDataConfigPage', () => {
@@ -153,5 +154,68 @@ describe('HybridDataConfigPage', () => {
     await waitFor(() => {
       expect(proxySwitch).toBeInTheDocument()
     })
+  })
+
+  it('toggles Playwright source and use_proxy', async () => {
+    render(<HybridDataConfigPage />)
+    await waitFor(() => expect(screen.getByText('Configuração de Dados Híbridos')).toBeInTheDocument())
+    const playwrightCard = document.querySelector('[data-slot="hybrid-source-playwright"]')
+    expect(playwrightCard).toBeInTheDocument()
+    const switches = within(playwrightCard!).getAllByRole('switch')
+    expect(switches.length).toBeGreaterThanOrEqual(1)
+    const proxySwitch = document.getElementById('playwright-proxy') ?? switches[switches.length - 1]
+    fireEvent.click(proxySwitch!)
+    await waitFor(() => expect(playwrightCard).toBeInTheDocument())
+  })
+
+  it('enables Suno API and fills api key', async () => {
+    render(<HybridDataConfigPage />)
+    await waitFor(() => expect(screen.getByText('Configuração de Dados Híbridos')).toBeInTheDocument())
+    const sunoSection = document.querySelector('[data-slot="hybrid-source-suno"]')
+    const enableSwitch = within(sunoSection!).getByRole('switch')
+    fireEvent.click(enableSwitch)
+    await waitFor(() => {
+      const apiKeyInput = sunoSection!.querySelector('input[id="suno-api-key"]')
+      expect(apiKeyInput).toBeInTheDocument()
+    })
+    const apiKeyInput = sunoSection!.querySelector('input[id="suno-api-key"]') as HTMLInputElement
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-suno-test' } })
+    expect(apiKeyInput.value).toBe('sk-suno-test')
+  })
+
+  it('enables Audio TTS and changes provider', async () => {
+    render(<HybridDataConfigPage />)
+    await waitFor(() => expect(screen.getByText('Configuração de Dados Híbridos')).toBeInTheDocument())
+    const audioSection = document.querySelector('[data-slot="hybrid-source-audio"]')
+    const enableSwitch = within(audioSection!).getByRole('switch')
+    fireEvent.click(enableSwitch)
+    await waitFor(() => {
+      expect(audioSection!.querySelector('select[id="audio-provider"]')).toBeInTheDocument()
+    })
+    const providerSelect = audioSection!.querySelector('select[id="audio-provider"]') as HTMLSelectElement
+    fireEvent.change(providerSelect, { target: { value: 'aws_polly' } })
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Access Key')).toBeInTheDocument()
+    })
+    fireEvent.change(providerSelect, { target: { value: 'noiz_ai' } })
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('API Key')).toBeInTheDocument()
+    })
+    fireEvent.change(providerSelect, { target: { value: 'melo_tts' } })
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('http://localhost:8080')).toBeInTheDocument()
+    })
+  })
+
+  it('fills Audio TTS ElevenLabs credentials and toggles show keys', async () => {
+    mockGetHybridConfig.mockResolvedValue({
+      ...defaultConfig,
+      audio_api: { enabled: true, provider: 'elevenlabs', provider_config: { elevenlabs: { api_key: 'sk-secret' } } },
+    })
+    render(<HybridDataConfigPage />)
+    await waitFor(() => expect(screen.getByText('Configuração de Dados Híbridos')).toBeInTheDocument())
+    const showKeysBtn = screen.getByRole('button', { name: /Mostrar|Ocultar chaves/i })
+    fireEvent.click(showKeysBtn)
+    await waitFor(() => expect(showKeysBtn).toBeInTheDocument())
   })
 })

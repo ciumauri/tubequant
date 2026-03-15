@@ -9,7 +9,7 @@ beforeEach(() => {
   global.fetch = mockFetch
 })
 
-jest.mock('@/lib/api/config', () => ({ API_BASE_URL: 'http://test' }))
+jest.mock('@/lib/api/config', () => ({ getApiBaseUrl: () => 'http://test' }))
 jest.mock('@/lib/api/auth', () => ({ getStoredToken: () => 'token' }))
 
 const providersPayload = [

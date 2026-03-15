@@ -28,6 +28,7 @@ describe('hybrid-config API', () => {
     youtube_api: { enabled: true, api_key: 'key', quota_limit: 10000, priority: 1 },
     ytdlp: { enabled: true, use_proxy: false, priority: 2 },
     playwright: { enabled: false, use_proxy: false, priority: 3 },
+    suno_api: { enabled: false },
   }
 
   describe('getHybridConfig', () => {

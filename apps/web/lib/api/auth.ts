@@ -1,7 +1,7 @@
 /**
  * API de autenticação — mesmo padrão do photo-events-platform
  */
-import { API_BASE_URL, API_JSON_HEADERS, getApiBaseUrl, logApiConnectionError } from './config';
+import { API_JSON_HEADERS, getApiBaseUrl, logApiConnectionError } from './config';
 
 export interface LoginData {
   email: string;
@@ -43,7 +43,7 @@ export function isAuthenticated(): boolean {
 }
 
 export async function login(data: LoginData): Promise<AuthResponse> {
-  const url = `${API_BASE_URL}/api/auth/login`;
+  const url = `${getApiBaseUrl()}/api/auth/login`;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -52,7 +52,7 @@ export async function login(data: LoginData): Promise<AuthResponse> {
       body: JSON.stringify(data),
     });
   } catch (err) {
-    logApiConnectionError(err, API_BASE_URL);
+    logApiConnectionError(err, getApiBaseUrl());
     throw err;
   }
 
@@ -79,7 +79,7 @@ export async function login(data: LoginData): Promise<AuthResponse> {
 }
 
 export async function register(data: RegisterData): Promise<{ id: string; email: string }> {
-  const url = `${API_BASE_URL}/api/auth/register`;
+  const url = `${getApiBaseUrl()}/api/auth/register`;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -88,7 +88,7 @@ export async function register(data: RegisterData): Promise<{ id: string; email:
       body: JSON.stringify(data),
     });
   } catch (err) {
-    logApiConnectionError(err, API_BASE_URL);
+    logApiConnectionError(err, getApiBaseUrl());
     throw err;
   }
 
@@ -116,7 +116,7 @@ export async function getCurrentUser(): Promise<{
   const token = getStoredToken();
   if (!token) return null;
 
-  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 

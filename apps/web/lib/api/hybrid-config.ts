@@ -29,11 +29,27 @@ export interface SunoAPIConfig {
   api_key?: string
 }
 
+export type AudioProviderId = 'elevenlabs' | 'aws_polly' | 'noiz_ai' | 'melo_tts'
+
+export interface AudioAPIConfig {
+  enabled: boolean
+  provider?: AudioProviderId
+  voice_id?: string
+  voice_settings?: Record<string, number>
+  provider_config?: {
+    elevenlabs?: { api_key?: string }
+    aws_polly?: { access_key?: string; secret_key?: string; region?: string }
+    noiz_ai?: { api_key?: string }
+    melo_tts?: { api_url?: string }
+  }
+}
+
 export interface HybridConfig {
   youtube_api: YouTubeAPIConfig
   ytdlp: YTDLPConfig
   playwright: PlaywrightConfig
   suno_api: SunoAPIConfig
+  audio_api?: AudioAPIConfig
 }
 
 export interface SourceStatus {

@@ -17,6 +17,8 @@ export interface ThumbnailCardProps {
   isLoading?: boolean
   /** Toast de sucesso já é tratado pelo parent; opcional callback pós-download */
   onDownload?: () => void
+  /** Chamado quando o fetch da imagem (path) falha (ex.: 404, thumb excluída). O parent pode limpar o preview. */
+  onLoadError?: () => void
 }
 
 /** Download de data URL ou URL normal como .png */
@@ -48,6 +50,7 @@ export function ThumbnailCard({
   modelLabel = 'Gemini (Nano Banana)',
   isLoading = false,
   onDownload,
+  onLoadError,
 }: ThumbnailCardProps) {
   const handleDownload = async () => {
     if (downloadUrl) {
@@ -88,23 +91,48 @@ export function ThumbnailCard({
     const token = getStoredToken()
     if (!token) return () => {}
     const base = getApiBaseUrl()
-    const url = pathToFetch.startsWith('/') ? `${base}${pathToFetch}` : pathToFetch
+    const fullUrl = pathToFetch.startsWith('/') ? `${base}${pathToFetch}` : pathToFetch
     let cancelled = false
     let blobUrl: string | null = null
-    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.blob() : null))
-      .then((blob) => {
-        if (!cancelled && blob) {
-          blobUrl = URL.createObjectURL(blob)
-          setBlobPreviewUrl(blobUrl)
-        }
+    const maxRetries = 3
+    const delayMs = 800
+
+    const doFetch = (attempt: number): Promise<Blob | null> =>
+      fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) => {
+        if (!r.ok) return null
+        return r.blob()
       })
-      .catch(() => {})
+
+    const run = (attempt: number) => {
+      doFetch(attempt)
+        .then((blob) => {
+          if (cancelled) return
+          if (blob) {
+            blobUrl = URL.createObjectURL(blob)
+            setBlobPreviewUrl(blobUrl)
+            return
+          }
+          if (attempt < maxRetries) {
+            setTimeout(() => run(attempt + 1), delayMs)
+          } else {
+            onLoadError?.()
+          }
+        })
+        .catch(() => {
+          if (cancelled) return
+          if (attempt < maxRetries) {
+            setTimeout(() => run(attempt + 1), delayMs)
+          } else {
+            onLoadError?.()
+          }
+        })
+    }
+    run(0)
     return () => {
       cancelled = true
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     }
-  }, [pathToFetch, imageUrl])
+  }, [pathToFetch, imageUrl, onLoadError])
 
   const displaySrc = imageUrl?.startsWith('data:')
     ? imageUrl

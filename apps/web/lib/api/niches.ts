@@ -2,7 +2,7 @@
  * API de nichos — explorar nichos dos canais (segmento para CPM/análises, não categoria YouTube).
  */
 
-import { API_BASE_URL, getAuthHeaders } from './config'
+import { API_BASE_URL, getApiBaseUrl, getAuthHeaders } from './config'
 import { getStoredToken } from './auth'
 
 export interface NicheItem {
@@ -33,7 +33,7 @@ export async function getNichesExplore(): Promise<NicheExploreResponse> {
   const token = getStoredToken()
   const headers = getAuthHeaders()
   
-  const response = await fetch(`${API_BASE_URL}/api/niches/explore`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/niches/explore`, {
     method: 'GET',
     headers,
   })

@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { Link } from '@/components/link'
 import { Check, Star, Zap, Shield } from 'lucide-react'
 
 /** Recursos alinhados ao sistema: Starter AI (iniciantes) e Pro (monitoramento avançado). Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica, SISTEMA_FUNCIONAL. */

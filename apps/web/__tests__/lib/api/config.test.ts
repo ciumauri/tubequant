@@ -141,14 +141,6 @@ describe('config API', () => {
     })
   })
 
-  describe('API_BASE_URL', () => {
-    it('is defined and is a string', () => {
-      expect(typeof API_BASE_URL).toBe('string')
-      // Pode ser '' em SSR production; em teste com JSDOM costuma ser localhost
-      expect(API_BASE_URL.length >= 0).toBe(true)
-    })
-  })
-
   describe('API_ENDPOINTS', () => {
     it('contains auth endpoints', () => {
       expect(API_ENDPOINTS.auth.login).toBe('/api/auth/login')
