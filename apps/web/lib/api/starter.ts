@@ -1461,10 +1461,10 @@ export interface ThumbnailPivotParams {
 }
 
 /**
- * Regeneração Estratégica: envia thumb atual + feedback; Groq sugere novo prompt,
- * Cloudflare gera nova imagem e Quality Guard aplica overlay + auditoria.
+ * Regeneração Estratégica (async, igual ao Gerar Viral). Dispara o pivot em background.
+ * Use getImageTaskStatus(task_id) para polling até status === 'completed'.
  */
-export async function thumbnailPivot(params: ThumbnailPivotParams): Promise<ThumbnailGenerateResponse> {
+export const thumbnailPivotAsync = async (params: ThumbnailPivotParams): Promise<GenerateThumbnailAsyncResponse> => {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const body: Record<string, string | undefined> = {
@@ -1475,7 +1475,7 @@ export async function thumbnailPivot(params: ThumbnailPivotParams): Promise<Thum
     niche: params.niche ?? undefined,
     archetype: params.archetype ?? undefined,
   }
-  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-pivot`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-pivot-async`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),

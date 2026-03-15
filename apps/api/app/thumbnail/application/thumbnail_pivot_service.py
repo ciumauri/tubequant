@@ -2,12 +2,13 @@
 Regeneração Estratégica (Smart Pivot): Groq analisa thumb + feedback e sugere novo prompt.
 
 Fluxo: imagem atual + feedback → Groq (Diretor de Arte) → novo image prompt
-→ Cloudflare gera nova imagem → ThumbnailQualityGuardService (overlay + auditoria + auto-fix).
+→ Cloudflare gera NOVA imagem (mesmo worker que Gerar Viral, ~1 min) → ThumbnailQualityGuardService.
 """
 import base64
 import io
 import logging
 import re
+import time
 from typing import Any
 
 from app.services.image_service import build_thumbnail_prompt_free
@@ -113,13 +114,18 @@ class ThumbnailPivotService:
             dict com image_url (data URL ou path), download_url, prompt_used,
             thumbnail_audit, thumbnail_concept_used (novo conceito).
         """
+        t0 = time.monotonic()
         pivot_prompt = _build_pivot_prompt(feedback, archetype, niche or "")
         suggested = self._groq.suggest_text(image_data_url, pivot_prompt)
+        t1 = time.monotonic()
+        logger.info("pivot: Groq suggest_text done in %.1fs", t1 - t0)
+
         new_concept = _clean_suggested_prompt(suggested)
         if not new_concept:
             new_concept = "Dramatic cinematic thumbnail scene, high contrast, viral style."
 
         full_prompt = build_thumbnail_prompt_free(new_concept, None)
+        logger.info("pivot: calling Cloudflare worker (same as Gerar Viral, expect ~30-90s)...")
         try:
             data_url = generate_image_cloudflare_worker(
                 full_prompt,
@@ -129,8 +135,13 @@ class ThumbnailPivotService:
         except Exception as e:
             logger.exception("Cloudflare generate_image failed: %s", e)
             raise RuntimeError(f"Cloudflare Worker: {e}") from e
+        t2 = time.monotonic()
+        logger.info("pivot: Cloudflare worker returned in %.1fs", t2 - t1)
         if not data_url:
-            raise RuntimeError("Falha ao gerar imagem no Cloudflare Worker.")
+            raise RuntimeError(
+                "Falha ao gerar imagem no Cloudflare Worker (resposta vazia ou muito pequena). "
+                "O Refinar Estratégia gera uma NOVA imagem e deve levar tempo similar ao Gerar Viral."
+            )
 
         overlay = (overlay_text or "").strip() or "WATCH NOW"
         try:

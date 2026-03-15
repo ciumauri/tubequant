@@ -1763,6 +1763,121 @@ def generate_thumbnail(
         )
 
 
+def _run_pivot_background(task_id: str, user_id: str, request_data_dict: Dict[str, Any]) -> None:
+    """Worker em background para Refinar Estratégia (pivot). Mesmo fluxo do thumbnail async: Groq + Cloudflare + overlay."""
+    db = SessionLocal()
+    try:
+        task_uuid = uuid.UUID(task_id)
+        task = db.query(ImageGenerationTask).filter(
+            ImageGenerationTask.id == task_uuid,
+            ImageGenerationTask.user_id == user_id,
+        ).first()
+        if not task:
+            return
+        user = db.query(User).filter(User.id == uuid.UUID(user_id)).first()
+        if not user:
+            task.status = "failed"
+            task.error_message = "Usuário não encontrado."
+            db.commit()
+            return
+        task.status = "processing"
+        task.progress = 5
+        task.current_step = "Analisando thumbnail atual..."
+        db.commit()
+
+        request_data = ThumbnailPivotRequest(**request_data_dict)
+        image_data_url = None
+        if request_data.current_image_url:
+            image_data_url = _thumbnail_pivot_image_to_data_url(request_data.current_image_url, user.id)
+        if not image_data_url:
+            task.status = "failed"
+            task.error_message = "Imagem atual não encontrada no storage."
+            db.commit()
+            return
+
+        task.progress = 15
+        task.current_step = "Gerando novo conceito com IA..."
+        db.commit()
+
+        llm_service = get_llm_service(db)
+        groq_key = llm_service.get_user_groq_api_key(str(user.id))
+        if not groq_key:
+            task.status = "failed"
+            task.error_message = "Configure a chave Groq nas configurações de LLM."
+            db.commit()
+            return
+
+        pivot = ThumbnailPivotService(groq_key)
+        out = pivot.run(
+            image_data_url,
+            request_data.feedback.strip(),
+            (request_data.overlay_text or "").strip() or "WATCH NOW",
+            niche=request_data.niche,
+            archetype=request_data.archetype or "",
+            aspect_ratio="16:9",
+        )
+
+        task.progress = 90
+        task.current_step = "Salvando..."
+        db.commit()
+
+        image_url = out["image_url"]
+        download_url = None
+        if storage_available() and image_url and image_url.startswith("data:"):
+            try:
+                raw_bytes, ext = data_url_to_bytes(image_url)
+                image_id = save_generated_image(
+                    raw_bytes,
+                    user.id,
+                    prefix="thumb",
+                    extension=ext,
+                    project_id=request_data.project_id,
+                )
+                if image_id:
+                    path_url = f"/api/llm/generated-image/{image_id}"
+                    download_url = path_url
+                    image_url = path_url
+            except Exception:
+                pass
+        record = ThumbnailHistory(
+            user_id=user.id,
+            project_id=request_data.project_id,
+            image_url=download_url or image_url,
+            model_used=out["model_used"],
+            real_model_used=None,
+            prompt_text=out["prompt_used"],
+            ctr_score=None,
+            tier_at_generation=out["tier_at_generation"],
+        )
+        db.add(record)
+        db.commit()
+
+        task.status = "completed"
+        task.progress = 100
+        task.current_step = "Concluído"
+        task.result_image_url = download_url or image_url
+        task.result_download_url = download_url
+        task.result_metadata = {
+            "prompt_used": out["prompt_used"],
+            "thumbnail_text": out["thumbnail_text"],
+            "thumbnail_concept_used": out["thumbnail_concept_used"],
+            "model_used": out["model_used"],
+            "tier_at_generation": out["tier_at_generation"],
+            "thumbnail_audit": out.get("thumbnail_audit"),
+        }
+        db.commit()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).exception("pivot background failed: %s", e)
+        task = db.query(ImageGenerationTask).filter(ImageGenerationTask.id == uuid.UUID(task_id)).first()
+        if task:
+            task.status = "failed"
+            task.error_message = str(e)[:2000]
+            db.commit()
+    finally:
+        db.close()
+
+
 def _thumbnail_pivot_image_to_data_url(current_image_url: str, user_id: int) -> Optional[str]:
     """Extrai image_id de URL do nosso storage e retorna data URL (base64) ou None."""
     if not current_image_url or "generated-image/" not in current_image_url:
@@ -1814,6 +1929,8 @@ def thumbnail_pivot(
             detail="Envie a URL da thumbnail atual (current_image_url) para a IA analisar e sugerir mudanças.",
         )
     overlay_text = (request_data.overlay_text or "").strip() or "WATCH NOW"
+    import time as _time
+    _t0 = _time.monotonic()
     try:
         pivot = ThumbnailPivotService(groq_key)
         out = pivot.run(
@@ -1832,7 +1949,11 @@ def thumbnail_pivot(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Falha na Regeneração Estratégica: {str(e)}",
         )
+    _elapsed = _time.monotonic() - _t0
+    import logging
+    logging.getLogger(__name__).info("thumbnail-pivot completed in %.1fs (Groq + Cloudflare + overlay)", _elapsed)
     image_url = out["image_url"]
+    data_url_for_preview = image_url if (image_url and image_url.startswith("data:")) else None
     download_url = None
     if storage_available() and image_url and image_url.startswith("data:"):
         try:
@@ -1845,8 +1966,9 @@ def thumbnail_pivot(
                 project_id=request_data.project_id,
             )
             if image_id:
-                image_url = f"/api/llm/generated-image/{image_id}"
-                download_url = image_url
+                path_url = f"/api/llm/generated-image/{image_id}"
+                download_url = path_url
+                image_url = path_url
         except Exception:
             pass
     record = ThumbnailHistory(
@@ -1862,7 +1984,7 @@ def thumbnail_pivot(
     db.add(record)
     db.commit()
     return ThumbnailGenerateResponse(
-        image_url=image_url,
+        image_url=data_url_for_preview or image_url,
         download_url=download_url,
         prompt_used=out["prompt_used"],
         thumbnail_text=out["thumbnail_text"],
@@ -1871,6 +1993,58 @@ def thumbnail_pivot(
         tier_at_generation=out["tier_at_generation"],
         quota_remaining=None,
         thumbnail_audit=out.get("thumbnail_audit"),
+    )
+
+
+@router.post("/thumbnail-pivot-async", response_model=GenerateThumbnailAsyncResponse)
+def thumbnail_pivot_async(
+    request_data: ThumbnailPivotRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    _: None = Depends(rate_limit_generation),
+):
+    """
+    Refinar Estratégia em background (igual ao Gerar Viral). Retorna task_id para polling em GET /api/llm/image-task-status/{task_id}.
+    """
+    if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Regeneração Estratégica exige Cloudflare configurado (CLOUDFLARE_IMAGE_WORKER_*).",
+        )
+    llm_service = get_llm_service(db)
+    groq_key = llm_service.get_user_groq_api_key(str(current_user.id))
+    if not groq_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Configure a chave Groq nas configurações de LLM para usar Regeneração Estratégica.",
+        )
+    if not request_data.current_image_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Envie a URL da thumbnail atual (current_image_url) para a IA analisar e sugerir mudanças.",
+        )
+    image_data_url = _thumbnail_pivot_image_to_data_url(request_data.current_image_url, current_user.id)
+    if not image_data_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Imagem atual não encontrada. Use uma thumbnail gerada por este projeto.",
+        )
+    task = ImageGenerationTask(
+        user_id=current_user.id,
+        task_type="thumbnail",
+        status="pending",
+        progress=0,
+        current_step="Na fila (Refinar Estratégia)...",
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    payload = request_data.model_dump()
+    background_tasks.add_task(_run_pivot_background, str(task.id), str(current_user.id), payload)
+    return GenerateThumbnailAsyncResponse(
+        task_id=str(task.id),
+        status_url=f"/api/llm/image-task-status/{task.id}",
     )
 
 

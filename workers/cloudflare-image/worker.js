@@ -25,8 +25,8 @@ export default {
     }
 
     try {
-      const body = await request.json()
-      const { prompt, model: modelId, width: w, height: h, aspect_ratio: aspectRatio } = body || {}
+      const payload = await request.json()
+      const { prompt, model: modelId, width: w, height: h, aspect_ratio: aspectRatio } = payload || {}
 
       if (!prompt) return json({ error: 'Prompt is required' }, 400)
 
@@ -41,39 +41,28 @@ export default {
         ;[width, height] = RATIOS['16:9']
       }
 
-      // Lista completa de modelos Workers AI (text-to-image, img2img, inpainting):
-      // @cf/stabilityai/stable-diffusion-xl-base-1.0
-      // @cf/runwayml/stable-diffusion-v1-5-inpainting  (exige image + mask)
-      // @cf/runwayml/stable-diffusion-v1-5-img2img     (exige image)
-      // @cf/lykon/dreamshaper-8-lcm
-      // @cf/bytedance/stable-diffusion-xl-lightning
-      // @cf/black-forest-labs/flux-1-schnell
-      // @cf/leonardo/phoenix-1.0
-      // @cf/leonardo/lucid-origin
-      // @cf/black-forest-labs/flux-2-dev
-      // @cf/black-forest-labs/flux-2-klein-4b
-      // @cf/black-forest-labs/flux-2-klein-9b
-      const ALLOWED = [
-        '@cf/stabilityai/stable-diffusion-xl-base-1.0',
-        '@cf/runwayml/stable-diffusion-v1-5-inpainting',
-        '@cf/runwayml/stable-diffusion-v1-5-img2img',
-        '@cf/lykon/dreamshaper-8-lcm',
-        '@cf/bytedance/stable-diffusion-xl-lightning',
-        '@cf/black-forest-labs/flux-1-schnell',
-        '@cf/leonardo/phoenix-1.0',
-        '@cf/leonardo/lucid-origin',
-        '@cf/black-forest-labs/flux-2-dev',
-        '@cf/black-forest-labs/flux-2-klein-4b',
-        '@cf/black-forest-labs/flux-2-klein-9b',
-      ]
-      const chosen = (typeof modelId === 'string' && modelId.trim() && ALLOWED.includes(modelId.trim()))
+      // Modelo: usa o enviado no body (qualquer ID do Workers AI) ou fallback.
+      const chosen = typeof modelId === 'string' && modelId.trim()
         ? modelId.trim()
         : '@cf/black-forest-labs/flux-1-schnell'
 
       const inputs = { prompt, width, height }
       const result = await env.AI.run(chosen, inputs)
 
-      return new Response(result, {
+      // Alguns modelos (ex: flux-1-schnell) retornam { image: "base64..." }; outros retornam ReadableStream/ArrayBuffer.
+      let body
+      if (result && typeof result === 'object' && typeof result.image === 'string') {
+        const b64 = result.image.replace(/^data:image\/\w+;base64,/, '')
+        const binary = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        body = binary.buffer
+      } else if (result instanceof ArrayBuffer) {
+        body = result
+      } else if (result && typeof result.getReader === 'function') {
+        return new Response(result, { headers: { 'Content-Type': 'image/jpeg' } })
+      } else {
+        return json({ error: 'Unexpected AI response format', got: typeof result }, 500)
+      }
+      return new Response(body, {
         headers: { 'Content-Type': 'image/jpeg' },
       })
     } catch (err) {

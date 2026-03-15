@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,7 +28,7 @@ import { Link } from '@/components/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivot, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -541,6 +541,7 @@ export function KitViralDashboard() {
   const [pivotLoading, setPivotLoading] = useState(false)
   const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
   const [thumbnailPreviewPrompt, setThumbnailPreviewPrompt] = useState<string | null>(null)
+  const lastPivotDataUrlRef = useRef<{ dataUrl: string; pathUrl: string } | null>(null)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
@@ -878,23 +879,26 @@ export function KitViralDashboard() {
     const token = getStoredToken()
     if (!token) return () => {}
     let cancelled = false
-    Promise.all(
-      items.map(async (item) => {
-        if (!item.image_url?.startsWith('/')) return null
+    const fetchWithRetry = async (item: (typeof items)[0], retries = 2): Promise<{ id: string; url: string } | null> => {
+      if (!item.image_url?.startsWith('/')) return null
+      const base = getApiBaseUrl()
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        if (cancelled) return null
         try {
-          const base = getApiBaseUrl()
           const r = await fetch(`${base}${item.image_url}`, {
             headers: { Authorization: `Bearer ${token}` },
           })
-          if (!r.ok || cancelled) return null
+          if (!r.ok) return null
           const blob = await r.blob()
           if (cancelled) return null
           return { id: String(item.id), url: URL.createObjectURL(blob) }
         } catch {
-          return null
+          if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 600))
         }
-      })
-    ).then((results) => {
+      }
+      return null
+    }
+    Promise.all(items.map((item) => fetchWithRetry(item))).then((results) => {
       if (cancelled) {
         results.forEach((r) => r && URL.revokeObjectURL(r.url))
         return
@@ -1095,11 +1099,45 @@ export function KitViralDashboard() {
   const pivotCurrentImageUrl = kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)
   const canStrategicPivot = Boolean(pivotCurrentImageUrl && pivotCurrentImageUrl.includes('generated-image/'))
 
+  /** Extrai o id da imagem do storage a partir da URL (path ou absoluta) para comparação. */
+  const getPreviewImageId = (url: string | undefined) => {
+    if (!url || !url.includes('generated-image/')) return null
+    return url.split('generated-image/')[1]?.split('?')[0]?.replace(/^\/+/, '') || null
+  }
+
+  /** Chamado quando o fetch da imagem falha. Não limpamos o kit para não apagar a thumb recém-gerada (ex.: após pivot). */
+  const handlePreviewLoadError = useCallback(() => {
+    // Não limpar URLs: após pivot/geração o fetch pode falhar por timing ou rede; manter a URL evita preview vazio.
+  }, [])
+
+  /** Define a thumbnail da galeria como a do preview (e para Refinar Estratégia). */
+  const handleUseGalleryItemAsPreview = (galleryItem: ThumbnailHistoryItem) => {
+    if (!kit) return
+    lastPivotDataUrlRef.current = null
+    const imageUrl = galleryItem.image_url
+    const isPath = imageUrl?.startsWith('/')
+    const updated: KitViralPayload = {
+      ...kit,
+      generated_image_url: isPath ? undefined : imageUrl,
+      generated_image_download_url: isPath ? imageUrl : undefined,
+      generated_prompt_used: galleryItem.prompt_text ?? kit.generated_prompt_used,
+      thumbnail_model_used: galleryItem.model_used ?? kit.thumbnail_model_used,
+      thumbnail_audit: undefined,
+      updated_at: new Date().toISOString(),
+    }
+    setKit(updated)
+    persistKitToPlan(updated, planContext, contentPlanIdRef)
+    setGalleryPreviewItem(null)
+    toast.success(t('kitViral.galleryItemSetAsPreview', 'Thumbnail selecionada para o preview. Use "Refinar Estratégia" com ela.'))
+  }
+
   const handleStrategicPivot = async () => {
     if (!kit || !pivotFeedback.trim() || !pivotCurrentImageUrl) return
     setPivotLoading(true)
+    setGeneratingThumbnail(true)
+    setThumbnailProgress({ progress: 0, current_step: undefined })
     try {
-      const res = await thumbnailPivot({
+      const { task_id } = await thumbnailPivotAsync({
         feedback: pivotFeedback.trim(),
         overlay_text: currentOverlayText || kit.generated_thumbnail_text || undefined,
         current_image_url: pivotCurrentImageUrl,
@@ -1107,30 +1145,69 @@ export function KitViralDashboard() {
         niche: kit.niche,
         archetype: kit.thumbnail_concept ? '' : undefined,
       })
-      const updated: KitViralPayload = {
-        ...kit,
-        generated_image_url: res.download_url ?? res.image_url ?? undefined,
-        generated_image_download_url: res.download_url ?? undefined,
-        generated_thumbnail_text: res.thumbnail_text ?? undefined,
-        generated_prompt_used: res.prompt_used ?? undefined,
-        thumbnail_audit: res.thumbnail_audit ?? undefined,
-        thumbnail_concept: res.thumbnail_concept_used ?? kit.thumbnail_concept,
-        thumbnail_model_used: res.model_used,
-        updated_at: new Date().toISOString(),
+      const pollInterval = 1500
+      const poll = async (): Promise<void> => {
+        const status = await getImageTaskStatus(task_id)
+        setThumbnailProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
+        if (status.status === 'completed') {
+          const meta = (status.result_metadata || {}) as {
+            thumbnail_text?: string
+            prompt_used?: string
+            tier_at_generation?: string
+            model_used?: string
+            thumbnail_audit?: ThumbnailAudit | null
+            thumbnail_concept_used?: string
+          }
+          const thumbDownloadUrl = status.result_download_url ?? undefined
+          const thumbImageUrl = status.result_image_url ?? undefined
+          const updated: KitViralPayload = {
+            ...kit!,
+            generated_image_url: thumbDownloadUrl ? undefined : thumbImageUrl,
+            generated_image_download_url: thumbDownloadUrl ?? undefined,
+            generated_thumbnail_text: isShortOverlay(meta.thumbnail_text) ? meta.thumbnail_text : (toShortOverlay(meta.thumbnail_text) || undefined),
+            generated_prompt_used: meta.prompt_used ?? undefined,
+            thumbnail_concept: meta.thumbnail_concept_used ?? kit?.thumbnail_concept,
+            thumbnail_tier_at_generation: (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+            thumbnail_model_used: meta.model_used ?? undefined,
+            thumbnail_audit: meta.thumbnail_audit ?? undefined,
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          lastPivotDataUrlRef.current = null
+          const toPersist: KitViralPayload =
+            thumbDownloadUrl
+              ? { ...updated, generated_image_url: thumbDownloadUrl }
+              : updated
+          await persistKitToPlan(toPersist, planContext, contentPlanIdRef)
+          getThumbnailHistory({ project_id: thumbnailProjectId ?? undefined, limit: 50 })
+            .then((r) => setThumbnailHistory(r.items ?? []))
+            .catch(() => {})
+          setPivotModalOpen(false)
+          setPivotFeedback('')
+          toast.success(t('kitViral.pivotSuccess', 'Nova thumbnail gerada com base no seu feedback.'))
+          return
+        }
+        if (status.status === 'failed') {
+          setPivotModalOpen(false)
+          setPivotFeedback('')
+          toast.error(status.error_message || t('kitViral.pivotError', 'Falha na Regeneração Estratégica.'))
+          return
+        }
+        await new Promise((r) => setTimeout(r, pollInterval))
+        return poll()
       }
-      setKit(updated)
-      persistKitToPlan(updated, planContext, contentPlanIdRef)
-      setPivotModalOpen(false)
-      setPivotFeedback('')
-      toast.success(t('kitViral.pivotSuccess', 'Nova thumbnail gerada com base no seu feedback.'))
+      await poll()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t('kitViral.pivotError', 'Falha na Regeneração Estratégica.'))
     } finally {
       setPivotLoading(false)
+      setGeneratingThumbnail(false)
+      setThumbnailProgress(null)
     }
   }
 
   const handleGenerateThumbnail = async (forcePro = false) => {
+    lastPivotDataUrlRef.current = null
     const title = kit?.topic || (kit?.script ?? "").slice(0, 200) || ""
     if (!title.trim()) {
       toast.error(t("kitViral.thumbNeedTitle", "Informe o título/tópico do vídeo no kit."))
@@ -1845,13 +1922,22 @@ export function KitViralDashboard() {
                 )}
               </div>
               <ThumbnailCard
-                imageUrl={kit?.generated_image_url}
+                imageUrl={
+                  kit?.generated_image_url?.startsWith('data:')
+                    ? kit.generated_image_url
+                    : lastPivotDataUrlRef.current &&
+                        (kit?.generated_image_download_url === lastPivotDataUrlRef.current.pathUrl ||
+                          kit?.generated_image_url === lastPivotDataUrlRef.current.pathUrl)
+                      ? lastPivotDataUrlRef.current.dataUrl
+                      : kit?.generated_image_url
+                }
                 downloadUrl={kit?.generated_image_download_url ?? (kit?.generated_image_url?.startsWith('/') ? kit.generated_image_url : undefined)}
                 isGenerating={generatingThumbnail}
                 onRegenerate={() => handleGenerateThumbnail()}
                 modelLabel={kit?.thumbnail_model_used || (thumbnailModelTier === 'cloudflare' ? 'Tubequant AI' : thumbnailModelTier === 'pro' ? 'Nano Banana Pro' : 'Imagen 4')}
                 isLoading={!kit}
                 onDownload={() => {}}
+                onLoadError={handlePreviewLoadError}
               />
               {kit?.thumbnail_audit && (kit.generated_image_url || kit.generated_image_download_url) && (
                 <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
@@ -1982,8 +2068,35 @@ export function KitViralDashboard() {
                           if (isDeleting) return
                           setDeletingGalleryId(item.id)
                           deleteThumbnailFromHistory(item.id)
-                            .then(() => {
-                              setThumbnailHistory((prev) => prev.filter((i) => i.id !== item.id))
+                            .then(async () => {
+                              const currentId = getPreviewImageId(kit?.generated_image_download_url || kit?.generated_image_url)
+                              const deletedId = getPreviewImageId(item.image_url)
+                              const wasCurrentPreview = currentId != null && deletedId != null && currentId === deletedId
+                              const next = thumbnailHistory.filter((i) => i.id !== item.id)
+                              setThumbnailHistory(next)
+                              if (wasCurrentPreview && kit) {
+                                const nextKit: KitViralPayload = next.length > 0
+                                  ? {
+                                      ...kit,
+                                      generated_image_url: next[0].image_url?.startsWith('/') ? undefined : next[0].image_url,
+                                      generated_image_download_url: next[0].image_url?.startsWith('/') ? next[0].image_url : undefined,
+                                      generated_prompt_used: next[0].prompt_text ?? kit.generated_prompt_used,
+                                      thumbnail_model_used: next[0].model_used ?? kit.thumbnail_model_used,
+                                      thumbnail_audit: undefined,
+                                      updated_at: new Date().toISOString(),
+                                    }
+                                  : {
+                                      ...kit,
+                                      generated_image_url: undefined,
+                                      generated_image_download_url: undefined,
+                                      generated_prompt_used: undefined,
+                                      thumbnail_model_used: undefined,
+                                      thumbnail_audit: undefined,
+                                      updated_at: new Date().toISOString(),
+                                    }
+                                setKit(nextKit)
+                                await persistKitToPlan(nextKit, planContext, contentPlanIdRef)
+                              }
                               toast.success(t('kitViral.deletedFromGallery', 'Removido da galeria.'))
                             })
                             .catch((err) => {
@@ -2225,6 +2338,11 @@ export function KitViralDashboard() {
             className="min-h-[100px] w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             disabled={pivotLoading}
           />
+          {pivotLoading && (
+            <p className="text-xs text-muted-foreground">
+              {t('kitViral.pivotTakesTime', 'Gerando nova imagem no Cloudflare (pode levar ~1 min, como o Gerar Viral).')}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={() => !pivotLoading && (setPivotModalOpen(false), setPivotFeedback(''))} disabled={pivotLoading}>
               {t('common.cancel', 'Cancelar')}
@@ -2281,6 +2399,10 @@ export function KitViralDashboard() {
               )}
             </div>
             <div className="flex justify-end gap-2">
+              <Button variant="default" size="sm" className="gap-1.5" onClick={() => galleryPreviewItem && handleUseGalleryItemAsPreview(galleryPreviewItem)}>
+                <ImageIcon className="h-4 w-4" />
+                {t('kitViral.useAsPreview', 'Usar no preview')}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => galleryPreviewItem && handleDownloadGalleryItem(galleryPreviewItem)}>
                 <Download className="h-4 w-4 mr-1" />
                 {t('common.download', 'Baixar')}
