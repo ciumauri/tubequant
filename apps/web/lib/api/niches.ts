@@ -2,7 +2,7 @@
  * API de nichos — explorar nichos dos canais (segmento para CPM/análises, não categoria YouTube).
  */
 
-import { API_BASE_URL, getAuthHeaders } from './config'
+import { API_BASE_URL, getApiBaseUrl, getAuthHeaders } from './config'
 import { getStoredToken } from './auth'
 
 export interface NicheItem {

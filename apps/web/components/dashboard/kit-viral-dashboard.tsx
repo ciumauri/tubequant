@@ -206,6 +206,7 @@ function kitFromPlanVideo(
     subniche: planData.subniche ?? planData.niche ?? '',
     language,
     thumbnail_concept: v.thumbnail_concept as string | undefined,
+    thumbnail_text: v.thumbnail_text as string | undefined,
     visual_scenes: v.visual_scenes as VisualSceneItem[] | undefined,
     visual_scenes_from_script_id: v.visual_scenes_from_script_id as string | undefined,
     short_thumb_options: v.short_thumb_options as string[] | undefined,

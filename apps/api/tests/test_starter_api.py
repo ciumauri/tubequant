@@ -668,13 +668,15 @@ class TestAdditionalEndpoints:
 
         assert response.status_code == 404
     
+    @patch('app.api.starter._valid_thumbnail_image_ids')
     @patch('app.api.starter.GetPlanProgressUseCase')
     @patch('app.api.starter.GetContentPlanByIdUseCase')
-    def test_get_content_plan_success(self, mock_plan_uc_class, mock_progress_uc_class, client):
+    def test_get_content_plan_success(self, mock_plan_uc_class, mock_progress_uc_class, mock_valid_ids, client):
         """Testa obtenção de plano de conteúdo."""
         import uuid
         from types import SimpleNamespace
         from datetime import datetime
+        mock_valid_ids.return_value = set()
         mock_plan_id = str(uuid.uuid4())
         mock_plan_uc = Mock()
         mock_plan_uc.execute.return_value = SimpleNamespace(

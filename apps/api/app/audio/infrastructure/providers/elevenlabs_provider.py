@@ -4,6 +4,7 @@ API: https://api.elevenlabs.io/v1/text-to-speech/{voice_id}
 Docs: https://elevenlabs.io/docs/api-reference/text-to-speech/convert
 """
 import logging
+import os
 
 import httpx
 

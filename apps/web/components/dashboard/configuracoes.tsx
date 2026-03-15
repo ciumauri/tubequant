@@ -631,7 +631,7 @@ function SegurancaTab() {
 export function Configuracoes() {
   useLocale()
   const searchParams = useSearchParams()
-  const tabParam = searchParams.get('tab') as SettingsTab | null
+  const tabParam = (searchParams?.get('tab') ?? null) as SettingsTab | null
   const [activeTab, setActiveTab] = useState<SettingsTab>('perfil')
 
   useEffect(() => {
