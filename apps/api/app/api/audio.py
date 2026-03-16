@@ -540,7 +540,7 @@ def get_audio_config_credentials(
         voice_id=cfg.get("voice_id"),
         voice_settings=cfg.get("voice_settings") or {},
         custom_settings=cfg.get("custom_settings") or {},
-        last_used_at=cfg.get("last_used_at"),
+        last_used_at=str(cfg["last_used_at"]) if cfg.get("last_used_at") else None,
         created_at=str(cfg["created_at"]) if cfg.get("created_at") else None,
         is_enabled=cfg.get("is_enabled", True),
         is_primary=cfg.get("is_primary", False),
