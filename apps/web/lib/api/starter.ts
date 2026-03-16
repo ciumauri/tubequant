@@ -1221,6 +1221,47 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
 }
 
 /**
+ * Gera sugestões de palavras-chave para o canal via LLM (mesmo fluxo que sugestão de nomes).
+ * niche: nicho/subnicho do lançamento; channelName: nome do canal (opcional).
+ */
+export async function generateKeywordSuggestions(niche: string, channelName?: string): Promise<string[]> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const context = channelName ? `Canal: "${channelName}". Nicho: ${niche}.` : `Nicho: ${niche}.`
+  const prompt = `Sugira exatamente 15 palavras-chave ou frases curtas (2-4 palavras) para um canal do YouTube no nicho indicado. Foco em busca e descoberta no YouTube.
+
+${context}
+
+Regras:
+- Termos que o público buscaria no YouTube (perguntas, temas, nomes de conceitos)
+- Mix: termos de cauda longa e termos mais genéricos
+- Português (BR) ou inglês conforme o nicho
+- Sem aspas nem caracteres especiais
+- Uma por linha
+
+RESPONDA SOMENTE com a lista numerada, SEM outro texto:
+1. palavra ou frase
+2. outra frase
+...
+15. última sugestão`
+
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt, request_type: 'keyword_suggestion', max_tokens: 1024, temperature: 0.7 })
+  })
+  if (!response.ok) throw new Error('Falha ao gerar sugestões de palavras-chave')
+  const data = await response.json()
+  const raw: string = data.content ?? ''
+  return raw
+    .split('\n')
+    .map((l: string) => l.replace(/^\d+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim())
+    .filter((l: string) => l.length >= 2 && l.length <= 80 && !/^[0-9]/.test(l))
+    .slice(0, 15)
+}
+
+/**
  * Analisa o potencial de clique (CTR) de um título de YouTube.
  * Retorna pontuação, título melhorado e conceito de thumbnail.
  */

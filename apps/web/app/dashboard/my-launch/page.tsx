@@ -27,6 +27,7 @@ import {
   getValidationProgress,
   markAlertViewed,
   generateChannelNames,
+  generateKeywordSuggestions,
   getOutlierFavorites,
   toggleOutlierFavorite,
   LaunchLimitError,
@@ -336,6 +337,9 @@ function MyLaunchPageContent() {
   /** IDs selecionados no modal (estado local ao editar). */
   const [selectedOptimizerChannelIds, setSelectedOptimizerChannelIds] = useState<string[]>([])
   const [savingOptimizerChannels, setSavingOptimizerChannels] = useState(false)
+  /** Sugestões de palavras-chave (Dia 7) — geradas por IA. */
+  const [keywordSuggestions, setKeywordSuggestions] = useState<string[]>([])
+  const [isGeneratingKeywords, setIsGeneratingKeywords] = useState(false)
 
   // ── Modelagem de conteúdo (dias 9-18) ───────────────────────────────────
   /** Lista de vídeos Outlier favoritados do launch atual. */
@@ -395,7 +399,7 @@ function MyLaunchPageContent() {
 
   const launchId = data?.launch_id ?? launchIdFromUrl
 
-  // Carrega/salva nome do canal e sugestões da IA do localStorage, chaveado por launch
+  // Carrega última consulta à IA do localStorage (evita novo gasto de tokens ao dar refresh)
   useEffect(() => {
     if (!launchId) return
     const savedName = localStorage.getItem(`channelName_${launchId}`)
@@ -403,6 +407,10 @@ function MyLaunchPageContent() {
     const savedSuggestions = localStorage.getItem(`channelNameSuggestions_${launchId}`)
     if (savedSuggestions) {
       try { setChannelNameSuggestions(JSON.parse(savedSuggestions)) } catch { /* ignore */ }
+    }
+    const savedKeywords = localStorage.getItem(`keywordSuggestions_${launchId}`)
+    if (savedKeywords) {
+      try { setKeywordSuggestions(JSON.parse(savedKeywords)) } catch { /* ignore */ }
     }
   }, [launchId])
 
@@ -1294,6 +1302,66 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                     </Button>
                                   </div>
                                 </div>
+                              </div>
+                            )}
+                            {task.task_id === 'day_7_keywords' && !isLocked && (
+                              <div className="mt-3 space-y-3">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isGeneratingKeywords}
+                                  onClick={async () => {
+                                    const niche = nicheStatus?.selected_subniche
+                                      ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                      : (nicheStatus?.selected_niche ?? 'conteúdo geral')
+                                    setIsGeneratingKeywords(true)
+                                    setKeywordSuggestions([])
+                                    try {
+                                      const keywords = await generateKeywordSuggestions(niche, channelName.trim() || undefined)
+                                      setKeywordSuggestions(keywords)
+                                      if (launchId) localStorage.setItem(`keywordSuggestions_${launchId}`, JSON.stringify(keywords))
+                                    } catch {
+                                      toast.error(t('dashboard.myLaunch.keywordSuggestionsError', 'Erro ao gerar sugestões. Verifique sua chave de API nas Configurações.'))
+                                    } finally {
+                                      setIsGeneratingKeywords(false)
+                                    }
+                                  }}
+                                  className="flex items-center gap-1.5"
+                                >
+                                  {isGeneratingKeywords ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="currentColor" aria-hidden="true">
+                                      <path d="M12 1.5C9.9 6.57 6.57 9.9 1.5 12c5.07 2.1 8.4 5.43 10.5 10.5C14.1 17.43 17.43 14.1 22.5 12 17.43 9.9 14.1 6.57 12 1.5z"/>
+                                    </svg>
+                                  )}
+                                  {isGeneratingKeywords
+                                    ? t('dashboard.myLaunch.generatingKeywords', 'Gerando...')
+                                    : t('dashboard.myLaunch.suggestKeywordsWithAI', 'Sugerir palavras-chave com IA')}
+                                </Button>
+                                {keywordSuggestions.length > 0 && (
+                                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                                    <p className="text-xs text-muted-foreground font-medium">
+                                      {t('dashboard.myLaunch.keywordSuggestionsHint', 'Use estas sugestões no Análise de Keywords ou adicione às pesquisas do seu canal.')}
+                                    </p>
+                                    <div className="flex flex-wrap gap-2">
+                                      {keywordSuggestions.map((kw) => (
+                                        <span
+                                          key={kw}
+                                          className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-foreground"
+                                        >
+                                          {kw}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                                <Link href={launchId ? `/dashboard/keyword-analyzer?launch_id=${launchId}` : '/dashboard/keyword-analyzer'}>
+                                  <Button type="button" size="sm" variant="outline">
+                                    {t('dashboard.myLaunch.goToKeywordAnalyzer', 'Ir para Análise de Keywords')}
+                                  </Button>
+                                </Link>
                               </div>
                             )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
