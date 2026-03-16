@@ -170,10 +170,11 @@ class TestConnectionRequest(BaseModel):
 
 class TestAudioRequest(BaseModel):
     """Request para gerar áudio de teste (sem salvar config)."""
-    provider_id: str = Field(..., description="elevenlabs ou noiz_ai")
-    credentials: Dict[str, Any] = Field(..., description="api_key")
-    voice_id: Optional[str] = Field(None, description="ID da voz. Obrigatório para ElevenLabs; Noiz usa 'default' se vazio.")
+    provider_id: str = Field(..., description="elevenlabs, noiz_ai ou aws_polly")
+    credentials: Dict[str, Any] = Field(..., description="api_key ou access_key/secret_key/region para Polly")
+    voice_id: Optional[str] = Field(None, description="ID da voz. Obrigatório para ElevenLabs; Polly default Camila.")
     model_id: Optional[str] = Field(None, description="Modelo (ElevenLabs). Default: eleven_multilingual_v2")
+    voice_settings: Optional[Dict[str, Any]] = Field(None, description="engine para Polly (standard/neural)")
 
 
 @router.post("/test-connection")
@@ -260,24 +261,43 @@ def test_audio_generation(
     Não salva config. Útil para validar voz antes de salvar.
     """
     provider = (body.provider_id or "").strip().lower()
-    if provider not in ("elevenlabs", "noiz_ai"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs ou noiz_ai.")
+    if provider not in ("elevenlabs", "noiz_ai", "aws_polly"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs, noiz_ai ou aws_polly.")
 
     creds = body.credentials or {}
-    api_key = (creds.get("api_key") or "").strip()
-    if not api_key:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="api_key é obrigatória")
-
     voice_id = (body.voice_id or "").strip()
+    credentials: Dict[str, Any]
+    settings: Dict[str, Any]
+
+    if provider == "aws_polly":
+        access_key = (creds.get("access_key") or "").strip()
+        secret_key = (creds.get("secret_key") or "").strip()
+        if not access_key or not secret_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="access_key e secret_key são obrigatórios para AWS Polly.",
+            )
+        credentials = {
+            "access_key": access_key,
+            "secret_key": secret_key,
+            "region": (creds.get("region") or "us-east-1").strip(),
+        }
+        settings = {"voice_id": voice_id or "Camila"}
+        if body.voice_settings and body.voice_settings.get("engine"):
+            settings["engine"] = body.voice_settings.get("engine")
+    else:
+        api_key = (creds.get("api_key") or "").strip()
+        if not api_key:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="api_key é obrigatória")
+        credentials = {"api_key": api_key}
+        if not voice_id and provider == "noiz_ai":
+            voice_id = "883b6b7c"  # Noiz.ai: The Mentor (Alex)
+        settings = {"voice_id": voice_id}
+        if provider == "elevenlabs" and body.model_id:
+            settings["model_id"] = body.model_id.strip()
+
     if provider == "elevenlabs" and not voice_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="voice_id é obrigatório para ElevenLabs")
-    if not voice_id:
-        voice_id = "883b6b7c"  # Noiz.ai: The Mentor (Alex)
-
-    credentials = {"api_key": api_key}
-    settings: Dict[str, Any] = {"voice_id": voice_id}
-    if provider == "elevenlabs" and body.model_id:
-        settings["model_id"] = body.model_id.strip()
 
     use_case = _get_use_case()
     try:
@@ -326,12 +346,25 @@ ELEVENLABS_MODELS = [
     {"id": "eleven_turbo_v2_5", "name": "Turbo v2.5", "free": False},
 ]
 
+# Vozes AWS Polly (PT-BR e en-US). IDs oficiais: https://docs.aws.amazon.com/polly/latest/dg/voicelist.html
+AWS_POLLY_VOICES = [
+    {"id": "Camila", "name": "Camila (PT-BR)"},
+    {"id": "Vitoria", "name": "Vitória (PT-BR)"},
+    {"id": "Ricardo", "name": "Ricardo (PT-BR)"},
+    {"id": "Joanna", "name": "Joanna (en-US)"},
+    {"id": "Matthew", "name": "Matthew (en-US)"},
+]
+AWS_POLLY_ENGINES = [
+    {"id": "neural", "name": "Neural (recomendado)"},
+    {"id": "standard", "name": "Standard"},
+]
+
 
 @router.get("/providers")
 def list_providers():
     """
     Lista provedores de áudio disponíveis.
-    ElevenLabs inclui vozes e modelos (free/paid).
+    ElevenLabs inclui vozes e modelos (free/paid). Polly inclui vozes e engines.
     """
     return {
         "providers": [
@@ -342,7 +375,13 @@ def list_providers():
                 "voices": ELEVENLABS_VOICES,
                 "models": ELEVENLABS_MODELS,
             },
-            {"id": "aws_polly", "name": "AWS Polly", "docs": "https://docs.aws.amazon.com/polly/"},
+            {
+                "id": "aws_polly",
+                "name": "AWS Polly",
+                "docs": "https://docs.aws.amazon.com/polly/",
+                "voices": AWS_POLLY_VOICES,
+                "engines": AWS_POLLY_ENGINES,
+            },
             {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
             {"id": "melo_tts", "name": "MeloTTS", "docs": "https://github.com/myshell-ai/MeloTTS"},
         ]

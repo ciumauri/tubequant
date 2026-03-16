@@ -180,13 +180,19 @@ export function AudioConfigs() {
     const creds = (isEdit ? editConfig.credentials : newConfig.credentials) as Record<string, string>
     const voiceId = (isEdit ? editConfig.voice_id : newConfig.voice_id) || ''
     const modelId = (isEdit ? editConfig.model_id : newConfig.model_id) || undefined
+    const voiceSettings = (isEdit ? editConfig.voice_settings : newConfig.voice_settings) || {}
 
     const credsObj: Record<string, unknown> = {}
     getCredsForProvider(providerId).forEach(({ key }) => {
       const v = creds[key]
       if (v !== undefined && v !== '') credsObj[key] = v
     })
-    if (!credsObj.api_key && providerId !== 'melo_tts') {
+    if (providerId === 'aws_polly') {
+      if (!credsObj.access_key || !credsObj.secret_key) {
+        setMessage({ type: 'error', text: t('audioConfigs.awsCredsRequired', 'Access Key e Secret Key são obrigatórios') })
+        return
+      }
+    } else if (!credsObj.api_key && providerId !== 'melo_tts') {
       setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
       return
     }
@@ -194,19 +200,29 @@ export function AudioConfigs() {
       setMessage({ type: 'error', text: t('audioConfigs.voiceIdRequired', 'Voice ID é obrigatório para ElevenLabs') })
       return
     }
-    if (providerId !== 'elevenlabs' && providerId !== 'noiz_ai') {
-      setMessage({ type: 'error', text: t('audioConfigs.testOnlyElevenNoiz', 'Teste disponível apenas para ElevenLabs e Noiz.ai') })
+    if (providerId !== 'elevenlabs' && providerId !== 'noiz_ai' && providerId !== 'aws_polly') {
+      setMessage({ type: 'error', text: t('audioConfigs.testOnlyElevenNoiz', 'Teste disponível apenas para ElevenLabs, Noiz.ai e AWS Polly') })
       return
     }
     setTestingAudio(true)
     setMessage(null)
     try {
-      const res = await testAudioGeneration({
+      const payload: {
+        provider_id: string
+        credentials: Record<string, unknown>
+        voice_id: string
+        model_id?: string
+        voice_settings?: Record<string, unknown>
+      } = {
         provider_id: providerId,
         credentials: credsObj,
-        voice_id: voiceId.trim() || 'default',
+        voice_id: providerId === 'aws_polly' ? (voiceId.trim() || 'Camila') : (voiceId.trim() || 'default'),
         model_id: modelId,
-      })
+      }
+      if (providerId === 'aws_polly' && voiceSettings.engine) {
+        payload.voice_settings = { engine: voiceSettings.engine }
+      }
+      const res = await testAudioGeneration(payload)
       const blobUrl = await fetchAudioAsBlobUrl(res.download_url)
       const audio = new Audio(blobUrl)
       audio.onended = () => URL.revokeObjectURL(blobUrl)
@@ -247,6 +263,9 @@ export function AudioConfigs() {
           setMessage({ type: 'error', text: t('audioConfigs.voiceIdRequired', 'Voice ID é obrigatório para ElevenLabs') })
           return
         }
+      }
+      if (newConfig.provider_id === 'aws_polly' && newConfig.voice_settings?.engine) {
+        voiceSettings.engine = newConfig.voice_settings.engine
       }
       await createAudioConfig({
         provider_id: newConfig.provider_id,
@@ -519,6 +538,47 @@ export function AudioConfigs() {
                 </select>
               </div>
             )}
+            {newConfig.provider_id === 'aws_polly' && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.voiceLabel', 'Voz')}
+                  </Label>
+                  <select
+                    value={newConfig.voice_id || 'Camila'}
+                    onChange={(e) => setNewConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
+                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {(providers.find((p) => p.id === 'aws_polly')?.voices || []).map((v: { id: string; name: string }) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.pollyEngine', 'Engine')}
+                  </Label>
+                  <select
+                    value={newConfig.voice_settings?.engine || 'neural'}
+                    onChange={(e) =>
+                      setNewConfig((prev) => ({
+                        ...prev,
+                        voice_settings: { ...prev.voice_settings, engine: e.target.value },
+                      }))
+                    }
+                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {(providers.find((p) => p.id === 'aws_polly')?.engines || []).map((eng: { id: string; name: string }) => (
+                      <option key={eng.id} value={eng.id}>
+                        {eng.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 onClick={handleAddConfig}
@@ -554,6 +614,21 @@ export function AudioConfigs() {
                     {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
                   </Button>
                 </>
+              )}
+              {newConfig.provider_id === 'aws_polly' && (
+                <Button
+                  variant="outline"
+                  onClick={handleTestAudio}
+                  disabled={
+                    testingAudio ||
+                    testingConnection ||
+                    !newConfig.credentials?.access_key?.trim() ||
+                    !newConfig.credentials?.secret_key?.trim()
+                  }
+                >
+                  {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                  {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
+                </Button>
               )}
               <Button variant="ghost" onClick={() => setShowAddForm(false)}>
                 {t('common.cancel', 'Cancelar')}
@@ -654,6 +729,47 @@ export function AudioConfigs() {
                 </select>
               </div>
             )}
+            {editingConfig.provider_id === 'aws_polly' && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.voiceLabel', 'Voz')}
+                  </Label>
+                  <select
+                    value={editConfig.voice_id || 'Camila'}
+                    onChange={(e) => setEditConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
+                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {(providers.find((p) => p.id === 'aws_polly')?.voices || []).map((v: { id: string; name: string }) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.pollyEngine', 'Engine')}
+                  </Label>
+                  <select
+                    value={editConfig.voice_settings?.engine || 'neural'}
+                    onChange={(e) =>
+                      setEditConfig((prev) => ({
+                        ...prev,
+                        voice_settings: { ...prev.voice_settings, engine: e.target.value },
+                      }))
+                    }
+                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {(providers.find((p) => p.id === 'aws_polly')?.engines || []).map((eng: { id: string; name: string }) => (
+                      <option key={eng.id} value={eng.id}>
+                        {eng.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button onClick={handleUpdateConfig}>{t('audioConfigs.update', 'Atualizar')}</Button>
               {(editingConfig?.provider_id === 'elevenlabs' || editingConfig?.provider_id === 'noiz_ai') && (
@@ -681,9 +797,24 @@ export function AudioConfigs() {
                   </Button>
                 </>
               )}
-              <Button variant="ghost" onClick={() => setShowEditForm(false)}>
+                  <Button variant="ghost" onClick={() => setShowEditForm(false)}>
                 {t('common.cancel', 'Cancelar')}
               </Button>
+              {editingConfig?.provider_id === 'aws_polly' && (
+                <Button
+                  variant="outline"
+                  onClick={handleTestAudio}
+                  disabled={
+                    testingAudio ||
+                    testingConnection ||
+                    !editConfig.credentials?.access_key?.trim() ||
+                    !editConfig.credentials?.secret_key?.trim()
+                  }
+                >
+                  {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                  {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
+                </Button>
+              )}
             </div>
           </div>
         </SettingsSection>

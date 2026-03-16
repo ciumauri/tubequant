@@ -14,12 +14,18 @@ export interface AudioProviderModel {
   free?: boolean
 }
 
+export interface AudioProviderEngine {
+  id: string
+  name: string
+}
+
 export interface AudioProvider {
   id: string
   name: string
   docs?: string
   voices?: AudioProviderVoice[]
   models?: AudioProviderModel[]
+  engines?: AudioProviderEngine[]
 }
 
 export interface ListProvidersResponse {
@@ -155,6 +161,7 @@ export async function testAudioGeneration(body: {
   credentials: Record<string, unknown>
   voice_id: string
   model_id?: string
+  voice_settings?: Record<string, unknown>
 }): Promise<GenerateNarrationResponse> {
   const res = await fetch(`${getApiBaseUrl()}/api/audio/test-audio`, {
     method: 'POST',
