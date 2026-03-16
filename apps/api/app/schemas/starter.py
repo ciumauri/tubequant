@@ -302,6 +302,7 @@ class LaunchRoadmapResponse(BaseModel):
     target_market: str = "BR"  # BR (PT-BR) | GLOBAL (EN-US)
     script_locale: str = "pt-BR"  # idioma dos roteiros gerados
     suggested_global_seed_keywords: List[str] = []  # preencher apenas com fonte real (tendências BR vs Global). Nada mocado.
+    optimizer_channel_ids: List[str] = []  # canais para otimização deste lançamento; vazio = todos os rastreados (global)
 
 
 class LaunchRoadmapUpdateRequest(BaseModel):
@@ -348,6 +349,7 @@ class LaunchUpdateRequest(BaseModel):
     subniche_id: Optional[int] = Field(None, description="ID do subnicho")
     target_market: Optional[str] = Field(None, pattern="^(?i)(BR|GLOBAL)$", description="Mercado alvo: BR ou GLOBAL")
     script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro (pt-BR ou en-US)")
+    optimizer_channel_ids: Optional[List[str]] = Field(None, description="IDs dos canais (YouTube) a usar no otimizador deste lançamento; vazio = todos os rastreados")
 
 
 class LaunchListItem(BaseModel):
@@ -362,6 +364,7 @@ class LaunchListItem(BaseModel):
     target_market: str = "BR"
     script_locale: str = "pt-BR"
     suggested_global_seed_keywords: List[str] = []  # quando target_market=GLOBAL (ex: finance, SaaS, biohacking)
+    optimizer_channel_ids: List[str] = []  # canais para otimização deste lançamento; vazio = todos os rastreados
     created_at: datetime
     is_active: bool = False
     is_archived: bool = False

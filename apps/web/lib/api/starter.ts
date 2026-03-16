@@ -367,6 +367,8 @@ export interface LaunchRoadmapResponse {
   script_locale?: string
   /** Seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking) */
   suggested_global_seed_keywords?: string[]
+  /** Canais (YouTube IDs) para otimização deste lançamento; vazio = todos os rastreados (global) */
+  optimizer_channel_ids?: string[]
 }
 
 export interface LaunchRoadmapUpdateRequest {
@@ -672,7 +674,7 @@ export async function incrementValidationSearch(launchId: string): Promise<{ sea
   return response.json()
 }
 
-/** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo) */
+/** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo, canais do otimizador) */
 export async function updateLaunch(
   launchId: string,
   data: {
@@ -681,6 +683,7 @@ export async function updateLaunch(
     subniche_id?: number
     target_market?: 'BR' | 'GLOBAL'
     script_locale?: 'pt-BR' | 'en-US'
+    optimizer_channel_ids?: string[]
   }
 ): Promise<LaunchListItem> {
   const token = getStoredToken()
@@ -691,6 +694,7 @@ export async function updateLaunch(
   if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
   if (data.target_market !== undefined) body.target_market = data.target_market
   if (data.script_locale !== undefined) body.script_locale = data.script_locale
+  if (data.optimizer_channel_ids !== undefined) body.optimizer_channel_ids = data.optimizer_channel_ids
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

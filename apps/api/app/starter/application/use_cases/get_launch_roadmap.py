@@ -67,12 +67,13 @@ class GetLaunchRoadmapUseCase:
                 tasks=tasks,
             ))
 
-        # content_plan_id, launch_id, launch_name, target_market, script_locale
+        # content_plan_id, launch_id, launch_name, target_market, script_locale, optimizer_channel_ids
         content_plan_id = None
         launch_id = None
         launch_name = None
         target_market = "BR"
         script_locale = "pt-BR"
+        optimizer_channel_ids: list[str] = []
         state = self._state_repo.get_by_user_id(uid)
         if state and state.active_launch_id:
             launch_id = str(state.active_launch_id)
@@ -85,6 +86,9 @@ class GetLaunchRoadmapUseCase:
                 if target_market not in ("BR", "GLOBAL"):
                     target_market = "BR"
                 script_locale = getattr(launch, "script_locale", None) or "pt-BR"
+                raw_opt = getattr(launch, "optimizer_channel_ids", None)
+                if isinstance(raw_opt, list):
+                    optimizer_channel_ids = raw_opt
         if content_plan_id is None and state and state.content_plan_id:
             content_plan_id = str(state.content_plan_id)
 
@@ -100,4 +104,5 @@ class GetLaunchRoadmapUseCase:
             target_market=target_market,
             script_locale=script_locale,
             suggested_global_seed_keywords=suggested_global_seeds,
+            optimizer_channel_ids=optimizer_channel_ids,
         )
