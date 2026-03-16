@@ -27,6 +27,7 @@ import {
   getValidationProgress,
   markAlertViewed,
   generateChannelNames,
+  generateKeywordSuggestions,
   getOutlierFavorites,
   toggleOutlierFavorite,
   LaunchLimitError,
@@ -331,6 +332,14 @@ function MyLaunchPageContent() {
   const [channelName, setChannelName] = useState<string>('')
   const [channelNameSuggestions, setChannelNameSuggestions] = useState<string[]>([])
   const [isGeneratingChannelNames, setIsGeneratingChannelNames] = useState(false)
+  /** Modal de seleção de canais para otimização deste lançamento. */
+  const [optimizerChannelsModalOpen, setOptimizerChannelsModalOpen] = useState(false)
+  /** IDs selecionados no modal (estado local ao editar). */
+  const [selectedOptimizerChannelIds, setSelectedOptimizerChannelIds] = useState<string[]>([])
+  const [savingOptimizerChannels, setSavingOptimizerChannels] = useState(false)
+  /** Sugestões de palavras-chave (Dia 7) — geradas por IA. */
+  const [keywordSuggestions, setKeywordSuggestions] = useState<string[]>([])
+  const [isGeneratingKeywords, setIsGeneratingKeywords] = useState(false)
 
   // ── Modelagem de conteúdo (dias 9-18) ───────────────────────────────────
   /** Lista de vídeos Outlier favoritados do launch atual. */
@@ -390,7 +399,7 @@ function MyLaunchPageContent() {
 
   const launchId = data?.launch_id ?? launchIdFromUrl
 
-  // Carrega/salva nome do canal e sugestões da IA do localStorage, chaveado por launch
+  // Carrega última consulta à IA do localStorage (evita novo gasto de tokens ao dar refresh)
   useEffect(() => {
     if (!launchId) return
     const savedName = localStorage.getItem(`channelName_${launchId}`)
@@ -398,6 +407,10 @@ function MyLaunchPageContent() {
     const savedSuggestions = localStorage.getItem(`channelNameSuggestions_${launchId}`)
     if (savedSuggestions) {
       try { setChannelNameSuggestions(JSON.parse(savedSuggestions)) } catch { /* ignore */ }
+    }
+    const savedKeywords = localStorage.getItem(`keywordSuggestions_${launchId}`)
+    if (savedKeywords) {
+      try { setKeywordSuggestions(JSON.parse(savedKeywords)) } catch { /* ignore */ }
     }
   }, [launchId])
 
@@ -1291,6 +1304,66 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 </div>
                               </div>
                             )}
+                            {task.task_id === 'day_7_keywords' && !isLocked && (
+                              <div className="mt-3 space-y-3">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isGeneratingKeywords}
+                                  onClick={async () => {
+                                    const niche = nicheStatus?.selected_subniche
+                                      ? `${nicheStatus.selected_subniche} (${nicheStatus.selected_niche})`
+                                      : (nicheStatus?.selected_niche ?? 'conteúdo geral')
+                                    setIsGeneratingKeywords(true)
+                                    setKeywordSuggestions([])
+                                    try {
+                                      const keywords = await generateKeywordSuggestions(niche, channelName.trim() || undefined)
+                                      setKeywordSuggestions(keywords)
+                                      if (launchId) localStorage.setItem(`keywordSuggestions_${launchId}`, JSON.stringify(keywords))
+                                    } catch {
+                                      toast.error(t('dashboard.myLaunch.keywordSuggestionsError', 'Erro ao gerar sugestões. Verifique sua chave de API nas Configurações.'))
+                                    } finally {
+                                      setIsGeneratingKeywords(false)
+                                    }
+                                  }}
+                                  className="flex items-center gap-1.5"
+                                >
+                                  {isGeneratingKeywords ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="currentColor" aria-hidden="true">
+                                      <path d="M12 1.5C9.9 6.57 6.57 9.9 1.5 12c5.07 2.1 8.4 5.43 10.5 10.5C14.1 17.43 17.43 14.1 22.5 12 17.43 9.9 14.1 6.57 12 1.5z"/>
+                                    </svg>
+                                  )}
+                                  {isGeneratingKeywords
+                                    ? t('dashboard.myLaunch.generatingKeywords', 'Gerando...')
+                                    : t('dashboard.myLaunch.suggestKeywordsWithAI', 'Sugerir palavras-chave com IA')}
+                                </Button>
+                                {keywordSuggestions.length > 0 && (
+                                  <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                                    <p className="text-xs text-muted-foreground font-medium">
+                                      {t('dashboard.myLaunch.keywordSuggestionsHint', 'Use estas sugestões no Análise de Keywords ou adicione às pesquisas do seu canal.')}
+                                    </p>
+                                    <div className="flex flex-wrap gap-2">
+                                      {keywordSuggestions.map((kw) => (
+                                        <span
+                                          key={kw}
+                                          className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-foreground"
+                                        >
+                                          {kw}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                                <Link href={launchId ? `/dashboard/keyword-analyzer?launch_id=${launchId}` : '/dashboard/keyword-analyzer'}>
+                                  <Button type="button" size="sm" variant="outline">
+                                    {t('dashboard.myLaunch.goToKeywordAnalyzer', 'Ir para Análise de Keywords')}
+                                  </Button>
+                                </Link>
+                              </div>
+                            )}
                             {task.task_id === 'day_4_make_channel' && channelConfigChecklist.filter((i) => i.item_id !== 'google_account').length > 0 && (
                               <div className="mt-4 rounded-lg border border-border bg-muted/20 p-4">
                                 <h4 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
@@ -1694,16 +1767,24 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                 {t('dashboard.myLaunch.createPlanToUnlock', 'Crie seu plano no card acima para desbloquear a geração de ideias e roteiros por dia.')}
                               </p>
                             )}
-                            {isDay6Channels && (
+                            {isDay6Channels && (() => {
+                              const optIds = data?.optimizer_channel_ids ?? []
+                              const useFilter = optIds.length > 0
+                              const channelsForLaunch = useFilter
+                                ? trackedChannels.filter((ch) => optIds.includes(ch.id))
+                                : trackedChannels
+                              return (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
                                 {trackedChannels.length > 0 ? (
                                   <>
                                     <p className="font-medium text-foreground flex items-center gap-2">
                                       <Users className="size-4 text-brand" />
-                                      {trackedChannels.length} canal(is) no Rastreador
+                                      {useFilter
+                                        ? t('dashboard.myLaunch.channelsForThisLaunch', '{{count}} canal(is) para este lançamento').replace('{{count}}', String(channelsForLaunch.length))
+                                        : t('dashboard.myLaunch.channelsInTrackerGlobal', '{{count}} canal(is) no Rastreador (todos usados)').replace('{{count}}', String(trackedChannels.length))}
                                     </p>
                                     <div className="flex flex-wrap gap-3">
-                                      {trackedChannels.slice(0, 10).map((ch) => (
+                                      {channelsForLaunch.slice(0, 10).map((ch) => (
                                         <div
                                           key={ch.id}
                                           className="flex items-center gap-2 rounded-lg border border-border bg-surface-raised p-2 min-w-0 max-w-[220px]"
@@ -1738,14 +1819,32 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                         </div>
                                       ))}
                                     </div>
-                                    {trackedChannels.length > 10 && (
-                                      <p className="text-xs text-foreground-subtle">{t('dashboard.myLaunch.moreChannels', '+ {{count}} mais').replace('{{count}}', String(trackedChannels.length - 10))}</p>
+                                    {channelsForLaunch.length > 10 && (
+                                      <p className="text-xs text-foreground-subtle">{t('dashboard.myLaunch.moreChannels', '+ {{count}} mais').replace('{{count}}', String(channelsForLaunch.length - 10))}</p>
                                     )}
-                                    <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
-                                      <Button type="button" size="sm" variant="outline">
-                                        {task.action_label ?? t('dashboard.myLaunch.goToDiscovery', 'Ir para Descoberta')}
-                                      </Button>
-                                    </Link>
+                                    <div className="flex flex-wrap gap-2">
+                                      {launchId && (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => {
+                                            const ids = (data?.optimizer_channel_ids ?? []).length > 0
+                                              ? data!.optimizer_channel_ids!
+                                              : trackedChannels.map((c) => c.id)
+                                            setSelectedOptimizerChannelIds([...ids])
+                                            setOptimizerChannelsModalOpen(true)
+                                          }}
+                                        >
+                                          {t('dashboard.myLaunch.selectChannelsForOptimizer', 'Selecionar canais para otimização')}
+                                        </Button>
+                                      )}
+                                      <Link href={task.action_route ?? '/dashboard/channel-discovery'}>
+                                        <Button type="button" size="sm" variant="outline">
+                                          {task.action_label ?? t('dashboard.myLaunch.goToDiscovery', 'Ir para Descoberta')}
+                                        </Button>
+                                      </Link>
+                                    </div>
                                   </>
                                 ) : (
                                   <>
@@ -1760,7 +1859,8 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                   </>
                                 )}
                               </div>
-                            )}
+                              )
+                            })()}
                             {isDay2Niche && (
                               <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-sm space-y-3">
                                 {(nicheStatus?.selected_niche || nicheStatus?.selected_subniche) && (
@@ -2034,6 +2134,115 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
           >
             {isResettingLaunch ? <Loader2 className="size-4 animate-spin" /> : null}
             {t('myLaunchExt.resetLaunchConfirm', 'Sim, resetar')}
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={optimizerChannelsModalOpen}
+        onOpenChange={setOptimizerChannelsModalOpen}
+        title={t('dashboard.myLaunch.selectChannelsForOptimizerTitle', 'Canais para otimização deste lançamento')}
+        description={t('dashboard.myLaunch.selectChannelsForOptimizerDesc', 'Marque os canais que a IA usará para gerar sua estratégia. Se nenhum for marcado, todos os canais do Rastreador serão usados.')}
+      >
+        <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+          {trackedChannels.length === 0 ? (
+            <p className="text-sm text-foreground-subtle">
+              {t('dashboard.myLaunch.noChannelsInTracker', 'Nenhum canal no Rastreador ainda. Use a Descoberta de Canais para adicionar canais.')}
+            </p>
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedOptimizerChannelIds(trackedChannels.map((c) => c.id))}
+                >
+                  {t('dashboard.myLaunch.selectAll', 'Marcar todos')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedOptimizerChannelIds([])}
+                >
+                  {t('dashboard.myLaunch.selectNone', 'Desmarcar todos')}
+                </Button>
+              </div>
+              <ul className="space-y-2">
+                {trackedChannels.map((ch) => (
+                  <li key={ch.id} className="flex items-center gap-2 rounded border border-border p-2">
+                    <input
+                      type="checkbox"
+                      id={`opt-ch-${ch.id}`}
+                      checked={selectedOptimizerChannelIds.includes(ch.id)}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedOptimizerChannelIds((prev) => [...prev, ch.id])
+                        } else {
+                          setSelectedOptimizerChannelIds((prev) => prev.filter((id) => id !== ch.id))
+                        }
+                      }}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    <label htmlFor={`opt-ch-${ch.id}`} className="flex-1 min-w-0 cursor-pointer flex items-center gap-2">
+                      <div className="size-8 shrink-0 overflow-hidden rounded-full bg-muted">
+                        {ch.thumbnail_url ? (
+                          <img src={ch.thumbnail_url} alt="" className="size-8 object-cover" />
+                        ) : (
+                          <div className="flex size-8 items-center justify-center text-muted-foreground">
+                            <Users className="size-4" />
+                          </div>
+                        )}
+                      </div>
+                      <span className="truncate font-medium text-foreground">{ch.title || ch.custom_url || ch.id}</span>
+                      {(ch.sub_count != null || ch.video_count != null) && (
+                        <span className="text-xs text-foreground-subtle shrink-0">
+                          {ch.sub_count != null ? `${(ch.sub_count / 1000).toFixed(1)}K` : ''}
+                          {ch.sub_count != null && ch.video_count != null ? ' · ' : ''}
+                          {ch.video_count != null ? `${ch.video_count} vídeos` : ''}
+                        </span>
+                      )}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <div className="flex justify-end gap-2 mt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOptimizerChannelsModalOpen(false)}
+            disabled={savingOptimizerChannels}
+          >
+            {t('common.cancel', 'Cancelar')}
+          </Button>
+          <Button
+            type="button"
+            disabled={trackedChannels.length === 0 || savingOptimizerChannels}
+            onClick={async () => {
+              if (!launchId) return
+              setSavingOptimizerChannels(true)
+              try {
+                const payload =
+                  selectedOptimizerChannelIds.length === trackedChannels.length
+                    ? []
+                    : selectedOptimizerChannelIds
+                await updateLaunch(launchId, { optimizer_channel_ids: payload })
+                const fresh = await getLaunchRoadmap()
+                setData(fresh)
+                setOptimizerChannelsModalOpen(false)
+              } catch (err) {
+                console.error(err)
+              } finally {
+                setSavingOptimizerChannels(false)
+              }
+            }}
+          >
+            {savingOptimizerChannels ? <Loader2 className="size-4 animate-spin" /> : null}
+            {t('common.save', 'Salvar')}
           </Button>
         </div>
       </Dialog>

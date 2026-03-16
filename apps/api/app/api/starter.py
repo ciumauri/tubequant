@@ -544,6 +544,9 @@ def list_launches(
 
         tm = (getattr(launch, "target_market", "BR") or "BR").upper()
         content_plan_id = str(launch.content_plan_id) if getattr(launch, "content_plan_id", None) else None
+        opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+        if not isinstance(opt_channel_ids, list):
+            opt_channel_ids = []
         items.append(LaunchListItem(
             id=str(launch.id),
             name=launch.name or "Meu lançamento",
@@ -555,6 +558,7 @@ def list_launches(
             target_market=tm,
             script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
             suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
+            optimizer_channel_ids=opt_channel_ids,
             created_at=launch.created_at,
             is_active=(str(launch.id) == active_id),
             is_archived=bool(launch.is_archived),
@@ -641,9 +645,11 @@ def create_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
+        content_plan_id=None,
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=[],
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,
@@ -676,6 +682,9 @@ def archive_launch(
         db.commit()
 
     tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -683,9 +692,11 @@ def archive_launch(
         niche_name=None,
         subniche_id=launch.subniche_id,
         subniche_name=None,
+        content_plan_id=str(launch.content_plan_id) if launch.content_plan_id else None,
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=opt_channel_ids,
         created_at=launch.created_at,
         is_active=False,
         is_archived=True,
@@ -743,6 +754,8 @@ def update_launch(
             launch.script_locale = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
     if body.script_locale is not None:
         launch.script_locale = body.script_locale
+    if body.optimizer_channel_ids is not None:
+        launch.optimizer_channel_ids = body.optimizer_channel_ids
 
     launch_repo.update(launch)
 
@@ -785,6 +798,9 @@ def update_launch(
     status = "completed" if pct >= 100 else ("in_progress" if pct > 0 else "not_started")
 
     tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -792,11 +808,14 @@ def update_launch(
         niche_name=niche_name,
         subniche_id=launch.subniche_id,
         subniche_name=subniche_name,
+        content_plan_id=str(launch.content_plan_id) if launch.content_plan_id else None,
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
-        suggested_global_seed_keywords=[],  # preencher apenas com fonte real (tendências BR/Global)
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=opt_channel_ids,
         created_at=launch.created_at,
         is_active=(str(launch.id) == active_id),
+        is_archived=bool(launch.is_archived),
         status=status,
         progress_percentage=min(100, pct),
     )

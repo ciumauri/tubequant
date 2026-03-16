@@ -367,6 +367,8 @@ export interface LaunchRoadmapResponse {
   script_locale?: string
   /** Seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking) */
   suggested_global_seed_keywords?: string[]
+  /** Canais (YouTube IDs) para otimização deste lançamento; vazio = todos os rastreados (global) */
+  optimizer_channel_ids?: string[]
 }
 
 export interface LaunchRoadmapUpdateRequest {
@@ -672,7 +674,7 @@ export async function incrementValidationSearch(launchId: string): Promise<{ sea
   return response.json()
 }
 
-/** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo) */
+/** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo, canais do otimizador) */
 export async function updateLaunch(
   launchId: string,
   data: {
@@ -681,6 +683,7 @@ export async function updateLaunch(
     subniche_id?: number
     target_market?: 'BR' | 'GLOBAL'
     script_locale?: 'pt-BR' | 'en-US'
+    optimizer_channel_ids?: string[]
   }
 ): Promise<LaunchListItem> {
   const token = getStoredToken()
@@ -691,6 +694,7 @@ export async function updateLaunch(
   if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
   if (data.target_market !== undefined) body.target_market = data.target_market
   if (data.script_locale !== undefined) body.script_locale = data.script_locale
+  if (data.optimizer_channel_ids !== undefined) body.optimizer_channel_ids = data.optimizer_channel_ids
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -1214,6 +1218,47 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
     .map((l: string) => l.replace(/^\d+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim())
     .filter((l: string) => l.length >= 2 && l.length <= 60 && !/^[0-9]/.test(l) && !l.toLowerCase().startsWith('nome'))
     .slice(0, 10)
+}
+
+/**
+ * Gera sugestões de palavras-chave para o canal via LLM (mesmo fluxo que sugestão de nomes).
+ * niche: nicho/subnicho do lançamento; channelName: nome do canal (opcional).
+ */
+export async function generateKeywordSuggestions(niche: string, channelName?: string): Promise<string[]> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+
+  const context = channelName ? `Canal: "${channelName}". Nicho: ${niche}.` : `Nicho: ${niche}.`
+  const prompt = `Sugira exatamente 15 palavras-chave ou frases curtas (2-4 palavras) para um canal do YouTube no nicho indicado. Foco em busca e descoberta no YouTube.
+
+${context}
+
+Regras:
+- Termos que o público buscaria no YouTube (perguntas, temas, nomes de conceitos)
+- Mix: termos de cauda longa e termos mais genéricos
+- Português (BR) ou inglês conforme o nicho
+- Sem aspas nem caracteres especiais
+- Uma por linha
+
+RESPONDA SOMENTE com a lista numerada, SEM outro texto:
+1. palavra ou frase
+2. outra frase
+...
+15. última sugestão`
+
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt, request_type: 'keyword_suggestion', max_tokens: 1024, temperature: 0.7 })
+  })
+  if (!response.ok) throw new Error('Falha ao gerar sugestões de palavras-chave')
+  const data = await response.json()
+  const raw: string = data.content ?? ''
+  return raw
+    .split('\n')
+    .map((l: string) => l.replace(/^\d+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim())
+    .filter((l: string) => l.length >= 2 && l.length <= 80 && !/^[0-9]/.test(l))
+    .slice(0, 15)
 }
 
 /**

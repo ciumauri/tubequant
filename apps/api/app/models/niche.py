@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, BigInteger, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, BigInteger, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -165,6 +165,8 @@ class UserLaunch(Base):
     # Mercado alvo: BR = Brasil (volume), GLOBAL = CPM alto (USA/UK)
     target_market = Column(String(20), nullable=False, default="BR", server_default="BR")
     script_locale = Column(String(10), nullable=False, default="pt-BR", server_default="pt-BR")
+    # IDs dos canais (YouTube channel_id) usados pelo otimizador para este lançamento. Null/[] = usar todos os canais rastreados (global).
+    optimizer_channel_ids = Column(JSON, nullable=True)  # lista de channel_id (YouTube) para otimização deste lançamento
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 

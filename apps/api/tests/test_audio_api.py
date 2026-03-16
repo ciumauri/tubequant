@@ -145,6 +145,40 @@ def test_test_audio_400_missing_voice_id(client: TestClient):
     assert "voice_id" in response.json()["detail"].lower()
 
 
+def test_test_audio_200_aws_polly(client: TestClient):
+    """POST /api/audio/test-audio com aws_polly retorna 200 e download_url."""
+    fake_path = "/tmp/storage/audio/narration_polly_test.mp3"
+    with patch("app.api.audio._get_use_case") as mock_uc:
+        mock_uc.return_value.execute.return_value = fake_path
+        response = client.post(
+            "/api/audio/test-audio",
+            json={
+                "provider_id": "aws_polly",
+                "credentials": {"access_key": "AKIAFAKE", "secret_key": "secret", "region": "us-east-1"},
+                "voice_id": "Camila",
+                "voice_settings": {"engine": "neural"},
+            },
+        )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["provider"] == "aws_polly"
+    assert "download_url" in data
+
+
+def test_test_audio_400_aws_polly_missing_creds(client: TestClient):
+    """POST /api/audio/test-audio para aws_polly sem secret_key retorna 400."""
+    response = client.post(
+        "/api/audio/test-audio",
+        json={
+            "provider_id": "aws_polly",
+            "credentials": {"access_key": "AKIAFAKE"},
+            "voice_id": "Camila",
+        },
+    )
+    assert response.status_code == 400
+    assert "secret_key" in response.json()["detail"].lower() or "obrigatório" in response.json()["detail"].lower()
+
+
 def test_generate_narration_async_200_returns_task_id(client: TestClient):
     """POST /api/audio/generate-narration-async retorna task_id e status_url."""
     mock_svc = MagicMock()
