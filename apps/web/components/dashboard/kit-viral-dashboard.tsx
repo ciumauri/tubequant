@@ -32,6 +32,7 @@ import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getIma
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
+import { getOrFetchImageBlobUrl } from '@/lib/image-cache'
 import { toast } from '@/lib/utils/toast'
 
 export interface KitViralPayload {
@@ -688,20 +689,18 @@ export function KitViralDashboard() {
     loadFromPlan()
   }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex, draftContext?.draftId])
 
-  /** Blob URLs das cenas (igual à Galeria): fetch de download_url (path) → blob para <img>. */
+  /** Blob URLs das cenas (path → blob). Cache evita refetch ao reabrir ou trocar de kit. */
   const [scenePreviewBlobUrls, setScenePreviewBlobUrls] = useState<Record<number, string>>({})
   const scenePreviewBlobUrlsRef = useRef<Record<number, string>>({})
   useEffect(() => {
     const previews = kit?.scene_previews ?? []
     const toFetch = previews
-      .map((p, idx) => (p?.download_url?.startsWith('/') ? { idx, url: p.download_url } : null))
+      .map((p, idx) => (p?.download_url?.startsWith('/') ? { idx, url: p.download_url! } : null))
       .filter((x): x is { idx: number; url: string } => x != null)
     if (toFetch.length === 0) {
+      scenePreviewBlobUrlsRef.current = {}
       setScenePreviewBlobUrls({})
-      return () => {
-        Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => URL.revokeObjectURL(u))
-        scenePreviewBlobUrlsRef.current = {}
-      }
+      return () => {}
     }
     const token = getStoredToken()
     if (!token) return () => {}
@@ -709,33 +708,21 @@ export function KitViralDashboard() {
     let cancelled = false
     Promise.all(
       toFetch.map(async ({ idx, url }) => {
-        try {
-          const r = await fetch(`${base}${url}`, { headers: { Authorization: `Bearer ${token}` } })
-          if (!r.ok || cancelled) return null
-          const blob = await r.blob()
-          if (cancelled) return null
-          return { idx, url: URL.createObjectURL(blob) }
-        } catch {
-          return null
-        }
+        const fullUrl = `${base}${url}`
+        const blobUrl = await getOrFetchImageBlobUrl(fullUrl, () =>
+          fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.blob() : null))
+        )
+        if (cancelled || !blobUrl) return null
+        return { idx, url: blobUrl }
       })
     ).then((results) => {
-      if (cancelled) {
-        results.forEach((r) => r && URL.revokeObjectURL(r.url))
-        return
-      }
-      const prev = scenePreviewBlobUrlsRef.current
-      Object.values(prev).forEach((u) => URL.revokeObjectURL(u))
+      if (cancelled) return
       const next: Record<number, string> = {}
-      results.forEach((r) => {
-        if (r) next[r.idx] = r.url
-      })
+      results.forEach((r) => { if (r) next[r.idx] = r.url })
       scenePreviewBlobUrlsRef.current = next
       setScenePreviewBlobUrls(next)
     })
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [kit?.scene_previews])
 
   /** URL da narração do modelo atualmente selecionado. Só usa narration_by_config; narrações antigas (só audio_download_url) ficam no bloco "Narração anterior". */
@@ -865,57 +852,47 @@ export function KitViralDashboard() {
       .catch(() => setAudioConfigs([]))
   }, [])
 
-  /** Blob URLs para miniaturas da Galeria de Versões (quando image_url é path, requer auth). */
+  /** Blob URLs para miniaturas da Galeria de Versões (quando image_url é path, requer auth). Cache evita refetch. */
   const [galleryBlobUrls, setGalleryBlobUrls] = useState<Record<string, string>>({})
   const galleryBlobUrlsRef = useRef<Record<string, string>>({})
   useEffect(() => {
     const items = thumbnailHistory.filter((i) => i.image_url?.startsWith('/'))
     if (items.length === 0) {
+      galleryBlobUrlsRef.current = {}
       setGalleryBlobUrls({})
-      return () => {
-        Object.values(galleryBlobUrlsRef.current).forEach((u) => URL.revokeObjectURL(u))
-        galleryBlobUrlsRef.current = {}
-      }
+      return () => {}
     }
     const token = getStoredToken()
     if (!token) return () => {}
+    const base = getApiBaseUrl()
     let cancelled = false
     const fetchWithRetry = async (item: (typeof items)[0], retries = 2): Promise<{ id: string; url: string } | null> => {
       if (!item.image_url?.startsWith('/')) return null
-      const base = getApiBaseUrl()
-      for (let attempt = 0; attempt <= retries; attempt++) {
-        if (cancelled) return null
-        try {
-          const r = await fetch(`${base}${item.image_url}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          if (!r.ok) return null
-          const blob = await r.blob()
-          if (cancelled) return null
-          return { id: String(item.id), url: URL.createObjectURL(blob) }
-        } catch {
-          if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 600))
-        }
+      const fullUrl = `${base}${item.image_url}`
+      const fetchBlob = (): Promise<Blob | null> => {
+        const run = (attempt: number): Promise<Blob | null> =>
+          fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => (r.ok ? r.blob() : null))
+            .catch(() => null)
+            .then((blob) => {
+              if (blob) return blob
+              if (attempt < retries) return new Promise((res) => setTimeout(() => run(attempt + 1).then(res), 600))
+              return null
+            })
+        return run(0)
       }
-      return null
+      const url = await getOrFetchImageBlobUrl(fullUrl, fetchBlob)
+      if (cancelled || !url) return null
+      return { id: String(item.id), url }
     }
     Promise.all(items.map((item) => fetchWithRetry(item))).then((results) => {
-      if (cancelled) {
-        results.forEach((r) => r && URL.revokeObjectURL(r.url))
-        return
-      }
-      const prev = galleryBlobUrlsRef.current
-      Object.values(prev).forEach((u) => URL.revokeObjectURL(u))
+      if (cancelled) return
       const next: Record<string, string> = {}
-      results.forEach((r) => {
-        if (r) next[r.id] = r.url
-      })
+      results.forEach((r) => { if (r) next[r.id] = r.url })
       galleryBlobUrlsRef.current = next
       setGalleryBlobUrls(next)
     })
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [thumbnailHistory])
 
   const galleryPreviewBlobUrlRef = useRef<string | null>(null)
@@ -931,21 +908,20 @@ export function KitViralDashboard() {
         setGalleryPreviewImageUrl(null)
         return
       }
-      fetch(`${getApiBaseUrl()}${url}`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => (r.ok ? r.blob() : null))
-        .then((blob) => {
-          if (blob) {
-            if (galleryPreviewBlobUrlRef.current) URL.revokeObjectURL(galleryPreviewBlobUrlRef.current)
-            galleryPreviewBlobUrlRef.current = URL.createObjectURL(blob)
-            setGalleryPreviewImageUrl(galleryPreviewBlobUrlRef.current)
-          } else setGalleryPreviewImageUrl(null)
-        })
-        .catch(() => setGalleryPreviewImageUrl(null))
+      const base = getApiBaseUrl()
+      const fullUrl = `${base}${url}`
+      let cancelled = false
+      getOrFetchImageBlobUrl(fullUrl, () =>
+        fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.blob() : null))
+      ).then((blobUrl) => {
+        if (!cancelled && blobUrl) {
+          galleryPreviewBlobUrlRef.current = blobUrl
+          setGalleryPreviewImageUrl(blobUrl)
+        } else if (!cancelled) setGalleryPreviewImageUrl(null)
+      }).catch(() => { if (!cancelled) setGalleryPreviewImageUrl(null) })
       return () => {
-        if (galleryPreviewBlobUrlRef.current) {
-          URL.revokeObjectURL(galleryPreviewBlobUrlRef.current)
-          galleryPreviewBlobUrlRef.current = null
-        }
+        cancelled = true
+        galleryPreviewBlobUrlRef.current = null
         setGalleryPreviewImageUrl(null)
       }
     }
@@ -2032,6 +2008,7 @@ export function KitViralDashboard() {
                             src={src}
                             alt=""
                             className="h-16 w-full object-cover sm:h-20"
+                            loading="lazy"
                           />
                         ) : (
                           <div className="h-16 w-full sm:h-20">
@@ -2227,7 +2204,7 @@ export function KitViralDashboard() {
                                   onClick={() => setPreviewModalIndex(idx)}
                                   className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
                                 >
-                                  <img src={src} alt="" className="max-h-full max-w-full w-full object-contain" />
+                                  <img src={src} alt="" className="max-h-full max-w-full w-full object-contain" loading="lazy" />
                                 </button>
                               )
                             }
@@ -2394,6 +2371,7 @@ export function KitViralDashboard() {
                   src={galleryPreviewImageUrl || galleryPreviewItem.image_url}
                   alt=""
                   className="max-h-[70vh] w-full max-w-full rounded-lg object-contain"
+                  loading="lazy"
                 />
               ) : (
                 <ImageSkeleton className="min-h-[40vh] w-full max-w-full rounded-lg" />
@@ -2434,6 +2412,7 @@ export function KitViralDashboard() {
                 src={src}
                 alt=""
                 className="max-h-[70vh] w-full max-w-full rounded-lg object-contain"
+                loading="lazy"
               />
             </div>
             <div className="flex justify-end gap-2">

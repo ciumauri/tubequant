@@ -1432,7 +1432,10 @@ def get_generated_image(
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{image_id}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{image_id}"',
+            "Cache-Control": "private, max-age=86400",  # 1 dia; imagem por ID não muda
+        },
     )
 
 
