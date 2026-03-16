@@ -95,7 +95,7 @@ export function TestimonialsSection() {
           {testimonials.map((testimonial, index) => (
             <div
               key={index}
-              className="card-neon bg-card rounded-xl p-6 border hover:shadow-[var(--neon-glow-strong)] transition-all duration-300"
+              className="card-neon bg-card rounded-xl p-6 border hover:shadow-(--neon-glow-strong) transition-all duration-300"
             >
               {/* Quote Icon */}
               <Quote className="w-8 h-8 text-brand mb-4 opacity-20" />
@@ -132,7 +132,7 @@ export function TestimonialsSection() {
         </div>
 
         {/* Social Proof - tema dark: fundo primary, botões em contraste fixo (não somem no hover) */}
-        <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground text-center border-primary/50 shadow-[var(--neon-glow-strong)] dark:bg-primary dark:text-primary-foreground">
+        <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground text-center border-primary/50 shadow-(--neon-glow-strong) dark:bg-primary dark:text-primary-foreground">
           <h3 className="text-2xl font-bold mb-4">
             Pronto para transformar seu canal?
           </h3>
@@ -142,7 +142,7 @@ export function TestimonialsSection() {
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
-              href="/cadastro"
+              href="/login"
               className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
             >
               Testar 7 dias grátis

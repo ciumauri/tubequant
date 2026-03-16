@@ -79,7 +79,7 @@ export function FeaturesSection() {
           {features.map((feature, index) => (
             <div
               key={index}
-              className="card-neon bg-card rounded-xl p-6 shadow-sm hover:shadow-[var(--neon-glow-strong)] transition-all duration-300 border"
+              className="card-neon bg-card rounded-xl p-6 shadow-sm hover:shadow-(--neon-glow-strong) transition-all duration-300 border"
             >
               {/* Icon */}
               <div className={`inline-flex p-3 rounded-lg ${feature.bgColor} mb-4`}>
@@ -99,7 +99,7 @@ export function FeaturesSection() {
 
         {/* Bottom CTA - tema dark: fundo primary, botão em contraste fixo */}
         <div className="mt-16 text-center">
-          <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground border-primary/50 shadow-[var(--neon-glow-strong)] dark:bg-primary dark:text-primary-foreground">
+          <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground border-primary/50 shadow-(--neon-glow-strong) dark:bg-primary dark:text-primary-foreground">
             <h3 className="text-2xl font-bold mb-4">
               Comece a transformar seu canal hoje
             </h3>
@@ -108,7 +108,7 @@ export function FeaturesSection() {
               para potencializar seu crescimento no YouTube
             </p>
             <Link
-              href="/cadastro"
+              href="/login"
               className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
             >
               Testar 7 dias grátis

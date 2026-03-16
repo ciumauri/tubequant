@@ -104,8 +104,8 @@ export function PricingSection() {
           {pricingPlans.map((plan, index) => (
             <div
               key={index}
-              className={`card-neon relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${plan.popular ? 'shadow-[var(--neon-glow-strong)] ring-2 ring-primary/30' : ''
-                } hover:shadow-[var(--neon-glow-strong)] transition-all duration-300`}
+              className={`card-neon relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${plan.popular ? 'shadow-(--neon-glow-strong) ring-2 ring-primary/30' : ''
+                } hover:shadow-(--neon-glow-strong) transition-all duration-300`}
             >
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
@@ -142,7 +142,7 @@ export function PricingSection() {
 
               {/* CTA Button - leva ao cadastro; novo usuário é Starter com 7 dias grátis */}
               <Link
-                href="/cadastro"
+                href="/login"
                 className={`block w-full py-3 px-6 rounded-lg text-primary-foreground font-medium transition-colors shrink-0 text-center ${plan.buttonColor}`}
               >
                 {plan.cta}

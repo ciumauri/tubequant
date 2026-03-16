@@ -5,6 +5,7 @@ import { ImageIcon, Wand2, RefreshCw, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getStoredToken } from '@/lib/api/auth'
 import { getApiBaseUrl } from '@/lib/api/config'
+import { getOrFetchImageBlobUrl } from '@/lib/image-cache'
 
 export interface ThumbnailCardProps {
   imageUrl: string | null | undefined
@@ -93,45 +94,31 @@ export function ThumbnailCard({
     const base = getApiBaseUrl()
     const fullUrl = pathToFetch.startsWith('/') ? `${base}${pathToFetch}` : pathToFetch
     let cancelled = false
-    let blobUrl: string | null = null
     const maxRetries = 3
     const delayMs = 800
 
-    const doFetch = (attempt: number): Promise<Blob | null> =>
-      fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) => {
-        if (!r.ok) return null
-        return r.blob()
-      })
+    const fetchBlobWithRetry = (): Promise<Blob | null> => {
+      const doAttempt = (attempt: number): Promise<Blob | null> =>
+        fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } })
+          .then((r) => (r.ok ? r.blob() : null))
+          .catch(() => null)
+          .then((blob) => {
+            if (blob) return blob
+            if (attempt < maxRetries) return new Promise<Blob | null>((res) => setTimeout(() => doAttempt(attempt + 1).then(res), delayMs))
+            return null
+          })
+      return doAttempt(0)
+    }
 
-    const run = (attempt: number) => {
-      doFetch(attempt)
-        .then((blob) => {
-          if (cancelled) return
-          if (blob) {
-            blobUrl = URL.createObjectURL(blob)
-            setBlobPreviewUrl(blobUrl)
-            return
-          }
-          if (attempt < maxRetries) {
-            setTimeout(() => run(attempt + 1), delayMs)
-          } else {
-            onLoadError?.()
-          }
-        })
-        .catch(() => {
-          if (cancelled) return
-          if (attempt < maxRetries) {
-            setTimeout(() => run(attempt + 1), delayMs)
-          } else {
-            onLoadError?.()
-          }
-        })
-    }
-    run(0)
-    return () => {
-      cancelled = true
-      if (blobUrl) URL.revokeObjectURL(blobUrl)
-    }
+    getOrFetchImageBlobUrl(fullUrl, fetchBlobWithRetry)
+      .then((url) => {
+        if (!cancelled && url) setBlobPreviewUrl(url)
+        else if (!cancelled && !url) onLoadError?.()
+      })
+      .catch(() => {
+        if (!cancelled) onLoadError?.()
+      })
+    return () => { cancelled = true }
   }, [pathToFetch, imageUrl, onLoadError])
 
   const displaySrc = imageUrl?.startsWith('data:')
