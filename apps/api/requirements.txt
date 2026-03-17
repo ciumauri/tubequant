@@ -67,7 +67,7 @@ Pillow>=10.0.0
 
 # Áudio/Vídeo: concatenação e render (narração em chunks, Engine de Vídeo)
 imageio-ffmpeg>=0.4.9
-moviepy>=1.0.3
+moviepy==1.0.3
 
 # Cloudflare R2 (storage de imagens geradas, S3-compatible)
 boto3>=1.34.0

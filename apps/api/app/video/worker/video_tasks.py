@@ -74,7 +74,7 @@ def generate_video_from_json_task(
         db.commit()
 
         with tempfile.TemporaryDirectory(prefix="tubequant_video_") as tmpdir:
-            output_paths = _run_render(groups, tmpdir)
+            output_paths = _run_render(groups, tmpdir, user_id=user_id)
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}
             output_ids: list[str] = []
@@ -112,7 +112,7 @@ def generate_video_from_json_task(
         db.close()
 
 
-def _run_render(groups, tmpdir: str) -> list[str]:
+def _run_render(groups, tmpdir: str, *, user_id: str) -> list[str]:
     # Executa o render (async MoviePy builder). Chamamos via event loop simples.
     import asyncio
     from io import BytesIO

@@ -53,6 +53,7 @@ services:
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images
+      - tubequant_generated_videos:/app/generated_videos
     expose:
       - "8000"
     depends_on:
@@ -139,25 +140,13 @@ services:
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images
+      - tubequant_generated_videos:/app/generated_videos
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_started
     command: celery -A app.video.worker.video_tasks.celery_app worker -l info
-    networks:
-      - tubequant-network
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        echo "Snapshots job: aguardando 60s para API estabilizar..."
-        sleep 60
-        while true; do
-          echo "Executando update-snapshots..."
-          curl -sf -X POST -H "X-Jobs-Token: $${JOBS_TOKEN}" "$${API_URL}/api/channels/jobs/update-snapshots" || true
-          echo "Proxima execucao em 24h."
-          sleep 86400
-        done
     networks:
       - tubequant-network
 
@@ -189,6 +178,8 @@ volumes:
   tubequant_postgres_data:
     driver: local
   tubequant_generated_images:
+    driver: local
+  tubequant_generated_videos:
     driver: local
 
 networks:

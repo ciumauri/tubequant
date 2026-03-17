@@ -37,6 +37,8 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
       - REDIS_URL=redis://redis:6379/0
       - ENABLE_REDIS=${ENABLE_REDIS:-false}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
     ports:
       - "${API_PORT:-8001}:8000"
     depends_on:
@@ -46,6 +48,7 @@ services:
         condition: service_started
     volumes:
       - ./apps/api:/app
+      - tubequant_generated_videos:/app/generated_videos
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
@@ -196,6 +199,7 @@ services:
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
     volumes:
       - ./apps/api:/app
+      - tubequant_generated_videos:/app/generated_videos
     depends_on:
       postgres:
         condition: service_healthy
@@ -207,6 +211,8 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  tubequant_generated_videos:
     driver: local
 
 networks:
