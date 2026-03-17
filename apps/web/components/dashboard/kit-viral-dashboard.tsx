@@ -28,7 +28,7 @@ import { Link } from '@/components/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, generateFinalVideoFromJson, getVideoTaskStatus, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit, type VideoTaskStatusResponse } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -95,6 +95,8 @@ export interface KitViralPayload {
   thumbnail_ideas?: ThumbnailVariationItem[] | null
   /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. image_url opcional quando só download_url está no storage. */
   scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>
+  /** Vídeo final renderizado (URLs de download). */
+  final_video_urls?: string[] | null
 }
 
 /** Resolve content_plan_id do launch (roadmap ou listLaunches). */
@@ -164,6 +166,7 @@ async function persistKitToPlan(
       formatted_script: kit.formatted_script ?? kit.script ?? existing.formatted_script ?? existing.script,
       narration_ready_text: kit.narration_ready_text ?? kit.script ?? existing.narration_ready_text ?? existing.script,
       title: titleToStore ?? existing.title,
+      final_video_urls: kit.final_video_urls ?? existing.final_video_urls,
       generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
       generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
       audio_url: kit.audio_url ?? existing.audio_url,
@@ -221,6 +224,7 @@ function kitFromPlanVideo(
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
+    final_video_urls: v.final_video_urls as string[] | undefined,
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as 'pro' | 'cloudflare' | undefined,
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
     thumbnail_audit: v.thumbnail_audit as ThumbnailAudit | undefined,
@@ -530,6 +534,8 @@ export function KitViralDashboard() {
   const [generatingNarration, setGeneratingNarration] = useState(false)
   const [narrationProgress, setNarrationProgress] = useState<{ progress: number; current_step?: string } | null>(null)
   const [thumbnailProgress, setThumbnailProgress] = useState<{ progress: number; current_step?: string } | null>(null)
+  const [finalVideoProgress, setFinalVideoProgress] = useState<{ progress: number; current_step?: string } | null>(null)
+  const [generatingFinalVideo, setGeneratingFinalVideo] = useState(false)
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null)
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([])
   const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('')
@@ -1431,6 +1437,70 @@ export function KitViralDashboard() {
     }
   }
 
+  const handleGenerateFinalVideo = async () => {
+    if (!kit) return
+    const previews = (kit.scene_previews ?? []).filter(Boolean) as Array<{ image_url?: string; download_url?: string | null }>
+    const srcs = previews
+      .map((p) => (p.download_url ?? p.image_url ?? '').trim())
+      .filter((s) => s.length > 0)
+    if (srcs.length === 0) {
+      toast.error(t('kitViral.finalVideoNoAssets', 'Gere previews das cenas (imagens) antes de renderizar o vídeo final.'))
+      return
+    }
+    setGeneratingFinalVideo(true)
+    setFinalVideoProgress({ progress: 0, current_step: 'Enfileirado' })
+    try {
+      const config = [
+        {
+          resolution: 'full-hd',
+          scenes: [
+            {
+              elements: srcs.map((src) => ({
+                type: 'image',
+                src,
+                position: 'center-center',
+                duration: 5,
+                zoom: 1.7,
+              })),
+            },
+          ],
+        },
+      ]
+      const projectId = planContext?.type === 'launch'
+        ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
+        : undefined
+
+      const start = await generateFinalVideoFromJson({ config, project_id: projectId })
+
+      let attempts = 0
+      while (attempts < 240) { // ~6min @ 1.5s
+        attempts += 1
+        await new Promise((r) => setTimeout(r, 1500))
+        const st: VideoTaskStatusResponse = await getVideoTaskStatus(start.task_id)
+        setFinalVideoProgress({ progress: st.progress ?? 0, current_step: st.current_step ?? undefined })
+        if (st.status === 'completed') {
+          const updated: KitViralPayload = {
+            ...kit,
+            final_video_urls: st.output_files ?? [],
+            updated_at: new Date().toISOString(),
+          }
+          setKit(updated)
+          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          toast.success(t('kitViral.finalVideoReady', 'Vídeo final renderizado!'))
+          return
+        }
+        if (st.status === 'failed') {
+          throw new Error(st.error_message ?? t('kitViral.finalVideoFailed', 'Falha ao renderizar vídeo.'))
+        }
+      }
+      throw new Error(t('kitViral.finalVideoTimeout', 'Tempo excedido ao renderizar vídeo. Tente novamente.'))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('kitViral.finalVideoFailed', 'Falha ao renderizar vídeo.'))
+    } finally {
+      setGeneratingFinalVideo(false)
+    }
+  }
+
   if (!kit?.script && !kit?.formatted_script) {
     if (loadingFromPlan && (kitContext || draftContext)) {
       return (
@@ -2113,6 +2183,25 @@ export function KitViralDashboard() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="gap-2"
+                  disabled={generatingFinalVideo}
+                  onClick={handleGenerateFinalVideo}
+                >
+                  {generatingFinalVideo ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                    </>
+                  ) : (
+                    <>
+                      <Film className="h-4 w-4" />
+                      {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
+                    </>
+                  )}
+                </Button>
                 {(!kit.visual_scenes || kit.visual_scenes.length === 0) ? (
                   <Button
                     variant="default"
@@ -2157,6 +2246,39 @@ export function KitViralDashboard() {
             </div>
           </CardHeader>
           <CardContent>
+            {finalVideoProgress ? (
+              <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-sm font-medium text-foreground">
+                    {t('kitViral.finalVideoStatus', 'Status do Vídeo Final')}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {finalVideoProgress.current_step ?? ''}
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center gap-3">
+                  <Progress value={finalVideoProgress.progress ?? 0} className="h-2 flex-1" />
+                  <div className="w-12 text-right text-xs text-muted-foreground">
+                    {Math.round(finalVideoProgress.progress ?? 0)}%
+                  </div>
+                </div>
+                {kit?.final_video_urls?.length ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {kit.final_video_urls.map((u, idx) => (
+                      <a
+                        key={u}
+                        href={`${getApiBaseUrl()}${u}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-brand underline"
+                      >
+                        {t('kitViral.downloadFinalVideo', 'Baixar vídeo')} {idx + 1}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full min-w-[640px] text-left text-sm sm:min-w-[720px]">
                 <thead>

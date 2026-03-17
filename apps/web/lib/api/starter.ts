@@ -1495,6 +1495,65 @@ export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatu
   return response.json()
 }
 
+// -------------------------
+// Vídeo final (Engine JSON)
+// -------------------------
+
+export interface VideoGenerateFromJsonResponse {
+  task_id: string
+  status_url: string
+}
+
+export interface VideoTaskStatusResponse {
+  task_id: string
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  progress: number
+  current_step?: string | null
+  output_files?: string[] | null
+  error_message?: string | null
+}
+
+/**
+ * Dispara geração de vídeo final a partir do JSON de grupos/cenas/elementos.
+ */
+export async function generateFinalVideoFromJson(params: {
+  config: unknown[]
+  project_id?: string
+}): Promise<VideoGenerateFromJsonResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const body: Record<string, unknown> = {
+    config: params.config,
+    project_id: params.project_id,
+  }
+  const response = await fetch(`${getApiBaseUrl()}/api/video/generate-from-json`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar geração de vídeo')
+  }
+  return response.json()
+}
+
+/**
+ * Consulta status da tarefa de geração de vídeo.
+ */
+export async function getVideoTaskStatus(taskId: string): Promise<VideoTaskStatusResponse> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const response = await fetch(`${getApiBaseUrl()}/api/video/generation-status/${encodeURIComponent(taskId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status do vídeo')
+  }
+  return response.json()
+}
+
 /** Parâmetros para Regeneração Estratégica (thumbnail-pivot): Groq analisa thumb + feedback e gera nova versão. */
 export interface ThumbnailPivotParams {
   feedback: string
