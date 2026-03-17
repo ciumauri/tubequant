@@ -30,10 +30,12 @@ def enqueue_video_generation_from_json(
     user_id: str,
     config: List[Dict[str, Any]],
     project_id: Optional[str] = None,
+    narration_path: Optional[str] = None,
 ) -> EnqueueVideoGenerationResult:
     """
     Cria task no DB e enfileira no worker.
     `config` é o JSON bruto (lista de grupos).
+    narration_path: path relativo da narração em storage/audio (ex.: narration_async_xxx.mp3). Worker lê no backend.
     """
 
     # Validação forte: garante limites (300s total, 10 cenas/grupo) antes de entrar na fila
@@ -51,7 +53,6 @@ def enqueue_video_generation_from_json(
     db.refresh(task)
 
     # Lazy import: a API não deve falhar ao subir caso o Celery não esteja instalado
-    # (por ex. durante dev/hot-reload). O worker é quem precisa do Celery.
     try:
         from app.video.worker.video_tasks import generate_video_from_json_task
     except ModuleNotFoundError as e:
@@ -67,6 +68,7 @@ def enqueue_video_generation_from_json(
         user_id=str(task.user_id),
         config=config,
         project_id=project_id,
+        narration_path=(narration_path or "").strip() or None,
     )
 
     return EnqueueVideoGenerationResult(

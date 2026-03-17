@@ -335,6 +335,17 @@ function formatMMSS(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+/** Converte timeLabel "00:00 - 00:10" em duração em segundos (ex.: 10). Sincronizado com o guia. */
+function parseDurationFromTimeLabel(timeLabel: string): number {
+  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/)
+  if (!match) return 5
+  const [, m1, s1, m2, s2] = match
+  const startSec = parseInt(m1!, 10) * 60 + parseInt(s1!, 10)
+  const endSec = parseInt(m2!, 10) * 60 + parseInt(s2!, 10)
+  const duration = Math.max(1, endSec - startSec)
+  return duration
+}
+
 /**
  * Sincronia cirúrgica: divide o roteiro limpo em N blocos (N = número de cenas),
  * cada bloco com ~igual quantidade de palavras; tempo baseado em 155 palavras/min.
@@ -1460,6 +1471,7 @@ export function KitViralDashboard() {
 
   const handleGenerateFinalVideo = async () => {
     if (!kit) return
+    const guide = viralProductionGuide
     const previews = (kit.scene_previews ?? []).filter(Boolean) as Array<{ image_url?: string; download_url?: string | null }>
     const srcs = previews
       .map((p) => (p.download_url ?? p.image_url ?? '').trim())
@@ -1468,30 +1480,35 @@ export function KitViralDashboard() {
       toast.error(t('kitViral.finalVideoNoAssets', 'Gere previews das cenas (imagens) antes de renderizar o vídeo final.'))
       return
     }
+    if (guide.length === 0) {
+      toast.error(t('kitViral.finalVideoNoGuide', 'Guia de produção vazio. Gere o roteiro e as cenas primeiro.'))
+      return
+    }
     setGeneratingFinalVideo(true)
     setFinalVideoProgress({ progress: 0, current_step: 'Enfileirado' })
     try {
-      const config = [
-        {
-          resolution: 'full-hd',
-          scenes: [
-            {
-              elements: srcs.map((src) => ({
-                type: 'image',
-                src,
-                position: 'center-center',
-                duration: 5,
-                zoom: 1.7,
-              })),
-            },
-          ],
-        },
-      ]
+      // Uma cena por linha do guia, duração sincronizada com o tempo da narração (timeLabel)
+      const count = Math.min(guide.length, srcs.length)
+      const scenes = Array.from({ length: count }, (_, i) => ({
+        elements: [
+          {
+            type: 'image' as const,
+            src: srcs[i]!,
+            position: 'center-center' as const,
+            duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
+            zoom: 1.7,
+          },
+        ],
+      }))
+      const config = [{ resolution: 'full-hd' as const, scenes }]
       const projectId = planContext?.type === 'launch'
         ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
         : undefined
+      // Path relativo da narração já salva no backend (ex.: narration_async_abc.mp3). Worker lê do storage/audio.
+      const downloadUrl = currentNarrationDownloadUrl ?? kit.audio_download_url
+      const narration_path = downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined
 
-      const start = await generateFinalVideoFromJson({ config, project_id: projectId })
+      const start = await generateFinalVideoFromJson({ config, project_id: projectId, narration_path })
 
       let attempts = 0
       const maxAttempts = 1200 // ~30 min @ 1.5s (render pode levar 10–15 min)

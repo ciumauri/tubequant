@@ -1515,16 +1515,19 @@ export interface VideoTaskStatusResponse {
 
 /**
  * Dispara geração de vídeo final a partir do JSON de grupos/cenas/elementos.
+ * narration_path: path relativo do áudio já salvo no backend (ex.: narration_async_xxx.mp3). Worker lê de storage/audio.
  */
 export async function generateFinalVideoFromJson(params: {
   config: unknown[]
   project_id?: string
+  narration_path?: string
 }): Promise<VideoGenerateFromJsonResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const body: Record<string, unknown> = {
     config: params.config,
     project_id: params.project_id,
+    narration_path: params.narration_path,
   }
   const response = await fetch(`${getApiBaseUrl()}/api/video/generate-from-json`, {
     method: 'POST',

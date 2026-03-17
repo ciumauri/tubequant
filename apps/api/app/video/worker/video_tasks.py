@@ -44,6 +44,7 @@ def generate_video_from_json_task(
     user_id: str,
     config: List[Dict[str, Any]],
     project_id: str | None = None,
+    narration_path: str | None = None,
 ) -> Dict[str, Any]:
     """
     Worker: consome job e gera MP4(s).
@@ -75,6 +76,11 @@ def generate_video_from_json_task(
 
         with tempfile.TemporaryDirectory(prefix="tubequant_video_") as tmpdir:
             output_paths = _run_render(groups, tmpdir, user_id=user_id)
+
+            # Mesclar narração já salva no backend (storage/audio). Worker lê por path relativo.
+            audio_path = _resolve_narration_path(narration_path)
+            if output_paths and audio_path:
+                output_paths = _merge_audio_into_video(output_paths, audio_path, tmpdir)
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}
             output_ids: list[str] = []
@@ -110,6 +116,43 @@ def generate_video_from_json_task(
         raise
     finally:
         db.close()
+
+
+def _resolve_narration_path(narration_path: str | None) -> str | None:
+    """Resolve path relativo da narração (ex.: narration_async_xxx.mp3) para path absoluto em storage/audio."""
+    if not (narration_path or "").strip():
+        return None
+    path = (narration_path or "").strip()
+    if ".." in path or path.startswith("/"):
+        return None
+    base_dir = os.path.abspath("storage/audio")
+    full = os.path.abspath(os.path.join(base_dir, path))
+    if not full.startswith(base_dir) or not os.path.isfile(full):
+        return None
+    return full
+
+
+def _merge_audio_into_video(output_paths: list[str], audio_path: str, tmpdir: str) -> list[str]:
+    """Mescla narração no primeiro vídeo (igual video_editing_api): set_audio e ajuste de velocidade se necessário."""
+    from moviepy.editor import AudioFileClip, VideoFileClip, vfx  # noqa: PLC0415
+
+    video_path = output_paths[0]
+    merged_path = os.path.join(tmpdir, "with_audio.mp4")
+    video = VideoFileClip(video_path)
+    audio = AudioFileClip(audio_path)
+    try:
+        if abs(video.duration - audio.duration) > 0.5:
+            speed_factor = video.duration / audio.duration
+            video = video.fx(vfx.speedx, factor=speed_factor)
+        video = video.set_audio(audio)
+        video.write_videofile(merged_path, fps=25, codec="libx264")
+        video.close()
+        audio.close()
+        return [merged_path] + list(output_paths[1:])
+    except Exception:
+        video.close()
+        audio.close()
+        return output_paths
 
 
 def _run_render(groups, tmpdir: str, *, user_id: str) -> list[str]:
