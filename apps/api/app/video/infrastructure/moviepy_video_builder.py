@@ -29,6 +29,7 @@ except ImportError:
     ProgressBarLogger = None  # type: ignore[misc, assignment]
 
 # Igual video_editing_api: MoviePy 1.0.3 + Pillow 9.5 (evita ANTIALIAS removido no Pillow 10)
+# crossfadein/crossfadeout estão em compositing.transitions (transfx), não em vfx
 from moviepy.editor import (  # type: ignore
     ImageClip,
     VideoFileClip,
@@ -36,6 +37,7 @@ from moviepy.editor import (  # type: ignore
     concatenate_videoclips,
     vfx,
 )
+from moviepy.video.compositing.transitions import crossfadein, crossfadeout
 
 from app.video.domain import Group
 
@@ -332,12 +334,11 @@ async def build_videos_from_groups_synced_audio(
                     continue
 
                 if crossfade and len(scene_clips_list) > 1:
-                    # Crossfade: último 0.5s de cada clipe faz fade out, primeiro 0.5s fade in; sobreposição
+                    # Crossfade: último 0.5s de cada clipe fade out, primeiro 0.5s fade in (transfx, não vfx)
                     d = CROSSFADE_DURATION
                     faded = []
-                    for i, c in enumerate(scene_clips_list):
-                        c = c.fx(vfx.crossfadeout, d)
-                        c = c.fx(vfx.crossfadein, d)
+                    for c in scene_clips_list:
+                        c = c.fx(crossfadeout, d).fx(crossfadein, d)
                         faded.append(c)
                     final_video = concatenate_videoclips(faded, padding=-d)
                 else:

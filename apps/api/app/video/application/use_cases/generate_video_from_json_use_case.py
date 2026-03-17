@@ -38,7 +38,7 @@ def enqueue_video_generation_from_json(
     narration_path: path relativo da narração em storage/audio (ex.: narration_async_xxx.mp3). Worker lê no backend.
     """
 
-    # Validação forte: garante limites (300s total, 10 cenas/grupo) antes de entrar na fila
+    # Validação forte: garante limites (300s total, 50 cenas/grupo) antes de entrar na fila
     parse_video_config(config)
 
     task = VideoGenerationTask(

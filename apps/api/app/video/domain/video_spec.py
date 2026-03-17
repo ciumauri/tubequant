@@ -1,8 +1,10 @@
 """DTOs e validações Pydantic para geração de vídeo a partir de JSON.
 
-Contrato: grupos → cenas → elementos (imagem). Limites: 300s total, 10 cenas por grupo.
+Contrato: grupos → cenas → elementos (imagem). Limites: 300s total, 50 cenas por grupo (vídeos longos).
 Ref.: docs/VIDEO_GENERATION_JSON.md
 """
+
+MAX_SCENES_PER_GROUP = 50
 
 from typing import Literal
 
@@ -40,7 +42,7 @@ class Scene(BaseModel):
 
 
 class Group(BaseModel):
-    """Um grupo: resolução + lista de cenas (máx. 10 cenas por grupo)."""
+    """Um grupo: resolução + lista de cenas (máx. 50 cenas por grupo para roteiros longos)."""
 
     resolution: ResolutionKind = Field(..., description="full-hd | hd | sd")
     scenes: list[Scene] = Field(..., min_length=1, description="Cenas do grupo")
@@ -48,8 +50,8 @@ class Group(BaseModel):
     @field_validator("scenes")
     @classmethod
     def max_scenes_per_group(cls, v: list[Scene]) -> list[Scene]:
-        if len(v) > 10:
-            raise ValueError("Número máximo de cenas por grupo é 10")
+        if len(v) > MAX_SCENES_PER_GROUP:
+            raise ValueError(f"Número máximo de cenas por grupo é {MAX_SCENES_PER_GROUP}")
         return v
 
 

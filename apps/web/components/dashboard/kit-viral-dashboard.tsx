@@ -1486,6 +1486,8 @@ export function KitViralDashboard() {
     }
     setGeneratingFinalVideo(true)
     setFinalVideoProgress({ progress: 0, current_step: 'Enfileirado' })
+    // Limpa links antigos para não mostrar "Baixar vídeo 1" do vídeo anterior durante o novo render
+    setKit((prev) => ({ ...prev, final_video_urls: [] }))
     try {
       // Uma cena por linha do guia, duração sincronizada com o tempo da narração (timeLabel)
       const count = Math.min(guide.length, srcs.length)
@@ -1505,7 +1507,7 @@ export function KitViralDashboard() {
         ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
         : undefined
       // Path relativo da narração já salva no backend (ex.: narration_async_abc.mp3). Worker lê do storage/audio.
-      const downloadUrl = currentNarrationDownloadUrl ?? kit.audio_download_url
+      const downloadUrl = currentNarrationUrl ?? kit.audio_download_url
       const narration_path = downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined
 
       const start = await generateFinalVideoFromJson({ config, project_id: projectId, narration_path })
@@ -1518,13 +1520,13 @@ export function KitViralDashboard() {
         const st: VideoTaskStatusResponse = await getVideoTaskStatus(start.task_id)
         setFinalVideoProgress({ progress: st.progress ?? 0, current_step: st.current_step ?? undefined })
         if (st.status === 'completed') {
-          const updated: KitViralPayload = {
-            ...kit,
-            final_video_urls: st.output_files ?? [],
+          const newUrls = Array.isArray(st.output_files) ? [...st.output_files] : []
+          setKit((prev) => ({
+            ...prev,
+            final_video_urls: newUrls,
             updated_at: new Date().toISOString(),
-          }
-          setKit(updated)
-          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          }))
+          persistKitToPlan({ ...kit, final_video_urls: newUrls, updated_at: new Date().toISOString() }, planContext, contentPlanIdRef)
           toast.success(t('kitViral.finalVideoReady', 'Vídeo final renderizado!'))
           return
         }

@@ -32,15 +32,21 @@ celery_app = Celery(
     broker=(settings.redis_url or "redis://localhost:6379/0"),
 )
 
-# Vídeos longos (10min+): render pode levar 5–15 min. Timeout 20 min.
+# Vídeos longos (10min+): render pode levar 20–40 min. Timeout 60 min.
 # Em VPS com pouca RAM (2–4GB): configurar Swap de 8GB para evitar OOM (sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile).
 celery_app.conf.update(
     task_track_started=True,
-    task_time_limit=60 * 20,  # 20 min
+    task_time_limit=60 * 60,  # 60 min (hard limit)
+    task_soft_time_limit=60 * 55,  # 55 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
 )
 
 
-@celery_app.task(bind=True, name="tubequant.video.generate_from_json")
+@celery_app.task(
+    bind=True,
+    name="tubequant.video.generate_from_json",
+    time_limit=60 * 60,  # 60 min hard (sobrescreve conf global no worker)
+    soft_time_limit=60 * 55,  # 55 min soft
+)
 def generate_video_from_json_task(
     self,
     *,
@@ -93,6 +99,7 @@ def generate_video_from_json_task(
                         t.progress = min(95, pct)
                         t.current_step = "Renderizando"
                         db.commit()
+                        logger.info("Video render progress: %s%% (task %s%%)", render_pct, pct)
                 except Exception:
                     pass
 

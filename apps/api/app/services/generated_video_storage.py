@@ -80,13 +80,26 @@ def save_generated_video_from_path(
     project_id: Optional[str] = None,
 ) -> Optional[str]:
     """
-    Salva o MP4 no storage (R2 ou filesystem).
+    Salva o MP4 no storage: sempre em disco local se GENERATED_VIDEOS_STORAGE_PATH
+    estiver definido; além disso envia para R2 se estiver configurado.
     Retorna o `video_id` (filename) para download via endpoint do TubeQuant.
     """
-
     uid_str = str(user_id)
     name = f"{uid_str}_video_{uuid.uuid4().hex[:12]}.mp4"
+    saved = False
 
+    # 1) Sempre salvar localmente quando o path estiver definido (dev: ./generated_videos)
+    base_dir = _storage_dir()
+    if base_dir:
+        out_path = _fs_path(base_dir, uid_str, name, project_id)
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(Path(video_path).read_bytes())
+            saved = True
+        except OSError as e:
+            logger.warning("Failed to save generated video to filesystem %s: %s", name, e)
+
+    # 2) Se R2 estiver configurado, também enviar para a nuvem
     if _r2_configured():
         try:
             from boto3.s3.transfer import TransferConfig
@@ -94,9 +107,8 @@ def save_generated_video_from_path(
             client = _get_r2_client()
             bucket = (settings.r2_bucket_name or "").strip()
             key = _r2_key(uid_str, name, project_id)
-            # Multipart para vídeos longos (10min+ podem passar de 100MB): evita timeout e falha
             transfer_config = TransferConfig(
-                multipart_threshold=8 * 1024 * 1024,  # 8 MB
+                multipart_threshold=8 * 1024 * 1024,
                 max_concurrency=4,
                 use_threads=True,
             )
@@ -108,22 +120,11 @@ def save_generated_video_from_path(
                     Config=transfer_config,
                     ExtraArgs={"ContentType": "video/mp4"},
                 )
-            return name
+            saved = True
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to save generated video to R2 %s: %s", name, e)
-            return None
 
-    base_dir = _storage_dir()
-    if not base_dir:
-        return None
-    out_path = _fs_path(base_dir, uid_str, name, project_id)
-    try:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(Path(video_path).read_bytes())
-        return name
-    except OSError as e:
-        logger.warning("Failed to save generated video %s: %s", name, e)
-        return None
+    return name if saved else None
 
 
 def get_generated_video_content(video_id: str, user_id: Union[int, str]) -> Optional[tuple[bytes, str]]:
