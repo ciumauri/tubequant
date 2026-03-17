@@ -22,12 +22,7 @@ from typing import Iterable, List
 
 import httpx
 
-# Compatibilidade Pillow 10+: MoviePy 1.0.3 usa Image.ANTIALIAS, removido no Pillow 10
-import PIL.Image
-if not hasattr(PIL.Image, "ANTIALIAS"):
-    PIL.Image.ANTIALIAS = PIL.Image.Resampling.LANCZOS
-
-# Alinhado ao video_editing_api: MoviePy 1.0.3 e moviepy.editor
+# Igual video_editing_api: MoviePy 1.0.3 + Pillow 9.5 (evita ANTIALIAS removido no Pillow 10)
 from moviepy.editor import ImageClip, VideoFileClip, concatenate_videoclips  # type: ignore
 
 from app.video.domain import Group

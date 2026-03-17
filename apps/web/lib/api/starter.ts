@@ -1554,6 +1554,24 @@ export async function getVideoTaskStatus(taskId: string): Promise<VideoTaskStatu
   return response.json()
 }
 
+/**
+ * Baixa vídeo gerado via API (envia token para evitar "Token de autenticação necessário").
+ */
+export async function downloadGeneratedVideo(pathOrUrl: string): Promise<void> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${getApiBaseUrl()}${pathOrUrl}`
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  if (!res.ok) throw new Error('Falha ao baixar vídeo')
+  const blob = await res.blob()
+  const name = pathOrUrl.split('/').pop() || 'video.mp4'
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 /** Parâmetros para Regeneração Estratégica (thumbnail-pivot): Groq analisa thumb + feedback e gera nova versão. */
 export interface ThumbnailPivotParams {
   feedback: string

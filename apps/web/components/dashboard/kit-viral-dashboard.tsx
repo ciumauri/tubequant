@@ -28,7 +28,7 @@ import { Link } from '@/components/link'
 import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, generateFinalVideoFromJson, getVideoTaskStatus, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit, type VideoTaskStatusResponse } from '@/lib/api/starter'
+import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, generateFinalVideoFromJson, getVideoTaskStatus, downloadGeneratedVideo, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit, type VideoTaskStatusResponse } from '@/lib/api/starter'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -1494,7 +1494,8 @@ export function KitViralDashboard() {
       const start = await generateFinalVideoFromJson({ config, project_id: projectId })
 
       let attempts = 0
-      while (attempts < 240) { // ~6min @ 1.5s
+      const maxAttempts = 1200 // ~30 min @ 1.5s (render pode levar 10–15 min)
+      while (attempts < maxAttempts) {
         attempts += 1
         await new Promise((r) => setTimeout(r, 1500))
         const st: VideoTaskStatusResponse = await getVideoTaskStatus(start.task_id)
@@ -2286,15 +2287,14 @@ export function KitViralDashboard() {
                 {kit?.final_video_urls?.length ? (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {kit.final_video_urls.map((u, idx) => (
-                      <a
+                      <button
                         key={u}
-                        href={`${getApiBaseUrl()}${u}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-brand underline"
+                        type="button"
+                        onClick={() => downloadGeneratedVideo(u).catch((e) => toast.error(e instanceof Error ? e.message : 'Falha ao baixar'))}
+                        className="text-xs text-brand underline hover:no-underline"
                       >
                         {t('kitViral.downloadFinalVideo', 'Baixar vídeo')} {idx + 1}
-                      </a>
+                      </button>
                     ))}
                   </div>
                 ) : null}

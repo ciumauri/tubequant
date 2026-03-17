@@ -38,6 +38,7 @@ dev: dev-build dev-up
 	@echo "API: http://localhost:8001"
 
 dev-up:
+	@mkdir -p generated_videos
 	$(COMPOSE_DEV) up -d api web redis video_worker
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
