@@ -21,7 +21,16 @@ from collections.abc import Awaitable, Callable
 from typing import Iterable, List
 
 import httpx
-from moviepy.editor import ImageClip, VideoFileClip, concatenate_videoclips
+
+# MoviePy: compat entre versões.
+# - v1 costuma expor `moviepy.editor`
+# - v2 removeu `moviepy.editor` e reorganizou exports
+try:  # MoviePy v1
+    from moviepy.editor import ImageClip, VideoFileClip, concatenate_videoclips  # type: ignore
+except ModuleNotFoundError:  # MoviePy v2
+    from moviepy.video.VideoClip import ImageClip  # type: ignore
+    from moviepy.video.io.VideoFileClip import VideoFileClip  # type: ignore
+    from moviepy import concatenate_videoclips  # type: ignore
 
 from app.video.domain import Group
 
