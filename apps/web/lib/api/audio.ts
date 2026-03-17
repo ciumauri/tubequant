@@ -264,7 +264,11 @@ export function getAudioDownloadUrl(downloadUrl: string): string {
 export async function fetchAudioAsBlobUrl(downloadUrl: string): Promise<string> {
   const url = getAudioDownloadUrl(downloadUrl)
   const res = await fetch(url, { headers: getAuthHeaders() })
-  if (!res.ok) throw new Error('Erro ao carregar áudio')
+  if (!res.ok) {
+    const e = new Error('Erro ao carregar áudio') as Error & { status?: number }
+    e.status = res.status
+    throw e
+  }
   const blob = await res.blob()
   return URL.createObjectURL(blob)
 }

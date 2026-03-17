@@ -745,6 +745,7 @@ export function KitViralDashboard() {
 
   /** Blob URL para áudio (download_url requer auth). */
   const audioBlobUrlRef = useRef<string | null>(null)
+  const [currentAudioLoadFailed, setCurrentAudioLoadFailed] = useState(false)
   useEffect(() => {
     const path = currentNarrationUrl
     if (!path?.startsWith('/')) {
@@ -753,8 +754,10 @@ export function KitViralDashboard() {
         audioBlobUrlRef.current = null
       }
       setAudioBlobUrl(null)
+      setCurrentAudioLoadFailed(false)
       return
     }
+    setCurrentAudioLoadFailed(false)
     let cancelled = false
     fetchAudioAsBlobUrl(path)
       .then((url) => {
@@ -766,8 +769,26 @@ export function KitViralDashboard() {
         audioBlobUrlRef.current = url
         setAudioBlobUrl(url)
       })
-      .catch(() => {
-        if (!cancelled) setAudioBlobUrl(null)
+      .catch((err) => {
+        if (cancelled) return
+        setAudioBlobUrl(null)
+        setCurrentAudioLoadFailed(true)
+        const statusCode = (err as { status?: number } | null)?.status
+        // Se o arquivo foi deletado (404), removemos a referência persistida para reexibir "Gerar narração".
+        if (statusCode === 404 && selectedAudioConfigId) {
+          setKit((prev) => {
+            if (!prev?.narration_by_config?.[selectedAudioConfigId]?.download_url) return prev
+            const nextMap = { ...(prev.narration_by_config ?? {}) }
+            delete nextMap[selectedAudioConfigId]
+            const next: KitViralPayload = {
+              ...prev,
+              narration_by_config: Object.keys(nextMap).length ? nextMap : undefined,
+              updated_at: new Date().toISOString(),
+            }
+            persistKitToPlan(next, planContext, contentPlanIdRef)
+            return next
+          })
+        }
       })
     return () => {
       cancelled = true
@@ -1726,7 +1747,7 @@ export function KitViralDashboard() {
                     )}
                   </div>
                 )}
-                {currentNarrationUrl ? (
+                {currentNarrationUrl && !currentAudioLoadFailed ? (
                   <div className="space-y-2">
                     {audioBlobUrl || kit.audio_url ? (
                       <>
