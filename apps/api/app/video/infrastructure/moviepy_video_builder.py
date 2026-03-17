@@ -72,8 +72,13 @@ def _write_videofile(
     fps: int = 25,
     progress_callback: Optional[Callable[[int], None]] = None,
 ) -> None:
-    """Escreve MP4 com threads=4 e opcional callback de progresso para o DB."""
-    kwargs = {"fps": fps, "codec": "libx264", "threads": WRITE_VIDEO_THREADS}
+    """Escreve MP4 com threads=4, yuv420p (compatibilidade) e opcional callback de progresso."""
+    kwargs = {
+        "fps": fps,
+        "codec": "libx264",
+        "threads": WRITE_VIDEO_THREADS,
+        "ffmpeg_params": ["-pix_fmt", "yuv420p"],
+    }
     logger_obj = _make_progress_logger(progress_callback)
     if logger_obj is not None:
         kwargs["logger"] = logger_obj
@@ -251,13 +256,14 @@ async def build_videos_from_groups_synced_audio(
     audio_path: str,
     output_file_base: str = "output_video",
     fps: int = 25,
-    crossfade: bool = True,
+    crossfade: bool = False,
     image_fetcher: Callable[[httpx.AsyncClient, str], Awaitable[BytesIO]] | None = None,
     progress_callback: Optional[Callable[[int], None]] = None,
 ) -> List[str]:
     """
     Áudio é o mestre: cada cena usa a duração exata do segmento de áudio correspondente.
-    Zoom Ken Burns adaptativo à duração real. Opcional: crossfade entre cenas.
+    Zoom Ken Burns adaptativo à duração real.
+    crossfade=False por padrão: transfx.crossfadein/out com mask em ImageClip causa listras horizontais.
     """
     os.makedirs(output_dir, exist_ok=True)
     output_files: List[str] = []
@@ -274,11 +280,13 @@ async def build_videos_from_groups_synced_audio(
                 scene_clips_list: list[VideoFileClip] = []
 
                 for scene in group.scenes:
+                    if start_sec >= audio.duration:
+                        break
                     for element in scene.elements:
                         if element.type != "image":
                             continue
                         end_sec = start_sec + float(element.duration)
-                        # Segmento do áudio (mestre): duração real
+                        # Segmento do áudio (mestre): duração real; nunca ultrapassa fim do áudio
                         seg_end = min(end_sec, audio.duration) if audio.duration else end_sec
                         if start_sec >= seg_end:
                             start_sec = end_sec

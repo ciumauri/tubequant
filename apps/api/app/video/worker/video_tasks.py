@@ -237,7 +237,7 @@ def _run_render(
 def _run_render_synced_audio(
     groups, tmpdir: str, *, user_id: str, audio_path: str, progress_callback: object = None
 ) -> list[str]:
-    """Render com áudio como mestre: duração por cena = duração do segmento de áudio, Ken Burns, crossfade."""
+    """Render com áudio como mestre: duração por cena = duração do segmento de áudio, Ken Burns. Sem crossfade (evita distorção em ImageClip)."""
     import asyncio
     from io import BytesIO
     import httpx
@@ -272,7 +272,7 @@ def _run_render_synced_audio(
             audio_path=audio_path,
             output_file_base="tubequant_video",
             fps=25,
-            crossfade=True,
+            crossfade=False,
             image_fetcher=_image_fetcher,
             progress_callback=progress_callback,
         )
