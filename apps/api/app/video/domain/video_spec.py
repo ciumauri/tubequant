@@ -1,0 +1,76 @@
+"""DTOs e validações Pydantic para geração de vídeo a partir de JSON.
+
+Contrato: grupos → cenas → elementos (imagem). Limites: 300s total, 10 cenas por grupo.
+Ref.: docs/VIDEO_GENERATION_JSON.md
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import RootModel
+
+
+ResolutionKind = Literal["full-hd", "hd", "sd"]
+
+PositionKind = Literal[
+    "center-center",
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right",
+    "center-top",
+    "center-bottom",
+]
+
+
+class ImageElement(BaseModel):
+    """Elemento do tipo imagem em uma cena."""
+
+    type: Literal["image"] = "image"
+    src: str = Field(..., description="URL da imagem (GET público)")
+    position: PositionKind = Field(..., description="Posição no frame")
+    duration: float = Field(default=10.0, ge=0.1, le=300, description="Segundos por imagem")
+    zoom: float = Field(default=2.0, ge=1.0, le=5.0, description="Fator de zoom progressivo")
+
+
+class Scene(BaseModel):
+    """Uma cena: lista de elementos (imagens)."""
+
+    elements: list[ImageElement] = Field(..., min_length=1, description="Elementos da cena")
+
+
+class Group(BaseModel):
+    """Um grupo: resolução + lista de cenas (máx. 10 cenas por grupo)."""
+
+    resolution: ResolutionKind = Field(..., description="full-hd | hd | sd")
+    scenes: list[Scene] = Field(..., min_length=1, description="Cenas do grupo")
+
+    @field_validator("scenes")
+    @classmethod
+    def max_scenes_per_group(cls, v: list[Scene]) -> list[Scene]:
+        if len(v) > 10:
+            raise ValueError("Número máximo de cenas por grupo é 10")
+        return v
+
+
+class VideoGenerationConfig(RootModel[list[Group]]):
+    """Payload completo: lista de grupos. Valida duração total <= 300s."""
+
+    @model_validator(mode="after")
+    def validate_total_duration(self) -> "VideoGenerationConfig":
+        total = 0.0
+        for group in self.root:
+            for scene in group.scenes:
+                for el in scene.elements:
+                    total += el.duration
+        if total > 300:
+            raise ValueError(
+                f"Duração total dos vídeos ({total:.1f}s) excede o limite permitido de 300 segundos."
+            )
+        return self
+
+
+def parse_video_config(data: list[dict]) -> list[Group]:
+    """Valida e parseia o JSON de entrada (lista de grupos). Levanta ValueError se inválido."""
+    config = VideoGenerationConfig.model_validate(data)
+    return list(config.root)

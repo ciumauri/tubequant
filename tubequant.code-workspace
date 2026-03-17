@@ -2,6 +2,9 @@
 	"folders": [
 		{
 			"path": "."
+		},
+		{
+			"path": "../video_editing_api"
 		}
 	],
 	"settings": {}
