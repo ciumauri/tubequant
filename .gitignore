@@ -49,6 +49,7 @@ pnpm-debug.log*
 # Dev/test output (scraper API test, etc.)
 apps/api/test_output/
 apps/api/dev_output/
+apps/api/storage/
 
 # Temporary files
 *.tmp

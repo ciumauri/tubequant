@@ -2,7 +2,7 @@
 
 # Variáveis
 COMPOSE_DEV = docker-compose -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = docker-compose -f docker-compose.yml
+COMPOSE_PROD = docker-compose -f docker-compose.tubequant.yml
 
 # Ajuda
 help:
@@ -38,7 +38,7 @@ dev: dev-build dev-up
 	@echo "API: http://localhost:8001"
 
 dev-up:
-	$(COMPOSE_DEV) up -d
+	$(COMPOSE_DEV) up -d api web redis video_worker
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
 	@$(COMPOSE_DEV) ps

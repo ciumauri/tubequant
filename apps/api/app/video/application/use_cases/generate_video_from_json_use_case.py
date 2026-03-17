@@ -55,9 +55,11 @@ def enqueue_video_generation_from_json(
     try:
         from app.video.worker.video_tasks import generate_video_from_json_task
     except ModuleNotFoundError as e:
+        missing = getattr(e, "name", None) or "dependência"
         raise RuntimeError(
-            "Celery não está instalado no ambiente da API. "
-            "Instale dependências do worker (celery) ou rode o backend com a imagem/venv atualizada."
+            f"Dependência do worker de vídeo não está instalada no ambiente da API ({missing}). "
+            "Rebuild a imagem/venv da API para instalar os requirements (celery, moviepy) "
+            "e suba o serviço `video_worker` (Celery) no Docker Compose."
         ) from e
 
     generate_video_from_json_task.delay(

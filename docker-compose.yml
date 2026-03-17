@@ -1,11 +1,10 @@
 services:
-  # Redis (opcional: cache 24h de detalhes de canal para reduzir cota da YouTube API)
-  # redis:
-  #   image: redis:7-alpine
-  #   container_name: tubequant-redis
-  #   ports: ["6379:6379"]
-  #   networks: [tubequant-network]
-  # Na API, defina REDIS_URL=redis://redis:6379/0 para ativar o cache.
+  # Redis: usado para cache opcional e como broker do worker de vídeo.
+  redis:
+    image: redis:7-alpine
+    container_name: tubequant-redis
+    ports: ["6379:6379"]
+    networks: [tubequant-network]
 
   postgres:
     image: postgres:15-alpine
@@ -31,20 +30,20 @@ services:
       context: ./apps/api
       dockerfile: Dockerfile
     container_name: tubequant-api
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
-      - REDIS_URL=${REDIS_URL:-}
+      - REDIS_URL=redis://redis:6379/0
       - ENABLE_REDIS=${ENABLE_REDIS:-false}
     ports:
       - "${API_PORT:-8001}:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
     volumes:
       - ./apps/api:/app
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
@@ -88,8 +87,6 @@ services:
       dockerfile: Dockerfile
     image: tubequant-api
     container_name: tubequant-workers
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
     volumes:
@@ -127,11 +124,9 @@ services:
       dockerfile: Dockerfile
     image: tubequant-api
     container_name: tubequant-worker-daily-scheduler
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
-      - REDIS_URL=${REDIS_URL:-}
+      - REDIS_URL=redis://redis:6379/0
       # Sem Redis no compose: usa lock Postgres para o scraper rodar. Se tiver Redis, defina ENABLE_REDIS=true e REDIS_URL.
       - ENABLE_REDIS=${ENABLE_REDIS:-false}
     volumes:
@@ -182,6 +177,33 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+
+  # Worker de renderização de vídeo (Engine JSON + MoviePy/Celery).
+  video_worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-video-worker
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+    volumes:
+      - ./apps/api:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info
+    networks:
+      - tubequant-network
 
 volumes:
   postgres_data:

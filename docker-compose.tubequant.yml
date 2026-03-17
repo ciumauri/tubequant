@@ -48,6 +48,8 @@ services:
       - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
       - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
       - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - REDIS_URL=redis://redis:6379/0
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images
@@ -108,6 +110,43 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: tubequant-redis
+    restart: always
+    expose:
+      - "6379"
+    networks:
+      - tubequant-network
+
+  video_worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-video-worker
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - tubequant_generated_images:/app/generated_images
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info
+    networks:
+      - tubequant-network
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
