@@ -19,7 +19,10 @@ from app.models.video_generation_task import VideoGenerationTask
 from app.services.generated_video_storage import save_generated_video_from_path
 from app.services.generated_image_storage import get_generated_image_content
 from app.video.domain.video_spec import parse_video_config
-from app.video.infrastructure.moviepy_video_builder import build_videos_from_groups
+from app.video.infrastructure.moviepy_video_builder import (
+    build_videos_from_groups,
+    build_videos_from_groups_synced_audio,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +32,11 @@ celery_app = Celery(
     broker=(settings.redis_url or "redis://localhost:6379/0"),
 )
 
-# Resultado via DB (VideoGenerationTask), não via backend Celery.
+# Vídeos longos (10min+): render pode levar 5–15 min. Timeout 20 min.
+# Em VPS com pouca RAM (2–4GB): configurar Swap de 8GB para evitar OOM (sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile).
 celery_app.conf.update(
     task_track_started=True,
-    task_time_limit=60 * 30,  # 30 min (ajustar conforme uso)
+    task_time_limit=60 * 20,  # 20 min
 )
 
 
@@ -75,12 +79,31 @@ def generate_video_from_json_task(
         db.commit()
 
         with tempfile.TemporaryDirectory(prefix="tubequant_video_") as tmpdir:
-            output_paths = _run_render(groups, tmpdir, user_id=user_id)
-
-            # Mesclar narração já salva no backend (storage/audio). Worker lê por path relativo.
             audio_path = _resolve_narration_path(narration_path)
-            if output_paths and audio_path:
-                output_paths = _merge_audio_into_video(output_paths, audio_path, tmpdir)
+
+            def _progress_callback(render_pct: int) -> None:
+                # Mapeia 0–100 do render para 20–95 no task (0–20 = preparar, 95–100 = upload)
+                pct = 20 + int((render_pct * 75) / 100)
+                try:
+                    t = db.query(VideoGenerationTask).filter(
+                        VideoGenerationTask.id == task_uuid,
+                        VideoGenerationTask.user_id == uuid.UUID(user_id),
+                    ).first()
+                    if t and t.progress != pct:
+                        t.progress = min(95, pct)
+                        t.current_step = "Renderizando"
+                        db.commit()
+                except Exception:
+                    pass
+
+            if audio_path:
+                output_paths = _run_render_synced_audio(
+                    groups, tmpdir, user_id=user_id, audio_path=audio_path, progress_callback=_progress_callback
+                )
+            else:
+                output_paths = _run_render(
+                    groups, tmpdir, user_id=user_id, progress_callback=_progress_callback
+                )
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}
             output_ids: list[str] = []
@@ -155,7 +178,9 @@ def _merge_audio_into_video(output_paths: list[str], audio_path: str, tmpdir: st
         return output_paths
 
 
-def _run_render(groups, tmpdir: str, *, user_id: str) -> list[str]:
+def _run_render(
+    groups, tmpdir: str, *, user_id: str, progress_callback: object = None
+) -> list[str]:
     # Executa o render (async MoviePy builder). Chamamos via event loop simples.
     import asyncio
     from io import BytesIO
@@ -196,6 +221,53 @@ def _run_render(groups, tmpdir: str, *, user_id: str) -> list[str]:
             output_dir=output_dir,
             output_file_base="tubequant_video",
             image_fetcher=_image_fetcher,
+            progress_callback=progress_callback,
+        )
+
+    return asyncio.run(_go())
+
+
+def _run_render_synced_audio(
+    groups, tmpdir: str, *, user_id: str, audio_path: str, progress_callback: object = None
+) -> list[str]:
+    """Render com áudio como mestre: duração por cena = duração do segmento de áudio, Ken Burns, crossfade."""
+    import asyncio
+    from io import BytesIO
+    import httpx
+
+    output_dir = os.path.join(tmpdir, "rendered")
+    os.makedirs(output_dir, exist_ok=True)
+
+    async def _image_fetcher(_: httpx.AsyncClient, src: str) -> BytesIO:
+        raw = (src or "").strip()
+        if raw.startswith("/api/llm/generated-image/"):
+            image_id = raw.split("/api/llm/generated-image/")[-1].split("?")[0].strip("/")
+            result = get_generated_image_content(image_id, user_id)
+            if not result:
+                raise RuntimeError(f"Imagem não encontrada no storage: {image_id}")
+            content, _media_type = result
+            return BytesIO(content)
+        if raw.startswith("http://") or raw.startswith("https://"):
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(raw, timeout=30)
+                resp.raise_for_status()
+                return BytesIO(resp.content)
+        result = get_generated_image_content(raw, user_id)
+        if result:
+            content, _media_type = result
+            return BytesIO(content)
+        raise RuntimeError(f"Src de imagem inválido ou inacessível: {src}")
+
+    async def _go():
+        return await build_videos_from_groups_synced_audio(
+            groups,
+            output_dir=output_dir,
+            audio_path=audio_path,
+            output_file_base="tubequant_video",
+            fps=25,
+            crossfade=True,
+            image_fetcher=_image_fetcher,
+            progress_callback=progress_callback,
         )
 
     return asyncio.run(_go())

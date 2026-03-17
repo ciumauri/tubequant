@@ -89,14 +89,23 @@ def save_generated_video_from_path(
 
     if _r2_configured():
         try:
+            from boto3.s3.transfer import TransferConfig
+
             client = _get_r2_client()
             bucket = (settings.r2_bucket_name or "").strip()
             key = _r2_key(uid_str, name, project_id)
+            # Multipart para vídeos longos (10min+ podem passar de 100MB): evita timeout e falha
+            transfer_config = TransferConfig(
+                multipart_threshold=8 * 1024 * 1024,  # 8 MB
+                max_concurrency=4,
+                use_threads=True,
+            )
             with open(video_path, "rb") as f:
                 client.upload_fileobj(
                     f,
                     bucket,
                     key,
+                    Config=transfer_config,
                     ExtraArgs={"ContentType": "video/mp4"},
                 )
             return name
