@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import whisper
 
-from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments
+from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments, split_paragraphs_into_cues
 
 logger = logging.getLogger(__name__)
 
