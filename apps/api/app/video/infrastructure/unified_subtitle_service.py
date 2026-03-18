@@ -123,6 +123,7 @@ class UnifiedSubtitleService:
             if selected_method == SubtitleMethod.WHISPER:
                 return self._generate_with_whisper(
                     audio_path=audio_path,
+                    paragraphs=paragraphs,
                     output_path=output_path,
                     max_chars=max_chars,
                     max_words=max_words,
