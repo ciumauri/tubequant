@@ -5,6 +5,7 @@ Implementação otimizada para CPU usando modelo tiny.
 from __future__ import annotations
 
 import re
+import logging
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass
 
