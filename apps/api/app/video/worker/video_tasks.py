@@ -107,6 +107,7 @@ def generate_video_from_json_task(
                     pass
 
             # Geração opcional de SRT usando Whisper ou heurística.
+            logger.info("=== INICIANDO GERAÇÃO DE LEGENDAS ===")
             logger.info(f"Verificando legendas: subtitles_paragraphs={subtitles_paragraphs}")
             logger.info(f"Tipo: {type(subtitles_paragraphs)}")
             if subtitles_paragraphs:
@@ -114,6 +115,11 @@ def generate_video_from_json_task(
                 logger.info(f"Primeiro parágrafo: {subtitles_paragraphs[0] if subtitles_paragraphs else 'None'}")
             else:
                 logger.warning("subtitles_paragraphs está vazio ou None!")
+                
+            # Verifica condições para legendas
+            logger.info(f"Condições para legendas: subtitles_paragraphs={bool(subtitles_paragraphs)}, audio_path={bool(audio_path)}")
+                
+            if subtitles_paragraphs:
                 # Duração base: preferir duração real do áudio; fallback soma do config.
                 total_duration = 0.0
                 if audio_path:
