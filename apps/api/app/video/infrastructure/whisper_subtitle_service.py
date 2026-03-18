@@ -16,28 +16,35 @@ from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments, spli
 
 logger = logging.getLogger(__name__)
 
-# Máximo 2 linhas por legenda para leitura confortável
-_MAX_LINE_CHARS = 28
+# 3 linhas no máximo (visual limpo); mais chars por linha para não cortar
+_MAX_LINE_CHARS = 40
+_MAX_LINES = 3
 
 
-def _subtitle_text_max_two_lines(text: str) -> str:
-    """Garante no máximo 2 linhas; remove quebras extras e quebra no espaço."""
-    if not text:
+def _subtitle_text_max_lines(text: str, max_lines: int = _MAX_LINES) -> str:
+    """Até max_lines linhas; se sobrar texto, vai na última linha (nunca corta)."""
+    if not text or max_lines < 1:
         return ""
     t = " ".join(text.split())
     if len(t) <= _MAX_LINE_CHARS:
         return t
-    pos = t.rfind(" ", 0, _MAX_LINE_CHARS + 1)
-    if pos <= 0:
-        pos = t.find(" ", _MAX_LINE_CHARS)
-    if pos <= 0:
-        return t[: _MAX_LINE_CHARS * 2]
-    line1 = t[:pos].strip()
-    line2 = t[pos:].strip()
-    if len(line2) > _MAX_LINE_CHARS:
-        cut = line2[: _MAX_LINE_CHARS].rsplit(" ", 1)
-        line2 = cut[0] if len(cut) > 1 else line2[: _MAX_LINE_CHARS]
-    return f"{line1}\n{line2}" if line2 else line1
+    lines: List[str] = []
+    rest = t
+    while rest:
+        if len(lines) >= max_lines:
+            lines[-1] = lines[-1] + " " + rest
+            break
+        if len(rest) <= _MAX_LINE_CHARS:
+            lines.append(rest)
+            break
+        pos = rest.rfind(" ", 0, _MAX_LINE_CHARS + 1)
+        if pos <= 0:
+            pos = rest.find(" ", _MAX_LINE_CHARS)
+        if pos <= 0:
+            pos = _MAX_LINE_CHARS
+        lines.append(rest[:pos].strip())
+        rest = rest[pos:].strip()
+    return "\n".join(lines)
 
 # Singleton para o modelo Whisper (evita recarregar a cada renderização)
 _whisper_model: Optional[whisper.Whisper] = None
@@ -393,7 +400,7 @@ def build_subtitle_segments_from_whisper(
                 cue_end = cue_start + min_dur
             cue_end = min(cue_end, end_time)
             # Garantir texto em no máximo 2 linhas (evitar 3+ linhas na tela)
-            text_clean = _subtitle_text_max_two_lines(cue_text.strip())
+            text_clean = _subtitle_text_max_lines(cue_text.strip())
 
             segments.append(SubtitleSegment(
                 index=index,
@@ -455,7 +462,7 @@ def generate_srt_from_audio(
         end_f = float(end)
         if end_f <= start_f:
             continue
-        text_clean = _subtitle_text_max_two_lines(text)
+        text_clean = _subtitle_text_max_lines(text)
         segments.append(
             SubtitleSegment(
                 index=len(segments) + 1,
