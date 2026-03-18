@@ -279,8 +279,8 @@ def build_subtitle_segments_from_whisper(
             
             segments.append(SubtitleSegment(
                 index=index,
-                start_time=round(cue_start, 2),
-                end_time=round(cue_end, 2),
+                start=round(cue_start, 2),
+                end=round(cue_end, 2),
                 text=cue_text.strip()
             ))
             index += 1
