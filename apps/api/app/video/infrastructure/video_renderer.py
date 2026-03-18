@@ -190,8 +190,7 @@ class FFmpegCPURenderer(VideoRenderer):
             )
             return [final_path]
 
-
-def _adjust_srt_timing(self, original_srt: str, adjusted_srt: str, video_durations: List[float]):
+    def _adjust_srt_timing(self, original_srt: str, adjusted_srt: str, video_durations: List[float]):
         """
         Ajusta o timing do SRT para o vídeo concatenado.
         Se o SRT original tem timing para múltiplos vídeos, ajusta para o vídeo final.
