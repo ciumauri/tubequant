@@ -262,8 +262,7 @@ def build_subtitle_segments_from_whisper(
         # Quebra o parágrafo em legendas menores respeitando os limites
         subtitle_cues = split_paragraphs_into_cues(
             [text],
-            max_chars=max_chars_per_segment,
-            max_words=max_words_per_segment
+            max_chars=max_chars_per_segment
         )
         
         # Distribui o tempo do parágrafo entre as legendas
