@@ -138,6 +138,14 @@ class FFmpegCPURenderer(VideoRenderer):
             import subprocess
             import tempfile
             
+            # Obtém durações dos vídeos para ajustar timing das legendas
+            durations = []
+            for path in base_paths:
+                cmd = ["ffprobe", "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", path]
+                result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+                duration = float(result.stdout.strip())
+                durations.append(duration)
+            
             # Cria lista de vídeos para concatenar
             concat_list_path = os.path.join(tmpdir, "concat_list.txt")
             with open(concat_list_path, "w") as f:
@@ -157,10 +165,14 @@ class FFmpegCPURenderer(VideoRenderer):
             
             subprocess.run(cmd, check=True, capture_output=True)
             
-            # Aplica legendas SÓ no vídeo final concatenado
+            # AJUSTA O SRT PARA O VÍDEO CONCATENADO
+            adjusted_srt_path = os.path.join(tmpdir, "adjusted_subtitles.srt")
+            self._adjust_srt_timing(subtitles_path, adjusted_srt_path, durations)
+            
+            # Aplica legendas com timing ajustado
             final_with_subtitles = apply_subtitles_ffmpeg(
                 final_video_path,
-                subtitles_path=subtitles_path,
+                subtitles_path=adjusted_srt_path,
                 codec="libx264",
                 preset="ultrafast",
                 threads="auto",
@@ -177,6 +189,74 @@ class FFmpegCPURenderer(VideoRenderer):
                 threads="auto",
             )
             return [final_path]
+
+
+def _adjust_srt_timing(self, original_srt: str, adjusted_srt: str, video_durations: List[float]):
+        """
+        Ajusta o timing do SRT para o vídeo concatenado.
+        Se o SRT original tem timing para múltiplos vídeos, ajusta para o vídeo final.
+        """
+        import re
+        
+        with open(original_srt, 'r') as f:
+            content = f.read()
+        
+        # Parse SRT blocks
+        blocks = re.split(r'\n\s*\n', content.strip())
+        adjusted_blocks = []
+        
+        for block in blocks:
+            lines = block.strip().split('\n')
+            if len(lines) >= 3:
+                # Extract timing
+                timing_line = lines[1]
+                match = re.match(r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})', timing_line)
+                
+                if match:
+                    start_time = self._srt_time_to_seconds(match.group(1))
+                    end_time = self._srt_time_to_seconds(match.group(2))
+                    
+                    # Se está no primeiro vídeo, mantém o timing
+                    # Se está em vídeos posteriores, adiciona o offset
+                    total_duration_so_far = 0.0
+                    for i, duration in enumerate(video_durations):
+                        if start_time < total_duration_so_far + duration:
+                            # Esta legenda pertence a este vídeo
+                            if i > 0:  # Se não é o primeiro vídeo, adiciona offset
+                                offset = sum(video_durations[:i])
+                                start_time += offset
+                                end_time += offset
+                            break
+                        total_duration_so_far += duration
+                    
+                    # Converte de volta para formato SRT
+                    new_start = self._seconds_to_srt_time(start_time)
+                    new_end = self._seconds_to_srt_time(end_time)
+                    lines[1] = f"{new_start} --> {new_end}"
+            
+            adjusted_blocks.append('\n'.join(lines))
+        
+        # Write adjusted SRT
+        with open(adjusted_srt, 'w') as f:
+            f.write('\n\n'.join(adjusted_blocks))
+    
+    def _srt_time_to_seconds(self, time_str: str) -> float:
+        """Converte SRT time format para segundos."""
+        parts = time_str.split(':')
+        hours = int(parts[0])
+        minutes = int(parts[1])
+        seconds_parts = parts[2].split(',')
+        seconds = int(seconds_parts[0])
+        milliseconds = int(seconds_parts[1])
+        return hours * 3600 + minutes * 60 + seconds + milliseconds / 1000
+    
+    def _seconds_to_srt_time(self, seconds: float) -> str:
+        """Converte segundos para SRT time format."""
+        hours = int(seconds // 3600)
+        minutes = int((seconds % 3600) // 60)
+        seconds = int(seconds % 60)
+        milliseconds = int((seconds - int(seconds)) * 1000)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
 
 
 class FFmpegGPURenderer(VideoRenderer):
