@@ -21,6 +21,7 @@ from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_renderer import get_video_renderer
 from app.video.infrastructure.subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
+    split_paragraphs_into_cues,
     write_srt_file_from_segments,
 )
 
@@ -107,12 +108,31 @@ def generate_video_from_json_task(
 
             # Geração opcional de SRT leve a partir de parágrafos do roteiro.
             if subtitles_paragraphs:
-                # Heurística simples: usa a duração total estimada de 300s se não houver áudio.
-                # Se houver áudio, a duração real será respeitada pelo engine sincronizado.
-                approx_total = 300.0
+                # Duração base: preferir duração real do áudio; fallback soma do config.
+                total_duration = 0.0
+                if audio_path:
+                    try:
+                        from moviepy.editor import AudioFileClip  # noqa: PLC0415
+
+                        a = AudioFileClip(audio_path)
+                        try:
+                            total_duration = float(a.duration or 0.0)
+                        finally:
+                            a.close()
+                    except Exception:
+                        total_duration = 0.0
+                if total_duration <= 0:
+                    for g in groups:
+                        for s in g.scenes:
+                            for el in s.elements:
+                                total_duration += float(el.duration)
+
+                cues = split_paragraphs_into_cues(subtitles_paragraphs, max_chars=45)
                 segments = build_subtitle_segments_from_paragraphs(
-                    subtitles_paragraphs,
-                    total_duration=approx_total,
+                    cues,
+                    total_duration=total_duration,
+                    min_segment_duration=1.2,
+                    max_segment_duration=6.0,
                 )
                 if segments:
                     subtitles_path = os.path.join(tmpdir, "subtitles.srt")

@@ -38,13 +38,15 @@ def apply_subtitles_ffmpeg(
     # Força estilo simples no libass para reduzir custo gráfico.
     # PrimaryColour amarelo (&H00BBGGRR) → &H0000FFFF (amarelo), OutlineColour preto.
     force_style = (
-        "FontName=Arial Bold,"
+        "FontName=Montserrat ExtraBold,"
         "FontSize=24,"
         "PrimaryColour=&H0000FFFF,"
         "OutlineColour=&H00000000,"
         "BorderStyle=1,"
-        "Outline=2,"
-        "Shadow=0"
+        "Outline=3,"
+        "Shadow=0,"
+        "Alignment=2,"
+        "MarginV=30"
     )
 
     # Paths com espaços precisam ser escapados na expressão do filtro, não no argv.
