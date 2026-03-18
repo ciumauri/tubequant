@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 from abc import ABC, abstractmethod
 from io import BytesIO
 from typing import Any, Callable, Iterable, List, Optional
