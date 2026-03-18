@@ -4,9 +4,7 @@ Implementação otimizada para CPU usando modelo tiny.
 """
 from __future__ import annotations
 
-import os
-import logging
-from pathlib import Path
+import re
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass
 
@@ -21,12 +19,90 @@ _whisper_model: Optional[whisper.Whisper] = None
 _model_name: str = "tiny"
 
 
+def detect_script_language(paragraphs: List[str]) -> str:
+    """
+    Detecta idioma principal do roteiro baseado em palavras-chave.
+    
+    Args:
+        paragraphs: Lista de parágrafos do roteiro
+        
+    Returns:
+        Código do idioma: 'en', 'pt', 'es', 'fr', 'de', 'it', etc.
+    """
+    if not paragraphs:
+        return "en"  # Default para inglês
+    
+    # Junta todo o texto para análise
+    full_text = " ".join(paragraphs).lower()
+    
+    # Palavras-chave por idioma
+    language_indicators = {
+        'pt': {
+            'words': ['que', 'de', 'a', 'o', 'e', 'do', 'da', 'em', 'um', 'uma', 'para', 'com', 'não', 'se', 'por', 'mais', 'mas', 'como', 'os', 'das', 'dos', 'ao'],
+            'common_chars': 'ãõáéíóúâêîôûç',
+            'threshold': 0.15
+        },
+        'es': {
+            'words': ['que', 'de', 'la', 'el', 'en', 'un', 'una', 'con', 'por', 'para', 'como', 'los', 'las', 'del', 'más', 'muy', 'sin', 'pero'],
+            'common_chars': 'ñáéíóúü',
+            'threshold': 0.15
+        },
+        'fr': {
+            'words': ['que', 'de', 'le', 'la', 'et', 'les', 'des', 'pour', 'avec', 'dans', 'une', 'un', 'il', 'elle', 'nous', 'vous', 'ils', 'elles'],
+            'common_chars': 'àâäæçéèêëïîôùûüÿœ',
+            'threshold': 0.12
+        },
+        'de': {
+            'words': ['der', 'die', 'das', 'und', 'in', 'den', 'von', 'zu', 'mit', 'auf', 'für', 'ist', 'sind', 'war', 'haben', 'werden'],
+            'common_chars': 'äöüß',
+            'threshold': 0.12
+        },
+        'it': {
+            'words': ['il', 'la', 'lo', 'le', 'di', 'del', 'della', 'un', 'una', 'con', 'per', 'in', 'che', 'non', 'ma', 'se', 'da'],
+            'common_chars': 'àèéìíîòóù',
+            'threshold': 0.12
+        }
+    }
+    
+    # Conta palavras por idioma
+    language_scores = {}
+    total_words = len(full_text.split())
+    
+    for lang, indicators in language_indicators.items():
+        score = 0
+        
+        # Conta palavras-chave
+        for word in indicators['words']:
+            word_count = full_text.count(f' {word} ')
+            score += word_count
+        
+        # Verifica caracteres especiais
+        char_count = sum(1 for char in full_text if char in indicators['common_chars'])
+        score += char_count * 2  # Peso maior para caracteres especiais
+        
+        # Normaliza pelo total de palavras
+        if total_words > 0:
+            normalized_score = score / total_words
+            language_scores[lang] = normalized_score
+    
+    # Encontra o idioma com maior score
+    if language_scores:
+        best_lang = max(language_scores, key=language_scores.get)
+        if language_scores[best_lang] >= language_indicators[best_lang]['threshold']:
+            logger.info(f"Idioma detectado: {best_lang} (score: {language_scores[best_lang]:.3f})")
+            return best_lang
+    
+    # Default para inglês se não detectar nada
+    logger.info("Idioma não detectado, usando inglês como default")
+    return "en"
+
+
 @dataclass
 class WhisperConfig:
     """Configuração do modelo Whisper."""
     model_size: str = "tiny"  # tiny, base, small, medium, large
     device: str = "cpu"      # cpu ou cuda
-    language: str = "en"     # en para inglês (roteiro original), pt para português
+    language: str = "auto"   # auto para detectar, ou 'en', 'pt', 'es', etc.
 
 
 def get_whisper_model(config: Optional[WhisperConfig] = None) -> whisper.Whisper:
@@ -66,9 +142,10 @@ def align_script_with_audio(
 ) -> List[Dict[str, Any]]:
     """
     Usa Whisper para obter timestamps precisos e alinha com o roteiro existente.
+    Detecta idioma automaticamente.
     
     Args:
-        script_paragraphs: Parágrafos do roteiro original (em inglês)
+        script_paragraphs: Parágrafos do roteiro original (qualquer idioma)
         audio_path: Caminho para o áudio narrado
         config: Configuração do Whisper
         
@@ -84,13 +161,22 @@ def align_script_with_audio(
     logger.info(f"Alinhando roteiro com áudio: {audio_path}")
     logger.info(f"Parágrafos do roteiro: {len(script_paragraphs)}")
     
+    # Detecta idioma do roteiro
+    if config.language == "auto":
+        detected_language = detect_script_language(script_paragraphs)
+        config.language = detected_language
+    else:
+        detected_language = config.language
+    
+    logger.info(f"Idioma configurado para Whisper: {detected_language}")
+    
     try:
         model = get_whisper_model(config)
         
         # Transcreve áudio para obter timestamps (não usamos o texto)
         result = model.transcribe(
             str(audio_path),
-            language=config.language,
+            language=detected_language,
             word_timestamps=True,
             verbose=False
         )
@@ -131,7 +217,7 @@ def align_script_with_audio(
             
             para_index += 1
         
-        logger.info(f"Roteiro alinhado: {len(aligned_segments)} segmentos")
+        logger.info(f"Roteiro alinhado: {len(aligned_segments)} segmentos (idioma: {detected_language})")
         return aligned_segments
         
     except Exception as e:

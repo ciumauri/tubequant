@@ -51,12 +51,17 @@ class UnifiedSubtitleService:
             fallback_to_heuristics: Se deve usar heurística como fallback
         """
         self.prefer_whisper = prefer_whisper
-        self.whisper_config = whisper_config or WhisperConfig()
         self.fallback_to_heuristics = fallback_to_heuristics
-        
-        # Verifica se Whisper está disponível
+        self.whisper_config = whisper_config or WhisperConfig(
+            model_size="tiny",
+            device="cpu",
+            language="auto"  # Detecção automática por padrão
+        )
         self.whisper_available = self._check_whisper_availability()
         
+        # Pré-carrega modelo se disponível
+        if self.whisper_available and self.prefer_whisper:
+            self._preload_whisper_model()
         if self.whisper_available and prefer_whisper:
             try:
                 preload_whisper_model(self.whisper_config)
