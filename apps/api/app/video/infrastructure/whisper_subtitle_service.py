@@ -137,6 +137,69 @@ def get_whisper_model(config: Optional[WhisperConfig] = None) -> whisper.Whisper
     return _whisper_model
 
 
+def _normalize_for_match(text: str) -> str:
+    """Remove pontuação e normaliza para comparação suave com transcrição."""
+    if not text:
+        return ""
+    text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
+    return " ".join(text.lower().split())
+
+
+def _refine_alignment_by_text(
+    script_paragraphs: List[str],
+    whisper_segments: List[Dict[str, Any]],
+    aligned_segments: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Ajusta start de cada parágrafo para o segmento Whisper que melhor casa com o início do texto,
+    mantendo ordem e sem sobreposição, para melhorar sincronia legenda/fala.
+    """
+    if not whisper_segments or not aligned_segments or len(script_paragraphs) != len(aligned_segments):
+        return aligned_segments
+
+    refined = []
+    for i, (para_text, block) in enumerate(zip(script_paragraphs, aligned_segments)):
+        start_time = block["start"]
+        end_time = block["end"]
+        text_norm = _normalize_for_match(para_text.strip())[:80]
+        first_words = " ".join(text_norm.split()[:4])  # primeiras ~4 palavras
+
+        if not first_words:
+            refined.append(block)
+            continue
+
+        # Encontrar segmento cujo texto contenha o início do parágrafo, dentro da janela [start_time, end_time]
+        best_start = start_time
+        for ws in whisper_segments:
+            s, e = ws["start"], ws["end"]
+            if s >= end_time:
+                break
+            if e <= start_time:
+                continue
+            seg_text = _normalize_for_match(ws.get("text") or "")
+            if first_words in seg_text or seg_text.startswith(first_words[:20]):
+                best_start = s
+                break
+            # Overlap parcial: se as primeiras palavras do parágrafo aparecem neste segmento
+            if any(w in seg_text for w in first_words.split()[:2] if len(w) > 2):
+                best_start = s
+                break
+
+        # Não permitir que start ultrapasse o anterior end (evitar sobreposição)
+        if refined and best_start < refined[-1]["end"]:
+            best_start = refined[-1]["end"]
+        if best_start >= end_time:
+            best_start = start_time
+
+        refined.append({
+            "start": round(best_start, 2),
+            "end": round(end_time, 2),
+            "text": block["text"],
+        })
+
+    return refined
+
+
 def align_script_with_audio(
     script_paragraphs: List[str],
     audio_path: str | Path,
@@ -174,70 +237,74 @@ def align_script_with_audio(
     
     try:
         model = get_whisper_model(config)
-        
-        # Transcreve áudio para obter timestamps (não usamos o texto)
+
         result = model.transcribe(
             str(audio_path),
             language=detected_language,
             word_timestamps=True,
-            verbose=False
+            verbose=False,
         )
-        
-        # Pega os timestamps da transcrição (palavras)
-        audio_timestamps = []
-        for segment in result["segments"]:
-            if "words" in segment and segment["words"]:
-                for word_info in segment["words"]:
-                    audio_timestamps.append({
-                        "start": word_info["start"],
-                        "end": word_info["end"],
-                        "text": word_info["word"]
-                    })
-        
+
+        # Preferir segmentos de frase (start/end por frase) para sync melhor que por palavra
+        whisper_segments = []
+        for seg in result.get("segments") or []:
+            start = seg.get("start")
+            end = seg.get("end")
+            if start is not None and end is not None:
+                whisper_segments.append({
+                    "start": float(start),
+                    "end": float(end),
+                    "text": (seg.get("text") or "").strip(),
+                })
+
         num_paragraphs = len(script_paragraphs)
-        if not audio_timestamps or num_paragraphs == 0:
-            logger.warning("Sem timestamps ou parágrafos para alinhar")
+        if not whisper_segments or num_paragraphs == 0:
+            logger.warning("Sem segmentos Whisper ou parágrafos para alinhar")
             return []
 
-        total_words = len(audio_timestamps)
-        total_audio_duration = audio_timestamps[-1]["end"] - audio_timestamps[0]["start"]
+        total_duration = whisper_segments[-1]["end"] - whisper_segments[0]["start"]
         aligned_segments = []
 
-        # Distribui as palavras do áudio entre os parágrafos do roteiro.
-        # Cada parágrafo recebe um intervalo de palavras (não 1 palavra = 1 parágrafo),
-        # assim o tempo total do áudio cobre todo o roteiro sem sobreposição.
-        if total_words >= num_paragraphs:
-            words_per_para = total_words // num_paragraphs
+        # Distribuir segmentos de frase entre parágrafos (cada parágrafo = bloco de frases)
+        if len(whisper_segments) >= num_paragraphs:
+            segs_per_para = len(whisper_segments) // num_paragraphs
             for para_index, paragraph in enumerate(script_paragraphs):
-                start_word_idx = para_index * words_per_para
+                i0 = para_index * segs_per_para
                 if para_index == num_paragraphs - 1:
-                    end_word_idx = total_words - 1
+                    i1 = len(whisper_segments) - 1
                 else:
-                    end_word_idx = min(start_word_idx + words_per_para - 1, total_words - 1)
-                start_time = audio_timestamps[start_word_idx]["start"]
-                end_time = audio_timestamps[end_word_idx]["end"]
+                    i1 = min(i0 + segs_per_para - 1, len(whisper_segments) - 1)
+                start_time = whisper_segments[i0]["start"]
+                end_time = whisper_segments[i1]["end"]
                 if end_time - start_time < 0.5:
                     end_time = start_time + 0.5
                 aligned_segments.append({
                     "start": round(start_time, 2),
                     "end": round(end_time, 2),
-                    "text": paragraph.strip()
+                    "text": paragraph.strip(),
                 })
         else:
-            # Mais parágrafos que palavras: distribui o tempo total do áudio uniformemente
-            seg_duration = total_audio_duration / num_paragraphs if num_paragraphs else 1.0
+            # Poucos segmentos: distribuir tempo uniforme
+            seg_duration = total_duration / num_paragraphs if num_paragraphs else 1.0
+            t0 = whisper_segments[0]["start"]
             for para_index, paragraph in enumerate(script_paragraphs):
-                start_time = audio_timestamps[0]["start"] + para_index * seg_duration
+                start_time = t0 + para_index * seg_duration
                 end_time = start_time + max(0.5, seg_duration)
-                if end_time > audio_timestamps[-1]["end"]:
-                    end_time = audio_timestamps[-1]["end"]
+                if end_time > whisper_segments[-1]["end"]:
+                    end_time = whisper_segments[-1]["end"]
                 aligned_segments.append({
                     "start": round(start_time, 2),
                     "end": round(end_time, 2),
-                    "text": paragraph.strip()
+                    "text": paragraph.strip(),
                 })
 
-        logger.info(f"Roteiro alinhado: {len(aligned_segments)} segmentos, {total_words} palavras (idioma: {detected_language})")
+        # Refino opcional: deslocar início do parágrafo para o segmento que melhor casa com o texto
+        aligned_segments = _refine_alignment_by_text(script_paragraphs, whisper_segments, aligned_segments)
+
+        logger.info(
+            f"Roteiro alinhado: {len(aligned_segments)} segmentos, "
+            f"{len(whisper_segments)} frases Whisper (idioma: {detected_language})"
+        )
         return aligned_segments
         
     except Exception as e:

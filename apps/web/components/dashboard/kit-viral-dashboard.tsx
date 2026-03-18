@@ -298,61 +298,64 @@ function getCleanNarrationText(script: string): string {
 }
 
 /**
- * Prepara parágrafos para legendas SRT: remove formatação mas mantém estrutura
+ * Prepara parágrafos para legendas SRT: remove só marcadores de cena ([GANCHO], etc.),
+ * mantém numerais (1., 2., …) e texto igual ao que é falado na narração.
  */
 function getSubtitlesParagraphs(script: string): string[] {
   if (!script || typeof script !== 'string') return []
   let text = script.trim()
-  // 1. Remove qualquer texto entre colchetes
+  // Remove apenas marcadores entre colchetes ([GANCHO], [DESENVOLVIMENTO], etc.) — não falados
   text = text.replace(/\[.*?\]/g, '')
-  // 2. Remove direções de cena (linha por linha)
+  // Remove direções de cena (linha inteira)
   const scenePatterns = /^\s*(Cena\s*\d*\s*:|Visual\s*:|Corte\s+para\s*:|Imagem\s+de\s*:|HOOK\s*:|ROTEIRO\s*:).*$/gim
   const lines = text.split(/\n/).map((l) => l.trim()).filter(Boolean)
-  const cleanLines = lines.filter(line => !scenePatterns.test(line))
-  // 3. Remove instruções entre parênteses
-  const noParentheses = cleanLines.map(line => line.replace(/\(.*?\)/g, ''))
-  // 4. Remove markdown
-  const noMarkdown = noParentheses.map(line => 
+  const cleanLines = lines.filter((line) => !scenePatterns.test(line))
+  // Remove instruções entre parênteses (ex.: (pausa))
+  const noParentheses = cleanLines.map((line) => line.replace(/\(.*?\)/g, '').trim()).filter(Boolean)
+  // Remove só markdown forte; mantém números e pontuação
+  const noMarkdown = noParentheses.map((line) =>
     line.replace(/\*\*/g, '').replace(/__/g, '').replace(/^#+\s*/gm, '')
   )
-  // 5. Agrupa parágrafos (separa por 2+ quebras de linha OU por números seguidos de ponto)
-  const textWithParagraphs = noMarkdown.join('\n')
-  
-  // Tenta separar por múltiplos critérios
+  const textWithParagraphs = noMarkdown.join('\n').trim()
+
+  // Separa por 2+ quebras de linha
   let paragraphs = textWithParagraphs
-    .split(/\n{2,}/g)  // 2+ quebras de linha
-    .map(p => p.trim())
+    .split(/\n{2,}/g)
+    .map((p) => p.trim())
     .filter(Boolean)
-  
-  // Se ainda tiver só 1 parágrafo, tenta separar por números
+
+  // Se sobrou um único bloco que contém lista numerada (1. ... 2. ...), separar preservando "1.", "2."
   if (paragraphs.length === 1) {
-    const numberedParagraphs = textWithParagraphs
-      .split(/\n?\d+\.\s+/g)  // "1. ", "2. ", etc.
-      .map(p => p.trim())
-      .filter(Boolean)
-    
-    if (numberedParagraphs.length > 1) {
-      paragraphs = numberedParagraphs
+    const parts = textWithParagraphs.split(/(?=\d+\.\s+)/g).map((p) => p.trim()).filter(Boolean)
+    if (parts.length > 1) {
+      // Cada part é "1. texto" ou "2. texto"; a primeira pode ser intro sem número
+      const first = parts[0]!
+      const startsWithNumber = /^\d+\.\s+/.test(first)
+      if (startsWithNumber) {
+        paragraphs = parts
+      } else {
+        // Primeiro bloco é intro (ex.: "[CONTEÚDO PRINCIPAL]" já removido); resto é "1. ...", "2. ..."
+        paragraphs = first ? [first] : []
+        for (let i = 1; i < parts.length; i++) {
+          paragraphs.push(parts[i]!)
+        }
+      }
     } else {
-      // Último recurso: separa por quebras simples se forem longas
-      const lines = textWithParagraphs.split('\n')
-      if (lines.length > 3) {  // Se tiver muitas linhas, provavelmente são parágrafos
-        paragraphs = lines
-          .map(line => line.trim())
-          .filter(Boolean)
-          .reduce((acc: string[], line, index) => {
-            // Agrupa linhas curtas consecutivas
-            if (line.length < 50 && acc.length > 0) {
-              acc[acc.length - 1] += ' ' + line
-            } else {
-              acc.push(line)
-            }
-            return acc
-          }, [])
+      // Último recurso: quebras de linha longas
+      const byLine = textWithParagraphs.split('\n').map((l) => l.trim()).filter(Boolean)
+      if (byLine.length > 3) {
+        paragraphs = byLine.reduce((acc: string[], line) => {
+          if (line.length < 50 && acc.length > 0) {
+            acc[acc.length - 1] += ' ' + line
+          } else {
+            acc.push(line)
+          }
+          return acc
+        }, [])
       }
     }
   }
-  
+
   return paragraphs
 }
 
