@@ -107,7 +107,13 @@ def generate_video_from_json_task(
                     pass
 
             # Geração opcional de SRT usando Whisper ou heurística.
+            logger.info(f"Verificando legendas: subtitles_paragraphs={subtitles_paragraphs}")
+            logger.info(f"Tipo: {type(subtitles_paragraphs)}")
             if subtitles_paragraphs:
+                logger.info(f"Quantidade de parágrafos: {len(subtitles_paragraphs)}")
+                logger.info(f"Primeiro parágrafo: {subtitles_paragraphs[0] if subtitles_paragraphs else 'None'}")
+            else:
+                logger.warning("subtitles_paragraphs está vazio ou None!")
                 # Duração base: preferir duração real do áudio; fallback soma do config.
                 total_duration = 0.0
                 if audio_path:
@@ -136,8 +142,12 @@ def generate_video_from_json_task(
                     )
                     subtitle_service = get_subtitle_service()
                     
+                    logger.info(f"Serviço de legendas disponível: {subtitle_service.whisper_available}")
+                    logger.info(f"Preferência por Whisper: {subtitle_service.prefer_whisper}")
+                    
                     # Tenta Whisper primeiro se tiver áudio
                     if audio_path and total_duration > 0:
+                        logger.info("Condições para Whisper satisfeitas, tentando usar...")
                         result = subtitle_service.generate_subtitles(
                             audio_path=audio_path,
                             paragraphs=subtitles_paragraphs,  # Roteiro original!
@@ -149,6 +159,7 @@ def generate_video_from_json_task(
                         subtitles_path = result["output_path"]
                         logger.info(f"Legendas alinhadas com Whisper: {result}")
                     else:
+                        logger.info(f"Condições para Whisper não satisfeitas: audio_path={bool(audio_path)}, total_duration={total_duration}")
                         # Fallback para heurística
                         result = subtitle_service.generate_subtitles(
                             paragraphs=subtitles_paragraphs,
@@ -162,6 +173,8 @@ def generate_video_from_json_task(
                         logger.info(f"Legendas geradas com heurística: {result}")
                         
                 except Exception as e:
+                    logger.error(f"ERRO NO SERVIÇO UNIFICADO: {type(e).__name__}: {e}")
+                    logger.exception("Stack trace completo:")
                     logger.warning(f"Falha no serviço unificado, usando método original: {e}")
                     
                     # Fallback para método original (heurística)
