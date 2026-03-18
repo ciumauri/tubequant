@@ -26,7 +26,7 @@ class WhisperConfig:
     """Configuração do modelo Whisper."""
     model_size: str = "tiny"  # tiny, base, small, medium, large
     device: str = "cpu"      # cpu ou cuda
-    language: str = "pt"     # pt para português, en para inglês
+    language: str = "en"     # en para inglês (roteiro original), pt para português
 
 
 def get_whisper_model(config: Optional[WhisperConfig] = None) -> whisper.Whisper:
@@ -59,19 +59,21 @@ def get_whisper_model(config: Optional[WhisperConfig] = None) -> whisper.Whisper
     return _whisper_model
 
 
-def transcribe_audio_with_whisper(
+def align_script_with_audio(
+    script_paragraphs: List[str],
     audio_path: str | Path,
     config: Optional[WhisperConfig] = None
 ) -> List[Dict[str, Any]]:
     """
-    Transcreve áudio usando openai-whisper com timestamps precisos.
+    Usa Whisper para obter timestamps precisos e alinha com o roteiro existente.
     
     Args:
-        audio_path: Caminho para o arquivo de áudio (.mp3, .wav, etc)
-        config: Configuração do modelo Whisper
+        script_paragraphs: Parágrafos do roteiro original (em inglês)
+        audio_path: Caminho para o áudio narrado
+        config: Configuração do Whisper
         
     Returns:
-        Lista de segmentos com start, end e text
+        Lista de segmentos com start, end e text do roteiro
     """
     config = config or WhisperConfig()
     audio_path = Path(audio_path)
@@ -79,44 +81,61 @@ def transcribe_audio_with_whisper(
     if not audio_path.exists():
         raise FileNotFoundError(f"Arquivo de áudio não encontrado: {audio_path}")
     
-    logger.info(f"Transcrevendo áudio: {audio_path}")
+    logger.info(f"Alinhando roteiro com áudio: {audio_path}")
+    logger.info(f"Parágrafos do roteiro: {len(script_paragraphs)}")
     
     try:
         model = get_whisper_model(config)
         
-        # Transcreve com timestamps detalhados
+        # Transcreve áudio para obter timestamps (não usamos o texto)
         result = model.transcribe(
             str(audio_path),
             language=config.language,
-            word_timestamps=True,  # Importante para precisão
+            word_timestamps=True,
             verbose=False
         )
         
-        precise_segments = []
-        
-        # Processa cada segmento
+        # Pega os timestamps da transcrição
+        audio_timestamps = []
         for segment in result["segments"]:
-            # Quebra segmentos longos em palavras individuais se necessário
             if "words" in segment and segment["words"]:
                 for word_info in segment["words"]:
-                    precise_segments.append({
-                        "start": round(word_info["start"], 2),
-                        "end": round(word_info["end"], 2),
-                        "text": word_info["word"].strip()
+                    audio_timestamps.append({
+                        "start": word_info["start"],
+                        "end": word_info["end"],
+                        "text": word_info["word"]
                     })
-            else:
-                # Fallback se word_timestamps não disponível
-                precise_segments.append({
-                    "start": round(segment["start"], 2),
-                    "end": round(segment["end"], 2),
-                    "text": segment["text"].strip()
-                })
         
-        logger.info(f"Transcrição concluída: {len(precise_segments)} segmentos")
-        return precise_segments
+        # Alinha o roteiro original com os timestamps
+        aligned_segments = []
+        para_index = 0
+        
+        for paragraph in script_paragraphs:
+            # Se temos timestamps suficientes, usa o primeiro disponível
+            if para_index < len(audio_timestamps):
+                timestamp = audio_timestamps[para_index]
+                aligned_segments.append({
+                    "start": round(timestamp["start"], 2),
+                    "end": round(timestamp["end"], 2),
+                    "text": paragraph.strip()  # Usa o roteiro original!
+                })
+            else:
+                # Fallback: distribui tempo uniformemente
+                start_time = para_index * 2.0  # 2s por parágrafo
+                end_time = start_time + 2.0
+                aligned_segments.append({
+                    "start": start_time,
+                    "end": end_time,
+                    "text": paragraph.strip()
+                })
+            
+            para_index += 1
+        
+        logger.info(f"Roteiro alinhado: {len(aligned_segments)} segmentos")
+        return aligned_segments
         
     except Exception as e:
-        logger.error(f"Erro na transcrição Whisper: {e}")
+        logger.error(f"Erro ao alinhar roteiro com áudio: {e}")
         raise
 
 
@@ -202,7 +221,8 @@ def build_subtitle_segments_from_whisper(
     return segments
 
 
-def generate_srt_with_whisper(
+def generate_srt_with_script_alignment(
+    script_paragraphs: List[str],
     audio_path: str | Path,
     output_path: str | Path,
     config: Optional[WhisperConfig] = None,
@@ -210,9 +230,10 @@ def generate_srt_with_whisper(
     max_words: int = 8
 ) -> str:
     """
-    Gera arquivo SRT usando Whisper para timestamps precisos.
+    Gera arquivo SRT alinhando o roteiro original com timestamps do áudio.
     
     Args:
+        script_paragraphs: Parágrafos do roteiro original (em inglês)
         audio_path: Caminho para o áudio narrado
         output_path: Caminho para salvar o arquivo .srt
         config: Configuração do Whisper
@@ -229,12 +250,12 @@ def generate_srt_with_whisper(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     
     try:
-        # 1. Transcreve áudio com Whisper
-        whisper_segments = transcribe_audio_with_whisper(audio_path, config)
+        # 1. Alinha roteiro com áudio usando Whisper para timestamps
+        aligned_segments = align_script_with_audio(script_paragraphs, audio_path, config)
         
         # 2. Converte para SubtitleSegment com quebra inteligente
         subtitle_segments = build_subtitle_segments_from_whisper(
-            whisper_segments,
+            aligned_segments,
             max_chars_per_segment=max_chars,
             max_words_per_segment=max_words
         )
@@ -242,13 +263,14 @@ def generate_srt_with_whisper(
         # 3. Escreve arquivo SRT
         result_path = write_srt_file_from_segments(subtitle_segments, str(output_path))
         
-        logger.info(f"SRT gerado com sucesso: {result_path}")
+        logger.info(f"SRT alinhado gerado com sucesso: {result_path}")
         logger.info(f"Total de legendas: {len(subtitle_segments)}")
+        logger.info(f"Roteiro original preservado: {len(script_paragraphs)} parágrafos")
         
         return result_path
         
     except Exception as e:
-        logger.error(f"Erro ao gerar SRT com Whisper: {e}")
+        logger.error(f"Erro ao gerar SRT alinhado: {e}")
         raise
 
 

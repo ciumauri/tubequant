@@ -140,13 +140,14 @@ def generate_video_from_json_task(
                     if audio_path and total_duration > 0:
                         result = subtitle_service.generate_subtitles(
                             audio_path=audio_path,
+                            paragraphs=subtitles_paragraphs,  # Roteiro original!
                             output_path=os.path.join(tmpdir, "subtitles.srt"),
                             method=SubtitleMethod.WHISPER,
                             max_chars=40,  # Limites melhorados
                             max_words=8
                         )
                         subtitles_path = result["output_path"]
-                        logger.info(f"Legendas geradas com Whisper: {result}")
+                        logger.info(f"Legendas alinhadas com Whisper: {result}")
                     else:
                         # Fallback para heurística
                         result = subtitle_service.generate_subtitles(
