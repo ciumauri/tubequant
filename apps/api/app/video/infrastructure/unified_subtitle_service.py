@@ -70,10 +70,10 @@ class UnifiedSubtitleService:
         Verifica se Whisper está disponível no ambiente.
         """
         try:
-            from faster_whisper import WhisperModel
+            import whisper
             return True
         except ImportError:
-            logger.warning("faster-whisper não disponível, usando apenas heurística")
+            logger.warning("whisper não disponível, usando apenas heurística")
             return False
         except Exception as e:
             logger.error(f"Erro ao verificar disponibilidade do Whisper: {e}")
@@ -221,7 +221,6 @@ class UnifiedSubtitleService:
             "whisper_config": {
                 "model": self.whisper_config.model_size,
                 "device": self.whisper_config.device,
-                "compute_type": self.whisper_config.compute_type,
                 "language": self.whisper_config.language
             },
             "max_chars_per_subtitle": max_chars,
@@ -282,7 +281,6 @@ class UnifiedSubtitleService:
             "whisper_config": {
                 "model": self.whisper_config.model_size,
                 "device": self.whisper_config.device,
-                "compute_type": self.whisper_config.compute_type,
                 "language": self.whisper_config.language
             }
         }

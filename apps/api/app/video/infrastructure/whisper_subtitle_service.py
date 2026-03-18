@@ -1,6 +1,6 @@
 """
-Serviço de legendas usando faster-whisper para sincronia precisa.
-Implementação otimizada para CPU com quantização int8.
+Serviço de legendas usando openai-whisper para sincronia precisa.
+Implementação otimizada para CPU usando modelo tiny.
 """
 from __future__ import annotations
 
@@ -10,17 +10,15 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass
 
-from faster_whisper import WhisperModel
+import whisper
 
 from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments
 
 logger = logging.getLogger(__name__)
 
 # Singleton para o modelo Whisper (evita recarregar a cada renderização)
-_whisper_model: Optional[WhisperModel] = None
-_model_path: str = "tiny"
-_device: str = "cpu"
-_compute_type: str = "int8"
+_whisper_model: Optional[whisper.Whisper] = None
+_model_name: str = "tiny"
 
 
 @dataclass
@@ -28,36 +26,29 @@ class WhisperConfig:
     """Configuração do modelo Whisper."""
     model_size: str = "tiny"  # tiny, base, small, medium, large
     device: str = "cpu"      # cpu ou cuda
-    compute_type: str = "int8"  # int8 para CPU (menos memória), float16 para GPU
     language: str = "pt"     # pt para português, en para inglês
 
 
-def get_whisper_model(config: Optional[WhisperConfig] = None) -> WhisperModel:
+def get_whisper_model(config: Optional[WhisperConfig] = None) -> whisper.Whisper:
     """
     Retorna instância singleton do modelo Whisper.
     Carrega apenas uma vez para economizar memória e tempo.
     """
-    global _whisper_model, _model_path, _device, _compute_type
+    global _whisper_model, _model_name
     
     config = config or WhisperConfig()
     
     # Se o modelo já foi carregado com a mesma configuração, reutiliza
-    if (_whisper_model is None or 
-        config.model_size != _model_path or 
-        config.device != _device or 
-        config.compute_type != _compute_type):
+    if _whisper_model is None or config.model_size != _model_name:
         
-        logger.info(f"Carregando modelo Whisper: {config.model_size} ({config.device}, {config.compute_type})")
+        logger.info(f"Carregando modelo Whisper: {config.model_size} ({config.device})")
         
         try:
-            _whisper_model = WhisperModel(
+            _whisper_model = whisper.load_model(
                 config.model_size,
-                device=config.device,
-                compute_type=config.compute_type
+                device=config.device
             )
-            _model_path = config.model_size
-            _device = config.device
-            _compute_type = config.compute_type
+            _model_name = config.model_size
             
             logger.info(f"Modelo Whisper carregado com sucesso")
             
@@ -73,7 +64,7 @@ def transcribe_audio_with_whisper(
     config: Optional[WhisperConfig] = None
 ) -> List[Dict[str, Any]]:
     """
-    Transcreve áudio usando faster-whisper com timestamps precisos.
+    Transcreve áudio usando openai-whisper com timestamps precisos.
     
     Args:
         audio_path: Caminho para o arquivo de áudio (.mp3, .wav, etc)
@@ -93,23 +84,33 @@ def transcribe_audio_with_whisper(
     try:
         model = get_whisper_model(config)
         
-        # Transcreve com beam_size=5 para melhor precisão
-        segments, info = model.transcribe(
+        # Transcreve com timestamps detalhados
+        result = model.transcribe(
             str(audio_path),
-            beam_size=5,
             language=config.language,
-            vad_filter=True  # Remove silêncios
+            word_timestamps=True,  # Importante para precisão
+            verbose=False
         )
         
-        logger.info(f"Detected language '{info.language}' with probability {info.language_probability}")
-        
         precise_segments = []
-        for segment in segments:
-            precise_segments.append({
-                "start": round(segment.start, 2),  # 2 casas decimais de precisão
-                "end": round(segment.end, 2),
-                "text": segment.text.strip()
-            })
+        
+        # Processa cada segmento
+        for segment in result["segments"]:
+            # Quebra segmentos longos em palavras individuais se necessário
+            if "words" in segment and segment["words"]:
+                for word_info in segment["words"]:
+                    precise_segments.append({
+                        "start": round(word_info["start"], 2),
+                        "end": round(word_info["end"], 2),
+                        "text": word_info["word"].strip()
+                    })
+            else:
+                # Fallback se word_timestamps não disponível
+                precise_segments.append({
+                    "start": round(segment["start"], 2),
+                    "end": round(segment["end"], 2),
+                    "text": segment["text"].strip()
+                })
         
         logger.info(f"Transcrição concluída: {len(precise_segments)} segmentos")
         return precise_segments
@@ -145,62 +146,58 @@ def build_subtitle_segments_from_whisper(
     segments = []
     index = 1
     
-    for whisper_seg in whisper_segments:
-        text = whisper_seg["text"]
-        start_time = whisper_seg["start"]
-        end_time = whisper_seg["end"]
+    # Agrupa palavras em legendas coesas
+    current_words = []
+    current_start = None
+    
+    for word_info in whisper_segments:
+        word = word_info["text"]
+        start_time = word_info["start"]
+        end_time = word_info["end"]
         
-        # Quebra texto longo em múltiplas legendas
-        words = text.split()
+        # Inicia novo segmento
+        if current_start is None:
+            current_start = start_time
         
-        if len(words) <= max_words_per_segment and len(text) <= max_chars_per_segment:
-            # Texto curto, usa como está
-            duration = end_time - start_time
-            duration = max(min_segment_duration, min(max_segment_duration, duration))
+        current_words.append(word)
+        current_text = " ".join(current_words)
+        
+        # Verifica se deve quebrar aqui
+        should_break = (
+            len(current_words) >= max_words_per_segment or
+            len(current_text) >= max_chars_per_segment or
+            word.endswith(('.', '!', '?', ',', ';', ':'))  # Pontuação natural
+        )
+        
+        if should_break and current_words:
+            # Calcula duração
+            segment_end = max(end_time, current_start + min_segment_duration)
+            segment_end = min(segment_end, current_start + max_segment_duration)
             
             segments.append(SubtitleSegment(
                 index=index,
-                start=start_time,
-                end=start_time + duration,
-                text=text
+                start=current_start,
+                end=segment_end,
+                text=current_text.strip()
             ))
-            index += 1
-        else:
-            # Texto longo, quebra em partes
-            current_words = []
-            current_start = start_time
-            total_words = len(words)
             
-            for i, word in enumerate(words):
-                current_words.append(word)
-                
-                # Verifica se deve quebrar aqui
-                should_break = (
-                    len(current_words) >= max_words_per_segment or
-                    len(" ".join(current_words)) >= max_chars_per_segment or
-                    i == total_words - 1  # Última palavra
-                )
-                
-                if should_break and current_words:
-                    segment_text = " ".join(current_words)
-                    
-                    # Calcula tempo proporcional para este segmento
-                    words_ratio = len(current_words) / total_words
-                    segment_duration = (end_time - start_time) * words_ratio
-                    segment_duration = max(min_segment_duration, min(max_segment_duration, segment_duration))
-                    
-                    segment_end = current_start + segment_duration
-                    
-                    segments.append(SubtitleSegment(
-                        index=index,
-                        start=current_start,
-                        end=segment_end,
-                        text=segment_text
-                    ))
-                    
-                    index += 1
-                    current_start = segment_end
-                    current_words = []
+            index += 1
+            current_words = []
+            current_start = None
+    
+    # Processa palavras restantes
+    if current_words and current_start is not None:
+        current_text = " ".join(current_words)
+        last_word = whisper_segments[-1]
+        segment_end = max(last_word["end"], current_start + min_segment_duration)
+        segment_end = min(segment_end, current_start + max_segment_duration)
+        
+        segments.append(SubtitleSegment(
+            index=index,
+            start=current_start,
+            end=segment_end,
+            text=current_text.strip()
+        ))
     
     return segments
 
@@ -259,21 +256,19 @@ def get_whisper_info() -> Dict[str, Any]:
     """
     Retorna informações sobre o modelo Whisper carregado.
     """
-    global _whisper_model, _model_path, _device, _compute_type
+    global _whisper_model, _model_name
     
     if _whisper_model is None:
         return {
             "loaded": False,
             "model": None,
-            "device": None,
-            "compute_type": None
+            "device": None
         }
     
     return {
         "loaded": True,
-        "model": _model_path,
-        "device": _device,
-        "compute_type": _compute_type
+        "model": _model_name,
+        "device": _whisper_model.device
     }
 
 

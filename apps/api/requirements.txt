@@ -69,6 +69,10 @@ Pillow==9.5.0
 imageio-ffmpeg>=0.4.9
 moviepy==1.0.3
 
+# Legendas com Whisper (sincronia precisa)
+openai-whisper>=20231217
+ffmpeg-python==0.2.0
+
 # Cloudflare R2 (storage de imagens geradas, S3-compatible)
 boto3>=1.34.0
 
