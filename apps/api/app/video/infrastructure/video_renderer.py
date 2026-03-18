@@ -133,62 +133,85 @@ class FFmpegCPURenderer(VideoRenderer):
         if not subtitles_path or not os.path.isfile(subtitles_path):
             return base_paths
 
-        # CONCATENA TODOS OS VÍDEOS PRIMEIRO
-        if len(base_paths) > 1:
-            import subprocess
-            import tempfile
-            
-            # Obtém durações dos vídeos para ajustar timing das legendas
-            durations = []
-            for path in base_paths:
-                cmd = ["ffprobe", "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", path]
-                result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-                duration = float(result.stdout.strip())
-                durations.append(duration)
-            
-            # Cria lista de vídeos para concatenar
-            concat_list_path = os.path.join(tmpdir, "concat_list.txt")
-            with open(concat_list_path, "w") as f:
-                for path in base_paths:
-                    f.write(f"file '{path}'\n")
-            
-            # Concatena todos os vídeos em um só
-            final_video_path = os.path.join(tmpdir, "final_video.mp4")
-            cmd = [
-                "ffmpeg", "-y",
-                "-f", "concat",
-                "-safe", "0",
-                "-i", concat_list_path,
-                "-c", "copy",
-                final_video_path
-            ]
-            
-            subprocess.run(cmd, check=True, capture_output=True)
-            
-            # AJUSTA O SRT PARA O VÍDEO CONCATENADO
-            adjusted_srt_path = os.path.join(tmpdir, "adjusted_subtitles.srt")
-            self._adjust_srt_timing(subtitles_path, adjusted_srt_path, durations)
-            
-            # Aplica legendas com timing ajustado
-            final_with_subtitles = apply_subtitles_ffmpeg(
-                final_video_path,
-                subtitles_path=adjusted_srt_path,
-                codec="libx264",
-                preset="ultrafast",
-                threads="auto",
-            )
-            
-            return [final_with_subtitles]
-        else:
-            # Se só tem um vídeo, aplica legendas nele
-            final_path = apply_subtitles_ffmpeg(
-                base_paths[0],
-                subtitles_path=subtitles_path,
-                codec="libx264",
-                preset="ultrafast",
-                threads="auto",
-            )
-            return [final_path]
+        # Aplica legendas em cada vídeo com timing ajustado
+        final_paths: List[str] = []
+        
+        # Obtém durações dos vídeos para ajustar timing
+        durations = []
+        for path in base_paths:
+            cmd = ["ffprobe", "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", path]
+            result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            duration = float(result.stdout.strip())
+            durations.append(duration)
+        
+        try:
+            for i, path in enumerate(base_paths):
+                # Calcula offset para este vídeo
+                offset = sum(durations[:i]) if i > 0 else 0
+                
+                # Ajusta SRT para este vídeo específico
+                adjusted_srt_path = os.path.join(tmpdir, f"adjusted_subtitles_{i}.srt")
+                self._adjust_srt_timing_for_video(subtitles_path, adjusted_srt_path, offset, durations[i])
+                
+                # Aplica legendas com timing ajustado
+                final_path = apply_subtitles_ffmpeg(
+                    path,
+                    subtitles_path=adjusted_srt_path,
+                    codec="libx264",
+                    preset="ultrafast",
+                    threads="auto",
+                )
+                final_paths.append(final_path)
+        finally:
+            # Limpa arquivos SRT temporários
+            safe_cleanup_srt(subtitles_path, base_dir=tmpdir)
+        
+        return final_paths
+
+    def _adjust_srt_timing_for_video(self, original_srt: str, adjusted_srt: str, offset: float, video_duration: float):
+        """
+        Ajusta o timing do SRT para um vídeo específico.
+        Aplica offset e filtra legendas que pertencem a este vídeo.
+        """
+        import re
+        
+        with open(original_srt, 'r') as f:
+            content = f.read()
+        
+        # Parse SRT blocks
+        blocks = re.split(r'\n\s*\n', content.strip())
+        adjusted_blocks = []
+        subtitle_index = 1
+        
+        for block in blocks:
+            lines = block.strip().split('\n')
+            if len(lines) >= 3:
+                # Extract timing
+                timing_line = lines[1]
+                match = re.match(r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})', timing_line)
+                
+                if match:
+                    start_time = self._srt_time_to_seconds(match.group(1))
+                    end_time = self._srt_time_to_seconds(match.group(2))
+                    
+                    # Verifica se esta legenda pertence a este vídeo
+                    if start_time >= offset and start_time < offset + video_duration:
+                        # Ajusta timing para o vídeo local (remove offset)
+                        adjusted_start = start_time - offset
+                        adjusted_end = end_time - offset
+                        
+                        # Converte de volta para formato SRT
+                        new_start = self._seconds_to_srt_time(adjusted_start)
+                        new_end = self._seconds_to_srt_time(adjusted_end)
+                        
+                        # Cria bloco ajustado
+                        adjusted_block = f"{subtitle_index}\n{new_start} --> {new_end}\n{lines[2]}"
+                        adjusted_blocks.append(adjusted_block)
+                        subtitle_index += 1
+        
+        # Write adjusted SRT
+        with open(adjusted_srt, 'w') as f:
+            f.write('\n\n'.join(adjusted_blocks))
 
     def _adjust_srt_timing(self, original_srt: str, adjusted_srt: str, video_durations: List[float]):
         """
