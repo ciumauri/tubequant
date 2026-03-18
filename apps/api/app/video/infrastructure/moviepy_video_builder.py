@@ -72,12 +72,15 @@ def _write_videofile(
     fps: int = 25,
     progress_callback: Optional[Callable[[int], None]] = None,
 ) -> None:
-    """Escreve MP4 com threads=4, yuv420p (compatibilidade) e opcional callback de progresso."""
+    """Escreve MP4 com libx264, preset ultrafast, threads automáticos e yuv420p (compatibilidade)."""
     kwargs = {
         "fps": fps,
         "codec": "libx264",
-        "threads": WRITE_VIDEO_THREADS,
-        "ffmpeg_params": ["-pix_fmt", "yuv420p"],
+        # threads=0 = auto (deixa o FFmpeg escolher baseado em CPUs disponíveis)
+        "threads": 0,
+        # preset ultrafast reduz uso de CPU por quadro à custa de compressão menos eficiente,
+        # ideal para nosso worker sem GPU em vídeos longos (10min+).
+        "ffmpeg_params": ["-preset", "ultrafast", "-pix_fmt", "yuv420p"],
     }
     logger_obj = _make_progress_logger(progress_callback)
     if logger_obj is not None:

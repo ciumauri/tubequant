@@ -17,11 +17,11 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.video_generation_task import VideoGenerationTask
 from app.services.generated_video_storage import save_generated_video_from_path
-from app.services.generated_image_storage import get_generated_image_content
 from app.video.domain.video_spec import parse_video_config
-from app.video.infrastructure.moviepy_video_builder import (
-    build_videos_from_groups,
-    build_videos_from_groups_synced_audio,
+from app.video.infrastructure.video_renderer import get_video_renderer
+from app.video.infrastructure.subtitle_timing import (
+    build_subtitle_segments_from_paragraphs,
+    write_srt_file_from_segments,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,7 @@ def generate_video_from_json_task(
     config: List[Dict[str, Any]],
     project_id: str | None = None,
     narration_path: str | None = None,
+    subtitles_paragraphs: list[str] | None = None,
 ) -> Dict[str, Any]:
     """
     Worker: consome job e gera MP4(s).
@@ -86,6 +87,7 @@ def generate_video_from_json_task(
 
         with tempfile.TemporaryDirectory(prefix="tubequant_video_") as tmpdir:
             audio_path = _resolve_narration_path(narration_path)
+            subtitles_path: str | None = None
 
             def _progress_callback(render_pct: int) -> None:
                 # Mapeia 0–100 do render para 20–95 no task (0–20 = preparar, 95–100 = upload)
@@ -103,14 +105,28 @@ def generate_video_from_json_task(
                 except Exception:
                     pass
 
-            if audio_path:
-                output_paths = _run_render_synced_audio(
-                    groups, tmpdir, user_id=user_id, audio_path=audio_path, progress_callback=_progress_callback
+            # Geração opcional de SRT leve a partir de parágrafos do roteiro.
+            if subtitles_paragraphs:
+                # Heurística simples: usa a duração total estimada de 300s se não houver áudio.
+                # Se houver áudio, a duração real será respeitada pelo engine sincronizado.
+                approx_total = 300.0
+                segments = build_subtitle_segments_from_paragraphs(
+                    subtitles_paragraphs,
+                    total_duration=approx_total,
                 )
-            else:
-                output_paths = _run_render(
-                    groups, tmpdir, user_id=user_id, progress_callback=_progress_callback
-                )
+                if segments:
+                    subtitles_path = os.path.join(tmpdir, "subtitles.srt")
+                    write_srt_file_from_segments(segments, subtitles_path)
+
+            renderer = get_video_renderer()
+            output_paths = renderer.render(
+                groups,
+                tmpdir,
+                user_id=user_id,
+                audio_path=audio_path,
+                subtitles_path=subtitles_path,
+                progress_callback=_progress_callback,
+            )
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}
             output_ids: list[str] = []
@@ -160,122 +176,4 @@ def _resolve_narration_path(narration_path: str | None) -> str | None:
     if not full.startswith(base_dir) or not os.path.isfile(full):
         return None
     return full
-
-
-def _merge_audio_into_video(output_paths: list[str], audio_path: str, tmpdir: str) -> list[str]:
-    """Mescla narração no primeiro vídeo (igual video_editing_api): set_audio e ajuste de velocidade se necessário."""
-    from moviepy.editor import AudioFileClip, VideoFileClip, vfx  # noqa: PLC0415
-
-    video_path = output_paths[0]
-    merged_path = os.path.join(tmpdir, "with_audio.mp4")
-    video = VideoFileClip(video_path)
-    audio = AudioFileClip(audio_path)
-    try:
-        if abs(video.duration - audio.duration) > 0.5:
-            speed_factor = video.duration / audio.duration
-            video = video.fx(vfx.speedx, factor=speed_factor)
-        video = video.set_audio(audio)
-        video.write_videofile(merged_path, fps=25, codec="libx264")
-        video.close()
-        audio.close()
-        return [merged_path] + list(output_paths[1:])
-    except Exception:
-        video.close()
-        audio.close()
-        return output_paths
-
-
-def _run_render(
-    groups, tmpdir: str, *, user_id: str, progress_callback: object = None
-) -> list[str]:
-    # Executa o render (async MoviePy builder). Chamamos via event loop simples.
-    import asyncio
-    from io import BytesIO
-    import httpx
-
-    output_dir = os.path.join(tmpdir, "rendered")
-    os.makedirs(output_dir, exist_ok=True)
-
-    async def _image_fetcher(_: httpx.AsyncClient, src: str) -> BytesIO:
-        """
-        Resolve imagens de duas formas:
-        - URL pública (http/https): download via httpx
-        - URL interna /api/llm/generated-image/{id}: busca direto do storage (R2/FS) sem depender de auth HTTP
-        """
-        raw = (src or "").strip()
-        if raw.startswith("/api/llm/generated-image/"):
-            image_id = raw.split("/api/llm/generated-image/")[-1].split("?")[0].strip("/")
-            result = get_generated_image_content(image_id, user_id)
-            if not result:
-                raise RuntimeError(f"Imagem não encontrada no storage: {image_id}")
-            content, _media_type = result
-            return BytesIO(content)
-        if raw.startswith("http://") or raw.startswith("https://"):
-            async with httpx.AsyncClient() as client:
-                resp = await client.get(raw, timeout=30)
-                resp.raise_for_status()
-                return BytesIO(resp.content)
-        # fallback: tentar tratar src como image_id salvo
-        result = get_generated_image_content(raw, user_id)
-        if result:
-            content, _media_type = result
-            return BytesIO(content)
-        raise RuntimeError(f"Src de imagem inválido ou inacessível: {src}")
-
-    async def _go():
-        return await build_videos_from_groups(
-            groups,
-            output_dir=output_dir,
-            output_file_base="tubequant_video",
-            image_fetcher=_image_fetcher,
-            progress_callback=progress_callback,
-        )
-
-    return asyncio.run(_go())
-
-
-def _run_render_synced_audio(
-    groups, tmpdir: str, *, user_id: str, audio_path: str, progress_callback: object = None
-) -> list[str]:
-    """Render com áudio como mestre: duração por cena = duração do segmento de áudio, Ken Burns. Sem crossfade (evita distorção em ImageClip)."""
-    import asyncio
-    from io import BytesIO
-    import httpx
-
-    output_dir = os.path.join(tmpdir, "rendered")
-    os.makedirs(output_dir, exist_ok=True)
-
-    async def _image_fetcher(_: httpx.AsyncClient, src: str) -> BytesIO:
-        raw = (src or "").strip()
-        if raw.startswith("/api/llm/generated-image/"):
-            image_id = raw.split("/api/llm/generated-image/")[-1].split("?")[0].strip("/")
-            result = get_generated_image_content(image_id, user_id)
-            if not result:
-                raise RuntimeError(f"Imagem não encontrada no storage: {image_id}")
-            content, _media_type = result
-            return BytesIO(content)
-        if raw.startswith("http://") or raw.startswith("https://"):
-            async with httpx.AsyncClient() as client:
-                resp = await client.get(raw, timeout=30)
-                resp.raise_for_status()
-                return BytesIO(resp.content)
-        result = get_generated_image_content(raw, user_id)
-        if result:
-            content, _media_type = result
-            return BytesIO(content)
-        raise RuntimeError(f"Src de imagem inválido ou inacessível: {src}")
-
-    async def _go():
-        return await build_videos_from_groups_synced_audio(
-            groups,
-            output_dir=output_dir,
-            audio_path=audio_path,
-            output_file_base="tubequant_video",
-            fps=25,
-            crossfade=False,
-            image_fetcher=_image_fetcher,
-            progress_callback=progress_callback,
-        )
-
-    return asyncio.run(_go())
 

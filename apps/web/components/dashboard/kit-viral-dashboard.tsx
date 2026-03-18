@@ -1488,6 +1488,7 @@ export function KitViralDashboard() {
     setFinalVideoProgress({ progress: 0, current_step: 'Enfileirado' })
     // Limpa links antigos para não mostrar "Baixar vídeo 1" do vídeo anterior durante o novo render
     setKit((prev) => ({ ...prev, final_video_urls: [] }))
+    setFinalVideoProgress({ progress: 1, current_step: t('kitViral.finalVideoQueue', 'Seu vídeo de até 10 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.') })
     try {
       // Uma cena por linha do guia, duração sincronizada com o tempo da narração (timeLabel)
       const count = Math.min(guide.length, srcs.length)
@@ -1518,7 +1519,15 @@ export function KitViralDashboard() {
         attempts += 1
         await new Promise((r) => setTimeout(r, 1500))
         const st: VideoTaskStatusResponse = await getVideoTaskStatus(start.task_id)
-        setFinalVideoProgress({ progress: st.progress ?? 0, current_step: st.current_step ?? undefined })
+        setFinalVideoProgress({
+          progress: st.progress ?? 0,
+          current_step:
+            st.current_step ??
+            t(
+              'kitViral.finalVideoQueue',
+              'Seu vídeo de até 10 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
+            ),
+        })
         if (st.status === 'completed') {
           const newUrls = Array.isArray(st.output_files) ? [...st.output_files] : []
           setKit((prev) => ({
