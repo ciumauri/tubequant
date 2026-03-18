@@ -61,9 +61,8 @@ class UnifiedSubtitleService:
         
         # Pré-carrega modelo se disponível
         if self.whisper_available and self.prefer_whisper:
-            self._preload_whisper_model()
-        if self.whisper_available and prefer_whisper:
             try:
+                from .whisper_subtitle_service import preload_whisper_model
                 preload_whisper_model(self.whisper_config)
                 logger.info("Modelo Whisper pré-carregado com sucesso")
             except Exception as e:
