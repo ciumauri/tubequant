@@ -26,6 +26,10 @@ class VideoGenerateFromJsonRequest(BaseModel):
     config: List[Dict[str, Any]] = Field(..., description="Lista de grupos (JSON) conforme docs/VIDEO_GENERATION_JSON.md")
     project_id: Optional[str] = Field(None, description="Agrupador opcional para storage (R2 prefix).")
     narration_path: Optional[str] = Field(None, description="Path relativo da narração no storage/audio (ex.: narration_async_xxx.mp3). Worker lê no backend.")
+    subtitles_paragraphs: Optional[List[str]] = Field(
+        None,
+        description="Parágrafos do roteiro para gerar legenda .srt (opcional).",
+    )
 
 
 class VideoGenerateFromJsonResponse(BaseModel):
@@ -55,6 +59,7 @@ def generate_from_json(
             config=req.config,
             project_id=req.project_id,
             narration_path=req.narration_path if (req.narration_path or "").strip() else None,
+            subtitles_paragraphs=req.subtitles_paragraphs or None,
         )
         return VideoGenerateFromJsonResponse(task_id=result.task_id, status_url=result.status_url)
     except ValueError as ve:

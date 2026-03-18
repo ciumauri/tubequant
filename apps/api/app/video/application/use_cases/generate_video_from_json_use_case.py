@@ -31,6 +31,7 @@ def enqueue_video_generation_from_json(
     config: List[Dict[str, Any]],
     project_id: Optional[str] = None,
     narration_path: Optional[str] = None,
+    subtitles_paragraphs: Optional[List[str]] = None,
 ) -> EnqueueVideoGenerationResult:
     """
     Cria task no DB e enfileira no worker.
@@ -69,6 +70,7 @@ def enqueue_video_generation_from_json(
         config=config,
         project_id=project_id,
         narration_path=(narration_path or "").strip() or None,
+        subtitles_paragraphs=subtitles_paragraphs or None,
     )
 
     return EnqueueVideoGenerationResult(

@@ -1511,7 +1511,17 @@ export function KitViralDashboard() {
       const downloadUrl = currentNarrationUrl ?? kit.audio_download_url
       const narration_path = downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined
 
-      const start = await generateFinalVideoFromJson({ config, project_id: projectId, narration_path })
+      const subtitles_paragraphs = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
+        .split(/\n{2,}/g)
+        .map((p) => p.trim())
+        .filter(Boolean)
+
+      const start = await generateFinalVideoFromJson({
+        config,
+        project_id: projectId,
+        narration_path,
+        subtitles_paragraphs: subtitles_paragraphs.length ? subtitles_paragraphs : undefined,
+      })
 
       let attempts = 0
       const maxAttempts = 1200 // ~30 min @ 1.5s (render pode levar 10–15 min)

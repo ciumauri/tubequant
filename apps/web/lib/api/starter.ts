@@ -1521,6 +1521,7 @@ export async function generateFinalVideoFromJson(params: {
   config: unknown[]
   project_id?: string
   narration_path?: string
+  subtitles_paragraphs?: string[]
 }): Promise<VideoGenerateFromJsonResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
@@ -1528,6 +1529,9 @@ export async function generateFinalVideoFromJson(params: {
     config: params.config,
     project_id: params.project_id,
     narration_path: params.narration_path,
+  }
+  if (Array.isArray(params.subtitles_paragraphs) && params.subtitles_paragraphs.length) {
+    body.subtitles_paragraphs = params.subtitles_paragraphs
   }
   const response = await fetch(`${getApiBaseUrl()}/api/video/generate-from-json`, {
     method: 'POST',
