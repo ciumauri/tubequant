@@ -167,8 +167,7 @@ def generate_video_from_json_task(
                     # Fallback para método original (heurística)
                     cues = split_paragraphs_into_cues(
                         subtitles_paragraphs, 
-                        max_chars=40,  # Melhorado
-                        max_words=8     # Novo limite
+                        max_chars=40  # Apenas max_chars é suportado
                     )
                     segments = build_subtitle_segments_from_paragraphs(
                         cues,
