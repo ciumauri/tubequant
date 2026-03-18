@@ -315,12 +315,43 @@ function getSubtitlesParagraphs(script: string): string[] {
   const noMarkdown = noParentheses.map(line => 
     line.replace(/\*\*/g, '').replace(/__/g, '').replace(/^#+\s*/gm, '')
   )
-  // 5. Agrupa parágrafos (separa por 2+ quebras de linha)
-  const paragraphs = noMarkdown
-    .join('\n')
-    .split(/\n{2,}/g)
+  // 5. Agrupa parágrafos (separa por 2+ quebras de linha OU por números seguidos de ponto)
+  const textWithParagraphs = noMarkdown.join('\n')
+  
+  // Tenta separar por múltiplos critérios
+  let paragraphs = textWithParagraphs
+    .split(/\n{2,}/g)  // 2+ quebras de linha
     .map(p => p.trim())
     .filter(Boolean)
+  
+  // Se ainda tiver só 1 parágrafo, tenta separar por números
+  if (paragraphs.length === 1) {
+    const numberedParagraphs = textWithParagraphs
+      .split(/\n?\d+\.\s+/g)  // "1. ", "2. ", etc.
+      .map(p => p.trim())
+      .filter(Boolean)
+    
+    if (numberedParagraphs.length > 1) {
+      paragraphs = numberedParagraphs
+    } else {
+      // Último recurso: separa por quebras simples se forem longas
+      const lines = textWithParagraphs.split('\n')
+      if (lines.length > 3) {  // Se tiver muitas linhas, provavelmente são parágrafos
+        paragraphs = lines
+          .map(line => line.trim())
+          .filter(Boolean)
+          .reduce((acc: string[], line, index) => {
+            // Agrupa linhas curtas consecutivas
+            if (line.length < 50 && acc.length > 0) {
+              acc[acc.length - 1] += ' ' + line
+            } else {
+              acc.push(line)
+            }
+            return acc
+          }, [])
+      }
+    }
+  }
   
   return paragraphs
 }
