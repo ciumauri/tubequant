@@ -24,10 +24,6 @@ from app.video.infrastructure.subtitle_timing import (
     split_paragraphs_into_cues,
     write_srt_file_from_segments,
 )
-from app.video.infrastructure.unified_subtitle_service import (
-    get_subtitle_service,
-    SubtitleMethod,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +129,11 @@ def generate_video_from_json_task(
 
                 # Usa serviço unificado de legendas (Whisper se disponível, senão heurística)
                 try:
+                    # Import lazy para evitar erro na API
+                    from app.video.infrastructure.unified_subtitle_service import (
+                        get_subtitle_service,
+                        SubtitleMethod,
+                    )
                     subtitle_service = get_subtitle_service()
                     
                     # Tenta Whisper primeiro se tiver áudio
