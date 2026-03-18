@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import logging
+from pathlib import Path
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass
 
@@ -227,17 +228,17 @@ def align_script_with_audio(
 
 
 def build_subtitle_segments_from_whisper(
-    whisper_segments: List[Dict[str, Any]],
+    aligned_segments: List[Dict[str, Any]],
     max_chars_per_segment: int = 40,
     max_words_per_segment: int = 8,
     min_segment_duration: float = 1.0,
     max_segment_duration: float = 7.0
 ) -> List[SubtitleSegment]:
     """
-    Converte segmentos do Whisper para SubtitleSegment com quebra inteligente.
+    Converte segmentos alinhados do roteiro para SubtitleSegment com quebra inteligente.
     
     Args:
-        whisper_segments: Segmentos gerados pelo Whisper
+        aligned_segments: Segmentos alinhados do roteiro original
         max_chars_per_segment: Máximo de caracteres por legenda
         max_words_per_segment: Máximo de palavras por legenda
         min_segment_duration: Duração mínima em segundos
@@ -246,65 +247,46 @@ def build_subtitle_segments_from_whisper(
     Returns:
         Lista de SubtitleSegment formatados
     """
-    if not whisper_segments:
+    if not aligned_segments:
         return []
     
     segments = []
     index = 1
     
-    # Agrupa palavras em legendas coesas
-    current_words = []
-    current_start = None
-    
-    for word_info in whisper_segments:
-        word = word_info["text"]
-        start_time = word_info["start"]
-        end_time = word_info["end"]
+    # Processa cada parágrafo alinhado
+    for segment in aligned_segments:
+        text = segment["text"]
+        start_time = segment["start"]
+        end_time = segment["end"]
         
-        # Inicia novo segmento
-        if current_start is None:
-            current_start = start_time
-        
-        current_words.append(word)
-        current_text = " ".join(current_words)
-        
-        # Verifica se deve quebrar aqui
-        should_break = (
-            len(current_words) >= max_words_per_segment or
-            len(current_text) >= max_chars_per_segment or
-            word.endswith(('.', '!', '?', ',', ';', ':'))  # Pontuação natural
+        # Quebra o parágrafo em legendas menores respeitando os limites
+        subtitle_cues = split_paragraphs_into_cues(
+            [text],
+            max_chars=max_chars_per_segment,
+            max_words=max_words_per_segment
         )
         
-        if should_break and current_words:
-            # Calcula duração
-            segment_end = max(end_time, current_start + min_segment_duration)
-            segment_end = min(segment_end, current_start + max_segment_duration)
+        # Distribui o tempo do parágrafo entre as legendas
+        total_duration = end_time - start_time
+        cue_duration = total_duration / len(subtitle_cues)
+        
+        for i, cue_text in enumerate(subtitle_cues):
+            cue_start = start_time + (i * cue_duration)
+            cue_end = cue_start + cue_duration
+            
+            # Garante duração mínima e máxima
+            cue_duration = max(min_segment_duration, min(cue_duration, max_segment_duration))
+            cue_end = cue_start + cue_duration
             
             segments.append(SubtitleSegment(
                 index=index,
-                start=current_start,
-                end=segment_end,
-                text=current_text.strip()
+                start_time=round(cue_start, 2),
+                end_time=round(cue_end, 2),
+                text=cue_text.strip()
             ))
-            
             index += 1
-            current_words = []
-            current_start = None
     
-    # Processa palavras restantes
-    if current_words and current_start is not None:
-        current_text = " ".join(current_words)
-        last_word = whisper_segments[-1]
-        segment_end = max(last_word["end"], current_start + min_segment_duration)
-        segment_end = min(segment_end, current_start + max_segment_duration)
-        
-        segments.append(SubtitleSegment(
-            index=index,
-            start=current_start,
-            end=segment_end,
-            text=current_text.strip()
-        ))
-    
+    logger.info(f"Gerados {len(segments)} segmentos de legenda a partir de {len(aligned_segments)} parágrafos")
     return segments
 
 
