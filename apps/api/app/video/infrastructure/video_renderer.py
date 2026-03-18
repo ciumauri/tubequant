@@ -133,26 +133,50 @@ class FFmpegCPURenderer(VideoRenderer):
         if not subtitles_path or not os.path.isfile(subtitles_path):
             return base_paths
 
-        final_paths: List[str] = []
-        try:
-            # Aplica legendas apenas no último vídeo para evitar sobreposição
-            for i, path in enumerate(base_paths):
-                if i == len(base_paths) - 1:  # Apenas no último vídeo
-                    final_path = apply_subtitles_ffmpeg(
-                        path,
-                        subtitles_path=subtitles_path,
-                        codec="libx264",
-                        preset="ultrafast",
-                        threads="auto",
-                    )
-                    final_paths.append(final_path)
-                else:  # Demais vídeos sem legendas
-                    final_paths.append(path)
-        finally:
-            # Best-effort: limpar .srt temporário após uso (ex.: arquivo gerado a partir do roteiro).
-            safe_cleanup_srt(subtitles_path, base_dir=tmpdir)
-
-        return final_paths
+        # CONCATENA TODOS OS VÍDEOS PRIMEIRO
+        if len(base_paths) > 1:
+            import subprocess
+            import tempfile
+            
+            # Cria lista de vídeos para concatenar
+            concat_list_path = os.path.join(tmpdir, "concat_list.txt")
+            with open(concat_list_path, "w") as f:
+                for path in base_paths:
+                    f.write(f"file '{path}'\n")
+            
+            # Concatena todos os vídeos em um só
+            final_video_path = os.path.join(tmpdir, "final_video.mp4")
+            cmd = [
+                "ffmpeg", "-y",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", concat_list_path,
+                "-c", "copy",
+                final_video_path
+            ]
+            
+            subprocess.run(cmd, check=True, capture_output=True)
+            
+            # Aplica legendas SÓ no vídeo final concatenado
+            final_with_subtitles = apply_subtitles_ffmpeg(
+                final_video_path,
+                subtitles_path=subtitles_path,
+                codec="libx264",
+                preset="ultrafast",
+                threads="auto",
+            )
+            
+            return [final_with_subtitles]
+        else:
+            # Se só tem um vídeo, aplica legendas nele
+            final_path = apply_subtitles_ffmpeg(
+                base_paths[0],
+                subtitles_path=subtitles_path,
+                codec="libx264",
+                preset="ultrafast",
+                threads="auto",
+            )
+            return [final_path]
 
 
 class FFmpegGPURenderer(VideoRenderer):
