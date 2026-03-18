@@ -274,7 +274,8 @@ def build_subtitle_segments_from_whisper(
             cue_end = cue_start + cue_duration
             
             # Garante duração mínima e máxima
-            cue_duration = max(min_segment_duration, min(cue_duration, max_segment_duration))
+            min_duration = max(1.5, min_segment_duration)  # Mínimo 1.5s
+            cue_duration = max(min_duration, min(cue_duration, max_segment_duration))
             cue_end = cue_start + cue_duration
             
             segments.append(SubtitleSegment(
