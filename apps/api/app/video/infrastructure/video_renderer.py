@@ -135,15 +135,19 @@ class FFmpegCPURenderer(VideoRenderer):
 
         final_paths: List[str] = []
         try:
-            for path in base_paths:
-                final_path = apply_subtitles_ffmpeg(
-                    path,
-                    subtitles_path=subtitles_path,
-                    codec="libx264",
-                    preset="ultrafast",
-                    threads="auto",
-                )
-                final_paths.append(final_path)
+            # Aplica legendas apenas no último vídeo para evitar sobreposição
+            for i, path in enumerate(base_paths):
+                if i == len(base_paths) - 1:  # Apenas no último vídeo
+                    final_path = apply_subtitles_ffmpeg(
+                        path,
+                        subtitles_path=subtitles_path,
+                        codec="libx264",
+                        preset="ultrafast",
+                        threads="auto",
+                    )
+                    final_paths.append(final_path)
+                else:  # Demais vídeos sem legendas
+                    final_paths.append(path)
         finally:
             # Best-effort: limpar .srt temporário após uso (ex.: arquivo gerado a partir do roteiro).
             safe_cleanup_srt(subtitles_path, base_dir=tmpdir)
