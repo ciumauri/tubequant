@@ -297,6 +297,34 @@ function getCleanNarrationText(script: string): string {
   return clean
 }
 
+/**
+ * Prepara parágrafos para legendas SRT: remove formatação mas mantém estrutura
+ */
+function getSubtitlesParagraphs(script: string): string[] {
+  if (!script || typeof script !== 'string') return []
+  let text = script.trim()
+  // 1. Remove qualquer texto entre colchetes
+  text = text.replace(/\[.*?\]/g, '')
+  // 2. Remove direções de cena (linha por linha)
+  const scenePatterns = /^\s*(Cena\s*\d*\s*:|Visual\s*:|Corte\s+para\s*:|Imagem\s+de\s*:|HOOK\s*:|ROTEIRO\s*:).*$/gim
+  const lines = text.split(/\n/).map((l) => l.trim()).filter(Boolean)
+  const cleanLines = lines.filter(line => !scenePatterns.test(line))
+  // 3. Remove instruções entre parênteses
+  const noParentheses = cleanLines.map(line => line.replace(/\(.*?\)/g, ''))
+  // 4. Remove markdown
+  const noMarkdown = noParentheses.map(line => 
+    line.replace(/\*\*/g, '').replace(/__/g, '').replace(/^#+\s*/gm, '')
+  )
+  // 5. Agrupa parágrafos (separa por 2+ quebras de linha)
+  const paragraphs = noMarkdown
+    .join('\n')
+    .split(/\n{2,}/g)
+    .map(p => p.trim())
+    .filter(Boolean)
+  
+  return paragraphs
+}
+
 /** Uma linha do Guia Viral de Produção: tempo sync, narração, prompt B-roll. */
 export interface ViralProductionGuideRow {
   timeLabel: string
@@ -1511,10 +1539,7 @@ export function KitViralDashboard() {
       const downloadUrl = currentNarrationUrl ?? kit.audio_download_url
       const narration_path = downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined
 
-      const subtitles_paragraphs = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
-        .split(/\n{2,}/g)
-        .map((p) => p.trim())
-        .filter(Boolean)
+      const subtitles_paragraphs = getSubtitlesParagraphs(kit?.narration_ready_text || kit?.script || '')
 
       const start = await generateFinalVideoFromJson({
         config,
