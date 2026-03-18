@@ -24,6 +24,10 @@ from app.video.infrastructure.subtitle_timing import (
     split_paragraphs_into_cues,
     write_srt_file_from_segments,
 )
+from app.video.infrastructure.unified_subtitle_service import (
+    get_subtitle_service,
+    SubtitleMethod,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +110,7 @@ def generate_video_from_json_task(
                 except Exception:
                     pass
 
-            # Geração opcional de SRT leve a partir de parágrafos do roteiro.
+            # Geração opcional de SRT usando Whisper ou heurística.
             if subtitles_paragraphs:
                 # Duração base: preferir duração real do áudio; fallback soma do config.
                 total_duration = 0.0
@@ -127,16 +131,53 @@ def generate_video_from_json_task(
                             for el in s.elements:
                                 total_duration += float(el.duration)
 
-                cues = split_paragraphs_into_cues(subtitles_paragraphs, max_chars=45)
-                segments = build_subtitle_segments_from_paragraphs(
-                    cues,
-                    total_duration=total_duration,
-                    min_segment_duration=1.2,
-                    max_segment_duration=6.0,
-                )
-                if segments:
-                    subtitles_path = os.path.join(tmpdir, "subtitles.srt")
-                    write_srt_file_from_segments(segments, subtitles_path)
+                # Usa serviço unificado de legendas (Whisper se disponível, senão heurística)
+                try:
+                    subtitle_service = get_subtitle_service()
+                    
+                    # Tenta Whisper primeiro se tiver áudio
+                    if audio_path and total_duration > 0:
+                        result = subtitle_service.generate_subtitles(
+                            audio_path=audio_path,
+                            output_path=os.path.join(tmpdir, "subtitles.srt"),
+                            method=SubtitleMethod.WHISPER,
+                            max_chars=40,  # Limites melhorados
+                            max_words=8
+                        )
+                        subtitles_path = result["output_path"]
+                        logger.info(f"Legendas geradas com Whisper: {result}")
+                    else:
+                        # Fallback para heurística
+                        result = subtitle_service.generate_subtitles(
+                            paragraphs=subtitles_paragraphs,
+                            total_duration=total_duration,
+                            output_path=os.path.join(tmpdir, "subtitles.srt"),
+                            method=SubtitleMethod.HEURISTIC,
+                            max_chars=40,
+                            max_words=8
+                        )
+                        subtitles_path = result["output_path"]
+                        logger.info(f"Legendas geradas com heurística: {result}")
+                        
+                except Exception as e:
+                    logger.warning(f"Falha no serviço unificado, usando método original: {e}")
+                    
+                    # Fallback para método original (heurística)
+                    cues = split_paragraphs_into_cues(
+                        subtitles_paragraphs, 
+                        max_chars=40,  # Melhorado
+                        max_words=8     # Novo limite
+                    )
+                    segments = build_subtitle_segments_from_paragraphs(
+                        cues,
+                        total_duration=total_duration,
+                        min_segment_duration=1.0,
+                        max_segment_duration=7.0,  # Reduzido
+                    )
+                    if segments:
+                        subtitles_path = os.path.join(tmpdir, "subtitles.srt")
+                        write_srt_file_from_segments(segments, subtitles_path)
+                        logger.info(f"Legendas geradas com método fallback: {len(segments)} segmentos")
 
             renderer = get_video_renderer()
             output_paths = renderer.render(

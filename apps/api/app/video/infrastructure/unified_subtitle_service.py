@@ -111,6 +111,9 @@ class UnifiedSubtitleService:
         
         # Decide qual método usar
         selected_method = self._select_method(method, audio_path, paragraphs, total_duration)
+        logger.info(f"Método selecionado: {selected_method}")
+        logger.info(f"Áudio disponível: {audio_path is not None}")
+        logger.info(f"Parágrafos disponíveis: {paragraphs is not None}")
         
         try:
             if selected_method == SubtitleMethod.WHISPER:
@@ -199,7 +202,9 @@ class UnifiedSubtitleService:
         """
         Gera legendas usando Whisper.
         """
-        logger.info("Iniciando geração de legendas com Whisper...")
+        logger.info(f"Iniciando geração de legendas com Whisper...")
+        logger.info(f"Áudio: {audio_path}")
+        logger.info(f"Limites: max_chars={max_chars}, max_words={max_words}")
         
         srt_path = generate_srt_with_whisper(
             audio_path=audio_path,
@@ -239,7 +244,10 @@ class UnifiedSubtitleService:
         """
         Gera legendas usando heurística (método original).
         """
-        logger.info("Iniciando geração de legendas com heurística...")
+        logger.info(f"Iniciando geração de legendas com heurística...")
+        logger.info(f"Parágrafos: {len(paragraphs)}")
+        logger.info(f"Duração: {total_duration}s")
+        logger.info(f"Limites: max_chars={max_chars}, max_words={max_words}")
         
         # Quebra parágrafos em cues menores
         cues = split_paragraphs_into_cues(
