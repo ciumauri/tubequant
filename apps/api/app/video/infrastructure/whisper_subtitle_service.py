@@ -16,6 +16,29 @@ from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments, spli
 
 logger = logging.getLogger(__name__)
 
+# Máximo 2 linhas por legenda para leitura confortável
+_MAX_LINE_CHARS = 28
+
+
+def _subtitle_text_max_two_lines(text: str) -> str:
+    """Garante no máximo 2 linhas; remove quebras extras e quebra no espaço."""
+    if not text:
+        return ""
+    t = " ".join(text.split())
+    if len(t) <= _MAX_LINE_CHARS:
+        return t
+    pos = t.rfind(" ", 0, _MAX_LINE_CHARS + 1)
+    if pos <= 0:
+        pos = t.find(" ", _MAX_LINE_CHARS)
+    if pos <= 0:
+        return t[: _MAX_LINE_CHARS * 2]
+    line1 = t[:pos].strip()
+    line2 = t[pos:].strip()
+    if len(line2) > _MAX_LINE_CHARS:
+        cut = line2[: _MAX_LINE_CHARS].rsplit(" ", 1)
+        line2 = cut[0] if len(cut) > 1 else line2[: _MAX_LINE_CHARS]
+    return f"{line1}\n{line2}" if line2 else line1
+
 # Singleton para o modelo Whisper (evita recarregar a cada renderização)
 _whisper_model: Optional[whisper.Whisper] = None
 _model_name: str = "tiny"
@@ -298,8 +321,8 @@ def align_script_with_audio(
                     "text": paragraph.strip(),
                 })
 
-        # Refino opcional: deslocar início do parágrafo para o segmento que melhor casa com o texto
-        aligned_segments = _refine_alignment_by_text(script_paragraphs, whisper_segments, aligned_segments)
+        # Refino por texto desativado: tendia a adiantar a legenda (start cedo demais)
+        # aligned_segments = _refine_alignment_by_text(...)
 
         logger.info(
             f"Roteiro alinhado: {len(aligned_segments)} segmentos, "
@@ -314,10 +337,10 @@ def align_script_with_audio(
 
 def build_subtitle_segments_from_whisper(
     aligned_segments: List[Dict[str, Any]],
-    max_chars_per_segment: int = 40,
+    max_chars_per_segment: int = 32,
     max_words_per_segment: int = 8,
-    min_segment_duration: float = 1.0,
-    max_segment_duration: float = 7.0
+    min_segment_duration: float = 3.0,
+    max_segment_duration: float = 8.0
 ) -> List[SubtitleSegment]:
     """
     Converte segmentos alinhados do roteiro para SubtitleSegment com quebra inteligente.
@@ -352,31 +375,31 @@ def build_subtitle_segments_from_whisper(
         if not subtitle_cues:
             continue
 
-        # Distribui o tempo do parágrafo entre as legendas; todas devem caber em [start_time, end_time]
+        # Duração mínima por legenda para dar tempo de leitura (evitar “some rápido demais”)
         total_duration = max(0.1, end_time - start_time)
         num_cues = len(subtitle_cues)
-        min_dur = max(0.5, min_segment_duration)
-        # Duração por cue: divide o tempo disponível; limita entre min e max
+        min_dur = max(3.0, min_segment_duration)  # pelo menos 3s por cue
         ideal_cue_duration = total_duration / num_cues
         cue_duration = max(min_dur, min(ideal_cue_duration, max_segment_duration))
-        # Se com cue_duration fixo passarmos de end_time, reduzir para caber
         if start_time + num_cues * cue_duration > end_time:
             cue_duration = max(min_dur, (end_time - start_time) / num_cues)
 
         for i, cue_text in enumerate(subtitle_cues):
             cue_start = start_time + (i * cue_duration)
             if cue_start >= end_time:
-                break  # não emite legendas além do fim do segmento
+                break
             cue_end = min(cue_start + cue_duration, end_time)
             if cue_end <= cue_start:
                 cue_end = cue_start + min_dur
             cue_end = min(cue_end, end_time)
+            # Garantir texto em no máximo 2 linhas (evitar 3+ linhas na tela)
+            text_clean = _subtitle_text_max_two_lines(cue_text.strip())
 
             segments.append(SubtitleSegment(
                 index=index,
                 start=round(cue_start, 2),
                 end=round(cue_end, 2),
-                text=cue_text.strip()
+                text=text_clean
             ))
             index += 1
     
@@ -384,15 +407,83 @@ def build_subtitle_segments_from_whisper(
     return segments
 
 
+def generate_srt_from_audio(
+    audio_path: str | Path,
+    output_path: str | Path,
+    config: Optional[WhisperConfig] = None,
+) -> str:
+    """
+    Fonte da verdade das legendas: o áudio final (.mp3).
+
+    - Recebe o arquivo de áudio final (narration.mp3).
+    - Usa model.transcribe(audio_path) para obter os segmentos.
+    - Cria o .srt usando segment.text, segment.start e segment.end retornados pelo Whisper.
+    - Ignora o roteiro original para timing e conteúdo. A legenda é o que a IA ouve, não o que foi escrito.
+    """
+    config = config or WhisperConfig()
+    audio_path = Path(audio_path)
+    output_path = Path(output_path)
+    if not audio_path.exists():
+        raise FileNotFoundError(f"Arquivo de áudio não encontrado: {audio_path}")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    model = get_whisper_model(config)
+
+    # model.transcribe(audio_path) → segmentos com .start, .end, .text (nada de roteiro)
+    lang = None if config.language == "auto" else config.language
+    result = model.transcribe(
+        str(audio_path),
+        language=lang,
+        word_timestamps=False,
+        verbose=False,
+    )
+    raw_segments = result.get("segments") or []
+    if not raw_segments:
+        logger.warning("Whisper não retornou segmentos para %s", audio_path)
+        write_srt_file_from_segments([], str(output_path))
+        return str(output_path)
+
+    # .srt só com segment.text, segment.start, segment.end (retorno do Whisper)
+    segments: List[SubtitleSegment] = []
+    for seg in raw_segments:
+        start = seg.get("start")
+        end = seg.get("end")
+        text = (seg.get("text") or "").strip()
+        if start is None or end is None or not text:
+            continue
+        start_f = float(start)
+        end_f = float(end)
+        if end_f <= start_f:
+            continue
+        text_clean = _subtitle_text_max_two_lines(text)
+        segments.append(
+            SubtitleSegment(
+                index=len(segments) + 1,
+                start=round(start_f, 2),
+                end=round(end_f, 2),
+                text=text_clean,
+            )
+        )
+
+    write_srt_file_from_segments(segments, str(output_path))
+    logger.info(
+        "SRT gerado a partir do áudio (Whisper): %s segmentos, arquivo %s",
+        len(segments),
+        output_path,
+    )
+    return str(output_path)
+
+
 def generate_srt_with_script_alignment(
     script_paragraphs: List[str],
     audio_path: str | Path,
     output_path: str | Path,
     config: Optional[WhisperConfig] = None,
-    max_chars: int = 40,
+    max_chars: int = 32,
     max_words: int = 8
 ) -> str:
     """
+    [Legado] Gera SRT alinhando roteiro com áudio. Prefira generate_srt_from_audio quando possível.
     Gera arquivo SRT alinhando o roteiro original com timestamps do áudio.
     
     Args:

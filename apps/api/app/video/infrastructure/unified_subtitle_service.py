@@ -11,9 +11,8 @@ from typing import List, Optional, Dict, Any
 
 from .whisper_subtitle_service import (
     WhisperConfig,
-    generate_srt_with_script_alignment,
     get_whisper_info,
-    preload_whisper_model
+    preload_whisper_model,
 )
 from .subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
@@ -199,37 +198,32 @@ class UnifiedSubtitleService:
     def _generate_with_whisper(
         self,
         audio_path: str | Path,
-        paragraphs: Optional[List[str]] = None,  # Roteiro original
+        paragraphs: Optional[List[str]] = None,
         output_path: str | Path = "subtitles.srt",
         max_chars: int = 40,
         max_words: int = 8,
         **kwargs
     ) -> Dict[str, Any]:
         """
-        Gera legendas usando Whisper para alinhar roteiro com áudio.
+        Fonte da verdade: arquivo de áudio final (.mp3).
+        model.transcribe(audio_path) → segmentos → .srt com segment.text, segment.start, segment.end.
+        Roteiro ignorado: legenda = o que a IA ouve, não o que foi escrito.
         """
-        logger.info(f"Iniciando alinhamento de roteiro com Whisper...")
-        logger.info(f"Áudio: {audio_path}")
-        logger.info(f"Roteiro: {len(paragraphs) if paragraphs else 0} parágrafos")
-        logger.info(f"Limites: max_chars={max_chars}, max_words={max_words}")
-        
-        if not paragraphs:
-            raise ValueError("Parágrafos do roteiro são necessários para alinhamento com Whisper")
-        
-        srt_path = generate_srt_with_script_alignment(
-            script_paragraphs=paragraphs,
+        logger.info("Legendas: fonte da verdade = áudio (.mp3); transcrevendo com Whisper...")
+        logger.info("Áudio: %s", audio_path)
+
+        from app.video.infrastructure.whisper_subtitle_service import generate_srt_from_audio
+
+        srt_path = generate_srt_from_audio(
             audio_path=audio_path,
             output_path=output_path,
             config=self.whisper_config,
-            max_chars=max_chars,
-            max_words=max_words
         )
-        
-        # Conta estatísticas
-        with open(srt_path, 'r', encoding='utf-8') as f:
+
+        with open(srt_path, "r", encoding="utf-8") as f:
             content = f.read()
-            subtitle_count = content.count('\n\n')  # Conta blocos de legenda
-        
+            subtitle_count = content.count("\n\n")
+
         return {
             "method": SubtitleMethod.WHISPER,
             "output_path": str(srt_path),
@@ -237,10 +231,10 @@ class UnifiedSubtitleService:
             "whisper_config": {
                 "model": self.whisper_config.model_size,
                 "device": self.whisper_config.device,
-                "language": self.whisper_config.language
+                "language": self.whisper_config.language,
             },
             "max_chars_per_subtitle": max_chars,
-            "max_words_per_subtitle": max_words
+            "max_words_per_subtitle": max_words,
         }
     
     def _generate_with_heuristics(

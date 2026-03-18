@@ -106,20 +106,11 @@ def generate_video_from_json_task(
                 except Exception:
                     pass
 
-            # Geração opcional de SRT usando Whisper ou heurística.
+            # Geração de legendas: com áudio usa Whisper (transcreve o .mp3 = fonte da verdade); senão heurística com roteiro.
             logger.info("=== INICIANDO GERAÇÃO DE LEGENDAS ===")
-            logger.info(f"Verificando legendas: subtitles_paragraphs={subtitles_paragraphs}")
-            logger.info(f"Tipo: {type(subtitles_paragraphs)}")
-            if subtitles_paragraphs:
-                logger.info(f"Quantidade de parágrafos: {len(subtitles_paragraphs)}")
-                logger.info(f"Primeiro parágrafo: {subtitles_paragraphs[0] if subtitles_paragraphs else 'None'}")
-            else:
-                logger.warning("subtitles_paragraphs está vazio ou None!")
-                
-            # Verifica condições para legendas
-            logger.info(f"Condições para legendas: subtitles_paragraphs={bool(subtitles_paragraphs)}, audio_path={bool(audio_path)}")
-                
-            if subtitles_paragraphs:
+            logger.info("audio_path=%s, subtitles_paragraphs=%s", bool(audio_path), bool(subtitles_paragraphs))
+
+            if audio_path or subtitles_paragraphs:
                 # Duração base: preferir duração real do áudio; fallback soma do config.
                 total_duration = 0.0
                 if audio_path:
@@ -151,53 +142,51 @@ def generate_video_from_json_task(
                     logger.info(f"Serviço de legendas disponível: {subtitle_service.whisper_available}")
                     logger.info(f"Preferência por Whisper: {subtitle_service.prefer_whisper}")
                     
-                    # Tenta Whisper primeiro se tiver áudio
-                    if audio_path and total_duration > 0:
-                        logger.info("Condições para Whisper satisfeitas, tentando usar...")
+                    # Fonte da verdade = áudio: model.transcribe(audio_path) → .srt com segment.text/start/end. Roteiro ignorado.
+                    if audio_path:
+                        logger.info("Legendas: transcrevendo .mp3 (o que a IA ouve); roteiro não usado")
                         result = subtitle_service.generate_subtitles(
                             audio_path=audio_path,
-                            paragraphs=subtitles_paragraphs,  # Roteiro original!
                             output_path=os.path.join(tmpdir, "subtitles.srt"),
                             method=SubtitleMethod.WHISPER,
-                            max_chars=40,  # Limites melhorados
-                            max_words=8
+                            max_chars=32,
+                            max_words=8,
                         )
                         subtitles_path = result["output_path"]
-                        logger.info(f"Legendas alinhadas com Whisper: {result}")
-                    else:
-                        logger.info(f"Condições para Whisper não satisfeitas: audio_path={bool(audio_path)}, total_duration={total_duration}")
-                        # Fallback para heurística
+                        logger.info("Legendas geradas a partir do áudio: %s", result)
+                    elif subtitles_paragraphs and total_duration > 0:
+                        logger.info("Sem áudio: usando heurística com roteiro e duração")
                         result = subtitle_service.generate_subtitles(
                             paragraphs=subtitles_paragraphs,
                             total_duration=total_duration,
                             output_path=os.path.join(tmpdir, "subtitles.srt"),
                             method=SubtitleMethod.HEURISTIC,
-                            max_chars=40,
-                            max_words=8
+                            max_chars=32,
+                            max_words=8,
                         )
                         subtitles_path = result["output_path"]
-                        logger.info(f"Legendas geradas com heurística: {result}")
+                        logger.info("Legendas geradas com heurística: %s", result)
+                    else:
+                        logger.warning("Sem áudio nem parágrafos/duração: legendas não geradas")
                         
                 except Exception as e:
-                    logger.error(f"ERRO NO SERVIÇO UNIFICADO: {type(e).__name__}: {e}")
+                    logger.error("ERRO NO SERVIÇO UNIFICADO: %s: %s", type(e).__name__, e)
                     logger.exception("Stack trace completo:")
-                    logger.warning(f"Falha no serviço unificado, usando método original: {e}")
-                    
-                    # Fallback para método original (heurística)
-                    cues = split_paragraphs_into_cues(
-                        subtitles_paragraphs, 
-                        max_chars=40  # Apenas max_chars é suportado
-                    )
-                    segments = build_subtitle_segments_from_paragraphs(
-                        cues,
-                        total_duration=total_duration,
-                        min_segment_duration=1.0,
-                        max_segment_duration=7.0,  # Reduzido
-                    )
-                    if segments:
-                        subtitles_path = os.path.join(tmpdir, "subtitles.srt")
-                        write_srt_file_from_segments(segments, subtitles_path)
-                        logger.info(f"Legendas geradas com método fallback: {len(segments)} segmentos")
+                    if subtitles_paragraphs and total_duration > 0:
+                        logger.warning("Fallback: heurística com roteiro")
+                        cues = split_paragraphs_into_cues(subtitles_paragraphs, max_chars=32)
+                        segments = build_subtitle_segments_from_paragraphs(
+                            cues,
+                            total_duration=total_duration,
+                            min_segment_duration=3.0,
+                            max_segment_duration=8.0,
+                        )
+                        if segments:
+                            subtitles_path = os.path.join(tmpdir, "subtitles.srt")
+                            write_srt_file_from_segments(segments, subtitles_path)
+                            logger.info("Legendas geradas com fallback: %s segmentos", len(segments))
+                    else:
+                        logger.warning("Sem roteiro/duração para fallback; legendas não geradas")
 
             renderer = get_video_renderer()
             output_paths = renderer.render(
