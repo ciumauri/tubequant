@@ -116,6 +116,47 @@ def _format_timestamp(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def _parse_srt_time(time_str: str) -> float:
+    """Converte string SRT (HH:MM:SS,mmm) para segundos."""
+    time_str = time_str.strip().replace(",", ".")
+    parts = time_str.split(":")
+    if len(parts) != 3:
+        return 0.0
+    h, m = int(parts[0]), int(parts[1])
+    s = float(parts[2])
+    return h * 3600 + m * 60 + s
+
+
+def parse_srt_file(path: str) -> List[SubtitleSegment]:
+    """
+    Lê um arquivo .srt e retorna lista de SubtitleSegment.
+    Útil para validar SRT gerado.
+    """
+    segments: List[SubtitleSegment] = []
+    with open(path, "r", encoding="utf-8") as f:
+        content = f.read()
+    blocks = re.split(r"\n\s*\n", content.strip())
+    for block in blocks:
+        lines = [ln.strip() for ln in block.strip().split("\n") if ln.strip()]
+        if len(lines) < 3:
+            continue
+        try:
+            idx = int(lines[0])
+            timing = lines[1]
+            text = " ".join(lines[2:])
+            m = re.match(
+                r"(\d{2}:\d{2}:\d{2}[,\.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,\.]\d{3})",
+                timing,
+            )
+            if m:
+                start = _parse_srt_time(m.group(1))
+                end = _parse_srt_time(m.group(2))
+                segments.append(SubtitleSegment(index=idx, start=start, end=end, text=text))
+        except (ValueError, IndexError):
+            continue
+    return segments
+
+
 def build_subtitle_segments_from_paragraphs(
     paragraphs: Iterable[str],
     total_duration: float,
@@ -175,6 +216,30 @@ def build_subtitle_segments_from_paragraphs(
     return segments
 
 
+def validate_srt_segments(segments: Iterable[SubtitleSegment]) -> List[str]:
+    """
+    Valida segmentos SRT: sequenciais, sem sobreposição, start < end.
+    Retorna lista de mensagens de erro (vazia se OK).
+    """
+    seg_list = list(segments)
+    errors: List[str] = []
+    for i, seg in enumerate(seg_list):
+        if seg.start >= seg.end:
+            errors.append(f"Segmento {seg.index}: start ({seg.start}) >= end ({seg.end})")
+        if seg.end - seg.start <= 0:
+            errors.append(f"Segmento {seg.index}: duração zero ou negativa")
+        if i > 0:
+            prev = seg_list[i - 1]
+            if seg.start < prev.end - 0.01:  # tolerância 10ms
+                errors.append(
+                    f"Segmento {seg.index}: sobreposição com {prev.index} "
+                    f"(start={seg.start:.2f} < prev.end={prev.end:.2f})"
+                )
+        if not (seg.text or "").strip():
+            errors.append(f"Segmento {seg.index}: texto vazio")
+    return errors
+
+
 def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str) -> str:
     """
     Escreve um arquivo .srt a partir dos segmentos calculados.
@@ -182,6 +247,13 @@ def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str)
     seg_list = list(segments)
     if not seg_list:
         return path
+
+    errors = validate_srt_segments(seg_list)
+    if errors:
+        import logging
+        logging.getLogger(__name__).warning(
+            "SRT com problemas de timing: %s", "; ".join(errors[:5])
+        )
 
     lines: list[str] = []
     for seg in seg_list:
@@ -196,4 +268,43 @@ def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str)
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
     return path
+
+
+def verify_srt_file(path: str) -> dict:
+    """
+    Lê um arquivo SRT, valida e retorna resumo.
+    Uso: from app.video.infrastructure.subtitle_timing import verify_srt_file; print(verify_srt_file("/tmp/foo.srt"))
+    """
+    import os
+    if not os.path.isfile(path):
+        return {"ok": False, "error": f"Arquivo não encontrado: {path}"}
+    segments = parse_srt_file(path)
+    errors = validate_srt_segments(segments)
+    info = {
+        "ok": len(errors) == 0,
+        "path": path,
+        "total_segments": len(segments),
+        "errors": errors,
+    }
+    if segments:
+        info["first"] = {"index": segments[0].index, "start": segments[0].start, "end": segments[0].end, "text": (segments[0].text[:50] + "…") if len(segments[0].text) > 50 else segments[0].text}
+        info["last"] = {"index": segments[-1].index, "start": segments[-1].start, "end": segments[-1].end, "text": (segments[-1].text[:50] + "…") if len(segments[-1].text) > 50 else segments[-1].text}
+    return info
+
+
+if __name__ == "__main__":
+    import sys
+    path = sys.argv[1] if len(sys.argv) > 1 else None
+    if not path:
+        print("Uso: python -m app.video.infrastructure.subtitle_timing <caminho.srt>")
+        sys.exit(1)
+    result = verify_srt_file(path)
+    print("OK:", result["ok"])
+    print("Segmentos:", result.get("total_segments", 0))
+    if result.get("errors"):
+        print("Erros:", result["errors"])
+    if result.get("first"):
+        print("Primeira legenda:", result["first"])
+    if result.get("last"):
+        print("Última legenda:", result["last"])
 

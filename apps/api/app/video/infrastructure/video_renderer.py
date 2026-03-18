@@ -134,37 +134,19 @@ class FFmpegCPURenderer(VideoRenderer):
         if not subtitles_path or not os.path.isfile(subtitles_path):
             return base_paths
 
-        # Aplica legendas em cada vídeo com timing ajustado
+        # APLICA LEGENDAS DE FORMA SIMPLES - SEM COMPLICAÇÃO
         final_paths: List[str] = []
-        
-        # Obtém durações dos vídeos para ajustar timing
-        durations = []
-        for path in base_paths:
-            cmd = ["ffprobe", "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", path]
-            result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-            duration = float(result.stdout.strip())
-            durations.append(duration)
-        
         try:
-            for i, path in enumerate(base_paths):
-                # Calcula offset para este vídeo
-                offset = sum(durations[:i]) if i > 0 else 0
-                
-                # Ajusta SRT para este vídeo específico
-                adjusted_srt_path = os.path.join(tmpdir, f"adjusted_subtitles_{i}.srt")
-                self._adjust_srt_timing_for_video(subtitles_path, adjusted_srt_path, offset, durations[i])
-                
-                # Aplica legendas com timing ajustado
+            for path in base_paths:
                 final_path = apply_subtitles_ffmpeg(
                     path,
-                    subtitles_path=adjusted_srt_path,
+                    subtitles_path=subtitles_path,
                     codec="libx264",
                     preset="ultrafast",
                     threads="auto",
                 )
                 final_paths.append(final_path)
         finally:
-            # Limpa arquivos SRT temporários
             safe_cleanup_srt(subtitles_path, base_dir=tmpdir)
         
         return final_paths

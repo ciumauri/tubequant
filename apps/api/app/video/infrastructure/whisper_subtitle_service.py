@@ -183,7 +183,7 @@ def align_script_with_audio(
             verbose=False
         )
         
-        # Pega os timestamps da transcrição
+        # Pega os timestamps da transcrição (palavras)
         audio_timestamps = []
         for segment in result["segments"]:
             if "words" in segment and segment["words"]:
@@ -194,32 +194,50 @@ def align_script_with_audio(
                         "text": word_info["word"]
                     })
         
-        # Alinha o roteiro original com os timestamps
+        num_paragraphs = len(script_paragraphs)
+        if not audio_timestamps or num_paragraphs == 0:
+            logger.warning("Sem timestamps ou parágrafos para alinhar")
+            return []
+
+        total_words = len(audio_timestamps)
+        total_audio_duration = audio_timestamps[-1]["end"] - audio_timestamps[0]["start"]
         aligned_segments = []
-        para_index = 0
-        
-        for paragraph in script_paragraphs:
-            # Se temos timestamps suficientes, usa o primeiro disponível
-            if para_index < len(audio_timestamps):
-                timestamp = audio_timestamps[para_index]
+
+        # Distribui as palavras do áudio entre os parágrafos do roteiro.
+        # Cada parágrafo recebe um intervalo de palavras (não 1 palavra = 1 parágrafo),
+        # assim o tempo total do áudio cobre todo o roteiro sem sobreposição.
+        if total_words >= num_paragraphs:
+            words_per_para = total_words // num_paragraphs
+            for para_index, paragraph in enumerate(script_paragraphs):
+                start_word_idx = para_index * words_per_para
+                if para_index == num_paragraphs - 1:
+                    end_word_idx = total_words - 1
+                else:
+                    end_word_idx = min(start_word_idx + words_per_para - 1, total_words - 1)
+                start_time = audio_timestamps[start_word_idx]["start"]
+                end_time = audio_timestamps[end_word_idx]["end"]
+                if end_time - start_time < 0.5:
+                    end_time = start_time + 0.5
                 aligned_segments.append({
-                    "start": round(timestamp["start"], 2),
-                    "end": round(timestamp["end"], 2),
-                    "text": paragraph.strip()  # Usa o roteiro original!
-                })
-            else:
-                # Fallback: distribui tempo uniformemente
-                start_time = para_index * 2.0  # 2s por parágrafo
-                end_time = start_time + 2.0
-                aligned_segments.append({
-                    "start": start_time,
-                    "end": end_time,
+                    "start": round(start_time, 2),
+                    "end": round(end_time, 2),
                     "text": paragraph.strip()
                 })
-            
-            para_index += 1
-        
-        logger.info(f"Roteiro alinhado: {len(aligned_segments)} segmentos (idioma: {detected_language})")
+        else:
+            # Mais parágrafos que palavras: distribui o tempo total do áudio uniformemente
+            seg_duration = total_audio_duration / num_paragraphs if num_paragraphs else 1.0
+            for para_index, paragraph in enumerate(script_paragraphs):
+                start_time = audio_timestamps[0]["start"] + para_index * seg_duration
+                end_time = start_time + max(0.5, seg_duration)
+                if end_time > audio_timestamps[-1]["end"]:
+                    end_time = audio_timestamps[-1]["end"]
+                aligned_segments.append({
+                    "start": round(start_time, 2),
+                    "end": round(end_time, 2),
+                    "text": paragraph.strip()
+                })
+
+        logger.info(f"Roteiro alinhado: {len(aligned_segments)} segmentos, {total_words} palavras (idioma: {detected_language})")
         return aligned_segments
         
     except Exception as e:
@@ -264,20 +282,29 @@ def build_subtitle_segments_from_whisper(
             [text],
             max_chars=max_chars_per_segment
         )
-        
-        # Distribui o tempo do parágrafo entre as legendas
-        total_duration = end_time - start_time
-        cue_duration = total_duration / len(subtitle_cues)
-        
+        if not subtitle_cues:
+            continue
+
+        # Distribui o tempo do parágrafo entre as legendas; todas devem caber em [start_time, end_time]
+        total_duration = max(0.1, end_time - start_time)
+        num_cues = len(subtitle_cues)
+        min_dur = max(0.5, min_segment_duration)
+        # Duração por cue: divide o tempo disponível; limita entre min e max
+        ideal_cue_duration = total_duration / num_cues
+        cue_duration = max(min_dur, min(ideal_cue_duration, max_segment_duration))
+        # Se com cue_duration fixo passarmos de end_time, reduzir para caber
+        if start_time + num_cues * cue_duration > end_time:
+            cue_duration = max(min_dur, (end_time - start_time) / num_cues)
+
         for i, cue_text in enumerate(subtitle_cues):
             cue_start = start_time + (i * cue_duration)
-            cue_end = cue_start + cue_duration
-            
-            # Garante duração mínima e máxima
-            min_duration = max(1.5, min_segment_duration)  # Mínimo 1.5s
-            cue_duration = max(min_duration, min(cue_duration, max_segment_duration))
-            cue_end = cue_start + cue_duration
-            
+            if cue_start >= end_time:
+                break  # não emite legendas além do fim do segmento
+            cue_end = min(cue_start + cue_duration, end_time)
+            if cue_end <= cue_start:
+                cue_end = cue_start + min_dur
+            cue_end = min(cue_end, end_time)
+
             segments.append(SubtitleSegment(
                 index=index,
                 start=round(cue_start, 2),
