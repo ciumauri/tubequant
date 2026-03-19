@@ -64,3 +64,10 @@ coverage/
 # Vídeos gerados (bind mount no root, igual video_editing_api/videos)
 generated_videos/*
 !generated_videos/.gitkeep
+
+# InfiniteTalk / Animation Engine (clone + modelos + venv pesados)
+tools/infinitetalk/weights/
+tools/infinitetalk/.venv/
+services/animation_engine/infinitetalk/
+services/animation_engine/.venv/
+services/animation_engine/weights/

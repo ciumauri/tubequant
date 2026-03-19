@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Iterable, List
+from typing import Iterable, List, Sequence
 
 
 @dataclass
@@ -11,6 +11,14 @@ class SubtitleSegment:
     start: float  # segundos
     end: float    # segundos
     text: str
+
+
+@dataclass
+class WordSegment:
+    index: int
+    start: float
+    end: float
+    word: str
 
 
 _WS_RE = re.compile(r"\s+")
@@ -267,6 +275,163 @@ def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str)
     content = "\n".join(lines).rstrip() + "\n"
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
+    return path
+
+
+def _format_ass_time(seconds: float) -> str:
+    """
+    Formato ASS: H:MM:SS.CC (centiseconds).
+    """
+    if seconds < 0:
+        seconds = 0.0
+    cs = int(round(seconds * 100.0))
+    h = cs // (3600 * 100)
+    cs %= 3600 * 100
+    m = cs // (60 * 100)
+    cs %= 60 * 100
+    s = cs // 100
+    cc = cs % 100
+    return f"{h:d}:{m:02d}:{s:02d}.{cc:02d}"
+
+
+def _ass_escape(text: str) -> str:
+    # Escape minimo: caracteres que quebram tags.
+    return (text or "").replace("{", r"\{").replace("}", r"\}")
+
+
+def split_text_to_words(text: str) -> List[str]:
+    """
+    Tokeniza texto para highlight palavra-a-palavra.
+    Mantem somente palavras (sem pontuacao isolada).
+    """
+    words = re.findall(r"\b[\w']+\b", text or "", flags=re.UNICODE)
+    return [w.strip() for w in words if w and w.strip()]
+
+
+def build_word_segments_from_subtitle_segments(
+    segments: Sequence[SubtitleSegment],
+    *,
+    min_word_duration: float = 0.04,
+) -> List[WordSegment]:
+    """
+    Converte SubtitleSegment (SRT/heuristica) em WordSegment com timing por divisao uniforme.
+    """
+    word_segments: List[WordSegment] = []
+    idx = 1
+    last_end = 0.0
+    for seg in segments:
+        words = split_text_to_words(seg.text)
+        if not words:
+            continue
+        start = float(seg.start)
+        end = float(seg.end)
+        if end <= start:
+            continue
+        dur = max(0.01, end - start)
+        per = dur / max(1, len(words))
+        for i, w in enumerate(words):
+            w_start = start + i * per
+            w_end = end if i == len(words) - 1 else (w_start + per)
+            w_start = max(w_start, last_end)
+            if w_end <= w_start:
+                w_end = min(end, w_start + min_word_duration)
+            if w_end <= w_start:
+                continue
+            word_segments.append(WordSegment(index=idx, start=round(w_start, 3), end=round(w_end, 3), word=w))
+            idx += 1
+            last_end = w_end
+    return word_segments
+
+
+def write_ass_word_highlight(
+    word_segments: Iterable[WordSegment],
+    path: str,
+    *,
+    window_words: int = 6,
+    normal_font_size: int = 24,
+    highlight_font_size: int = 30,
+    normal_color_ass: str = "&H00FFFFFF",
+    highlight_color_ass: str = "&H0000FFFF",
+    max_chars_per_line: int = 32,
+) -> str:
+    """
+    Gera arquivo .ass com highlight do "word atual" em amarelo e pop-up.
+    - Mostra uma janela deslizante (window_words) das ultimas palavras.
+    - A ultima palavra da janela (word atual) fica amarela; as anteriores em branco.
+    """
+    words = list(word_segments)
+    if not words:
+        # Gera ASS vazio valido para nao quebrar o pipeline.
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Base,Montserrat ExtraBold,24,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,0,0,30,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        return path
+
+    window_words = max(2, int(window_words or 6))
+
+    lines: List[str] = []
+    for i, wseg in enumerate(words):
+        start_ts = _format_ass_time(wseg.start)
+        end_ts = _format_ass_time(max(wseg.end, wseg.start + 0.01))
+
+        i0 = max(0, i - window_words + 1)
+        window = words[i0 : i + 1]
+        current_idx = len(window) - 1
+
+        # Monta texto com quebras de linha simples (N = \N).
+        built_parts: List[str] = []
+        current_line_len = 0
+        line_count = 0
+
+        for j, ws in enumerate(window):
+            is_current = j == current_idx
+            word = _ass_escape(ws.word)
+            raw_len = len(word)
+
+            # Quebra de linha (max 2 linhas).
+            if (
+                built_parts
+                and current_line_len + raw_len + 1 > max_chars_per_line
+                and line_count < 1
+            ):
+                built_parts.append(r"\N")
+                current_line_len = 0
+                line_count += 1
+
+            if built_parts and built_parts[-1] != r"\N":
+                built_parts.append(" ")
+
+            if is_current:
+                built_parts.append(f"{{\\1c{highlight_color_ass}\\fs{highlight_font_size}}}{word}")
+            else:
+                built_parts.append(f"{{\\1c{normal_color_ass}\\fs{normal_font_size}}}{word}")
+
+            current_line_len += raw_len + 1
+
+        text = "".join(built_parts).strip()
+        # Layer=0, Style=Base, campos restantes em branco/zero.
+        lines.append(f"Dialogue: 0,{start_ts},{end_ts},Base,,0,0,0,,{text}")
+
+    header = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1920\n"
+        "PlayResY: 1080\n"
+        "ScaledBorderAndShadow: yes\n"
+        "WrapStyle: 2\n"
+        "\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Base,Montserrat ExtraBold,24,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,0,0,30,1\n"
+        "\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header)
+        f.write("\n".join(lines))
+        f.write("\n")
+
     return path
 
 

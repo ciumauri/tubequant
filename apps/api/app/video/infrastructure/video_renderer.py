@@ -96,7 +96,7 @@ class FFmpegCPURenderer(VideoRenderer):
                     output_dir=output_dir,
                     audio_path=audio_path,
                     output_file_base="tubequant_video",
-                    fps=25,
+                    fps=30,
                     crossfade=False,
                     image_fetcher=_fetcher,
                     progress_callback=progress_callback,

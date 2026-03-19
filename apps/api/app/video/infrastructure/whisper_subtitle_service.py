@@ -13,6 +13,11 @@ from dataclasses import dataclass
 import whisper
 
 from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments, split_paragraphs_into_cues
+from .subtitle_timing import (
+    WordSegment,
+    build_word_segments_from_subtitle_segments,
+    write_ass_word_highlight,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -479,6 +484,91 @@ def generate_srt_from_audio(
         output_path,
     )
     return str(output_path)
+
+
+def generate_ass_word_by_word_from_audio(
+    audio_path: str | Path,
+    output_path: str | Path,
+    config: Optional[WhisperConfig] = None,
+    *,
+    window_words: int = 6,
+    min_word_duration: float = 0.04,
+) -> str:
+    """
+    Gera arquivo .ass com highlight palavra-a-palavra.
+    - Palavra atual (última palavra da janela) em amarelo (#FFFF00) e com pop-up.
+    - As anteriores ficam brancas.
+    """
+    config = config or WhisperConfig()
+    audio_path = Path(audio_path)
+    output_path = Path(output_path)
+    if not audio_path.exists():
+        raise FileNotFoundError(f"Arquivo de áudio não encontrado: {audio_path}")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    model = get_whisper_model(config)
+
+    lang = None if config.language == "auto" else config.language
+    result = model.transcribe(
+        str(audio_path),
+        language=lang,
+        word_timestamps=True,
+        verbose=False,
+    )
+
+    raw_segments = result.get("segments") or []
+    if not raw_segments:
+        logger.warning("Whisper não retornou segmentos (word_timestamps=True) para %s", audio_path)
+        # Gera ASS vazio valido
+        write_ass_word_highlight([], str(output_path), window_words=window_words)
+        return str(output_path)
+
+    word_segments: List[WordSegment] = []
+    idx = 1
+    last_end = 0.0
+    for seg in raw_segments:
+        seg_words = seg.get("words") or []
+        if not seg_words:
+            continue
+        for w in seg_words:
+            w_start = w.get("start")
+            w_end = w.get("end")
+            w_text = (w.get("word") or w.get("text") or "").strip()
+            if w_start is None or w_end is None or not w_text:
+                continue
+            start_f = float(w_start)
+            end_f = float(w_end)
+            if end_f <= start_f:
+                end_f = start_f + min_word_duration
+            # evita sobreposicao/retrocesso por arredondamento
+            start_f = max(start_f, last_end)
+            if end_f <= start_f:
+                end_f = start_f + min_word_duration
+            word_segments.append(
+                WordSegment(index=idx, start=round(start_f, 3), end=round(end_f, 3), word=w_text)
+            )
+            idx += 1
+            last_end = end_f
+
+    # Fallback: se por algum motivo não houver word-level, cai para divisao do texto por segmento.
+    if not word_segments:
+        subtitle_segments: List[SubtitleSegment] = []
+        for seg in raw_segments:
+            start = seg.get("start")
+            end = seg.get("end")
+            text = (seg.get("text") or "").strip()
+            if start is None or end is None or not text:
+                continue
+            end_f = float(end)
+            start_f = float(start)
+            if end_f <= start_f:
+                continue
+            subtitle_segments.append(SubtitleSegment(index=0, start=start_f, end=end_f, text=text))
+
+        ws = build_word_segments_from_subtitle_segments(subtitle_segments, min_word_duration=min_word_duration)
+        return write_ass_word_highlight(ws, str(output_path), window_words=window_words)
+
+    return write_ass_word_highlight(word_segments, str(output_path), window_words=window_words)
 
 
 def generate_srt_with_script_alignment(

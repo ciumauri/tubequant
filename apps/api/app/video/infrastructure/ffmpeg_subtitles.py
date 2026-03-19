@@ -19,6 +19,7 @@ def apply_subtitles_ffmpeg(
     codec: str = "libx264",
     preset: str = "ultrafast",
     threads: str | int = "auto",
+    fps: int = 30,
 ) -> str:
     """
     Aplica legendas usando o filtro `subtitles` do FFmpeg via linha de comando.
@@ -35,25 +36,30 @@ def apply_subtitles_ffmpeg(
     # threads=0 ativa auto-detecção de núcleos pelo FFmpeg
     threads_value = "0" if str(threads).lower() in {"auto", "0"} else str(threads)
 
-    # Força estilo simples no libass para reduzir custo gráfico.
-    # PrimaryColour amarelo (&H00BBGGRR) → &H0000FFFF (amarelo), OutlineColour preto.
-    force_style = (
-        "FontName=Montserrat ExtraBold,"
-        "FontSize=24,"
-        "PrimaryColour=&H0000FFFF,"
-        "OutlineColour=&H00000000,"
-        "BorderStyle=1,"
-        "Outline=3,"
-        "Shadow=0,"
-        "Alignment=2,"
-        "MarginV=30"
-    )
-
     # Paths com espaços precisam ser escapados na expressão do filtro, não no argv.
     # Usamos escapamento simples de backslashes e dois-pontos.
     subtitles_escaped = subtitles_path.replace("\\", "\\\\").replace(":", "\\:")
 
-    vf_filter = f"subtitles={shlex.quote(subtitles_escaped)}:force_style={shlex.quote(force_style)}"
+    is_ass = subtitles_path.lower().endswith(".ass")
+
+    if is_ass:
+        # Para .ass nós controlamos estilo no próprio arquivo (palavra atual em amarelo, etc).
+        vf_filter = f"subtitles={shlex.quote(subtitles_escaped)}"
+    else:
+        # Força estilo simples no libass para reduzir custo gráfico.
+        # PrimaryColour amarelo (&H00BBGGRR) → &H0000FFFF (amarelo), OutlineColour preto.
+        force_style = (
+            "FontName=Montserrat ExtraBold,"
+            "FontSize=24,"
+            "PrimaryColour=&H0000FFFF,"
+            "OutlineColour=&H00000000,"
+            "BorderStyle=1,"
+            "Outline=3,"
+            "Shadow=0,"
+            "Alignment=2,"
+            "MarginV=30"
+        )
+        vf_filter = f"subtitles={shlex.quote(subtitles_escaped)}:force_style={shlex.quote(force_style)}"
 
     if output_path is None:
         base, ext = os.path.splitext(input_path)
@@ -72,6 +78,10 @@ def apply_subtitles_ffmpeg(
         preset,
         "-threads",
         threads_value,
+        "-r",
+        str(fps),
+        "-fps_mode",
+        "cfr",
         "-c:a",
         "copy",
         output_path,
@@ -94,12 +104,13 @@ def apply_subtitles_ffmpeg(
 
 def safe_cleanup_srt(path: str, *, base_dir: str | None = None) -> None:
     """
-    Remove um arquivo .srt temporário, garantindo que esteja dentro de base_dir (quando fornecido).
+    Remove um arquivo temporario de legendas (.srt/.ass), garantindo que esteja dentro de base_dir (quando fornecido).
     Usado após upload do MP4 final para o R2.
     """
     try:
         if not path or not path.lower().endswith(".srt"):
-            return
+            if not path.lower().endswith(".ass"):
+                return
         if base_dir:
             base_dir_abs = os.path.abspath(base_dir)
             path_abs = os.path.abspath(path)

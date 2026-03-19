@@ -21,8 +21,9 @@ from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_renderer import get_video_renderer
 from app.video.infrastructure.subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
+    build_word_segments_from_subtitle_segments,
     split_paragraphs_into_cues,
-    write_srt_file_from_segments,
+    write_ass_word_highlight,
 )
 
 logger = logging.getLogger(__name__)
@@ -147,7 +148,7 @@ def generate_video_from_json_task(
                         logger.info("Legendas: transcrevendo .mp3 (o que a IA ouve); roteiro não usado")
                         result = subtitle_service.generate_subtitles(
                             audio_path=audio_path,
-                            output_path=os.path.join(tmpdir, "subtitles.srt"),
+                            output_path=os.path.join(tmpdir, "subtitles.ass"),
                             method=SubtitleMethod.WHISPER,
                             max_chars=32,
                             max_words=8,
@@ -159,7 +160,7 @@ def generate_video_from_json_task(
                         result = subtitle_service.generate_subtitles(
                             paragraphs=subtitles_paragraphs,
                             total_duration=total_duration,
-                            output_path=os.path.join(tmpdir, "subtitles.srt"),
+                            output_path=os.path.join(tmpdir, "subtitles.ass"),
                             method=SubtitleMethod.HEURISTIC,
                             max_chars=32,
                             max_words=8,
@@ -182,8 +183,9 @@ def generate_video_from_json_task(
                             max_segment_duration=8.0,
                         )
                         if segments:
-                            subtitles_path = os.path.join(tmpdir, "subtitles.srt")
-                            write_srt_file_from_segments(segments, subtitles_path)
+                            subtitles_path = os.path.join(tmpdir, "subtitles.ass")
+                            word_segments = build_word_segments_from_subtitle_segments(segments)
+                            write_ass_word_highlight(word_segments, subtitles_path, window_words=8)
                             logger.info("Legendas geradas com fallback: %s segmentos", len(segments))
                     else:
                         logger.warning("Sem roteiro/duração para fallback; legendas não geradas")

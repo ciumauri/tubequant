@@ -16,7 +16,8 @@ from .whisper_subtitle_service import (
 )
 from .subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
-    write_srt_file_from_segments,
+    build_word_segments_from_subtitle_segments,
+    write_ass_word_highlight,
     split_paragraphs_into_cues
 )
 
@@ -86,7 +87,7 @@ class UnifiedSubtitleService:
         self,
         audio_path: Optional[str | Path] = None,
         paragraphs: Optional[List[str]] = None,
-        output_path: str | Path = "subtitles.srt",
+        output_path: str | Path = "subtitles.ass",
         total_duration: Optional[float] = None,
         method: Optional[str] = None,
         max_chars: int = 40,
@@ -199,7 +200,7 @@ class UnifiedSubtitleService:
         self,
         audio_path: str | Path,
         paragraphs: Optional[List[str]] = None,
-        output_path: str | Path = "subtitles.srt",
+        output_path: str | Path = "subtitles.ass",
         max_chars: int = 40,
         max_words: int = 8,
         **kwargs
@@ -212,21 +213,23 @@ class UnifiedSubtitleService:
         logger.info("Legendas: fonte da verdade = áudio (.mp3); transcrevendo com Whisper...")
         logger.info("Áudio: %s", audio_path)
 
-        from app.video.infrastructure.whisper_subtitle_service import generate_srt_from_audio
+        from app.video.infrastructure.whisper_subtitle_service import generate_ass_word_by_word_from_audio
 
-        srt_path = generate_srt_from_audio(
+        window_words = int(max_words or 6)
+        ass_path = generate_ass_word_by_word_from_audio(
             audio_path=audio_path,
             output_path=output_path,
             config=self.whisper_config,
+            window_words=window_words,
         )
 
-        with open(srt_path, "r", encoding="utf-8") as f:
+        with open(ass_path, "r", encoding="utf-8") as f:
             content = f.read()
-            subtitle_count = content.count("\n\n")
+            subtitle_count = content.count("Dialogue:")
 
         return {
             "method": SubtitleMethod.WHISPER,
-            "output_path": str(srt_path),
+            "output_path": str(ass_path),
             "subtitle_count": subtitle_count,
             "whisper_config": {
                 "model": self.whisper_config.model_size,
@@ -267,14 +270,19 @@ class UnifiedSubtitleService:
             min_segment_duration=1.0,
             max_segment_duration=7.0
         )
-        
-        # Escreve arquivo SRT
-        srt_path = write_srt_file_from_segments(segments, str(output_path))
+
+        # Word-by-word highlight em ASS (aproximando timing uniformemente por palavra)
+        word_segments = build_word_segments_from_subtitle_segments(segments, min_word_duration=0.04)
+        ass_path = write_ass_word_highlight(
+            word_segments,
+            str(output_path),
+            window_words=int(max_words or 6),
+        )
         
         return {
             "method": SubtitleMethod.HEURISTIC,
-            "output_path": str(srt_path),
-            "subtitle_count": len(segments),
+            "output_path": str(ass_path),
+            "subtitle_count": len(word_segments),
             "total_paragraphs": len(paragraphs),
             "total_cues": len(cues),
             "max_chars_per_subtitle": max_chars,
@@ -325,7 +333,7 @@ def get_subtitle_service(
 def generate_subtitles(
     audio_path: Optional[str | Path] = None,
     paragraphs: Optional[List[str]] = None,
-    output_path: str | Path = "subtitles.srt",
+    output_path: str | Path = "subtitles.ass",
     total_duration: Optional[float] = None,
     method: Optional[str] = None,
     max_chars: int = 40,
