@@ -1583,13 +1583,18 @@ export function KitViralDashboard() {
       })
 
       let attempts = 0
-      const maxAttempts = 1200 // ~30 min @ 1.5s (render pode levar 10–15 min)
+      const maxAttempts = 4800 // ~120 min @ 1.5s (worker de vídeo pode levar mais em CPU-only)
       while (attempts < maxAttempts) {
         attempts += 1
         await new Promise((r) => setTimeout(r, 1500))
         const st: VideoTaskStatusResponse = await getVideoTaskStatus(start.task_id)
+        const backendProgress = Math.max(0, Math.min(100, st.progress ?? 0))
+        const elapsedProgress = Math.max(1, Math.min(95, Math.round((attempts / maxAttempts) * 95)))
+        const uiProgress = st.status === 'processing'
+          ? Math.max(backendProgress, elapsedProgress)
+          : backendProgress
         setFinalVideoProgress({
-          progress: st.progress ?? 0,
+          progress: uiProgress,
           current_step:
             st.current_step ??
             t(

@@ -252,70 +252,40 @@ def _make_dust_overlay_clip(
         duration_f = 0.1
 
     w_out, h_out = resolution
-    dust_w = max(240, int(w_out // 3))
-    dust_h = max(135, int(h_out // 3))
+    # Overlay reduzido para manter custo de CPU baixo em vídeos longos.
+    dust_w = max(160, int(w_out // 5))
+    dust_h = max(90, int(h_out // 5))
 
-    # Trajetorias periodicas no loop.
     rng = np.random.default_rng(seed)
-    num_particles = int(max(35, min(90, (w_out * h_out) / (1280 * 720) * 60)))
-    particles = []
-    for _ in range(num_particles):
-        x0 = float(rng.random())
-        y0 = float(rng.random())
-        vx = float((rng.random() - 0.5) * 0.22)
-        vy = float((rng.random() - 0.5) * 0.18)
-        size = float(0.6 + rng.random() * 2.0)
-        brightness = float(0.35 + rng.random() * 0.65)
-        particles.append((x0, y0, vx, vy, size, brightness))
 
-    # Usa grids 2D coerentes (dust_h x dust_w) para que cortes locais tenham shapes compatíveis.
-    x_grid, y_grid = np.meshgrid(
-        np.arange(dust_w, dtype=np.float32),
-        np.arange(dust_h, dtype=np.float32),
-    )
+    # Base de noise + specks pré-calculada (sem loop por partícula em runtime).
+    grain = rng.random((dust_h, dust_w), dtype=np.float32)
+    specks = rng.random((dust_h, dust_w), dtype=np.float32)
+    leak_band = rng.random((1, dust_w), dtype=np.float32)
+
+    # Mapa RGB base: poeira clara e vazamentos suaves.
+    base_rgb = np.zeros((dust_h, dust_w, 3), dtype=np.float32)
+    dust_mask = grain > 0.82
+    spark_mask = specks > 0.992
+    base_rgb[dust_mask] += np.array([0.20, 0.18, 0.15], dtype=np.float32)
+    base_rgb[spark_mask] += np.array([0.55, 0.45, 0.35], dtype=np.float32)
+    leak = (leak_band * 0.10).astype(np.float32)
+    base_rgb[:, :, 0] += leak
+    base_rgb[:, :, 1] += leak * 0.75
+    base_rgb[:, :, 2] += leak * 0.55
 
     def make_frame(t: float) -> np.ndarray:
         t0 = float(t % overlay_loop_duration)
-        rng_t = np.random.default_rng(seed + int(t0 * 1000))
 
-        noise = rng_t.random((dust_h, dust_w), dtype=np.float32)
-        dust_mask = noise > 0.995
+        # Movimento translacional simples (barato): só roll em eixos.
+        shift_x = int((t0 * 7.0) % dust_w)
+        shift_y = int((t0 * 5.0) % dust_h)
+        frame = np.roll(base_rgb, shift=(shift_y, shift_x), axis=(0, 1))
 
-        frame = np.zeros((dust_h, dust_w, 3), dtype=np.float32)
-
-        # Blobs difusos (varia pixels com suavidade).
-        for leak_i in range(2):
-            x_center = ((t0 * (0.04 + leak_i * 0.015) + 0.15 + leak_i * 0.37) % 1.0) * dust_w
-            sigma = 22.0 + leak_i * 18.0
-            g = np.exp(-((x_grid - x_center) ** 2) / (2.0 * sigma**2)).astype(np.float32)
-            frame[:, :, 0] += g * (0.03 + 0.02 * leak_i)
-            frame[:, :, 1] += g * (0.02 + 0.02 * leak_i)
-            frame[:, :, 2] += g * (0.015 + 0.02 * leak_i)
-
-        for x0, y0, vx, vy, size, brightness in particles:
-            x = (x0 + vx * t0) % 1.0
-            y = (y0 + vy * t0) % 1.0
-            px = x * dust_w
-            py = y * dust_h
-            r = max(1.0, size)
-
-            x1 = int(max(0, px - 3 * r))
-            x2 = int(min(dust_w, px + 3 * r))
-            y1 = int(max(0, py - 3 * r))
-            y2 = int(min(dust_h, py + 3 * r))
-            if x2 <= x1 or y2 <= y1:
-                continue
-
-            xs = x_grid[y1:y2, x1:x2]
-            ys = y_grid[y1:y2, x1:x2]
-            dist2 = (xs - px) ** 2 + (ys - py) ** 2
-            blob = np.exp(-dist2 / (2.0 * (r**2)))
-
-            frame[y1:y2, x1:x2, :] += blob[:, :, None] * brightness
-
-        frame[dust_mask] += 1.2
-        frame *= float(intensity)
-        frame = np.clip(frame, 0, 1)
+        # Twinkle suave (evita frame idêntico sem custo alto).
+        twinkle = 0.78 + 0.22 * (0.5 + 0.5 * np.sin((2.0 * np.pi * t0) / max(0.1, overlay_loop_duration)))
+        frame = frame * twinkle * float(intensity)
+        frame = np.clip(frame, 0, 1.0)
         return (frame * 255.0).astype(np.uint8)
 
     dust = VideoClip(make_frame, duration=duration_f)

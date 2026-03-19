@@ -38,16 +38,16 @@ celery_app = Celery(
 # Em VPS com pouca RAM (2–4GB): configurar Swap de 8GB para evitar OOM (sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile).
 celery_app.conf.update(
     task_track_started=True,
-    task_time_limit=60 * 60,  # 60 min (hard limit)
-    task_soft_time_limit=60 * 55,  # 55 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
+    task_time_limit=60 * 120,  # 120 min (hard limit)
+    task_soft_time_limit=60 * 115,  # 115 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
 )
 
 
 @celery_app.task(
     bind=True,
     name="tubequant.video.generate_from_json",
-    time_limit=60 * 60,  # 60 min hard (sobrescreve conf global no worker)
-    soft_time_limit=60 * 55,  # 55 min soft
+    time_limit=60 * 120,  # 120 min hard (sobrescreve conf global no worker)
+    soft_time_limit=60 * 115,  # 115 min soft
 )
 def generate_video_from_json_task(
     self,
