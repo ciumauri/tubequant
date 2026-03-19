@@ -4,7 +4,6 @@ import os
 import shlex
 import shutil
 import subprocess
-import tempfile
 from typing import Optional
 
 
@@ -44,7 +43,7 @@ def apply_subtitles_ffmpeg(
 
     if is_ass:
         # Para .ass nós controlamos estilo no próprio arquivo (palavra atual em amarelo, etc).
-        vf_filter = f"subtitles={shlex.quote(subtitles_escaped)}"
+        subtitles_filter = f"subtitles={shlex.quote(subtitles_escaped)}"
     else:
         # Força estilo simples no libass para reduzir custo gráfico.
         # PrimaryColour amarelo (&H00BBGGRR) → &H0000FFFF (amarelo), OutlineColour preto.
@@ -59,7 +58,18 @@ def apply_subtitles_ffmpeg(
             "Alignment=2,"
             "MarginV=30"
         )
-        vf_filter = f"subtitles={shlex.quote(subtitles_escaped)}:force_style={shlex.quote(force_style)}"
+        subtitles_filter = f"subtitles={shlex.quote(subtitles_escaped)}:force_style={shlex.quote(force_style)}"
+
+    # Movimento temporal leve no passo FFmpeg (barato em CPU comparado ao overlay MoviePy):
+    # noise com flag temporal ("t") gera pequenas variações entre frames, evitando aparência de slideshow estático.
+    # Pode ser desligado via env VIDEO_ENABLE_FFMPEG_MOTION_OVERLAY=0.
+    motion_overlay_enabled = (os.getenv("VIDEO_ENABLE_FFMPEG_MOTION_OVERLAY", "1").strip().lower() in {"1", "true", "yes"})
+    if motion_overlay_enabled:
+        # Intensidade baixa para não degradar visivelmente o vídeo.
+        motion_filter = "noise=alls=2:allf=t"
+        vf_filter = f"{subtitles_filter},{motion_filter}"
+    else:
+        vf_filter = subtitles_filter
 
     if output_path is None:
         base, ext = os.path.splitext(input_path)

@@ -51,6 +51,8 @@ logger = logging.getLogger(__name__)
 WRITE_VIDEO_THREADS = 4
 
 DEFAULT_FPS = 30
+BASE_RENDER_FPS = int(os.getenv("VIDEO_BASE_RENDER_FPS", "24") or "24")
+ENABLE_DUST_OVERLAY = (os.getenv("VIDEO_ENABLE_DUST_OVERLAY", "0").strip().lower() in {"1", "true", "yes"})
 
 
 def _make_progress_logger(
@@ -333,7 +335,7 @@ async def build_videos_from_groups(
     groups: Iterable[Group],
     output_dir: str,
     output_file_base: str = "output_video",
-    fps: int = DEFAULT_FPS,
+    fps: int = BASE_RENDER_FPS,
     image_fetcher: Callable[[httpx.AsyncClient, str], Awaitable[BytesIO]] | None = None,
     progress_callback: Optional[Callable[[int], None]] = None,
 ) -> List[str]:
@@ -419,14 +421,15 @@ async def build_videos_from_groups(
 
             if all_scene_clips:
                 final_video = concatenate_videoclips(all_scene_clips, method="compose")
-                dust = _make_dust_overlay_clip(
-                    duration=float(getattr(final_video, "duration", 0.0) or 0.0),
-                    resolution=resolution,
-                    seed=group_idx * 1337 + 7,
-                    overlay_loop_duration=5.0,
-                    intensity=0.12,
-                )
-                final_video = CompositeVideoClip([final_video, dust], size=resolution)
+                if ENABLE_DUST_OVERLAY:
+                    dust = _make_dust_overlay_clip(
+                        duration=float(getattr(final_video, "duration", 0.0) or 0.0),
+                        resolution=resolution,
+                        seed=group_idx * 1337 + 7,
+                        overlay_loop_duration=5.0,
+                        intensity=0.12,
+                    )
+                    final_video = CompositeVideoClip([final_video, dust], size=resolution)
                 output_path = os.path.join(
                     output_dir,
                     f"{output_file_base}_{group_idx}.mp4",
@@ -445,7 +448,7 @@ async def build_videos_from_groups_synced_audio(
     output_dir: str,
     audio_path: str,
     output_file_base: str = "output_video",
-    fps: int = DEFAULT_FPS,
+    fps: int = BASE_RENDER_FPS,
     crossfade: bool = False,
     image_fetcher: Callable[[httpx.AsyncClient, str], Awaitable[BytesIO]] | None = None,
     progress_callback: Optional[Callable[[int], None]] = None,
@@ -554,14 +557,15 @@ async def build_videos_from_groups_synced_audio(
                 else:
                     final_video = concatenate_videoclips(scene_clips_list, method="compose")
 
-                dust = _make_dust_overlay_clip(
-                    duration=float(getattr(final_video, "duration", 0.0) or 0.0),
-                    resolution=resolution,
-                    seed=group_idx * 1337 + 7,
-                    overlay_loop_duration=5.0,
-                    intensity=0.12,
-                )
-                final_video = CompositeVideoClip([final_video, dust], size=resolution)
+                if ENABLE_DUST_OVERLAY:
+                    dust = _make_dust_overlay_clip(
+                        duration=float(getattr(final_video, "duration", 0.0) or 0.0),
+                        resolution=resolution,
+                        seed=group_idx * 1337 + 7,
+                        overlay_loop_duration=5.0,
+                        intensity=0.12,
+                    )
+                    final_video = CompositeVideoClip([final_video, dust], size=resolution)
 
                 output_path = os.path.join(
                     output_dir,

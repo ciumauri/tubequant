@@ -71,3 +71,5 @@ tools/infinitetalk/.venv/
 services/animation_engine/infinitetalk/
 services/animation_engine/.venv/
 services/animation_engine/weights/
+services/scene_animator/.venv/
+services/scene_animator/models/
