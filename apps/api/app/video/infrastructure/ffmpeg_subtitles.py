@@ -65,9 +65,19 @@ def apply_subtitles_ffmpeg(
     # Pode ser desligado via env VIDEO_ENABLE_FFMPEG_MOTION_OVERLAY=0.
     motion_overlay_enabled = (os.getenv("VIDEO_ENABLE_FFMPEG_MOTION_OVERLAY", "1").strip().lower() in {"1", "true", "yes"})
     if motion_overlay_enabled:
-        # Intensidade baixa para não degradar visivelmente o vídeo.
-        motion_filter = "noise=alls=2:allf=t"
-        vf_filter = f"{subtitles_filter},{motion_filter}"
+        # Ruído temporal muito leve (evita “chuva de pixels” e transição estranha).
+        # alls=1 costuma ser imperceptível ao olho mas muda pixels frame a frame.
+        # Ajuste: VIDEO_FFMPEG_MOTION_NOISE=2 para mais força; 0 desliga só o noise (mantém só legendas).
+        try:
+            noise_level = int(os.getenv("VIDEO_FFMPEG_MOTION_NOISE", "1").strip() or "1")
+        except ValueError:
+            noise_level = 1
+        if noise_level <= 0:
+            vf_filter = subtitles_filter
+        else:
+            noise_level = max(1, min(noise_level, 4))
+            motion_filter = f"noise=alls={noise_level}:allf=t"
+            vf_filter = f"{subtitles_filter},{motion_filter}"
     else:
         vf_filter = subtitles_filter
 

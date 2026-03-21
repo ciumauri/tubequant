@@ -343,16 +343,23 @@ def build_word_segments_from_subtitle_segments(
     return word_segments
 
 
+# Tamanhos padrão para PlayRes 1920x1080 (legível em TV e mobile; antes 24/30 era pequeno demais).
+_DEFAULT_ASS_NORMAL_FS = 52
+_DEFAULT_ASS_HIGHLIGHT_FS = 64
+_DEFAULT_ASS_MARGIN_V = 88
+_DEFAULT_ASS_OUTLINE = 5
+
+
 def write_ass_word_highlight(
     word_segments: Iterable[WordSegment],
     path: str,
     *,
     window_words: int = 6,
-    normal_font_size: int = 24,
-    highlight_font_size: int = 30,
+    normal_font_size: int = _DEFAULT_ASS_NORMAL_FS,
+    highlight_font_size: int = _DEFAULT_ASS_HIGHLIGHT_FS,
     normal_color_ass: str = "&H00FFFFFF",
     highlight_color_ass: str = "&H0000FFFF",
-    max_chars_per_line: int = 32,
+    max_chars_per_line: int = 28,
 ) -> str:
     """
     Gera arquivo .ass com highlight do "word atual" em amarelo e pop-up.
@@ -363,7 +370,12 @@ def write_ass_word_highlight(
     if not words:
         # Gera ASS vazio valido para nao quebrar o pipeline.
         with open(path, "w", encoding="utf-8") as f:
-            f.write("[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Base,Montserrat ExtraBold,24,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,0,0,30,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+            f.write(
+                "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\n"
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                f"Style: Base,Montserrat ExtraBold,{normal_font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{_DEFAULT_ASS_OUTLINE},0,2,0,0,{_DEFAULT_ASS_MARGIN_V},1\n\n"
+                "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            )
         return path
 
     window_words = max(2, int(window_words or 6))
@@ -421,7 +433,7 @@ def write_ass_word_highlight(
         "\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        "Style: Base,Montserrat ExtraBold,24,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,0,0,30,1\n"
+        f"Style: Base,Montserrat ExtraBold,{normal_font_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{_DEFAULT_ASS_OUTLINE},0,2,0,0,{_DEFAULT_ASS_MARGIN_V},1\n"
         "\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"

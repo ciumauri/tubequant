@@ -108,6 +108,27 @@ function getAuthHeaders(): HeadersInit {
   return headers;
 }
 
+/** Token expirado / inválido — UI pode redirecionar para login sem tratar como bug. */
+export class ApiAuthError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 401) {
+    super(message);
+    this.name = 'ApiAuthError';
+    this.status = status;
+    Object.setPrototypeOf(this, ApiAuthError.prototype);
+  }
+}
+
+export function isApiAuthError(e: unknown): e is ApiAuthError {
+  return e instanceof ApiAuthError;
+}
+
+function isUnauthorizedResponse(status: number, detail: string): boolean {
+  if (status === 401 || status === 403) return true;
+  return /token|expirad|autenticaç|authorization|invalid/i.test(detail);
+}
+
 function buildQueryString(filters: OutlierFilters): string {
   const params = new URLSearchParams();
   if (filters.channel_id) params.append('channel_id', filters.channel_id);
@@ -317,7 +338,11 @@ export async function getOutliers(filters: OutlierFilters = {}): Promise<Outlier
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar outliers');
+    const detail = typeof err.detail === 'string' ? err.detail : '';
+    if (isUnauthorizedResponse(res.status, detail)) {
+      throw new ApiAuthError(detail || 'Sessão expirada. Faça login novamente.', res.status);
+    }
+    throw new Error(detail || 'Erro ao carregar outliers');
   }
   return res.json();
 }
@@ -330,7 +355,11 @@ export async function getOutlierTitles(filters: OutlierFilters = {}): Promise<Ou
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar títulos');
+    const detail = typeof err.detail === 'string' ? err.detail : '';
+    if (isUnauthorizedResponse(res.status, detail)) {
+      throw new ApiAuthError(detail || 'Sessão expirada. Faça login novamente.', res.status);
+    }
+    throw new Error(detail || 'Erro ao carregar títulos');
   }
   return res.json();
 }

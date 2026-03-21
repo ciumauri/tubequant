@@ -209,10 +209,22 @@ describe('dashboard API', () => {
     it('handles get outliers error with detail message', async () => {
       ;(fetch as jest.Mock).mockResolvedValueOnce({
         ok: false,
+        status: 500,
         json: () => Promise.resolve({ detail: 'Failed to load outliers' }),
       })
 
       await expect(getOutliers()).rejects.toThrow('Failed to load outliers')
+    })
+
+    it('throws ApiAuthError on 401 / token inválido', async () => {
+      const { ApiAuthError } = await import('@/lib/api/dashboard')
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ detail: 'Token inválido ou expirado' }),
+      })
+
+      await expect(getOutliers()).rejects.toThrow(ApiAuthError)
     })
 
     it('handles get outliers error with generic message', async () => {
