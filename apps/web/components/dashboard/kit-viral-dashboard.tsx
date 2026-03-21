@@ -19,6 +19,7 @@ import {
   RefreshCw,
   X,
   Sparkles,
+  ChevronDown,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
@@ -1816,52 +1817,27 @@ export function KitViralDashboard() {
               </div>
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
-              {/* Modelagem 1:1 a partir de transcrição com timestamps (outlier) */}
-              <div className="shrink-0 space-y-2 rounded-lg border border-dashed border-border bg-muted/25 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                    {t('kitViral.mirrorTitle', 'Modelagem 1:1 (transcrição do outlier)')}
-                  </h4>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-7 gap-1 text-xs"
-                    disabled={
-                      generatingMirror ||
-                      !mirrorTranscriptJson.trim() ||
-                      !(kit?.niche ?? '').trim() ||
-                      !(kit?.subniche ?? kit?.niche ?? '').trim()
-                    }
-                    onClick={() => void handleMirrorModelingFromOutlier()}
-                  >
-                    {generatingMirror ? (
-                      <>
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        {t('kitViral.mirrorRunning', 'Modelando…')}
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-3 w-3" />
-                        {t('kitViral.mirrorRun', 'Aplicar modelagem')}
-                      </>
-                    )}
-                  </Button>
-                </div>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  {t(
-                    'kitViral.mirrorHint',
-                    'Cole JSON com segmentos [{start, end, text}] (ex.: Whisper). Usa o nicho, subnicho e título deste kit. Vídeos longos geram vários blocos e podem levar vários minutos.'
-                  )}
+              {/* Explica o fluxo: roteiro já veio do Lançamento/Gerador; Kit = produção (áudio, thumb, etc.) */}
+              <div className="shrink-0 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs leading-relaxed">
+                <p className="font-semibold text-foreground">
+                  {t('kitViral.roleIntroTitle', 'O que você faz nesta tela')}
                 </p>
-                <textarea
-                  value={mirrorTranscriptJson}
-                  onChange={(e) => setMirrorTranscriptJson(e.target.value)}
-                  placeholder='[{"start":0,"end":2.5,"text":"..."}, ...]'
-                  className="min-h-[72px] w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[11px] text-foreground placeholder:text-muted-foreground"
-                  spellCheck={false}
-                  disabled={generatingMirror}
-                />
+                <p className="mt-1.5 text-muted-foreground">
+                  {kitContext
+                    ? t(
+                        'kitViral.roleIntroFromLaunch',
+                        'O roteiro abaixo é o que você já gerou no Meu Lançamento. Aqui o passo é produção: narração (TTS), thumbnail, guia de cenas e exportações. Você não precisa gerar roteiro de novo.'
+                      )
+                    : draftContext
+                      ? t(
+                          'kitViral.roleIntroFromGenerator',
+                          'O roteiro abaixo veio do Gerador de Conteúdo. Use esta central para narração, thumbnail e exportações.'
+                        )
+                      : t(
+                          'kitViral.roleIntroGeneric',
+                          'Use esta central para narração, thumbnail e materiais com o roteiro que você já tem.'
+                        )}
+                </p>
               </div>
               {/* Roteiro: altura fixa para scroll; scroll sempre visível quando há overflow */}
               <pre
@@ -1997,6 +1973,65 @@ export function KitViralDashboard() {
                   </p>
                 ) : null}
               </div>
+
+              {/* Opcional: modelagem densa a partir de JSON Whisper — a maioria dos usuários pode ignorar */}
+              <details className="group shrink-0 rounded-lg border border-border/80 bg-muted/15">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/30 [&::-webkit-details-marker]:hidden">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500/90" aria-hidden />
+                    <span className="min-w-0">
+                      {t(
+                        'kitViral.mirrorAdvancedSummary',
+                        'Opcional: reescrever a partir de transcrição Whisper (JSON)'
+                      )}
+                    </span>
+                  </span>
+                </summary>
+                <div className="space-y-2 border-t border-border/60 px-3 pb-3 pt-2">
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {t(
+                      'kitViral.mirrorHint',
+                      'Só use se você exportou segmentos com tempo (Whisper). Isso gera um roteiro alternativo com densidade parecida com o vídeo original. Se você já gostou do roteiro do lançamento, não precisa abrir isto.'
+                    )}
+                  </p>
+                  <textarea
+                    value={mirrorTranscriptJson}
+                    onChange={(e) => setMirrorTranscriptJson(e.target.value)}
+                    placeholder='[{"start":0,"end":2.5,"text":"..."}, ...]'
+                    className="min-h-[72px] w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[11px] text-foreground placeholder:text-muted-foreground"
+                    spellCheck={false}
+                    disabled={generatingMirror}
+                  />
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 gap-1 text-xs"
+                      disabled={
+                        generatingMirror ||
+                        !mirrorTranscriptJson.trim() ||
+                        !(kit?.niche ?? '').trim() ||
+                        !(kit?.subniche ?? kit?.niche ?? '').trim()
+                      }
+                      onClick={() => void handleMirrorModelingFromOutlier()}
+                    >
+                      {generatingMirror ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          {t('kitViral.mirrorRunning', 'Modelando…')}
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3 w-3" />
+                          {t('kitViral.mirrorRun', 'Aplicar modelagem')}
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </details>
             </CardContent>
             </Card>
           </div>

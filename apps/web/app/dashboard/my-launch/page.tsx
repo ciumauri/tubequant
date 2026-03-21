@@ -1731,18 +1731,26 @@ aria-label={isCompleted ? t('dashboard.myLaunch.unmark', 'Desmarcar') : t('dashb
                                                 )}
 
                                                 {/* Overlay, análise de CTR e conceito da thumb: só no Kit Viral */}
-                                                <Button
-                                                  type="button"
-                                                  variant="default"
-                                                  size="sm"
-                                                  className="gap-1.5"
-                                                  onClick={() => {
-                                                    router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
-                                                  }}
-                                                >
-                                                  <ExternalLink className="size-3.5" />
-                                                  {t('dashboard.myLaunch.openKitViral', 'Abrir no Kit Viral')}
-                                                </Button>
+                                                <div className="mt-1 space-y-1.5">
+                                                  <Button
+                                                    type="button"
+                                                    variant="default"
+                                                    size="sm"
+                                                    className="gap-1.5"
+                                                    onClick={() => {
+                                                      router.push(launchId ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}` : '/dashboard/kit-viral')
+                                                    }}
+                                                  >
+                                                    <ExternalLink className="size-3.5" />
+                                                    {t('dashboard.myLaunch.openKitViral', 'Abrir no Kit Viral')}
+                                                  </Button>
+                                                  <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
+                                                    {t(
+                                                      'dashboard.myLaunch.openKitViralHint',
+                                                      'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
+                                                    )}
+                                                  </p>
+                                                </div>
                                               </>
                                             ) : (
                                               <p className="text-sm text-foreground-subtle">
