@@ -408,25 +408,24 @@ class HybridLLMService:
                         provider: Optional[str] = None, model: Optional[str] = None,
                         max_tokens: Optional[int] = None, temperature: float = 0.7) -> Dict[str, Any]:
         """
-        Gera conteúdo usando LLM configurada do usuário.
-        
+        Gera conteúdo usando as LLMs BYOK do usuário.
+
+        Percorre **todas** as configs ativas/habilitadas: a marcada como padrão (_primary) vai primeiro;
+        se falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
+
         Args:
             user_id: ID do usuário
             prompt: Prompt para geração
             request_type: Tipo de requisição (script_generation, title_generation, etc.)
-            provider: Provedor específico (opcional)
+            provider: Provedor específico (opcional) — se existir, essa combinação é tentada primeiro
             model: Modelo específico (opcional)
             max_tokens: Tokens máximos (opcional)
             temperature: Temperatura de geração
-            
+
         Returns:
             Dict com conteúdo gerado e metadados
         """
         start_time = time.time()
-
-        def _is_rate_limit_error(exc: Exception) -> bool:
-            msg = str(exc).lower()
-            return "429" in msg or "rate_limit" in msg or "resource_exhausted" in msg or "quota" in msg
 
         def _run_with_config(cfg: Dict) -> Dict[str, Any]:
             prov = cfg["provider"]
@@ -442,46 +441,51 @@ class HybridLLMService:
                 raise ValueError(f"Unsupported provider: {prov}")
 
         try:
-            # Obter configuração LLM
+            # Fila: todas as BYOK ativas; _primary só define prioridade (quem tenta primeiro).
+            queue: List[Dict[str, Any]] = self._get_ordered_full_configs_for_generation(user_id)
             if provider and model:
-                config = self._get_specific_config(user_id, provider, model)
-            else:
-                config = self.get_primary_llm_config(user_id)
+                specific = self._get_specific_config(user_id, provider, model)
+                if specific:
+                    rest = [
+                        c for c in queue
+                        if c.get("config_id") != specific.get("config_id")
+                    ]
+                    queue = [specific] + rest
+                # Se pediu provedor/modelo fixo mas não há essa combinação, ainda percorre o resto da fila
 
-            if not config:
-                raise ValueError("No LLM configuration found for user")
-
-            # Tenta gerar com o provedor primário; em caso de rate-limit faz fallback
-            try:
-                result = _run_with_config(config)
-                used_config = config
-            except Exception as primary_exc:
-                if not _is_rate_limit_error(primary_exc):
-                    raise
-                # Rate-limit: tenta os demais provedores habilitados do usuário
-                logger.warning(
-                    f"Provider {config['provider']} rate-limited (429). "
-                    f"Tentando fallback automático..."
+            if not queue:
+                raise ValueError(
+                    "Nenhuma LLM configurada: cadastre pelo menos um provedor em Configurações (BYOK) "
+                    "e mantenha-o ativado. O marcado como padrão só define a ordem de tentativa."
                 )
-                fallback_used = False
-                for fb_cfg in self._get_all_full_configs(user_id):
-                    if fb_cfg.get("config_id") == config.get("config_id"):
-                        continue  # pula o que já falhou
-                    if not fb_cfg.get("api_key"):
-                        continue
-                    try:
-                        result = _run_with_config(fb_cfg)
-                        used_config = fb_cfg
-                        fallback_used = True
+
+            last_exc: Optional[Exception] = None
+            result: Optional[Dict[str, Any]] = None
+            used_config: Optional[Dict[str, Any]] = None
+            for cfg in queue:
+                try:
+                    result = _run_with_config(cfg)
+                    used_config = cfg
+                    if last_exc is not None:
                         logger.info(
-                            f"Fallback bem-sucedido: {config['provider']} → {fb_cfg['provider']}"
+                            "LLM OK após falhas anteriores: %s / %s",
+                            cfg.get("provider"),
+                            cfg.get("model"),
                         )
-                        break
-                    except Exception as fb_exc:
-                        logger.warning(f"Fallback {fb_cfg['provider']} também falhou: {fb_exc}")
-                        continue
-                if not fallback_used:
-                    raise primary_exc  # re-lança o erro original se não há fallback
+                    break
+                except Exception as attempt_exc:
+                    last_exc = attempt_exc
+                    logger.warning(
+                        "LLM %s / %s falhou; tentando próxima config cadastrada: %s",
+                        cfg.get("provider"),
+                        cfg.get("model"),
+                        attempt_exc,
+                    )
+                    continue
+
+            if result is None or used_config is None:
+                assert last_exc is not None
+                raise last_exc
 
             # Calcular métricas
             response_time = int((time.time() - start_time) * 1000)
@@ -497,8 +501,7 @@ class HybridLLMService:
                 metadata=result.get("metadata", {})
             )
 
-            # Atualizar last_used_at
-            self._update_last_used(used_config["config_id"])
+            self._update_last_used(str(used_config["config_id"]))
 
             return {
                 "content": result["content"],
@@ -973,6 +976,34 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Error listing full configs: {e}")
             return []
+
+    @staticmethod
+    def _config_dict_is_primary(cfg: Dict[str, Any]) -> bool:
+        return bool((cfg.get("custom_settings") or {}).get("_primary"))
+
+    def _get_ordered_full_configs_for_generation(self, user_id: str) -> List[Dict[str, Any]]:
+        """
+        Fila de BYOK para generate_content: marcação **padrão** (_primary) primeiro,
+        depois as demais configs habilitadas (ordem auxiliar: last_used_at da query).
+        Sem duplicar config_id; ignora chave vazia.
+        """
+        all_cfgs = self._get_all_full_configs(user_id)
+        if not all_cfgs:
+            return []
+        primary_first = [c for c in all_cfgs if self._config_dict_is_primary(c)]
+        others = [c for c in all_cfgs if not self._config_dict_is_primary(c)]
+        merged = primary_first + others
+        seen = set()
+        out: List[Dict[str, Any]] = []
+        for c in merged:
+            cid = c.get("config_id")
+            if not cid or cid in seen:
+                continue
+            if not (c.get("api_key") or "").strip():
+                continue
+            seen.add(str(cid))
+            out.append(c)
+        return out
 
     def _log_usage(self, user_id: str, provider: str, model: str, request_type: str,
                   response_time: int, success: bool, error_message: Optional[str] = None,

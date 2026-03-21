@@ -9,7 +9,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -330,19 +330,46 @@ def build_redundancy_instruction_from_history(last_prompts: Sequence[str]) -> st
     return ""
 
 
+_MARK_PROMPT = "<<<PROMPT_EN>>>"
+_MARK_DESC = "<<<DESC_PT>>>"
+
+
+def parse_broll_llm_response(raw: str) -> Tuple[str, str]:
+    """
+    Extrai prompt em inglês + descrição da cena em PT do formato com marcadores.
+    Se não houver marcadores, devolve o texto inteiro como prompt EN e desc PT vazia.
+    """
+    text = (raw or "").strip()
+    if _MARK_PROMPT in text and _MARK_DESC in text:
+        try:
+            rest = text.split(_MARK_PROMPT, 1)[1]
+            prompt_en, _, desc_rest = rest.partition(_MARK_DESC)
+            prompt_en = prompt_en.strip()
+            desc_pt = desc_rest.strip()
+            if prompt_en:
+                return prompt_en, desc_pt
+        except Exception:
+            pass
+    return text, ""
+
+
 def build_broll_system_prompt() -> str:
-    """System prompt (role + diretrizes) para um único B-Roll."""
-    return f"""ROLE: You are an Art Director specialized in data visualization and philosophical metaphors for dark-tech YouTube.
+    """System prompt (role + diretrizes) para um único B-Roll + nota de cena em PT."""
+    return f"""ROLE: You are a B-roll director. The voiceover may be in Portuguese or English.
 
-TASK: Write ONE English image prompt for B-roll for THIS sentence only (the voiceover line).
+TASK (two parts):
+A) Write ONE English image prompt for AI image generation (Midjourney/DALL-E). It must LITERALLY match what the sentence is about (who/what/where/action). Do not add random "dark tech" clichés (binary code, marble busts, holographic cities) unless the sentence explicitly mentions them.
+B) Write ONE short line in PORTUGUESE for the video director: what appears on screen in plain language (plan of scene / focus). Max ~140 characters.
 
-PERFORMANCE RULES:
-1) Avoid repetition with the previous scenes: if the last shots were similar, shift to a different angle (macro vs environment vs abstract).
-2) Semantic sync: visualize the strongest noun or action in the sentence — not generic stock footage.
-3) Aesthetic Tubequant: always weave in: "{TUBEQUANT_VISUAL_STYLE}".
-4) Color palette (subtle): use variations of neon blue (clarity/control), emerald green (prosperity/order), or restrained red digital accents (chaos/debt) matching the emotional tone of the sentence.
+STYLE: End the English prompt with atmosphere: "{TUBEQUANT_VISUAL_STYLE}" — but the SUBJECT must come from the sentence.
 
-OUTPUT FORMAT: Reply with ONLY the image prompt in English, one paragraph. No quotes, no intro."""
+ANTI-REPETITION: Vary shot type vs previous scenes when instructed in the user message.
+
+OUTPUT FORMAT — use these exact markers, no markdown:
+{_MARK_PROMPT}
+<English image prompt, one paragraph>
+{_MARK_DESC}
+<One line in Portuguese describing the shot for the director>"""
 
 
 def build_broll_user_prompt(
@@ -361,7 +388,10 @@ def build_broll_user_prompt(
     parts.append(f"PALETA SUGERIDA: {pal}")
     if redundancy_extra:
         parts.append(redundancy_extra)
-    parts.append("Output only the English B-roll prompt.")
+    parts.append(
+        "Use the required OUTPUT FORMAT with <<<PROMPT_EN>>> and <<<DESC_PT>>> markers. "
+        "The Portuguese line must describe only what is seen, aligned with the voiceover."
+    )
     return "\n\n".join(parts)
 
 
@@ -436,31 +466,41 @@ def format_mmss_range(start_sec: float, end_sec: float) -> str:
     return f"{fmt(start_sec)} - {fmt(end_sec)}"
 
 
+def _fallback_prompt_en(sent: str) -> str:
+    return (
+        f"{TUBEQUANT_VISUAL_STYLE}, cinematic wide shot illustrating the idea: "
+        f"{sent[:120]}..."
+    )
+
+
 def generate_broll_prompts_sequential(
     sentences: Sequence[str],
     generate_fn: Callable[[str], str],
     *,
     use_redundancy: bool = True,
-) -> List[str]:
+) -> List[Tuple[str, str]]:
     """
-    Gera um prompt por frase em ordem. Se use_redundancy, usa últimos 3 prompts para instrução extra.
+    Gera (prompt_en, desc_pt) por frase em ordem. use_redundancy usa últimos 3 prompts EN.
     """
-    prompts: List[str] = []
+    prompts_en: List[str] = []
+    pairs: List[Tuple[str, str]] = []
     for i, sent in enumerate(sentences):
         extra = ""
-        if use_redundancy and prompts:
-            extra = build_redundancy_instruction_from_history(prompts)
+        if use_redundancy and prompts_en:
+            extra = build_redundancy_instruction_from_history(prompts_en)
         prev = sentences[i - 1] if i > 0 else None
         user = build_broll_user_prompt(sent, redundancy_extra=extra, previous_sentence=prev)
         full_prompt = f"{build_broll_system_prompt()}\n\n{user}"
-        out = (generate_fn(full_prompt) or "").strip()
-        if not out or out == "—":
-            out = (
-                f"{TUBEQUANT_VISUAL_STYLE}, cinematic wide shot illustrating the idea: "
-                f"{sent[:120]}..."
-            )
-        prompts.append(out)
-    return prompts
+        raw = (generate_fn(full_prompt) or "").strip()
+        pe, dpt = parse_broll_llm_response(raw)
+        if not pe or pe == "—":
+            pe = _fallback_prompt_en(sent)
+            dpt = dpt or (sent[:140] + ("…" if len(sent) > 140 else ""))
+        if not (dpt or "").strip():
+            dpt = "Plano visual alinhado ao trecho narrado (imagem fiel à fala desta linha)."
+        prompts_en.append(pe)
+        pairs.append((pe, dpt))
+    return pairs
 
 
 def generate_broll_prompts_parallel(
@@ -468,10 +508,9 @@ def generate_broll_prompts_parallel(
     generate_fn: Callable[[str], str],
     *,
     max_workers: int = 5,
-) -> List[str]:
+) -> List[Tuple[str, str]]:
     """
-    Gera prompts em paralelo. Redundância baseada em **categorias das frases anteriores** (texto),
-    não nos prompts já gerados — permite paralelismo sem violar a intenção anti-repetição.
+    Gera (prompt_en, desc_pt) em paralelo. Redundância baseada nas frases anteriores (texto).
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -483,26 +522,33 @@ def generate_broll_prompts_parallel(
         prior = [sentences[j] for j in range(max(0, idx - 3), idx)]
         if not prior:
             return ""
-        pseudo_prompts = prior  # reuse keyword categories on sentence text
+        pseudo_prompts = prior
         return build_redundancy_instruction_from_history(pseudo_prompts)
 
-    def one(idx: int) -> tuple[int, str]:
+    def one(idx: int) -> tuple[int, Tuple[str, str]]:
         sent = sentences[idx]
         extra = instruction_for_index(idx)
         prev = sentences[idx - 1] if idx > 0 else None
         user = build_broll_user_prompt(sent, redundancy_extra=extra, previous_sentence=prev)
         full_prompt = f"{build_broll_system_prompt()}\n\n{user}"
-        out = (generate_fn(full_prompt) or "").strip()
-        if not out or out == "—":
-            out = (
+        raw = (generate_fn(full_prompt) or "").strip()
+        pe, dpt = parse_broll_llm_response(raw)
+        if not pe or pe == "—":
+            pe = (
                 f"{TUBEQUANT_VISUAL_STYLE}, cinematic shot illustrating: {sent[:120]}..."
             )
-        return idx, out
+            dpt = dpt or (sent[:140] + ("…" if len(sent) > 140 else ""))
+        if not (dpt or "").strip():
+            dpt = "Plano visual alinhado ao trecho narrado (imagem fiel à fala desta linha)."
+        return idx, (pe, dpt)
 
-    results: List[Optional[str]] = [None] * n
+    results: List[Optional[Tuple[str, str]]] = [None] * n
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         futs = {ex.submit(one, i): i for i in range(n)}
         for fut in as_completed(futs):
-            idx, text = fut.result()
-            results[idx] = text
-    return [r or "" for r in results]
+            idx, pair = fut.result()
+            results[idx] = pair
+    out: List[Tuple[str, str]] = []
+    for r in results:
+        out.append(r if r is not None else ("", ""))
+    return out

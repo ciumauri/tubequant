@@ -1,11 +1,14 @@
 """Testes do motor de cenas semânticas (frases + duração + anti-redundância)."""
 
 from app.services.scene_engine import (
+    _MARK_DESC,
+    _MARK_PROMPT,
     build_redundancy_instruction_from_history,
     estimate_duration_seconds,
     format_mmss_range,
     get_visual_category,
     merge_short_sentences,
+    parse_broll_llm_response,
     resolve_max_scenes,
     resolve_wpm,
 )
@@ -39,6 +42,16 @@ def test_merge_short_sentences():
     assert len(s) >= 1
 
 
+def test_parse_broll_llm_response():
+    raw = f"""{_MARK_PROMPT}
+A person at a desk with papers, photorealistic.
+{_MARK_DESC}
+Plano médio: pessoa revisando contas na mesa."""
+    pe, dpt = parse_broll_llm_response(raw)
+    assert "desk" in pe.lower()
+    assert "pessoa" in dpt.lower() or "mesa" in dpt.lower()
+
+
 def test_resolve_max_scenes_and_wpm():
     assert 1 <= resolve_max_scenes(80) <= 400
     assert 80.0 <= resolve_wpm(100.0) <= 300.0
@@ -51,6 +64,7 @@ def test_calculate_sync_guide_from_aligned_scenes():
         [
             {
                 "audio_segment": "Hello world.",
+                "scene_description_pt": "Olá em close.",
                 "scene_prompt_en": "Test prompt",
                 "timestamp_estimated": "0:00 - 0:05",
             }
@@ -59,3 +73,4 @@ def test_calculate_sync_guide_from_aligned_scenes():
     assert len(g) == 1
     assert g[0]["duration_secs"] >= 4.0
     assert "Hello" in g[0]["narration"]
+    assert "close" in g[0].get("scene_description", "").lower() or "Olá" in g[0].get("scene_description", "")

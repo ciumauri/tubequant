@@ -283,8 +283,15 @@ class CTRAdvisorResponse(BaseModel):
 
 # Motor F: Scene Visualizer — guia de cenas cronológico para direção de arte
 class VisualSceneItem(BaseModel):
-    timestamp_estimated: str = Field(..., description="Ex.: 0:00-0:15 ou 00:30-00:45")
-    audio_segment: str = Field(..., description="Resumo do que a voz diz nesse trecho")
+    timestamp_estimated: str = Field(..., description="Ex.: 0:00 - 0:15 ou 00:30 - 00:45")
+    audio_segment: str = Field(
+        ...,
+        description="Trecho literal do roteiro que a voz fala nesta cena (narração)",
+    )
+    scene_description_pt: str = Field(
+        default="",
+        description="Descrição curta em português do plano de cena (o que mostrar), para o diretor",
+    )
     scene_prompt_en: str = Field(..., description="Prompt em inglês para Midjourney/DALL-E (cena a exibir)")
 
 
@@ -1245,7 +1252,7 @@ def generate_visual_script(
                 user_id=str(current_user.id),
                 prompt=full_prompt,
                 request_type="visual_broll_scene",
-                max_tokens=900,
+                max_tokens=1100,
                 temperature=0.42,
             )
             return (result.get("content") or "").strip()
@@ -1264,6 +1271,7 @@ def generate_visual_script(
                 VisualSceneItem(
                     timestamp_estimated=(row.get("timestamp_estimated") or "").strip() or "0:00 - 0:05",
                     audio_segment=(row.get("audio_segment") or "").strip() or "—",
+                    scene_description_pt=(row.get("scene_description_pt") or "").strip(),
                     scene_prompt_en=(row.get("scene_prompt_en") or "").strip() or "—",
                 )
             )

@@ -79,27 +79,29 @@ def generate_visual_scenes_payload(
     Gera scene_prompt_en por frase e alinha com timeline (mesma ordem).
 
     Returns:
-        Lista de dicts com keys: timestamp_estimated, audio_segment, scene_prompt_en
+        Lista de dicts: timestamp_estimated, audio_segment (narração literal), scene_description_pt, scene_prompt_en
     """
     if not sentences:
         return []
     if parallel:
-        prompts = generate_broll_prompts_parallel(
+        pairs = generate_broll_prompts_parallel(
             sentences, generate_fn, max_workers=max_workers
         )
     else:
         from app.services.scene_engine import generate_broll_prompts_sequential
 
-        prompts = generate_broll_prompts_sequential(sentences, generate_fn)
+        pairs = generate_broll_prompts_sequential(sentences, generate_fn)
 
     rows: List[Dict[str, str]] = []
     for i, sent in enumerate(sentences):
         ts = timeline[i]["timestamp_estimated"] if i < len(timeline) else "0:00 - 0:05"
+        pe, dpt = pairs[i] if i < len(pairs) else ("", "")
         rows.append(
             {
                 "timestamp_estimated": ts,
                 "audio_segment": sent,
-                "scene_prompt_en": prompts[i] if i < len(prompts) else "—",
+                "scene_description_pt": dpt or "",
+                "scene_prompt_en": pe or "—",
             }
         )
     return rows

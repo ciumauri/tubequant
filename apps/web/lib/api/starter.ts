@@ -1069,10 +1069,13 @@ export interface CTRAdvisorResponse {
   feedback: string
 }
 
-/** Motor F: cena do guia visual (timestamp, áudio, prompt para imagem). */
+/** Motor F: cena do guia visual (timestamp, narração literal, descrição PT, prompt EN). */
 export interface VisualSceneItem {
   timestamp_estimated: string
+  /** Trecho literal do roteiro (o que a voz fala). */
   audio_segment: string
+  /** Nota em português: o que mostrar na cena (plano / foco). */
+  scene_description_pt?: string
   scene_prompt_en: string
 }
 

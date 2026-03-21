@@ -298,6 +298,39 @@ function getCleanNarrationText(script: string): string {
 }
 
 /**
+ * Texto para o Motor F (guia visual): mesma base da narração TTS e da coluna "Narração".
+ * Prioriza `narration_ready_text` (ex.: roteiro em inglês do espelho); evita usar só `script` em PT.
+ */
+function getScriptTextForVisualMotor(kit: KitViralPayload | null | undefined): string {
+  if (!kit) return ''
+  const ready = (kit.narration_ready_text || '').trim()
+  if (ready.length >= 50) {
+    return getCleanNarrationText(ready).trim()
+  }
+  return getCleanNarrationText(kit.script || kit.formatted_script || '').trim()
+}
+
+/** Frases para alinhar narração na UI ao texto da voz (heurística ~ backend). */
+function splitSentencesForNarrationDisplay(text: string): string[] {
+  if (!text?.trim()) return []
+  const parts = text.replace(/\r/g, '').split(/(?<=[.!?])\s+|\n+/)
+  const out: string[] = []
+  for (const p of parts) {
+    const s = p.trim()
+    if (!s) continue
+    if (s.length > 220 && (/[;:]/).test(s)) {
+      for (const sub of s.split(/(?<=[;:])\s+/)) {
+        const t = sub.trim()
+        if (t) out.push(t)
+      }
+    } else {
+      out.push(s)
+    }
+  }
+  return out
+}
+
+/**
  * Prepara parágrafos para legendas SRT: remove só marcadores de cena ([GANCHO], etc.),
  * mantém numerais (1., 2., …) e texto igual ao que é falado na narração.
  */
@@ -359,10 +392,13 @@ function getSubtitlesParagraphs(script: string): string[] {
   return paragraphs
 }
 
-/** Uma linha do Guia Viral de Produção: tempo sync, narração, prompt B-roll. */
+/** Uma linha do Guia Viral de Produção: tempo, narração literal, descrição da cena (PT), prompt B-roll (EN). */
 export interface ViralProductionGuideRow {
   timeLabel: string
+  /** Texto exato do roteiro nesta cena. */
   narrationText: string
+  /** Plano de cena em português (o que aparece na tela). */
+  sceneDescriptionPt: string
   suggestedVisual: string
 }
 
@@ -417,12 +453,25 @@ function parseDurationFromTimeLabel(timeLabel: string): number {
  * Motor F (sentence-level): usa timestamp + narração por frase — não redivide o roteiro em blocos de palavras.
  */
 function calculateSyncGuideFromSentenceScenes(
-  visualScenes: Array<{ timestamp_estimated?: string; audio_segment?: string; scene_prompt_en?: string }>
+  visualScenes: Array<{
+    timestamp_estimated?: string
+    audio_segment?: string
+    scene_description_pt?: string
+    scene_prompt_en?: string
+  }>,
+  /** Texto limpo da voz (idioma real da narração); se o nº de frases bater com as cenas, substitui audio_segment na tabela. */
+  masterNarrationClean?: string
 ): ViralProductionGuideRow[] {
   if (!visualScenes?.length) return []
-  return visualScenes.map((s) => ({
+  const master = (masterNarrationClean || '').trim()
+  const masterSents = master ? splitSentencesForNarrationDisplay(master) : []
+  const useMaster =
+    masterSents.length > 0 && masterSents.length === visualScenes.length
+
+  return visualScenes.map((s, i) => ({
     timeLabel: (s.timestamp_estimated || '').trim().replace(/\s*-\s*/, ' - '),
-    narrationText: (s.audio_segment || '').trim(),
+    narrationText: useMaster ? masterSents[i]! : (s.audio_segment || '').trim(),
+    sceneDescriptionPt: (s.scene_description_pt || '').trim(),
     suggestedVisual: s.scene_prompt_en ?? '',
   }))
 }
@@ -449,6 +498,7 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
     rows.push({
       timeLabel: `${formatMMSS(startSec)} - ${formatMMSS(endSec)}`,
       narrationText: seg,
+      sceneDescriptionPt: '',
       suggestedVisual: '',
     })
     startSec = endSec
@@ -1010,15 +1060,20 @@ export function KitViralDashboard() {
   // Gera guia visual de cenas na primeira abertura (ou quando o script mudou); persiste no kit
   const [generatingVisualScriptAuto, setGeneratingVisualScriptAuto] = useState(false)
   useEffect(() => {
-    const script = (kit?.script || kit?.formatted_script || '').trim()
-    const scriptIdVs = script.length >= 50 ? script.slice(0, 400) : ''
+    const scriptForMotor = getScriptTextForVisualMotor(kit)
+    const scriptIdVs = scriptForMotor.length >= 50 ? scriptForMotor.slice(0, 400) : ''
     const hasVisualScenes = Boolean(kit?.visual_scenes?.length)
     const visualScriptChanged = scriptIdVs && kit?.visual_scenes_from_script_id !== scriptIdVs
     const visualAlreadyFailed = scriptIdVs && kit?.visual_scenes_failed_for_script_id === scriptIdVs
-    const shouldGenerateVisual = script.length >= 50 && (!hasVisualScenes || visualScriptChanged) && !visualAlreadyFailed && !generatingVisualScriptAuto && kit
+    const shouldGenerateVisual =
+      scriptForMotor.length >= 50 &&
+      (!hasVisualScenes || visualScriptChanged) &&
+      !visualAlreadyFailed &&
+      !generatingVisualScriptAuto &&
+      kit
     if (!shouldGenerateVisual) return
     setGeneratingVisualScriptAuto(true)
-    generateVisualScript(script)
+    generateVisualScript(scriptForMotor)
       .then((res) => {
         const updated: KitViralPayload = {
           ...kit,
@@ -1037,7 +1092,15 @@ export function KitViralDashboard() {
       })
       .finally(() => setGeneratingVisualScriptAuto(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kit in body for latest ref
-  }, [kit?.script, kit?.formatted_script, kit?.visual_scenes?.length, kit?.visual_scenes_from_script_id, kit?.visual_scenes_failed_for_script_id, generatingVisualScriptAuto])
+  }, [
+    kit?.script,
+    kit?.formatted_script,
+    kit?.narration_ready_text,
+    kit?.visual_scenes?.length,
+    kit?.visual_scenes_from_script_id,
+    kit?.visual_scenes_failed_for_script_id,
+    generatingVisualScriptAuto,
+  ])
 
   const copyToClipboard = async (text: string, key: 'script' | 'narration' | 'thumb') => {
     await navigator.clipboard.writeText(text)
@@ -1434,7 +1497,7 @@ export function KitViralDashboard() {
   }
 
   const handleGenerateVisualScript = async () => {
-    const scriptToUse = (kit?.script || kit?.formatted_script || '').trim()
+    const scriptToUse = getScriptTextForVisualMotor(kit)
     if (!scriptToUse || scriptToUse.length < 50) return
     setGeneratingVisualScript(true)
     try {
@@ -1466,7 +1529,8 @@ export function KitViralDashboard() {
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt
   /** Guia Viral de Produção unificado: sync por cenas (155 wpm) ou fallback por frase. */
   const viralProductionGuide = useMemo(() => {
-    if (kit?.visual_scenes?.length) return calculateSyncGuideFromSentenceScenes(kit.visual_scenes)
+    if (kit?.visual_scenes?.length)
+      return calculateSyncGuideFromSentenceScenes(kit.visual_scenes, narrationText)
     return getEditingGuideFallback(narrationText, WPM)
   }, [narrationText, kit?.visual_scenes])
 
@@ -1476,6 +1540,7 @@ export function KitViralDashboard() {
     return viralProductionGuide.map((row) => ({
       timestamp_estimated: row.timeLabel.replace(/\s+/g, ' ').trim(),
       audio_segment: row.narrationText,
+      scene_description_pt: row.sceneDescriptionPt || '',
       scene_prompt_en: row.suggestedVisual || '—',
     }))
   }, [kit?.visual_scenes, viralProductionGuide])
@@ -2304,7 +2369,10 @@ export function KitViralDashboard() {
                   {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
                 </CardTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {t('kitViral.viralProductionGuideDesc', 'Tempo ~155 palavras/min. Corte no editor no segundo exato; B-roll em estilo 8k, cinematográfico.')}
+                  {t(
+                    'kitViral.viralProductionGuideDesc',
+                    'A narração segue o texto da voz (prioridade: roteiro pronto para narração / idioma do espelho). Prompt B-Roll em inglês para Midjourney/DALL·E. Se o guia estiver desatualizado após gerar o roteiro em outro idioma, use "Gerar guia visual de cenas" de novo.'
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2327,27 +2395,27 @@ export function KitViralDashboard() {
                     </>
                   )}
                 </Button>
-                {(!kit.visual_scenes || kit.visual_scenes.length === 0) ? (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="gap-2"
-                    disabled={generatingVisualScript}
-                    onClick={handleGenerateVisualScript}
-                  >
-                    {generatingVisualScript ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        {t('kitViral.generatingScenes', 'Gerando cenas...')}
-                      </>
-                    ) : (
-                      <>
-                        <Film className="h-4 w-4" />
-                        {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
-                      </>
-                    )}
-                  </Button>
-                ) : null}
+                <Button
+                  variant={kit.visual_scenes?.length ? 'outline' : 'default'}
+                  size="sm"
+                  className="gap-2"
+                  disabled={generatingVisualScript}
+                  onClick={handleGenerateVisualScript}
+                >
+                  {generatingVisualScript ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                    </>
+                  ) : (
+                    <>
+                      <Film className="h-4 w-4" />
+                      {kit.visual_scenes?.length
+                        ? t('kitViral.regenerateSceneGuide', 'Regenerar guia visual')
+                        : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                    </>
+                  )}
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -2404,17 +2472,20 @@ export function KitViralDashboard() {
               </div>
             ) : null}
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[640px] text-left text-sm sm:min-w-[720px]">
+              <table className="w-full min-w-[880px] text-left text-sm sm:min-w-[960px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
                     <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
                       {t('kitViral.viralProductionTime', 'Tempo (est.)')}
                     </th>
                     <th className="min-w-[160px] px-2 py-2 font-medium text-foreground sm:min-w-[200px] sm:px-3">
-                      {t('kitViral.viralProductionNarration', 'O que a voz diz (Narração)')}
+                      {t('kitViral.viralProductionNarration', 'Narração (roteiro)')}
+                    </th>
+                    <th className="min-w-[140px] px-2 py-2 font-medium text-foreground sm:min-w-[180px] sm:px-3">
+                      {t('kitViral.viralProductionSceneDesc', 'Descrição da cena (PT)')}
                     </th>
                     <th className="min-w-[180px] px-2 py-2 font-medium text-foreground sm:min-w-[240px] sm:px-3">
-                      {t('kitViral.viralProductionBroll', 'O que mostrar (Prompt B-Roll)')}
+                      {t('kitViral.viralProductionBroll', 'Prompt B-Roll (EN)')}
                     </th>
                     <th className="w-20 shrink-0 px-2 py-2 font-medium text-foreground sm:w-24">
                       {t('kitViral.scenePreview', 'Preview')}
@@ -2432,6 +2503,9 @@ export function KitViralDashboard() {
                       </td>
                       <td className="max-w-[280px] px-3 py-2 text-foreground">
                         {row.narrationText}
+                      </td>
+                      <td className="max-w-[220px] px-3 py-2 text-foreground/90">
+                        {row.sceneDescriptionPt || '—'}
                       </td>
                       <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
                         {row.suggestedVisual || '—'}

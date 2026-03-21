@@ -38,12 +38,13 @@ def calculate_sync_guide_from_aligned_scenes(
     """
     Monta o guia a partir de cenas já sincronizadas (uma narração + um prompt por linha).
 
-    Espera dicts com: audio_segment (ou narration), scene_prompt_en (ou prompt),
-    timestamp_estimated (opcional; se ausente, duration_secs pode ser usado).
+    Espera dicts com: audio_segment (narração literal), scene_description_pt (opcional),
+    scene_prompt_en (ou prompt), timestamp_estimated (opcional).
     """
     guide: list[dict[str, Any]] = []
     for row in scenes:
         nar = (row.get("audio_segment") or row.get("narration") or "").strip()
+        desc = (row.get("scene_description_pt") or row.get("scene_description") or "").strip()
         pr = (row.get("scene_prompt_en") or row.get("prompt") or "").strip()
         ts = (row.get("timestamp_estimated") or row.get("timestamp") or "").strip()
         start_sec, end_sec = _parse_timestamp_range_to_seconds(ts)
@@ -58,6 +59,7 @@ def calculate_sync_guide_from_aligned_scenes(
             {
                 "timestamp": ts or "00:00 - 00:00",
                 "narration": nar,
+                "scene_description": desc,
                 "prompt": pr,
                 "duration_secs": round(duration, 2),
             }
@@ -111,6 +113,7 @@ def calculate_sync_guide(
         guide.append({
             "timestamp": f"{start_str} - {end_str}",
             "narration": scene_text,
+            "scene_description": "",
             "prompt": visual_prompts[i] if i < len(visual_prompts) else "",
             "duration_secs": round(duration, 2),
         })
