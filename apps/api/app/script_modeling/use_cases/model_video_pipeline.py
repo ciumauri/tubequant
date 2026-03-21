@@ -63,6 +63,7 @@ class MirrorModelingPipeline:
         idea_description: Optional[str] = None,
         provider: Optional[str] = None,
         model: Optional[str] = None,
+        output_language: str = "pt-br",
     ) -> ModelingJobResult:
         warnings: List[str] = []
         if not segments:
@@ -125,6 +126,7 @@ class MirrorModelingPipeline:
                             segment_minutes=seg_minutes,
                             provider=provider,
                             model=model,
+                            output_language=output_language,
                         )
                     else:
                         modeled = llm_mirror_adapter.expand_chunk(
@@ -136,6 +138,7 @@ class MirrorModelingPipeline:
                             segment_minutes=seg_minutes,
                             provider=provider,
                             model=model,
+                            output_language=output_language,
                         )
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("Chunk %s LLM error: %s", ch.sequence_index, exc)
@@ -167,6 +170,7 @@ class MirrorModelingPipeline:
             chunks,
             target_word_count=total_words,
             tolerance_final=0.10,
+            output_language=output_language,
         )
         final_wc = count_words(final_script)
 

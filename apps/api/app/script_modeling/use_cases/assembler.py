@@ -20,11 +20,21 @@ _PREFIXES_TO_TRIM = (
     "e aí,",
 )
 
+_PREFIXES_TO_TRIM_EN = (
+    "so,",
+    "hey,",
+    "welcome back",
+    "in this video",
+    "hi,",
+    "look,",
+)
 
-def _trim_intro_repeat(text: str) -> str:
+
+def _trim_intro_repeat(text: str, *, english: bool = False) -> str:
     t = text.strip()
     low = t.lower()
-    for p in _PREFIXES_TO_TRIM:
+    prefixes = _PREFIXES_TO_TRIM_EN if english else _PREFIXES_TO_TRIM
+    for p in prefixes:
         if low.startswith(p):
             t = t[len(p) :].lstrip(" ,—:-")
             break
@@ -36,6 +46,7 @@ def assemble_final_script(
     *,
     target_word_count: int | None = None,
     tolerance_final: float = 0.10,
+    output_language: str = "pt-br",
 ) -> tuple[str, str]:
     """
     Concatena modeled_text dos chunks validados; suaviza repetições de abertura.
@@ -43,15 +54,17 @@ def assemble_final_script(
     Returns:
         (full_script, status) onde status é SUCCESS ou WARNING.
     """
+    en = (output_language or "pt-br").lower().startswith("en")
     ordered = sorted(
         [c for c in chunks if c.is_validated and (c.modeled_text or "").strip()],
         key=lambda c: c.sequence_index,
     )
     blocks: List[str] = []
     for i, ch in enumerate(ordered):
-        text = clean_pt_br((ch.modeled_text or "").strip())
+        raw = (ch.modeled_text or "").strip()
+        text = " ".join(raw.split()) if en else clean_pt_br(raw)
         if i > 0:
-            text = _trim_intro_repeat(text)
+            text = _trim_intro_repeat(text, english=en)
         if text:
             blocks.append(text)
 

@@ -1432,34 +1432,88 @@ def generate_plan_day_scripts(
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"
     llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
     from app.api.llm import generate_script_impl, _parse_hook_and_script
+    from app.script_modeling.infrastructure.transcript_parser import parse_whisper_like_segments
+    from app.script_modeling.use_cases.model_video_pipeline import MirrorModelingPipeline
+    from app.services.youtube_transcript_service import fetch_youtube_transcript_segments
+
+    mirror_segments = None
+    if modeling and modeling.reference_video_id:
+        raw_tr = fetch_youtube_transcript_segments(modeling.reference_video_id)
+        if raw_tr:
+            parsed = parse_whisper_like_segments(raw_tr)
+            mirror_segments = parsed if parsed else None
+
+    def _hook_from_opening(script_text: str, fallback_title: str) -> str:
+        s = (script_text or "").strip()
+        if not s:
+            return (fallback_title or "")[:220]
+        first_block = s.split("\n\n")[0] if "\n\n" in s else s.split("\n")[0]
+        first_block = first_block.strip()
+        if len(first_block) > 300:
+            return first_block[:297].rstrip() + "..."
+        return first_block or (fallback_title or "")[:220]
+
     videos = []
     for i, idea in enumerate(ideas[:3]):
         idea_title = idea.get("title") or idea.get("title_idea") or f"Ideia {i + 1}"
         idea_desc = idea.get("description") or ""
-        script_result = generate_script_impl(
-            db=db,
-            user_id=str(current_user.id),
-            niche=niche,
-            subniche=subniche,
-            topic=idea_title,
-            idea_description=idea_desc,
-            duration_minutes=8,
-            style="educational",
-            language=llm_language,
-            reference_video_title=modeling.reference_video_title if modeling else None,
-            hook_style=modeling.hook_style if modeling else None,
-        )
-        raw = script_result.get("script") or ""
-        hook, script = _parse_hook_and_script(raw)
-        video_entry: dict = {
-            "title": idea_title,
-            "hook": hook,
-            "script": script,
-        }
-        if modeling and modeling.reference_video_title:
-            video_entry["reference_video_title"] = modeling.reference_video_title
-            video_entry["hook_style"] = modeling.hook_style
-            video_entry["modeled"] = True
+
+        if mirror_segments:
+            pipeline = MirrorModelingPipeline(
+                interval_seconds=120.0,
+                density_tolerance=0.18,
+                max_retries_per_chunk=1,
+            )
+            result = pipeline.run(
+                db,
+                str(current_user.id),
+                mirror_segments,
+                niche=niche,
+                subniche=subniche,
+                topic=idea_title,
+                idea_description=idea_desc or None,
+                output_language=llm_language,
+            )
+            raw = result.final_script or ""
+            hook = _hook_from_opening(raw, idea_title)
+            script = raw
+            video_entry: dict = {
+                "title": idea_title,
+                "hook": hook,
+                "script": script,
+                "reference_video_title": modeling.reference_video_title if modeling else None,
+                "hook_style": modeling.hook_style if modeling else None,
+                "modeled": True,
+                "mirror_pipeline": True,
+                "reference_video_id": modeling.reference_video_id if modeling else None,
+            }
+            if result.warnings:
+                video_entry["mirror_warnings"] = result.warnings[:8]
+        else:
+            script_result = generate_script_impl(
+                db=db,
+                user_id=str(current_user.id),
+                niche=niche,
+                subniche=subniche,
+                topic=idea_title,
+                idea_description=idea_desc,
+                duration_minutes=8,
+                style="educational",
+                language=llm_language,
+                reference_video_title=modeling.reference_video_title if modeling else None,
+                hook_style=modeling.hook_style if modeling else None,
+            )
+            raw = script_result.get("script") or ""
+            hook, script = _parse_hook_and_script(raw)
+            video_entry = {
+                "title": idea_title,
+                "hook": hook,
+                "script": script,
+            }
+            if modeling and modeling.reference_video_title:
+                video_entry["reference_video_title"] = modeling.reference_video_title
+                video_entry["hook_style"] = modeling.hook_style
+                video_entry["modeled"] = True
         videos.append(video_entry)
     update_uc = UpdatePlanDayContentUseCase(db)
     update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=videos)

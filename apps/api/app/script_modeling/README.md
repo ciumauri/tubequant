@@ -2,5 +2,6 @@
 
 Pipeline interno: segmenta transcrição com timestamps → LLM por janela → validação de densidade → montagem.
 
-- **Endpoint:** `POST /api/script-modeling/mirror` (autenticado).
-- **UI:** não há colagem de JSON no produto. O fluxo correto no futuro é: obter transcrição **no servidor** a partir do vídeo de referência (ex. `video_id` do outlier) e chamar este pipeline em job assíncrono — nunca exigir que o usuário exporte Whisper manualmente.
+- **Meu Lançamento:** `POST /api/starter/content-plan/.../generate-scripts` com `reference_video_id` busca legendas via `youtube_transcript_api` e roda este pipeline automaticamente (fallback: geração clássica `generate_script_impl` se não houver legenda).
+- **Endpoint extra:** `POST /api/script-modeling/mirror` (autenticado), para integrações.
+- Vídeos muito longos geram muitas janelas LLM; se o request estourar timeout, o próximo passo é job assíncrono (Celery).
