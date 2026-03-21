@@ -1,0 +1,5 @@
+# PyTorch CPU + Whisper (instalado antes do requirements.txt no Dockerfile).
+# Separado para reduzir picos de memória no pip e facilitar retries só neste bloco.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu
+openai-whisper>=20231217

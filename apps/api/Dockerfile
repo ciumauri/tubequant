@@ -19,8 +19,12 @@ RUN apt-get update && apt-get install -y \
     libswresample-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Whisper/torch primeiro (wheel grande); depois o resto — menos falhas por timeout/rede/OOM no mesmo passo.
+COPY requirements-whisper.txt requirements.txt ./
+ENV PIP_DEFAULT_TIMEOUT=300
+RUN pip install --upgrade pip setuptools wheel \
+    && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements-whisper.txt \
+    && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements.txt
 
 # Instalar Playwright e navegadores
 RUN playwright install --with-deps
