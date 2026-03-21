@@ -1,6 +1,7 @@
 /**
- * API: modelagem 1:1 (Map-Reduce) a partir de transcrição com timestamps.
- * @see POST /api/script-modeling/mirror
+ * Cliente da API de modelagem 1:1 (Map-Reduce) com segmentos `{ start, end, text }`.
+ * Não há UI de colagem no produto: uso futuro quando o backend obtiver transcrição
+ * automaticamente (ex.: vídeo de referência). @see POST /api/script-modeling/mirror
  */
 import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
