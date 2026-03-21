@@ -63,7 +63,7 @@ class MirrorModelingPipeline:
         idea_description: Optional[str] = None,
         provider: Optional[str] = None,
         model: Optional[str] = None,
-        output_language: str = "pt-br",
+        output_language: str | None = None,
     ) -> ModelingJobResult:
         warnings: List[str] = []
         if not segments:

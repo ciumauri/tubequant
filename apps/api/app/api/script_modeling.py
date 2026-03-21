@@ -40,6 +40,10 @@ class MirrorModelingRequest(BaseModel):
     max_retries_per_chunk: int = Field(2, ge=0, le=5)
     provider: Optional[str] = None
     model: Optional[str] = None
+    output_language: Optional[str] = Field(
+        None,
+        description="Idioma de saída (pt-br, en, es, …). Omitir = inglês (padrão internacional).",
+    )
 
 
 class ChunkOut(BaseModel):
@@ -97,6 +101,7 @@ def run_mirror_modeling(
         idea_description=body.idea_description,
         provider=body.provider,
         model=body.model,
+        output_language=body.output_language,
     )
 
     chunks_out = [

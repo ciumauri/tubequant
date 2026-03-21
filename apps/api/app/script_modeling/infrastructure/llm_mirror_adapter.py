@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
+from app.script_modeling.domain.language import MirrorLocale, normalize_mirror_locale
 from app.script_modeling.shared.text_cleaner import clean_pt_br
 
 logger = logging.getLogger(__name__)
@@ -138,6 +139,66 @@ TASK: Write the spoken script for this segment, adapted to the theme above, with
 Reply with ONLY the script text, no markdown, no extra title."""
 
 
+MIRROR_SYSTEM_PROMPT_ES = """### SYSTEM: TUBEQUANT MIRRORING ENGINE ###
+Eres un guionista de élite para retención en YouTube.
+Tu misión es MODELAR el contenido fuente para el nicho/tema del usuario, nunca RESUMIR.
+
+IDIOMA Y ESTILO:
+- Español claro y directo (latinoamericano neutro salvo que el usuario pida otra variante).
+- Prize Frame y Cold Reading: franqueza, sin relleno corporativo.
+
+REGLAS DE VOLUMEN (OBLIGATORIO):
+- Tu respuesta DEBE tener entre {min_words} y {max_words} palabras (objetivo ~{target_words}).
+- Si el fragmento fuente es denso, tu guion debe ser igual de denso.
+- No te saltes temas del original."""
+
+
+EXPANSION_USER_PROMPT_ES = """### DENSIDAD INSUFICIENTE ###
+Tu última versión es demasiado corta.
+- Palabras en el original: {original_count}
+- Palabras en tu versión: {generated_count}
+- Déficit aproximado: {diff} palabras.
+
+Reescribe y EXPANDE el texto con más detalle y profundidad.
+Objetivo ~{target_words} palabras (~{segment_minutes:.1f} min de habla).
+
+TEXTO A EXPANDIR:
+---
+{draft}
+---
+"""
+
+
+def build_mirror_user_prompt_es(
+    *,
+    chunk_text: str,
+    niche: str,
+    subniche: str,
+    topic: str,
+    idea_description: Optional[str],
+    context_tail: Optional[str],
+) -> str:
+    ctx = ""
+    if context_tail and context_tail.strip():
+        ctx = (
+            f"\nCONTEXTO (últimas líneas del bloque anterior — continúa sin repetir el gancho):\n"
+            f"{context_tail.strip()}\n"
+        )
+    idea = idea_description or "No especificada."
+    return f"""TRANSCRIPCIÓN ORIGINAL (OUTLIER — no copies literalmente; modela para TU tema):
+---
+{chunk_text.strip()}
+---
+
+TU VÍDEO:
+- Nicho: {niche} / {subniche}
+- Tema: {topic}
+- Idea: {idea}
+{ctx}
+TAREA: Escribe el guion hablado de este fragmento adaptado al tema, con el MISMO peso que el original (no resumas).
+Responde SOLO con el texto del guion, sin markdown ni título extra."""
+
+
 def estimate_max_tokens_for_words(target_words: int) -> int:
     """Heurística: ~1.5 tokens/palavra + margem."""
     return min(32000, max(2048, int(target_words * 2.5) + 512))
@@ -171,8 +232,11 @@ def call_llm(
     )
 
 
-def _is_english(language: str | None) -> bool:
-    return (language or "pt-br").lower().startswith("en")
+def _post_process_model_output(raw: str, loc: MirrorLocale) -> str:
+    text = (raw or "").strip()
+    if loc == "pt":
+        return clean_pt_br(text)
+    return " ".join(text.split())
 
 
 def model_chunk(
@@ -190,14 +254,15 @@ def model_chunk(
     segment_minutes: float = 2.0,
     provider: Optional[str] = None,
     model: Optional[str] = None,
-    output_language: str = "pt-br",
+    output_language: str | None = None,
 ) -> str:
-    """Uma passada de modelagem com restrição de volume."""
+    """Uma passada de modelagem com restrição de volume (idioma via normalize_mirror_locale)."""
+    loc = normalize_mirror_locale(output_language)
     tw = max(1, target_words)
     min_w = max(1, tw - word_margin)
     max_w = tw + word_margin
-    en = _is_english(output_language)
-    if en:
+
+    if loc == "en":
         system = MIRROR_SYSTEM_PROMPT_EN.format(
             min_words=min_w,
             max_words=max_w,
@@ -208,6 +273,20 @@ def model_chunk(
             niche=niche or "general",
             subniche=subniche or "general",
             topic=topic or "video",
+            idea_description=idea_description,
+            context_tail=context_tail,
+        )
+    elif loc == "es":
+        system = MIRROR_SYSTEM_PROMPT_ES.format(
+            min_words=min_w,
+            max_words=max_w,
+            target_words=tw,
+        )
+        user = build_mirror_user_prompt_es(
+            chunk_text=chunk_text,
+            niche=niche or "general",
+            subniche=subniche or "general",
+            topic=topic or "vídeo",
             idea_description=idea_description,
             context_tail=context_tail,
         )
@@ -239,7 +318,7 @@ def model_chunk(
         model=model,
     )
     raw = (result.get("content") or "").strip()
-    return raw.strip() if en else clean_pt_br(raw)
+    return _post_process_model_output(raw, loc)
 
 
 def expand_chunk(
@@ -252,12 +331,15 @@ def expand_chunk(
     segment_minutes: float,
     provider: Optional[str] = None,
     model: Optional[str] = None,
-    output_language: str = "pt-br",
+    output_language: str | None = None,
 ) -> str:
+    loc = normalize_mirror_locale(output_language)
     gen_count = len(draft.split())
     diff = max(0, target_words - gen_count)
-    en = _is_english(output_language)
-    if en:
+    min_w = max(1, target_words - 20)
+    max_w = target_words + 40
+
+    if loc == "en":
         user = EXPANSION_USER_PROMPT_EN.format(
             original_count=original_count,
             generated_count=gen_count,
@@ -267,8 +349,22 @@ def expand_chunk(
             draft=draft,
         )
         system = MIRROR_SYSTEM_PROMPT_EN.format(
-            min_words=max(1, target_words - 20),
-            max_words=target_words + 40,
+            min_words=min_w,
+            max_words=max_w,
+            target_words=target_words,
+        )
+    elif loc == "es":
+        user = EXPANSION_USER_PROMPT_ES.format(
+            original_count=original_count,
+            generated_count=gen_count,
+            diff=diff,
+            target_words=target_words,
+            segment_minutes=segment_minutes,
+            draft=draft,
+        )
+        system = MIRROR_SYSTEM_PROMPT_ES.format(
+            min_words=min_w,
+            max_words=max_w,
             target_words=target_words,
         )
     else:
@@ -281,8 +377,8 @@ def expand_chunk(
             draft=draft,
         )
         system = MIRROR_SYSTEM_PROMPT.format(
-            min_words=max(1, target_words - 20),
-            max_words=target_words + 40,
+            min_words=min_w,
+            max_words=max_w,
             target_words=target_words,
         )
     mt = estimate_max_tokens_for_words(target_words + 40)
@@ -297,4 +393,4 @@ def expand_chunk(
         model=model,
     )
     raw = (result.get("content") or "").strip()
-    return raw.strip() if en else clean_pt_br(raw)
+    return _post_process_model_output(raw, loc)

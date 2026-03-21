@@ -3,6 +3,7 @@
 import pytest
 
 from app.script_modeling.domain.entities import TimeChunk, TranscriptSegment
+from app.script_modeling.domain.language import normalize_mirror_locale
 from app.script_modeling.domain.pacing import (
     compute_wpm,
     count_words,
@@ -78,7 +79,9 @@ def test_assemble_final_script_orders_and_trims_second_intro():
         modeled_text="Então, segundo bloco continua a ideia sem repetir gancho.",
         is_validated=True,
     )
-    full, status = assemble_final_script([c1, c0], target_word_count=None)
+    full, status = assemble_final_script(
+        [c1, c0], target_word_count=None, output_language="pt-br"
+    )
     assert status == "SUCCESS"
     assert "Primeiro bloco" in full
     assert "Então," not in full  # removido na emenda
@@ -94,8 +97,19 @@ def test_assemble_final_script_warning_below_target():
         modeled_text="curto",
         is_validated=True,
     )
-    _, status = assemble_final_script([c0], target_word_count=500, tolerance_final=0.10)
+    _, status = assemble_final_script(
+        [c0], target_word_count=500, tolerance_final=0.10, output_language="pt-br"
+    )
     assert status == "WARNING"
+
+
+def test_normalize_mirror_locale():
+    assert normalize_mirror_locale(None) == "en"
+    assert normalize_mirror_locale("") == "en"
+    assert normalize_mirror_locale("pt-BR") == "pt"
+    assert normalize_mirror_locale("en-US") == "en"
+    assert normalize_mirror_locale("es") == "es"
+    assert normalize_mirror_locale("fr") == "en"
 
 
 def test_pacing_helpers():
