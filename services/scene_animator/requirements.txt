@@ -1,8 +1,0 @@
-torch
-diffusers
-accelerate
-opencv-python
-parameterized
-transformers
-safetensors
-Pillow

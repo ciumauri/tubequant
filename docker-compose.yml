@@ -182,7 +182,7 @@ services:
       - tubequant-network
     restart: unless-stopped
 
-  # Worker de renderização de vídeo (Engine JSON + MoviePy/Celery).
+  # Worker de renderização de vídeo (MoviePy + FFmpeg na CPU, Celery). Sem GPU/SVD.
   video_worker:
     build:
       context: ./apps/api

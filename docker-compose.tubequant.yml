@@ -121,6 +121,7 @@ services:
     networks:
       - tubequant-network
 
+  # Renderização: MoviePy + FFmpeg (CPU). Sem CUDA / modelo SVD.
   video_worker:
     build:
       context: ./apps/api

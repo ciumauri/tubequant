@@ -71,7 +71,11 @@ Pillow==9.5.0
 imageio-ffmpeg>=0.4.9
 moviepy==1.0.3
 
-# Legendas com Whisper (sincronia precisa)
+# Legendas com Whisper (sincronia precisa).
+# openai-whisper puxa torch; o wheel *default* no PyPI (Linux) é torch+cu12 e baixa GB de pacotes nvidia-*.
+# Forçar CPU-only no build (make dev / Docker) — suficiente para Whisper em CPU.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu
 openai-whisper>=20231217
 ffmpeg-python==0.2.0
 

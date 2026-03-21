@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import subprocess
 import tempfile
 from abc import ABC, abstractmethod
 from io import BytesIO
@@ -112,237 +111,6 @@ class FFmpegCPURenderer(VideoRenderer):
 
         return asyncio.run(_go())
 
-    @staticmethod
-    def _probe_duration(path: str) -> float:
-        out = subprocess.check_output(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                path,
-            ],
-            text=True,
-        ).strip()
-        return max(0.1, float(out))
-
-    def _fit_clip_to_duration(self, clip_path: str, output_path: str, target_duration: float) -> str:
-        """
-        Se clipe for curto: aplica slow motion se perto da meta, senão loop suave.
-        Se clipe for longo: corta.
-        """
-        clip_dur = self._probe_duration(clip_path)
-        target = max(0.1, float(target_duration))
-        if abs(clip_dur - target) < 0.08:
-            return clip_path
-
-        if clip_dur > target:
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-i",
-                    clip_path,
-                    "-t",
-                    f"{target:.3f}",
-                    "-an",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-pix_fmt",
-                    "yuv420p",
-                    output_path,
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            return output_path
-
-        ratio = target / max(clip_dur, 0.001)
-        if ratio <= 1.35:
-            # slow motion leve quando faltar pouco tempo
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-i",
-                    clip_path,
-                    "-vf",
-                    f"setpts={ratio:.5f}*PTS",
-                    "-t",
-                    f"{target:.3f}",
-                    "-an",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-pix_fmt",
-                    "yuv420p",
-                    output_path,
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            return output_path
-
-        # muito curto: loop
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-stream_loop",
-                "-1",
-                "-i",
-                clip_path,
-                "-t",
-                f"{target:.3f}",
-                "-an",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-pix_fmt",
-                "yuv420p",
-                output_path,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        return output_path
-
-    def _render_base_videos_with_svd_scene_animator(
-        self,
-        groups: Iterable[Group],
-        output_dir: str,
-        *,
-        user_id: str,
-        audio_path: str,
-        progress_callback: ProgressCallback,
-    ) -> List[str]:
-        """
-        Pipeline SVD:
-        imagem da cena -> animate_scene.py (clip mudo) -> ajustar duração -> concat -> narração final.
-        """
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../.."))
-        animate_scene_py = os.path.join(repo_root, "services", "scene_animator", "animate_scene.py")
-        if not os.path.isfile(animate_scene_py):
-            raise RuntimeError(f"Scene animator não encontrado: {animate_scene_py}")
-        venv_python = os.path.join(repo_root, "services", "scene_animator", ".venv", "bin", "python")
-        python_bin = venv_python if os.path.isfile(venv_python) else "python3"
-
-        os.makedirs(output_dir, exist_ok=True)
-        groups_list = list(groups)
-        total_elements = sum(len(sc.elements) for g in groups_list for sc in g.scenes) or 1
-        done = 0
-        group_outputs: List[str] = []
-
-        for gi, group in enumerate(groups_list):
-            group_tmp = tempfile.mkdtemp(prefix=f"tubequant_svd_g{gi}_")
-            element_clips: List[str] = []
-
-            for si, scene in enumerate(group.scenes):
-                for ei, element in enumerate(scene.elements):
-                    duration = max(0.1, float(element.duration))
-
-                    async def _fetch_bytes() -> bytes:
-                        async with httpx.AsyncClient() as client:
-                            bio = await self._image_fetcher(client, element.src, user_id)
-                            return bio.getvalue()
-
-                    img_bytes = asyncio.run(_fetch_bytes())
-                    image_path = os.path.join(group_tmp, f"img_{si}_{ei}.png")
-                    with open(image_path, "wb") as f:
-                        f.write(img_bytes)
-
-                    raw_clip = os.path.join(group_tmp, f"raw_{si}_{ei}.mp4")
-                    subprocess.run(
-                        [
-                            python_bin,
-                            animate_scene_py,
-                            "--input_image",
-                            image_path,
-                            "--output_path",
-                            raw_clip,
-                        ],
-                        check=True,
-                        capture_output=True,
-                        text=True,
-                    )
-
-                    fitted_clip = os.path.join(group_tmp, f"clip_{si}_{ei}.mp4")
-                    final_clip = self._fit_clip_to_duration(raw_clip, fitted_clip, duration)
-                    element_clips.append(final_clip)
-
-                    done += 1
-                    if progress_callback:
-                        progress_callback(int((done / total_elements) * 100))
-
-            if not element_clips:
-                continue
-
-            concat_txt = os.path.join(group_tmp, "concat.txt")
-            with open(concat_txt, "w", encoding="utf-8") as f:
-                for c in element_clips:
-                    f.write(f"file '{c}'\n")
-
-            merged_mute = os.path.join(group_tmp, "merged_mute.mp4")
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    concat_txt,
-                    "-an",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-pix_fmt",
-                    "yuv420p",
-                    merged_mute,
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-
-            group_output = os.path.join(output_dir, f"tubequant_video_{gi}.mp4")
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-i",
-                    merged_mute,
-                    "-i",
-                    audio_path,
-                    "-shortest",
-                    "-c:v",
-                    "copy",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "192k",
-                    group_output,
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            group_outputs.append(group_output)
-
-        return group_outputs
-
     def render(
         self,
         groups: Iterable[Group],
@@ -354,23 +122,13 @@ class FFmpegCPURenderer(VideoRenderer):
         progress_callback: ProgressCallback = None,
     ) -> List[str]:
         output_dir = os.path.join(tmpdir, "rendered")
-        svd_enabled = (os.getenv("SCENE_ANIMATOR_ENABLED") or "0").strip().lower() in {"1", "true", "yes"}
-        if svd_enabled and audio_path:
-            base_paths = self._render_base_videos_with_svd_scene_animator(
-                groups,
-                output_dir=output_dir,
-                user_id=user_id,
-                audio_path=audio_path,
-                progress_callback=progress_callback,
-            )
-        else:
-            base_paths = self._render_base_videos(
-                groups,
-                output_dir=output_dir,
-                user_id=user_id,
-                audio_path=audio_path,
-                progress_callback=progress_callback,
-            )
+        base_paths = self._render_base_videos(
+            groups,
+            output_dir=output_dir,
+            user_id=user_id,
+            audio_path=audio_path,
+            progress_callback=progress_callback,
+        )
 
         # Se não houver legendas configuradas, retornamos os paths base.
         if not subtitles_path or not os.path.isfile(subtitles_path):
@@ -506,37 +264,7 @@ class FFmpegCPURenderer(VideoRenderer):
         return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
 
 
-class FFmpegGPURenderer(VideoRenderer):
-    """
-    Casca para futura implementação com GPU (ex.: h264_nvenc).
-    Mantém o mesmo contrato de VideoRenderer para permitir troca por variável de ambiente.
-    """
-
-    def render(
-        self,
-        groups: Iterable[Group],
-        tmpdir: str,
-        *,
-        user_id: str,
-        audio_path: Optional[str] = None,
-        subtitles_path: Optional[str] = None,
-        progress_callback: ProgressCallback = None,
-    ) -> List[str]:
-        raise NotImplementedError(
-            "FFmpegGPURenderer ainda não está implementado. "
-            "Configure RENDER_ENGINE=CPU enquanto o worker roda sem GPU."
-        )
-
-
 def get_video_renderer() -> VideoRenderer:
-    """
-    Factory simples baseada em variável de ambiente.
-
-    RENDER_ENGINE=CPU (default) → FFmpegCPURenderer
-    RENDER_ENGINE=GPU           → FFmpegGPURenderer
-    """
-    engine = (os.getenv("RENDER_ENGINE") or "CPU").strip().upper()
-    if engine == "GPU":
-        return FFmpegGPURenderer()
+    """Retorna o renderizador padrão: MoviePy + FFmpeg (CPU)."""
     return FFmpegCPURenderer()
 
