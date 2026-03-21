@@ -1,0 +1,508 @@
+"""
+Motor de cenas semânticas (Semantic Scene Splitting): frases → duração estimada → B-Roll.
+Evita divisão por blocos fixos de tempo ou parágrafos inteiros; sincroniza narração ↔ imagem por sentença.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+from dataclasses import dataclass
+from typing import Callable, List, Optional, Sequence
+
+logger = logging.getLogger(__name__)
+
+# Estética Tubequant (alinhada ao Kit Viral / Guia de Produção)
+TUBEQUANT_VISUAL_STYLE = (
+    "8k resolution, cinematic lighting, dramatic contrast, photorealistic, dark tech aesthetic"
+)
+
+# Defaults (sobrescrevíveis por env ou pelo body de /generate-visual-script)
+DEFAULT_MAX_SCENES = 150
+DEFAULT_MAX_WORKERS = 5
+DEFAULT_WPM = 155.0
+
+# Compat: imports antigos
+MAX_SCENES = DEFAULT_MAX_SCENES
+
+
+def resolve_max_scenes(override: Optional[int] = None) -> int:
+    """VISUAL_SCENE_MAX_SCENES ou override (1–400)."""
+    raw = os.getenv("VISUAL_SCENE_MAX_SCENES")
+    try:
+        base = int(raw) if raw not in (None, "") else DEFAULT_MAX_SCENES
+    except ValueError:
+        base = DEFAULT_MAX_SCENES
+    base = max(1, min(400, base))
+    if override is not None:
+        return max(1, min(400, override))
+    return base
+
+
+def resolve_max_workers(override: Optional[int] = None) -> int:
+    """VISUAL_SCENE_MAX_WORKERS ou override (1–16)."""
+    raw = os.getenv("VISUAL_SCENE_MAX_WORKERS")
+    try:
+        base = int(raw) if raw not in (None, "") else DEFAULT_MAX_WORKERS
+    except ValueError:
+        base = DEFAULT_MAX_WORKERS
+    base = max(1, min(16, base))
+    if override is not None:
+        return max(1, min(16, override))
+    return base
+
+
+def resolve_wpm(override: Optional[float] = None) -> float:
+    """VISUAL_SCENE_WPM ou override (80–300)."""
+    raw = os.getenv("VISUAL_SCENE_WPM")
+    try:
+        base = float(raw) if raw not in (None, "") else DEFAULT_WPM
+    except ValueError:
+        base = DEFAULT_WPM
+    base = max(80.0, min(300.0, base))
+    if override is not None:
+        return max(80.0, min(300.0, float(override)))
+    return base
+
+
+def resolve_parallel(explicit: Optional[bool] = None) -> bool:
+    """VISUAL_SCENE_PARALLEL (default true) se explicit for None."""
+    if explicit is not None:
+        return explicit
+    env = os.getenv("VISUAL_SCENE_PARALLEL", "true").lower().strip()
+    return env not in ("0", "false", "no", "off")
+# Duração mínima/máxima por frase (segundos) — chars/15 com teto
+MIN_SENTENCE_DURATION_SEC = 2.0
+MAX_SENTENCE_DURATION_SEC = 45.0
+# Caracteres por segundo de fala (heurística; ~12–15 chars/s em PT-BR)
+DEFAULT_CHARS_PER_SECOND = 15.0
+
+
+def _split_sentences_regex(text: str) -> List[str]:
+    """Fallback sem NLTK: quebra em frases por pontuação forte."""
+    if not (text := text.strip()):
+        return []
+    # Normaliza quebras de linha; divide por . ! ? seguido de espaço
+    parts = re.split(r"(?<=[.!?])\s+|\n+", text.replace("\r", ""))
+    out: List[str] = []
+    for p in parts:
+        if not (p := p.strip()):
+            continue
+        # Sub-frases por ; ou : em blocos longos
+        if len(p) > 220 and (";" in p or ":" in p):
+            sub = re.split(r"(?<=[;:])\s+", p)
+            for s in sub:
+                if s.strip():
+                    out.append(s.strip())
+        else:
+            out.append(p)
+    return out
+
+
+def split_into_sentences(script_text: str) -> List[str]:
+    """
+    Quebra o roteiro em frases completas.
+
+    Preferência: NLTK sent_tokenize (punkt). Fallback: regex.
+    """
+    if not (script_text := (script_text or "").strip()):
+        return []
+    try:
+        import nltk  # type: ignore
+        from nltk.tokenize import sent_tokenize
+
+        # Modelo punkt default (inglês) segmenta bem PT na prática para . ? !
+        sentences = sent_tokenize(script_text)
+        if not sentences:
+            return _split_sentences_regex(script_text)
+        return [s.strip() for s in sentences if s.strip()]
+    except Exception as e:
+        logger.debug("NLTK sentence split failed, using regex: %s", e)
+        return _split_sentences_regex(script_text)
+
+
+def merge_short_sentences(sentences: Sequence[str], min_chars: int = 20) -> List[str]:
+    """Junta frases muito curtas para não gerar cenas de < 2s com ruído."""
+    if not sentences:
+        return []
+    merged: List[str] = []
+    buf = ""
+    for s in sentences:
+        s = (s or "").strip()
+        if not s:
+            continue
+        if not buf:
+            buf = s
+            continue
+        if len(buf) < min_chars:
+            buf = f"{buf} {s}".strip()
+        else:
+            merged.append(buf)
+            buf = s
+    if buf:
+        merged.append(buf)
+    return merged
+
+
+def estimate_duration_seconds(
+    sentence: str,
+    *,
+    chars_per_second: float = DEFAULT_CHARS_PER_SECOND,
+    wpm: Optional[float] = None,
+) -> float:
+    """
+    Estima duração de fala da frase.
+
+    - Modo padrão: len(sentence) / chars_per_second (ex.: /15 ≈ segundos pedidos no spec).
+    - Se wpm for passado, usa palavras / (wpm/60) e faz média com o heurístico de chars para suavizar.
+    """
+    s = (sentence or "").strip()
+    if not s:
+        return MIN_SENTENCE_DURATION_SEC
+    by_chars = len(s) / max(chars_per_second, 1e-6)
+    if wpm and wpm > 0:
+        words = max(1, len(s.split()))
+        by_words = words / (wpm / 60.0)
+        dur = 0.55 * by_chars + 0.45 * by_words
+    else:
+        dur = by_chars
+    return max(MIN_SENTENCE_DURATION_SEC, min(MAX_SENTENCE_DURATION_SEC, dur))
+
+
+def _sentiment_palette_hint(sentence: str) -> str:
+    """Dica de paleta (neon) para o prompt — não é classificador ML, só keywords."""
+    low = sentence.lower()
+    chaos = any(
+        w in low
+        for w in (
+            "debt",
+            "dívida",
+            "crash",
+            "erro",
+            "error",
+            "bug",
+            "chaos",
+            "medo",
+            "fear",
+            "loss",
+            "perda",
+            "crise",
+        )
+    )
+    order = any(
+        w in low
+        for w in (
+            "order",
+            "ordem",
+            "wealth",
+            "riqueza",
+            "success",
+            "sucesso",
+            "gain",
+            "lucro",
+            "green",
+            "growth",
+        )
+    )
+    wisdom = any(
+        w in low
+        for w in (
+            "mindset",
+            "sistema",
+            "control",
+            "controle",
+            "data",
+            "strategy",
+            "estratégia",
+            "blue",
+        )
+    )
+    hints: List[str] = []
+    if chaos:
+        hints.append("subtle red digital accent lighting (chaos/tension), not dominant")
+    if order and not chaos:
+        hints.append("subtle emerald green neon accent (prosperity/order)")
+    if wisdom:
+        hints.append("subtle cool blue neon accent (clarity / control)")
+    if not hints:
+        hints.append("balanced cool blue and cyan accent lighting")
+    return "; ".join(hints)
+
+
+# Categorias visuais para anti-redundância (keywords em EN/PT)
+_VISUAL_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "CHAR": (
+        "philosopher",
+        "man",
+        "woman",
+        "figure",
+        "statue",
+        "bust",
+        "person",
+        "face",
+        "human",
+        "homem",
+        "mulher",
+        "pessoa",
+        "filósofo",
+        "estátua",
+    ),
+    "ENV": (
+        "cityscape",
+        "office",
+        "landscape",
+        "temple",
+        "room",
+        "city",
+        "building",
+        "street",
+        "escritório",
+        "cidade",
+        "sala",
+        "rua",
+        "templo",
+    ),
+    "MACRO": (
+        "coin",
+        "eye",
+        "gear",
+        "clock",
+        "hand",
+        "chart",
+        "moeda",
+        "gráfico",
+        "relógio",
+        "mão",
+        "detalhe",
+        "close-up",
+        "macro",
+    ),
+    "ABSTRACT": (
+        "energy",
+        "code",
+        "smoke",
+        "static",
+        "void",
+        "particle",
+        "matrix",
+        "data stream",
+        "abstrata",
+        "código",
+        "energia",
+    ),
+}
+
+
+def get_visual_category(prompt_or_text: str) -> str:
+    """Classifica texto de cena/prompt para evitar repetição de 'estátua' ou 'neon' toda hora."""
+    t = (prompt_or_text or "").lower()
+    for cat, keywords in _VISUAL_CATEGORIES.items():
+        if any(kw in t for kw in keywords):
+            return cat
+    return "MISC"
+
+
+def build_redundancy_instruction_from_history(last_prompts: Sequence[str]) -> str:
+    """
+    Instrução extra para a LLM com base nas últimas 3 imagens geradas (evita sequências repetitivas).
+    """
+    if not last_prompts:
+        return ""
+    cats = [get_visual_category(p) for p in last_prompts[-3:]]
+    if cats.count("CHAR") >= 2:
+        return (
+            "VARIATION: Avoid people, faces, or statues. Focus on MACRO detail, environment, "
+            "architecture, or data visualization — still photorealistic."
+        )
+    if cats.count("ABSTRACT") >= 2:
+        return (
+            "VARIATION: Avoid abstract voids or pure code backgrounds. Use a concrete, photorealistic "
+            "object or environment with strong subject matter."
+        )
+    if cats.count("ENV") >= 2:
+        return (
+            "VARIATION: Avoid another wide cityscape/office. Use a tight MACRO shot or a symbolic object "
+            "on a desk — change the angle."
+        )
+    if cats.count("MACRO") >= 2:
+        return "VARIATION: Pull back from macro; show a wider ENVIRONMENT or a human-scale scene with context."
+    return ""
+
+
+def build_broll_system_prompt() -> str:
+    """System prompt (role + diretrizes) para um único B-Roll."""
+    return f"""ROLE: You are an Art Director specialized in data visualization and philosophical metaphors for dark-tech YouTube.
+
+TASK: Write ONE English image prompt for B-roll for THIS sentence only (the voiceover line).
+
+PERFORMANCE RULES:
+1) Avoid repetition with the previous scenes: if the last shots were similar, shift to a different angle (macro vs environment vs abstract).
+2) Semantic sync: visualize the strongest noun or action in the sentence — not generic stock footage.
+3) Aesthetic Tubequant: always weave in: "{TUBEQUANT_VISUAL_STYLE}".
+4) Color palette (subtle): use variations of neon blue (clarity/control), emerald green (prosperity/order), or restrained red digital accents (chaos/debt) matching the emotional tone of the sentence.
+
+OUTPUT FORMAT: Reply with ONLY the image prompt in English, one paragraph. No quotes, no intro."""
+
+
+def build_broll_user_prompt(
+    sentence: str,
+    *,
+    redundancy_extra: str = "",
+    previous_sentence: Optional[str] = None,
+) -> str:
+    """User message para um único B-Roll."""
+    parts = [
+        f"CONTEXTO DA CENA (voiceover):\n{sentence.strip()}",
+    ]
+    if previous_sentence:
+        parts.append(f"FRASE ANTERIOR (só contexto, não ilustrar): {previous_sentence.strip()}")
+    pal = _sentiment_palette_hint(sentence)
+    parts.append(f"PALETA SUGERIDA: {pal}")
+    if redundancy_extra:
+        parts.append(redundancy_extra)
+    parts.append("Output only the English B-roll prompt.")
+    return "\n\n".join(parts)
+
+
+@dataclass
+class DynamicScene:
+    start_sec: float
+    end_sec: float
+    narration: str
+    duration_sec: float
+
+
+def build_dynamic_scenes_from_sentences(
+    sentences: Sequence[str],
+    *,
+    chars_per_second: float = DEFAULT_CHARS_PER_SECOND,
+    wpm: Optional[float] = 155.0,
+) -> List[DynamicScene]:
+    """Monta timeline a partir de uma lista de frases já preparada."""
+    scenes: List[DynamicScene] = []
+    t = 0.0
+    for sent in sentences:
+        if not (sent := (sent or "").strip()):
+            continue
+        d = estimate_duration_seconds(sent, chars_per_second=chars_per_second, wpm=wpm)
+        scenes.append(
+            DynamicScene(
+                start_sec=t,
+                end_sec=t + d,
+                narration=sent,
+                duration_sec=d,
+            )
+        )
+        t += d
+    return scenes
+
+
+def build_dynamic_scenes(
+    script_text: str,
+    *,
+    chars_per_second: float = DEFAULT_CHARS_PER_SECOND,
+    wpm: Optional[float] = 155.0,
+    max_scenes: Optional[int] = None,
+) -> List[DynamicScene]:
+    """
+    Monta timeline por frase: start/end em segundos e narração = frase completa.
+    """
+    sentences = split_into_sentences(script_text)
+    sentences = merge_short_sentences(sentences)
+    cap = resolve_max_scenes(max_scenes)
+    if len(sentences) > cap:
+        logger.warning("Truncating scenes from %s to %s", len(sentences), cap)
+        sentences = sentences[:cap]
+
+    return build_dynamic_scenes_from_sentences(
+        sentences,
+        chars_per_second=chars_per_second,
+        wpm=wpm,
+    )
+
+
+def format_mmss_range(start_sec: float, end_sec: float) -> str:
+    """Formato 'M:SS - M:SS' (ex.: 0:00 - 0:05) para UI e PDF."""
+
+    def fmt(x: float) -> str:
+        m = int(x // 60)
+        s = int(round(x % 60))
+        if s >= 60:
+            m += 1
+            s = 0
+        return f"{m}:{s:02d}"
+
+    return f"{fmt(start_sec)} - {fmt(end_sec)}"
+
+
+def generate_broll_prompts_sequential(
+    sentences: Sequence[str],
+    generate_fn: Callable[[str], str],
+    *,
+    use_redundancy: bool = True,
+) -> List[str]:
+    """
+    Gera um prompt por frase em ordem. Se use_redundancy, usa últimos 3 prompts para instrução extra.
+    """
+    prompts: List[str] = []
+    for i, sent in enumerate(sentences):
+        extra = ""
+        if use_redundancy and prompts:
+            extra = build_redundancy_instruction_from_history(prompts)
+        prev = sentences[i - 1] if i > 0 else None
+        user = build_broll_user_prompt(sent, redundancy_extra=extra, previous_sentence=prev)
+        full_prompt = f"{build_broll_system_prompt()}\n\n{user}"
+        out = (generate_fn(full_prompt) or "").strip()
+        if not out or out == "—":
+            out = (
+                f"{TUBEQUANT_VISUAL_STYLE}, cinematic wide shot illustrating the idea: "
+                f"{sent[:120]}..."
+            )
+        prompts.append(out)
+    return prompts
+
+
+def generate_broll_prompts_parallel(
+    sentences: Sequence[str],
+    generate_fn: Callable[[str], str],
+    *,
+    max_workers: int = 5,
+) -> List[str]:
+    """
+    Gera prompts em paralelo. Redundância baseada em **categorias das frases anteriores** (texto),
+    não nos prompts já gerados — permite paralelismo sem violar a intenção anti-repetição.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    n = len(sentences)
+    if n == 0:
+        return []
+
+    def instruction_for_index(idx: int) -> str:
+        prior = [sentences[j] for j in range(max(0, idx - 3), idx)]
+        if not prior:
+            return ""
+        pseudo_prompts = prior  # reuse keyword categories on sentence text
+        return build_redundancy_instruction_from_history(pseudo_prompts)
+
+    def one(idx: int) -> tuple[int, str]:
+        sent = sentences[idx]
+        extra = instruction_for_index(idx)
+        prev = sentences[idx - 1] if idx > 0 else None
+        user = build_broll_user_prompt(sent, redundancy_extra=extra, previous_sentence=prev)
+        full_prompt = f"{build_broll_system_prompt()}\n\n{user}"
+        out = (generate_fn(full_prompt) or "").strip()
+        if not out or out == "—":
+            out = (
+                f"{TUBEQUANT_VISUAL_STYLE}, cinematic shot illustrating: {sent[:120]}..."
+            )
+        return idx, out
+
+    results: List[Optional[str]] = [None] * n
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = {ex.submit(one, i): i for i in range(n)}
+        for fut in as_completed(futs):
+            idx, text = fut.result()
+            results[idx] = text
+    return [r or "" for r in results]

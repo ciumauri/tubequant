@@ -1,6 +1,6 @@
 # Motor F: Scene Visualizer (Engenharia de Roteiro Visual)
 
-O **Motor F** gera um **Guia de Cenas** cronológico a partir do roteiro de áudio: para cada ~15–20 segundos de conteúdo, a IA descreve o que deve aparecer na tela em formato de prompt para Midjourney ou DALL·E. Isso fecha a lacuna entre “o que a voz diz” e “o que o editor coloca no vídeo”.
+O **Motor F** gera um **Guia de Cenas** cronológico a partir do roteiro de áudio: **uma cena por frase** (semantic scene splitting), com tempo estimado por frase e um prompt B-Roll exclusivo. Isso evita blocos fixos de 15–20s ou parágrafos inteiros com uma única imagem.
 
 ---
 
@@ -8,9 +8,10 @@ O **Motor F** gera um **Guia de Cenas** cronológico a partir do roteiro de áud
 
 Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não basta — é preciso **direção de arte** alinhada ao áudio. O Motor F não gera imagens (evitando custo de API); ele gera **prompts cronológicos** que o usuário cola no Midjourney, Leonardo.ai ou DALL·E.
 
-- **Sincronia:** a cada 15–20s de áudio, uma nova cena.
-- **Lógica visceral:** se o áudio fala de “caos/erro”, o prompt descreve telas com erro, códigos vermelhos; se fala de “sucesso”, data center limpo, luzes neon.
-- **Estilo:** 8k, cinematic lighting, dramatic contrast, photorealistic, dark tech aesthetic / unreal engine 5 render.
+- **Sincronia:** quebra em **sentenças** (NLTK `punkt` + fallback regex); duração ≈ caracteres (heurística) combinada com **155 wpm** para suavizar.
+- **Anti-repetição:** categorias visuais (CHAR / ENV / MACRO / ABSTRACT) nas frases anteriores → instrução extra à IA para variar ângulo (paralelizado com até 5 workers).
+- **Lógica visceral:** caos/dívida → acentos vermelhos digitais; ordem/prosperidade → verde neon; clareza → azul — ver `scene_engine.py`.
+- **Estilo:** 8k, cinematic lighting, dramatic contrast, photorealistic, dark tech aesthetic.
 
 ---
 
@@ -27,24 +28,38 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não
 
 - **VisualScriptRequest:** `script: str` (mín. 50 caracteres).
 - **VisualSceneItem:**  
-  - `timestamp_estimated`: ex. `"0:00-0:15"`, `"0:30-0:45"`  
-  - `audio_segment`: resumo em uma linha do que a voz diz  
+  - `timestamp_estimated`: ex. `"0:00 - 0:15"` (calculado pela timeline por frase)  
+  - `audio_segment`: **texto da frase** (narração daquela cena)  
   - `scene_prompt_en`: prompt em inglês para imagem (Midjourney/DALL·E)
 - **VisualScriptResponse:** `scenes: List[VisualSceneItem]`
 
-### Prompt (LLM)
+### Pipeline (LLM)
 
-A IA recebe instruções para:
+- `scene_engine.py`: tokenização, estimativa de duração, prompts sistema/usuário, anti-redundância, geração paralela de prompts.
+- `production_guide_service.py`: `run_sentence_level_visual_pipeline` orquestra frases → timeline → N chamadas ao LLM.
+- Cada chamada pede **apenas o prompt de imagem** em inglês (sem JSON em massa).
 
-- Quebrar o script em blocos de **15–20 segundos**.
-- Para cada bloco, retornar **timestamp_estimated**, **audio_segment** (resumo) e **scene_prompt_en** (descrição visual em inglês).
-- Incluir no prompt de imagem: *8k resolution, cinematic lighting, dramatic contrast, photorealistic* e variar o clima (caos → telas com erro; solução → cenários limpos/neon).
+### PDF / SyncEngine
 
-A saída esperada é um **JSON array** de objetos; o backend faz parse (incluindo remoção de bloco ```json) e normaliza os campos.
+- `script_sync.calculate_sync_guide_from_aligned_scenes`: monta a tabela do PDF usando **audio_segment + timestamp** de cada cena (não redivide o roteiro inteiro em N fatias de palavras).
 
-### Arquivo
+### Arquivos
 
-- `apps/api/app/api/llm.py`: schemas `VisualSceneItem`, `VisualScriptRequest`, `VisualScriptResponse`; constante `VISUAL_SCRIPT_SYSTEM`; função `_parse_visual_scenes_from_llm`; endpoint `generate_visual_script`.
+- `apps/api/app/api/llm.py`: `generate_visual_script`, `export_production_guide`
+- `apps/api/app/services/scene_engine.py`, `production_guide_service.py`, `script_sync.py`
+
+### Custo / tuning (env e body)
+
+Variáveis de ambiente (ver `apps/api/.env.example`):
+
+| Variável | Default | Descrição |
+|----------|---------|-----------|
+| `VISUAL_SCENE_MAX_SCENES` | `150` | Teto de frases/cenas por roteiro |
+| `VISUAL_SCENE_MAX_WORKERS` | `5` | Chamadas LLM em paralelo (1–16) |
+| `VISUAL_SCENE_WPM` | `155` | Palavras/min para estimativa de tempo (80–300) |
+| `VISUAL_SCENE_PARALLEL` | `true` | `false` força geração **sequencial** de prompts (mais lento, menos pico de concorrência) |
+
+**POST** `/api/llm/generate-visual-script` aceita os mesmos campos opcionais no JSON: `max_scenes`, `max_workers`, `parallel`, `wpm` (sobrescrevem o env por request).
 
 ---
 

@@ -1,0 +1,61 @@
+"""Testes do motor de cenas semânticas (frases + duração + anti-redundância)."""
+
+from app.services.scene_engine import (
+    build_redundancy_instruction_from_history,
+    estimate_duration_seconds,
+    format_mmss_range,
+    get_visual_category,
+    merge_short_sentences,
+    resolve_max_scenes,
+    resolve_wpm,
+)
+
+
+def test_estimate_duration_bounds():
+    d = estimate_duration_seconds("Hi.")
+    assert 2.0 <= d <= 45.0
+    long_s = "word " * 400
+    d2 = estimate_duration_seconds(long_s)
+    assert d2 <= 45.0
+
+
+def test_format_mmss_range():
+    assert "0:00" in format_mmss_range(0, 65)
+
+
+def test_get_visual_category():
+    assert get_visual_category("A marble statue of a philosopher in fog") == "CHAR"
+    assert get_visual_category("Neon cityscape at night with rain") == "ENV"
+
+
+def test_redundancy_instruction():
+    p = ["statue of a man", "bust of a woman", "philosopher figure"]
+    instr = build_redundancy_instruction_from_history(p)
+    assert instr and "statue" in instr.lower() or "people" in instr.lower() or "MACRO" in instr
+
+
+def test_merge_short_sentences():
+    s = merge_short_sentences(["A.", "B short.", "This is a longer chunk that stands alone."])
+    assert len(s) >= 1
+
+
+def test_resolve_max_scenes_and_wpm():
+    assert 1 <= resolve_max_scenes(80) <= 400
+    assert 80.0 <= resolve_wpm(100.0) <= 300.0
+
+
+def test_calculate_sync_guide_from_aligned_scenes():
+    from app.services.script_sync import calculate_sync_guide_from_aligned_scenes
+
+    g = calculate_sync_guide_from_aligned_scenes(
+        [
+            {
+                "audio_segment": "Hello world.",
+                "scene_prompt_en": "Test prompt",
+                "timestamp_estimated": "0:00 - 0:05",
+            }
+        ]
+    )
+    assert len(g) == 1
+    assert g[0]["duration_secs"] >= 4.0
+    assert "Hello" in g[0]["narration"]

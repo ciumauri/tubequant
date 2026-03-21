@@ -290,6 +290,28 @@ class VisualSceneItem(BaseModel):
 
 class VisualScriptRequest(BaseModel):
     script: str = Field(..., min_length=50, description="Roteiro completo (áudio) para gerar o guia visual")
+    max_scenes: Optional[int] = Field(
+        None,
+        ge=1,
+        le=400,
+        description="Teto de cenas (frases). Omite = env VISUAL_SCENE_MAX_SCENES ou 150.",
+    )
+    max_workers: Optional[int] = Field(
+        None,
+        ge=1,
+        le=16,
+        description="Paralelismo ao chamar a LLM. Omite = env VISUAL_SCENE_MAX_WORKERS ou 5.",
+    )
+    parallel: Optional[bool] = Field(
+        None,
+        description="Se null, usa env VISUAL_SCENE_PARALLEL (default true). False = prompts em série.",
+    )
+    wpm: Optional[float] = Field(
+        None,
+        ge=80,
+        le=300,
+        description="Palavras/min para estimativa de tempo. Omite = env VISUAL_SCENE_WPM ou 155.",
+    )
 
 
 class VisualScriptResponse(BaseModel):
@@ -1198,37 +1220,7 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
         )
 
 
-# Motor F: Scene Visualizer — guia de cenas cronológico (Direção de Arte)
-VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube videos.
-Your task: given an audio script, output a SCENE GUIDE — one visual prompt per 15-20 seconds of content.
-Rules:
-- timestamp_estimated: use format "M:SS-M:SS" (e.g. "0:00-0:15", "0:15-0:30").
-- audio_segment: short summary (1 line) of what the voice says in that segment.
-- scene_prompt_en: ONE image prompt in English for Midjourney or DALL-E. The image must illustrate what is being said.
-Style requirements for scene_prompt_en: Always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic" and match the mood:
-  - If audio talks about bugs/errors/chaos: describe corrupted screens, red binary codes, dark desk, tension.
-  - If audio talks about success/solution: describe clean data centers, neon blue/green lights, futuristic dashboards.
-  - Use "dark tech aesthetic" or "unreal engine 5 render" when appropriate.
-Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en. No markdown, no explanation."""
-
-
-def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
-    """Extrai lista de cenas do retorno da LLM (JSON array ou bloco ```json)."""
-    raw = (content or "").strip()
-    # Remove bloco ```json ... ```
-    if "```" in raw:
-        raw = re.sub(r"^```(?:json)?\s*", "", raw)
-        raw = re.sub(r"\s*```\s*$", "", raw)
-    raw = raw.strip()
-    try:
-        data = json.loads(raw)
-        if isinstance(data, list):
-            return data
-        if isinstance(data, dict) and "scenes" in data:
-            return data["scenes"]
-        return []
-    except json.JSONDecodeError:
-        return []
+# Motor F: Scene Visualizer — sentence-level B-Roll (ver production_guide_service + scene_engine)
 
 
 @router.post("/generate-visual-script", response_model=VisualScriptResponse)
@@ -1239,54 +1231,42 @@ def generate_visual_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Motor F: a partir do roteiro de áudio, gera um guia de cenas (timestamp, resumo do áudio, prompt visual em inglês).
-    Cada cena cobre ~15-20s. Prompts prontos para Midjourney/DALL-E (8k, cinematic, dark tech).
+    Motor F: divide o roteiro em **frases** (NLTK + fallback), estima tempo por frase (chars + WPM),
+    gera um prompt B-Roll **por frase** com anti-redundância (últimas cenas) e workers paralelos.
     """
     try:
+        from app.services.production_guide_service import run_sentence_level_visual_pipeline
+
         llm_service = get_llm_service(db)
-        prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+        script = (request_data.script or "")[:12000]
 
-AUDIO SCRIPT:
----
-{request_data.script[:12000]}
----
+        def _generate_broll(full_prompt: str) -> str:
+            result = llm_service.generate_content(
+                user_id=str(current_user.id),
+                prompt=full_prompt,
+                request_type="visual_broll_scene",
+                max_tokens=900,
+                temperature=0.42,
+            )
+            return (result.get("content") or "").strip()
 
-Output the JSON array of scenes now:"""
-
-        result = llm_service.generate_content(
-            user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="script_generation",
-            max_tokens=3000,
-            temperature=0.4,
+        rows = run_sentence_level_visual_pipeline(
+            script,
+            _generate_broll,
+            wpm=request_data.wpm,
+            parallel=request_data.parallel,
+            max_workers=request_data.max_workers,
+            max_scenes=request_data.max_scenes,
         )
-        raw = result.get("content") or ""
-        parsed = _parse_visual_scenes_from_llm(raw)
         scenes: List[VisualSceneItem] = []
-        for i, item in enumerate(parsed):
-            if not isinstance(item, dict):
-                continue
-            ts = (item.get("timestamp_estimated") or "").strip() or f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"
-            audio = (item.get("audio_segment") or "").strip() or "—"
-            prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
-            if prompt_en and prompt_en != "—":
-                scenes.append(
-                    VisualSceneItem(
-                        timestamp_estimated=ts,
-                        audio_segment=audio,
-                        scene_prompt_en=prompt_en,
-                    )
+        for row in rows:
+            scenes.append(
+                VisualSceneItem(
+                    timestamp_estimated=(row.get("timestamp_estimated") or "").strip() or "0:00 - 0:05",
+                    audio_segment=(row.get("audio_segment") or "").strip() or "—",
+                    scene_prompt_en=(row.get("scene_prompt_en") or "").strip() or "—",
                 )
-        if not scenes and parsed:
-            for i, item in enumerate(parsed):
-                if isinstance(item, dict):
-                    scenes.append(
-                        VisualSceneItem(
-                            timestamp_estimated=item.get("timestamp_estimated", f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"),
-                            audio_segment=item.get("audio_segment", "—"),
-                            scene_prompt_en=item.get("scene_prompt_en", "—"),
-                        )
-                    )
+            )
         return VisualScriptResponse(scenes=scenes)
     except HTTPException:
         raise
@@ -1307,7 +1287,7 @@ def export_production_guide(
     Usa dados unificados do SyncEngine (tempo | narração | B-Roll) e inclui
     seção final com Estratégia de Thumbnail (prompt + texto de impacto).
     """
-    from app.services.script_sync import calculate_sync_guide
+    from app.services.script_sync import calculate_sync_guide_from_aligned_scenes
     from app.services.production_guide_pdf import build_production_guide_pdf
 
     clean_script = (request_data.script or "").strip()
@@ -1317,7 +1297,9 @@ def export_production_guide(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="script e scenes (com scene_prompt_en) são obrigatórios.",
         )
-    sync_guide = calculate_sync_guide(clean_script, visual_prompts)
+    sync_guide = calculate_sync_guide_from_aligned_scenes(
+        [s.model_dump() for s in request_data.scenes]
+    )
     pdf_bytes = build_production_guide_pdf(
         sync_guide=sync_guide,
         thumbnail_concept=request_data.thumbnail_concept or "",

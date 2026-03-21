@@ -1,7 +1,68 @@
 """
 Sincronia roteiro ↔ cenas: calcula em qual segundo cada bloco de B-roll deve entrar.
 Usado pelo Guia Viral de Produção (tempo ~155 palavras/min).
+
+Quando as cenas já vêm alinhadas por **frase** (Motor F sentence-level), use
+`calculate_sync_guide_from_aligned_scenes` para não redividir o roteiro em N blocos de palavras.
 """
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def _parse_timestamp_range_to_seconds(ts: str) -> tuple[float, float]:
+    """
+    Interpreta labels como '0:00 - 0:15', '00:00-00:15', 'M:SS-M:SS'.
+    Retorna (start_sec, end_sec).
+    """
+    raw = (ts or "").strip()
+    if not raw:
+        return 0.0, 0.0
+    raw = raw.replace("–", "-").replace("—", "-")
+    # Números M:SS ou MM:SS
+    pat = r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})"
+    m = re.search(pat, raw)
+    if not m:
+        return 0.0, 0.0
+    m1, s1, m2, s2 = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+    start = m1 * 60 + s1
+    end = m2 * 60 + s2
+    return float(start), float(max(start, end))
+
+
+def calculate_sync_guide_from_aligned_scenes(
+    scenes: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Monta o guia a partir de cenas já sincronizadas (uma narração + um prompt por linha).
+
+    Espera dicts com: audio_segment (ou narration), scene_prompt_en (ou prompt),
+    timestamp_estimated (opcional; se ausente, duration_secs pode ser usado).
+    """
+    guide: list[dict[str, Any]] = []
+    for row in scenes:
+        nar = (row.get("audio_segment") or row.get("narration") or "").strip()
+        pr = (row.get("scene_prompt_en") or row.get("prompt") or "").strip()
+        ts = (row.get("timestamp_estimated") or row.get("timestamp") or "").strip()
+        start_sec, end_sec = _parse_timestamp_range_to_seconds(ts)
+        if end_sec <= start_sec and ts:
+            # fallback: pelo menos 1s
+            end_sec = start_sec + 1.0
+        duration = end_sec - start_sec if end_sec > start_sec else float(row.get("duration_secs") or 0.0)
+        if duration <= 0 and nar:
+            words = len(nar.split())
+            duration = max(1.0, words / (155.0 / 60.0))
+        guide.append(
+            {
+                "timestamp": ts or "00:00 - 00:00",
+                "narration": nar,
+                "prompt": pr,
+                "duration_secs": round(duration, 2),
+            }
+        )
+    return guide
 
 
 def calculate_sync_guide(

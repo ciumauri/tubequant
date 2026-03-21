@@ -1277,17 +1277,28 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
   return response.json()
 }
 
+/** Opções opcionais do Motor F (sobrescrevem env no servidor). */
+export interface VisualScriptOptions {
+  max_scenes?: number
+  max_workers?: number
+  parallel?: boolean
+  wpm?: number
+}
+
 /**
  * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
- * Retorna lista de cenas com timestamp, resumo do áudio e prompt em inglês para Midjourney/DALL-E.
+ * Retorna lista de cenas com timestamp, narração por frase e prompt em inglês para Midjourney/DALL-E.
  */
-export async function generateVisualScript(script: string): Promise<VisualScriptResponse> {
+export async function generateVisualScript(
+  script: string,
+  options?: VisualScriptOptions
+): Promise<VisualScriptResponse> {
   const token = getStoredToken()
   if (!token) throw new Error('Usuário não autenticado')
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-visual-script`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ script }),
+    body: JSON.stringify({ script, ...options }),
   })
   if (!response.ok) throw new Error('Falha ao gerar guia visual de cenas')
   return response.json()

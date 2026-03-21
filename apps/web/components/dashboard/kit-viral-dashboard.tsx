@@ -413,40 +413,18 @@ function parseDurationFromTimeLabel(timeLabel: string): number {
  * cada bloco com ~igual quantidade de palavras; tempo baseado em 155 palavras/min.
  * Uma linha = uma cena com seu prompt B-roll.
  */
-function calculateSyncGuide(
-  cleanScript: string,
-  visualScenes: Array<{ scene_prompt_en?: string }>,
-  wpm = WPM
+/**
+ * Motor F (sentence-level): usa timestamp + narração por frase — não redivide o roteiro em blocos de palavras.
+ */
+function calculateSyncGuideFromSentenceScenes(
+  visualScenes: Array<{ timestamp_estimated?: string; audio_segment?: string; scene_prompt_en?: string }>
 ): ViralProductionGuideRow[] {
-  if (!cleanScript?.trim() || !visualScenes?.length) return []
-  const words = cleanScript.trim().split(/\s+/).filter(Boolean)
-  const totalWords = words.length
-  if (totalWords === 0) return []
-
-  const numScenes = visualScenes.length
-  const wordsPerSec = wpm / 60
-  const guide: ViralProductionGuideRow[] = []
-  let currentTime = 0
-  let wordIdx = 0
-
-  for (let i = 0; i < numScenes; i++) {
-    const startIdx = wordIdx
-    const isLast = i === numScenes - 1
-    const endIdx = isLast ? totalWords : startIdx + Math.floor(totalWords / numScenes)
-    wordIdx = endIdx
-    const sceneWords = words.slice(startIdx, endIdx)
-    const sceneText = sceneWords.join(' ')
-    const wordCount = sceneWords.length
-    const durationSec = wordCount / wordsPerSec
-    const endTime = currentTime + durationSec
-    guide.push({
-      timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
-      narrationText: sceneText,
-      suggestedVisual: visualScenes[i]?.scene_prompt_en ?? '',
-    })
-    currentTime = endTime
-  }
-  return guide
+  if (!visualScenes?.length) return []
+  return visualScenes.map((s) => ({
+    timeLabel: (s.timestamp_estimated || '').trim().replace(/\s*-\s*/, ' - '),
+    narrationText: (s.audio_segment || '').trim(),
+    suggestedVisual: s.scene_prompt_en ?? '',
+  }))
 }
 
 /**
@@ -1488,7 +1466,7 @@ export function KitViralDashboard() {
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt
   /** Guia Viral de Produção unificado: sync por cenas (155 wpm) ou fallback por frase. */
   const viralProductionGuide = useMemo(() => {
-    if (kit?.visual_scenes?.length) return calculateSyncGuide(narrationText, kit.visual_scenes, WPM)
+    if (kit?.visual_scenes?.length) return calculateSyncGuideFromSentenceScenes(kit.visual_scenes)
     return getEditingGuideFallback(narrationText, WPM)
   }, [narrationText, kit?.visual_scenes])
 

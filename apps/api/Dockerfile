@@ -26,6 +26,9 @@ RUN pip install --upgrade pip setuptools wheel \
     && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements-whisper.txt \
     && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements.txt
 
+# NLTK punkt (sentence splitting) — evita download em runtime
+RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)"
+
 # Instalar Playwright e navegadores
 RUN playwright install --with-deps
 
