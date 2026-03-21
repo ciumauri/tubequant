@@ -58,6 +58,67 @@ function getAuthHeaders(): HeadersInit {
  * Executa o pipeline de espelhamento (várias chamadas LLM — pode demorar em vídeos longos).
  * Preferir job assíncrono no backend quando exposto ao usuário final.
  */
+/**
+ * Aceita JSON colado (Whisper / lista): `[{ "start", "end", "text" }, ...]`
+ * ou `{ "segments": [...] }`.
+ */
+export function parseTranscriptSegmentsJson(
+  jsonText: string
+):
+  | { ok: true; segments: TranscriptSegmentIn[] }
+  | { ok: false; error: string } {
+  const trimmed = jsonText.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'JSON vazio.' };
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, error: 'JSON inválido.' };
+  }
+
+  let rows: unknown[] | null = null;
+  if (Array.isArray(data)) {
+    rows = data;
+  } else if (data && typeof data === 'object') {
+    const o = data as Record<string, unknown>;
+    if (Array.isArray(o.segments)) {
+      rows = o.segments;
+    } else if (
+      o.result &&
+      typeof o.result === 'object' &&
+      Array.isArray((o.result as { segments?: unknown[] }).segments)
+    ) {
+      rows = (o.result as { segments: unknown[] }).segments;
+    }
+  }
+  if (!rows) {
+    return {
+      ok: false,
+      error: 'Esperado um array de segmentos ou um objeto com "segments".',
+    };
+  }
+
+  const segments: TranscriptSegmentIn[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const start = Number(r.start ?? 0);
+    const end = Number(r.end ?? start);
+    const text = String(r.text ?? '').trim();
+    if (!text && end <= start) continue;
+    segments.push({ start, end, text });
+  }
+  if (segments.length === 0) {
+    return {
+      ok: false,
+      error: 'Nenhum segmento válido (campos start, end, text).',
+    };
+  }
+  return { ok: true, segments };
+}
+
 export async function runMirrorModeling(
   body: MirrorModelingRequest
 ): Promise<MirrorModelingResponse> {

@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   RefreshCw,
   X,
+  Sparkles,
 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Progress } from '@/components/ui/progress'
@@ -29,6 +30,8 @@ import { useSearchParams } from 'next/navigation'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { generateVisualScript, generateThumbnail, generateThumbnailAsync, getImageTaskStatus, getThumbnailVariations, generateImage, getThumbnailQuota, getThumbnailHistory, deleteThumbnailFromHistory, exportProductionGuide, getContentPlanById, updatePlanDay, getLaunchRoadmap, listLaunches, thumbnailPivotAsync, generateFinalVideoFromJson, getVideoTaskStatus, downloadGeneratedVideo, type VisualSceneItem, type ThumbnailQuotaResponse, type ThumbnailHistoryItem, type ThumbnailVariationItem, type ThumbnailAudit, type VideoTaskStatusResponse } from '@/lib/api/starter'
+import { runMirrorModeling, parseTranscriptSegmentsJson } from '@/lib/api/script-modeling'
+import { isApiAuthError } from '@/lib/api/dashboard'
 import { generateNarrationAsync, getNarrationStatus, fetchAudioAsBlobUrl, listAudioConfigs, type AudioConfig } from '@/lib/api/audio'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -620,6 +623,9 @@ export function KitViralDashboard() {
   const [pivotModalOpen, setPivotModalOpen] = useState(false)
   const [pivotFeedback, setPivotFeedback] = useState('')
   const [pivotLoading, setPivotLoading] = useState(false)
+  /** JSON de transcrição (Whisper) para pipeline Map-Reduce 1:1. */
+  const [mirrorTranscriptJson, setMirrorTranscriptJson] = useState('')
+  const [generatingMirror, setGeneratingMirror] = useState(false)
   const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
   const [thumbnailPreviewPrompt, setThumbnailPreviewPrompt] = useState<string | null>(null)
   const lastPivotDataUrlRef = useRef<{ dataUrl: string; pathUrl: string } | null>(null)
@@ -1482,6 +1488,66 @@ export function KitViralDashboard() {
   /** Texto limpo para ElevenLabs/Play.ht: sem [GANCHO], direções de cena ou markdown. */
   const narrationText = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
   const scriptDisplay = kit?.script || kit?.formatted_script || ''
+
+  /** Modelagem 1:1 (Map-Reduce): transcrição com timestamps → roteiro no ritmo do outlier. */
+  const handleMirrorModelingFromOutlier = async () => {
+    if (!kit) return
+    const parsed = parseTranscriptSegmentsJson(mirrorTranscriptJson)
+    if (!parsed.ok) {
+      toast.error(parsed.error)
+      return
+    }
+    const niche = (kit.niche ?? '').trim()
+    const subniche = (kit.subniche ?? kit.niche ?? '').trim()
+    const topic = (kit.topic ?? '').trim() || scriptDisplay.slice(0, 200).trim() || 'Vídeo'
+    if (!niche || !subniche) {
+      toast.error(
+        t('kitViral.mirrorNeedMeta', 'Defina nicho e subnicho no plano / gerador para usar a modelagem 1:1.')
+      )
+      return
+    }
+    setGeneratingMirror(true)
+    try {
+      const res = await runMirrorModeling({
+        segments: parsed.segments,
+        niche,
+        subniche,
+        topic,
+        idea_description: kit.topic ?? undefined,
+      })
+      const updated: KitViralPayload = {
+        ...kit,
+        script: res.final_script,
+        formatted_script: res.final_script,
+        narration_ready_text: res.final_script,
+        visual_scenes: undefined,
+        visual_scenes_from_script_id: undefined,
+        visual_scenes_failed_for_script_id: undefined,
+        updated_at: new Date().toISOString(),
+      }
+      setKit(updated)
+      persistKitToPlan(updated, planContext, contentPlanIdRef)
+      if (res.status === 'WARNING' || (res.warnings?.length ?? 0) > 0) {
+        toast.success(
+          t('kitViral.mirrorDoneWarning', 'Roteiro modelado com avisos — revise a densidade.'),
+          {
+            description: (res.warnings ?? []).slice(0, 3).join(' · ') || undefined,
+          }
+        )
+      } else {
+        toast.success(t('kitViral.mirrorDone', 'Roteiro modelado no ritmo do outlier!'))
+      }
+    } catch (e) {
+      if (isApiAuthError(e)) {
+        toast.error(t('kitViral.mirrorAuth', 'Sessão expirada. Entre novamente.'))
+      } else {
+        toast.error(e instanceof Error ? e.message : t('kitViral.mirrorError', 'Falha na modelagem.'))
+      }
+    } finally {
+      setGeneratingMirror(false)
+    }
+  }
+
   const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, currentOverlayText ?? kit?.thumbnail_text)
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt
@@ -1750,6 +1816,53 @@ export function KitViralDashboard() {
               </div>
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
+              {/* Modelagem 1:1 a partir de transcrição com timestamps (outlier) */}
+              <div className="shrink-0 space-y-2 rounded-lg border border-dashed border-border bg-muted/25 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                    {t('kitViral.mirrorTitle', 'Modelagem 1:1 (transcrição do outlier)')}
+                  </h4>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 gap-1 text-xs"
+                    disabled={
+                      generatingMirror ||
+                      !mirrorTranscriptJson.trim() ||
+                      !(kit?.niche ?? '').trim() ||
+                      !(kit?.subniche ?? kit?.niche ?? '').trim()
+                    }
+                    onClick={() => void handleMirrorModelingFromOutlier()}
+                  >
+                    {generatingMirror ? (
+                      <>
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        {t('kitViral.mirrorRunning', 'Modelando…')}
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3 w-3" />
+                        {t('kitViral.mirrorRun', 'Aplicar modelagem')}
+                      </>
+                    )}
+                  </Button>
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {t(
+                    'kitViral.mirrorHint',
+                    'Cole JSON com segmentos [{start, end, text}] (ex.: Whisper). Usa o nicho, subnicho e título deste kit. Vídeos longos geram vários blocos e podem levar vários minutos.'
+                  )}
+                </p>
+                <textarea
+                  value={mirrorTranscriptJson}
+                  onChange={(e) => setMirrorTranscriptJson(e.target.value)}
+                  placeholder='[{"start":0,"end":2.5,"text":"..."}, ...]'
+                  className="min-h-[72px] w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 font-mono text-[11px] text-foreground placeholder:text-muted-foreground"
+                  spellCheck={false}
+                  disabled={generatingMirror}
+                />
+              </div>
               {/* Roteiro: altura fixa para scroll; scroll sempre visível quando há overflow */}
               <pre
                 className="min-h-0 flex-1 shrink overflow-x-auto overflow-y-scroll whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground"
