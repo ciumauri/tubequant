@@ -2,10 +2,13 @@
 import json
 import logging
 import time
+import random
 from typing import Dict, List, Optional, Any, Union
 from enum import Enum
 import hashlib
 from cryptography.fernet import Fernet
+import re
+from datetime import datetime, timezone, timedelta
 
 from sqlalchemy.orm import Session
 from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
@@ -58,6 +61,16 @@ class LLMProvider(Enum):
     GEMINI = "gemini"
     GROQ = "groq"
     ANTHROPIC = "anthropic"
+
+
+class ErrorType(Enum):
+    """Tipos de erro para tratamento diferenciado."""
+    RATE_LIMIT = "rate_limit"
+    AUTHENTICATION = "authentication"
+    QUOTA_EXCEEDED = "quota_exceeded"
+    TIMEOUT = "timeout"
+    SERVER_ERROR = "server_error"
+    UNKNOWN = "unknown"
 
 
 class HybridLLMService:
@@ -151,6 +164,91 @@ class HybridLLMService:
             
         except Exception as e:
             logger.error(f"Error initializing providers: {e}")
+    
+    def _categorize_error(self, error: Exception) -> ErrorType:
+        """Categoriza o tipo de erro para tratamento diferenciado."""
+        error_str = str(error).lower()
+        
+        # Rate limit errors
+        if any(keyword in error_str for keyword in [
+            "rate limit", "rate_limit_exceeded", "too many requests", 
+            "429", "quota exceeded", "request limit"
+        ]):
+            return ErrorType.RATE_LIMIT
+        
+        # Authentication errors
+        if any(keyword in error_str for keyword in [
+            "unauthorized", "authentication", "invalid api key", 
+            "401", "403", "forbidden"
+        ]):
+            return ErrorType.AUTHENTICATION
+        
+        # Quota/billing errors
+        if any(keyword in error_str for keyword in [
+            "quota", "billing", "payment required", "insufficient quota",
+            "402", "usage limit"
+        ]):
+            return ErrorType.QUOTA_EXCEEDED
+        
+        # Timeout errors
+        if any(keyword in error_str for keyword in [
+            "timeout", "connection timeout", "read timeout",
+            "connection error", "network"
+        ]):
+            return ErrorType.TIMEOUT
+        
+        # Server errors
+        if any(keyword in error_str for keyword in [
+            "500", "502", "503", "504", "internal server error",
+            "service unavailable", "bad gateway"
+        ]):
+            return ErrorType.SERVER_ERROR
+        
+        return ErrorType.UNKNOWN
+    
+    def _extract_retry_after(self, error: Exception) -> Optional[int]:
+        """Extrai o tempo de espera (segundos) de mensagens de rate limit."""
+        error_str = str(error)
+        
+        # Procura por padrões como "Please try again in 5m45.6s"
+        time_match = re.search(r'try again in (\d+m)?(\d+(?:\.\d+)?)s', error_str)
+        if time_match:
+            minutes = int(time_match.group(1).replace('m', '')) if time_match.group(1) else 0
+            seconds = float(time_match.group(2))
+            return int(minutes * 60 + seconds)
+        
+        # Padrão alternativo: "retry after (\d+)"
+        retry_match = re.search(r'retry after (\d+)', error_str, re.IGNORECASE)
+        if retry_match:
+            return int(retry_match.group(1))
+        
+        return None
+    
+    def _should_retry_with_backoff(self, error_type: ErrorType, attempt: int) -> bool:
+        """Determina se deve tentar novamente com backoff exponencial."""
+        # Rate limits: tentar até 3 vezes com backoff
+        if error_type == ErrorType.RATE_LIMIT:
+            return attempt <= 3
+        
+        # Server errors: tentar até 2 vezes com backoff
+        if error_type == ErrorType.SERVER_ERROR:
+            return attempt <= 2
+        
+        # Timeout: tentar até 2 vezes com backoff
+        if error_type == ErrorType.TIMEOUT:
+            return attempt <= 2
+        
+        # Outros erros não devem ter retry com backoff
+        return False
+    
+    def _calculate_backoff_delay(self, attempt: int, base_delay: float = 1.0, max_delay: float = 60.0) -> float:
+        """Calcula delay com backoff exponencial + jitter."""
+        # Exponential backoff: base_delay * (2 ^ attempt) + jitter
+        delay = base_delay * (2 ** attempt)
+        # Add jitter (±25%)
+        jitter = delay * 0.25 * (random.random() * 2 - 1)
+        delay = max(0, delay + jitter)
+        return min(delay, max_delay)
     
     def get_available_providers(self) -> List[Dict[str, Any]]:
         """Retorna lista de provedores disponíveis."""
@@ -412,6 +510,7 @@ class HybridLLMService:
 
         Percorre **todas** as configs ativas/habilitadas: a marcada como padrão (_primary) vai primeiro;
         se falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
+        Para rate limits, implementa retry com backoff exponencial antes de tentar o próximo provider.
 
         Args:
             user_id: ID do usuário
@@ -440,6 +539,48 @@ class HybridLLMService:
             else:
                 raise ValueError(f"Unsupported provider: {prov}")
 
+        def _run_with_retry(cfg: Dict) -> Dict[str, Any]:
+            """Executa com retry para erros recuperáveis (rate limit, server error, timeout)."""
+            for attempt in range(4):  # Máximo 4 tentativas (0, 1, 2, 3)
+                try:
+                    return _run_with_config(cfg)
+                except Exception as attempt_exc:
+                    error_type = self._categorize_error(attempt_exc)
+                    
+                    # Se não deve retry com backoff, propagar erro imediatamente
+                    if not self._should_retry_with_backoff(error_type, attempt):
+                        raise attempt_exc
+                    
+                    # Para rate limits, verificar se temos um tempo específico de espera
+                    if error_type == ErrorType.RATE_LIMIT:
+                        retry_after = self._extract_retry_after(attempt_exc)
+                        if retry_after:
+                            delay = retry_after
+                            logger.warning(
+                                "Rate limit detected for %s / %s. Waiting %d seconds as suggested by API",
+                                cfg.get("provider"), cfg.get("model"), delay
+                            )
+                        else:
+                            delay = self._calculate_backoff_delay(attempt)
+                            logger.warning(
+                                "Rate limit detected for %s / %s. Retrying in %.2f seconds (attempt %d)",
+                                cfg.get("provider"), cfg.get("model"), delay, attempt + 1
+                            )
+                    else:
+                        # Para outros erros recuperáveis, usar backoff padrão
+                        delay = self._calculate_backoff_delay(attempt)
+                        logger.warning(
+                            "Recoverable error (%s) for %s / %s. Retrying in %.2f seconds (attempt %d): %s",
+                            error_type.value, cfg.get("provider"), cfg.get("model"), delay, attempt + 1, attempt_exc
+                        )
+                    
+                    # Esperar antes da próxima tentativa
+                    time.sleep(delay)
+                    continue
+            
+            # Se chegou aqui, todas as tentativas falharam
+            raise Exception(f"All retry attempts failed for {cfg.get('provider')} / {cfg.get('model')}")
+
         try:
             # Fila: todas as BYOK ativas; _primary só define prioridade (quem tenta primeiro).
             queue: List[Dict[str, Any]] = self._get_ordered_full_configs_for_generation(user_id)
@@ -462,9 +603,10 @@ class HybridLLMService:
             last_exc: Optional[Exception] = None
             result: Optional[Dict[str, Any]] = None
             used_config: Optional[Dict[str, Any]] = None
+            
             for cfg in queue:
                 try:
-                    result = _run_with_config(cfg)
+                    result = _run_with_retry(cfg)
                     used_config = cfg
                     if last_exc is not None:
                         logger.info(
@@ -475,12 +617,24 @@ class HybridLLMService:
                     break
                 except Exception as attempt_exc:
                     last_exc = attempt_exc
-                    logger.warning(
-                        "LLM %s / %s falhou; tentando próxima config cadastrada: %s",
-                        cfg.get("provider"),
-                        cfg.get("model"),
-                        attempt_exc,
-                    )
+                    error_type = self._categorize_error(attempt_exc)
+                    
+                    # Log diferenciado por tipo de erro
+                    if error_type == ErrorType.RATE_LIMIT:
+                        logger.warning(
+                            "LLM %s / %s atingiu rate limit mesmo após retries; tentando próximo provider",
+                            cfg.get("provider"), cfg.get("model")
+                        )
+                    elif error_type in [ErrorType.AUTHENTICATION, ErrorType.QUOTA_EXCEEDED]:
+                        logger.error(
+                            "LLM %s / %s tem problema de auth/quota; pulando para próximo provider",
+                            cfg.get("provider"), cfg.get("model")
+                        )
+                    else:
+                        logger.warning(
+                            "LLM %s / %s falhou; tentando próxima config cadastrada: %s",
+                            cfg.get("provider"), cfg.get("model"), attempt_exc
+                        )
                     continue
 
             if result is None or used_config is None:
