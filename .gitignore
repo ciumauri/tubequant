@@ -65,6 +65,14 @@ coverage/
 generated_videos/*
 !generated_videos/.gitkeep
 
+# Stock video artifacts
+assets/scenes/*.mp4
+assets/scenes/*.txt
+services/stock_video/assets/scenes/*.mp4
+services/stock_video/assets/scenes/*.txt
+services/stock_video/example_script.json
+services/stock_video/production_guide.json
+
 # InfiniteTalk / Animation Engine (clone + modelos + venv pesados)
 tools/infinitetalk/weights/
 tools/infinitetalk/.venv/
