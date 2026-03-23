@@ -5,7 +5,8 @@ Prompts e chamadas ao LLM para modelagem espelhada (anti-resumo).
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -265,24 +266,131 @@ Cada bloque de explicación técnica DEBE contener:
 PROHIBIDO: Párrafos con menos de 3 frases o explicaciones genéricas sin números/ejemplos del nicho."""
 
 # ---------------------------------------------------------------------------
-# Lista negra para auditoria anti-alucinação
+# Auditoria anti-alucinação — duas camadas:
+#   Layer 1: substituição direta via regex (rápida, sem LLM)
+#   Layer 2: chamada LLM a temperatura 0.2 (só se a layer 1 não eliminar tudo)
 # ---------------------------------------------------------------------------
-_AUDIT_BLACKLIST = [
-    # Metáforas de aviação genéricas (PT)
-    "decolar", "decolagem", "pista de pouso", "hangar", "cockpit",
-    "apertar os cintos", "tripulação", "comandante", "acima das nuvens",
-    # Metáforas de aviação genéricas (EN)
-    "missed the take-off", "take-off", "takeoff", "stunt-plane",
-    "flight deck", "fuel tank for", "runway for", "hangar for",
-    # Formalismos proibidos (PT)
-    "seja bem-vindo", "sejam bem-vindos", "no vídeo de hoje",
-    "olá pessoal", "olá, pessoal", "neste vídeo vou",
-    # Frases de assistente proibidas
-    "estou pronto para transformar", "estou pronto para criar",
-    "preciso que você cole", "pode me fornecer", "por favor, cole",
-    "i'm ready to transform", "i'm ready to create",
-    "please provide", "please paste",
+
+# Regex de DETECÇÃO — dispara a auditoria se qualquer um destes padrões for encontrado
+_AVIATION_DETECTION_RE = re.compile(
+    r"\b(?:"
+    # PT-BR
+    r"decolar|decolagem|decolou|pista\s+de\s+pouso|hangar|cockpit|aeronave|aeronaves|"
+    r"avião|aviões|aviação|jato|hélice|turbulência|altitude|"
+    r"voo|voos|voar|voou|voe|volou|voando|"
+    r"piloto(?!\s+automático)|comandante|tripulação|tripulante|"
+    r"apertar\s+os\s+cintos|acima\s+das\s+nuvens|"
+    r"combustível\s+de\s+avião|plano\s+de\s+voo|"
+    # EN
+    r"stunt[\s\-]?plane|take[\s\-]?off|takeoff|flight\s+deck|fuel\s+tank|"
+    r"runway|aircraft|airplane|airborne|airfield|airstrip|"
+    r"turbulence|altitude|cockpit|hangar|fuselage|"
+    r"jet(?!\s+(?:ski|lag|black|blue|set))|"
+    r"pilot(?!\s+(?:program|project|study|episode|season))|"
+    r"flying|airborne|in\s+flight|pre[\s\-]?flight|mid[\s\-]?flight|"
+    # ES
+    r"despegue|aterrizaje|aeronave|avión|aviación|turbulencia|altitud|"
+    r"piloto(?!\s+automático)|vuelo|volar|volando"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Frases de assistente que nunca devem aparecer no roteiro
+_ASSISTANT_PHRASES_RE = re.compile(
+    r"estou\s+pronto\s+para\s+transformar|estou\s+pronto\s+para\s+criar|"
+    r"preciso\s+que\s+você\s+cole|pode\s+me\s+fornecer|por\s+favor[,\s]+cole|"
+    r"i'?m\s+ready\s+to\s+transform|i'?m\s+ready\s+to\s+create|"
+    r"please\s+provide\s+the\s+text|please\s+paste|"
+    r"seja\s+bem[\s\-]?vindo|sejam\s+bem[\s\-]?vindos|no\s+vídeo\s+de\s+hoje|"
+    r"olá[,\s]+pessoal|neste\s+vídeo\s+vou",
+    re.IGNORECASE,
+)
+
+# Substituições diretas por regex — Layer 1 (zero custo, sem LLM)
+# Cada tupla: (padrão compilado, substituto neutro)
+_AVIATION_REGEX_REPLACEMENTS: List[Tuple[re.Pattern[str], str]] = [
+    # ── PT-BR ──────────────────────────────────────────────────────────────
+    (re.compile(r"\bdecolagem\b", re.I),                "aceleração"),
+    (re.compile(r"\bdecolar\b", re.I),                  "escalar"),
+    (re.compile(r"\bdecolou\b", re.I),                  "escalou"),
+    (re.compile(r"\bvoe\b", re.I),                      "execute"),
+    (re.compile(r"\bvoando\b", re.I),                   "executando"),
+    (re.compile(r"\bvoar\b", re.I),                     "executar"),
+    (re.compile(r"\bvoou\b", re.I),                     "executou"),
+    (re.compile(r"\bvoo\b", re.I),                      "execução"),
+    (re.compile(r"\bvoos\b", re.I),                     "execuções"),
+    (re.compile(r"\bpista\s+de\s+pouso\b", re.I),       "caminho de execução"),
+    (re.compile(r"\bhangar\b", re.I),                   "base de operações"),
+    (re.compile(r"\bcockpit\b", re.I),                  "centro de controle"),
+    (re.compile(r"\bapertar\s+os\s+cintos\b", re.I),    "se preparar para a execução"),
+    (re.compile(r"\btripulação\b", re.I),               "equipe"),
+    (re.compile(r"\btripulante[s]?\b", re.I),           "membro da equipe"),
+    (re.compile(r"\bacima\s+das\s+nuvens\b", re.I),     "acima da média do mercado"),
+    (re.compile(r"\bjato\b", re.I),                     "sistema de alta velocidade"),
+    (re.compile(r"\bhélice\b", re.I),                   "motor"),
+    (re.compile(r"\bavião\b", re.I),                    "sistema"),
+    (re.compile(r"\baviões\b", re.I),                   "sistemas"),
+    (re.compile(r"\baeronave[s]?\b", re.I),             "sistema"),
+    (re.compile(r"\baltitude\b", re.I),                 "nível"),
+    (re.compile(r"\bturbulência\b", re.I),              "volatilidade"),
+    (re.compile(r"\bpiloto\b(?!\s+automático)", re.I),  "executor"),
+    (re.compile(r"\bcomandante\b", re.I),               "líder"),
+    (re.compile(r"\bcombustível\s+de\s+avião\b", re.I), "capital de giro"),
+    (re.compile(r"\bplano\s+de\s+voo\b", re.I),        "plano de execução"),
+    # ── EN ─────────────────────────────────────────────────────────────────
+    (re.compile(r"\bstunt[\s\-]?plane\b", re.I),        "high-leverage system"),
+    (re.compile(r"\btake[\s\-]?off\b", re.I),           "launch"),
+    (re.compile(r"\btakeoff\b", re.I),                  "launch"),
+    (re.compile(r"\bflight\s+deck\b", re.I),            "control center"),
+    (re.compile(r"\bfuel\s+tank\b", re.I),              "capital reserve"),
+    (re.compile(r"\brunway\b", re.I),                   "execution path"),
+    (re.compile(r"\baircraft\b", re.I),                 "system"),
+    (re.compile(r"\bairplane\b", re.I),                 "vehicle"),
+    (re.compile(r"\bairborne\b", re.I),                 "in motion"),
+    (re.compile(r"\bairfield\b", re.I),                 "operating base"),
+    (re.compile(r"\bairstrip\b", re.I),                 "execution path"),
+    (re.compile(r"\bfuselage\b", re.I),                 "core structure"),
+    (re.compile(r"\bturbulence\b", re.I),               "volatility"),
+    (re.compile(r"\baltitude\b", re.I),                 "level"),
+    (re.compile(r"\bjet\b(?!\s+(?:ski|lag|black|blue|set))", re.I), "system"),
+    (re.compile(r"\bpre[\s\-]?flight\b", re.I),         "pre-launch"),
+    (re.compile(r"\bmid[\s\-]?flight\b", re.I),         "mid-execution"),
+    (re.compile(r"\bin\s+flight\b", re.I),              "in execution"),
+    (re.compile(r"\bflying\b", re.I),                   "executing"),
+    (re.compile(r"\bpilot\b(?!\s+(?:program|project|study|episode|season))", re.I), "operator"),
+    # ── ES ─────────────────────────────────────────────────────────────────
+    (re.compile(r"\bdespegue\b", re.I),                 "lanzamiento"),
+    (re.compile(r"\baterrizaje\b", re.I),               "llegada"),
+    (re.compile(r"\bavión\b", re.I),                    "sistema"),
+    (re.compile(r"\baviación\b", re.I),                 "mercado"),
+    (re.compile(r"\bturbulencia\b", re.I),              "volatilidad"),
+    (re.compile(r"\baltitud\b", re.I),                  "nivel"),
+    (re.compile(r"\bvuelo\b", re.I),                    "ejecución"),
+    (re.compile(r"\bvolar\b", re.I),                    "ejecutar"),
+    (re.compile(r"\bvolando\b", re.I),                  "ejecutando"),
+    (re.compile(r"\bpiloto\b(?!\s+automático)", re.I),  "ejecutor"),
+    (re.compile(r"\baeronave[s]?\b", re.I),             "sistema"),
 ]
+
+
+def _regex_sanitize_script(script: str) -> Tuple[str, List[str]]:
+    """
+    Layer 1 da auditoria: substituição direta via regex, sem chamada ao LLM.
+    Retorna (texto_limpo, lista_de_substituições_log).
+    """
+    result = script
+    replaced: List[str] = []
+    for pattern, replacement in _AVIATION_REGEX_REPLACEMENTS:
+        new_result, n = pattern.subn(replacement, result)
+        if n:
+            replaced.append(f"'{pattern.pattern}' → '{replacement}' ({n}×)")
+            result = new_result
+    # Remove frases de assistente
+    cleaned, n2 = _ASSISTANT_PHRASES_RE.subn("[REMOVIDO]", result)
+    if n2:
+        replaced.append(f"frase de assistente removida ({n2}×)")
+        result = cleaned
+    return result, replaced
 
 MIRROR_SYSTEM_PROMPT = """### SYSTEM: TUBEQUANT MIRRORING ENGINE ###
 PAPEL: Você É o Roteirista Executivo. A sua ÚNICA saída é o texto do roteiro final.
@@ -605,60 +713,87 @@ def audit_and_fix_script(
     model: Optional[str] = None,
 ) -> str:
     """
-    Auditoria de higienização: detecta termos proibidos (aviação, formalismos) e pede
-    ao LLM uma correção cirúrgica com temperatura baixa. Retorna o script original
-    se não houver contaminação ou se a chamada ao LLM falhar.
+    Auditoria de higienização em duas camadas:
+
+    Layer 1 (regex, zero custo): substitui diretamente termos de aviação conhecidos
+    e frases de assistente. Rápido e gratuito.
+
+    Layer 2 (LLM, temp=0.1): chamado APENAS se a layer 1 detectou problemas mas ainda
+    restam ocorrências após as substituições (casos semânticos mais sutis).
     """
-    found = [t for t in _AUDIT_BLACKLIST if t in script.lower()]
-    if not found:
-        return script
+    # ── Layer 1: substituição direta por regex ──────────────────────────────
+    script_l1, replacements = _regex_sanitize_script(script)
+    if replacements:
+        logger.info(
+            "Auditoria Layer 1 (regex): %d substituições em %s. Detalhes: %s",
+            len(replacements),
+            niche,
+            replacements,
+        )
 
-    logger.warning("Auditoria: termos proibidos detectados %s. Higienizando...", found)
+    # Verifica se ainda sobrou algum termo de aviação após a layer 1
+    residual_match = _AVIATION_DETECTION_RE.search(script_l1)
+    if not residual_match and not replacements:
+        logger.debug("Auditoria: roteiro limpo, nenhum termo de aviação detectado.")
+        return script_l1
 
+    if residual_match:
+        logger.warning(
+            "Auditoria Layer 1 incompleta — termo residual detectado: '%s'. "
+            "Acionando Layer 2 (LLM).",
+            residual_match.group(0),
+        )
+    elif replacements:
+        # Layer 1 limpou tudo — evita segunda chamada ao LLM
+        logger.info("Auditoria Layer 1 resolveu todos os termos. Layer 2 não necessária.")
+        return script_l1
+
+    # ── Layer 2: LLM cirúrgico (só termos semânticos que sobreviveram ao regex) ──
+    residual_terms = list({m.group(0) for m in _AVIATION_DETECTION_RE.finditer(script_l1)})
     if loc == "en":
         system_audit = (
-            "You are a precision script editor. Fix ONLY the flagged terms. "
-            "Keep all data, numbers, and hacks intact. Maintain Cold Reading tone. "
-            "Reply with the corrected script text only."
+            "You are a precision script editor. Fix ONLY the aviation-related terms listed below. "
+            "Keep all data, numbers, hacks, and the script structure intact. "
+            "Maintain Cold Reading tone. Reply with ONLY the corrected script text — no commentary."
         )
         user_audit = (
-            f"### SCRIPT AUDIT ###\n"
+            f"### SCRIPT AUDIT — LAYER 2 ###\n"
             f"Niche: {niche}\n"
-            f"Flagged terms to replace: {', '.join(found)}\n\n"
-            f"Replace each flagged term with an equivalent concept from the {niche} niche "
-            f"(strategy, execution, engineering, finance — whatever fits). "
+            f"Residual aviation terms still in the text: {', '.join(residual_terms)}\n\n"
+            f"Replace each term with a concept from the {niche} niche "
+            f"(strategy, execution, architecture, systems — whatever fits the context). "
             f"Do not alter numbers, hacks, or the overall structure.\n\n"
-            f"SCRIPT TO FIX:\n---\n{script}\n---\nCORRECTED SCRIPT:"
+            f"SCRIPT TO FIX:\n---\n{script_l1}\n---\nCORRECTED SCRIPT:"
         )
     elif loc == "es":
         system_audit = (
-            "Eres un editor de guiones de precisión. Corrige SOLO los términos marcados. "
-            "Mantén todos los datos, números y hacks intactos. Tono Cold Reading. "
-            "Responde solo con el texto corregido."
+            "Eres un editor de guiones de precisión. Corrige SOLO los términos de aviación listados. "
+            "Conserva datos, números, hacks y estructura. Tono Cold Reading. "
+            "Responde ÚNICAMENTE con el texto corregido."
         )
         user_audit = (
-            f"### AUDITORÍA DE GUION ###\n"
+            f"### AUDITORÍA DE GUION — CAPA 2 ###\n"
             f"Nicho: {niche}\n"
-            f"Términos a reemplazar: {', '.join(found)}\n\n"
-            f"Reemplaza cada término marcado por un concepto equivalente del nicho {niche} "
-            f"(estrategia, ejecución, ingeniería, finanzas — lo que corresponda). "
-            f"No alteres números, hacks ni la estructura general.\n\n"
-            f"GUION A CORREGIR:\n---\n{script}\n---\nGUIÓN CORREGIDO:"
+            f"Términos de aviación residuales: {', '.join(residual_terms)}\n\n"
+            f"Reemplaza cada término por un concepto del nicho {niche} "
+            f"(estrategia, ejecución, arquitectura, sistemas — lo que encaje). "
+            f"No alteres números, hacks ni estructura.\n\n"
+            f"GUION A CORREGIR:\n---\n{script_l1}\n---\nGUIÓN CORREGIDO:"
         )
     else:
         system_audit = (
-            "Você é um editor de roteiros de precisão. Corrija APENAS os termos marcados. "
-            "Mantenha todos os dados, números e hacks intactos. Tom Cold Reading. "
-            "Responda apenas com o texto corrigido."
+            "Você é um editor de roteiros de precisão. Corrija APENAS os termos de aviação listados. "
+            "Mantenha dados, números, hacks e estrutura intactos. Tom Cold Reading. "
+            "Responda SOMENTE com o texto corrigido."
         )
         user_audit = (
-            f"### AUDITORIA DE ROTEIRO ###\n"
+            f"### AUDITORIA DE ROTEIRO — CAMADA 2 ###\n"
             f"Nicho: {niche}\n"
-            f"Termos detectados para substituir: {', '.join(found)}\n\n"
-            f"Substitua cada termo marcado por um conceito equivalente do nicho {niche} "
-            f"(estratégia, execução, engenharia, finanças — o que fizer sentido). "
-            f"Não altere números, hacks ou a estrutura geral.\n\n"
-            f"ROTEIRO PARA CORREÇÃO:\n---\n{script}\n---\nROTEIRO CORRIGIDO:"
+            f"Termos de aviação residuais: {', '.join(residual_terms)}\n\n"
+            f"Substitua cada termo por um conceito do nicho {niche} "
+            f"(estratégia, execução, arquitetura, sistemas — o que fizer sentido no contexto). "
+            f"Não altere números, hacks ou a estrutura.\n\n"
+            f"ROTEIRO PARA CORREÇÃO:\n---\n{script_l1}\n---\nROTEIRO CORRIGIDO:"
         )
 
     try:
@@ -668,16 +803,20 @@ def audit_and_fix_script(
             system_prompt=system_audit,
             user_prompt=user_audit,
             request_type="script_mirroring_audit",
-            max_tokens=estimate_max_tokens_for_words(len(script.split()) + 50),
-            temperature=0.2,
+            max_tokens=estimate_max_tokens_for_words(len(script_l1.split()) + 50),
+            temperature=0.1,
             provider=provider,
             model=model,
         )
         fixed = (result.get("content") or "").strip()
-        return _post_process_model_output(fixed, loc) if fixed else script
+        if fixed:
+            logger.info("Auditoria Layer 2 (LLM): concluída com %d palavras.", len(fixed.split()))
+            return _post_process_model_output(fixed, loc)
+        logger.warning("Auditoria Layer 2: LLM retornou vazio; usando resultado da layer 1.")
+        return script_l1
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Auditoria LLM falhou (%s); retornando roteiro original.", exc)
-        return script
+        logger.warning("Auditoria Layer 2 LLM falhou (%s); retornando resultado da layer 1.", exc)
+        return script_l1
 
 
 def model_chunk(
