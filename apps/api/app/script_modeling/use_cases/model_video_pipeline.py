@@ -61,6 +61,8 @@ class MirrorModelingPipeline:
         subniche: str,
         topic: str,
         idea_description: Optional[str] = None,
+        hook_style: Optional[str] = None,
+        cta_style: Optional[str] = None,
         provider: Optional[str] = None,
         model: Optional[str] = None,
         output_language: str | None = None,
@@ -97,8 +99,9 @@ class MirrorModelingPipeline:
             )
 
         context_tail: Optional[str] = None
+        last_idx = len(chunks) - 1
 
-        for ch in chunks:
+        for chunk_pos, ch in enumerate(chunks):
             target_w = max(1, ch.word_count_orig)
             seg_minutes = max(
                 0.1,
@@ -124,6 +127,10 @@ class MirrorModelingPipeline:
                             idea_description=idea_description,
                             context_tail=context_tail,
                             segment_minutes=seg_minutes,
+                            hook_style=hook_style,
+                            cta_style=cta_style,
+                            is_first_chunk=(chunk_pos == 0),
+                            is_last_chunk=(chunk_pos == last_idx),
                             provider=provider,
                             model=model,
                             output_language=output_language,
@@ -136,6 +143,8 @@ class MirrorModelingPipeline:
                             original_count=target_w,
                             target_words=target_w,
                             segment_minutes=seg_minutes,
+                            niche=niche,
+                            subniche=subniche,
                             provider=provider,
                             model=model,
                             output_language=output_language,

@@ -790,7 +790,15 @@
       "openKitViralHint": "O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto de novo.",
       "generateThumbPrompt": "Gerar Prompt Thumbnail",
       "copyThumbPrompt": "Copiar prompt Thumbnail",
-      "thumbPromptGenerated": "Prompt da thumbnail gerado. Agora clique em \"Gerar a Thumbnail\"."
+      "thumbPromptGenerated": "Prompt da thumbnail gerado. Agora clique em \"Gerar a Thumbnail\".",
+      "wordLimit": "Limite de palavras",
+      "wordLimitHint": "Esse limite é aplicado na geração de cada roteiro deste dia.",
+      "wordLimitWordsUnit": "palavras",
+      "wordLimitReferenceAria": "Referência: quantidade de palavras e duração aproximada da narração",
+      "wordLimitReferenceLine1": "~2 mil palavras ≈ ~15 min de narração",
+      "wordLimitReferenceLine2": "~1.500 palavras ≈ ~10 min de narração",
+      "wordLimitReferenceLine3": "~800 palavras ≈ ~5 min de narração",
+      "wordLimitReferenceNote": "Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo."
     },
     "refreshSuccess": "Dados atualizados",
     "refreshSuccessDescription": "{{channels}} canal(is), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",

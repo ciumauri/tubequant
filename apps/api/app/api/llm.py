@@ -1143,6 +1143,8 @@ def generate_video_script(
         modeling_block = _build_modeling_block(
             reference_video_title=request_data.reference_video_title,
             hook_style=request_data.hook_style,
+            niche=request_data.niche,
+            subniche=request_data.subniche,
         )
         hook_style_label = request_data.hook_style or "beneficio"
         hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
@@ -1154,6 +1156,13 @@ def generate_video_script(
         if request_data.max_words:
             word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {request_data.max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
 
+        professional_extra = _professional_script_prompt_extra(
+            language=request_data.language or "pt-br",
+            niche=request_data.niche,
+            subniche=request_data.subniche,
+            max_words=request_data.max_words,
+        )
+
         prompt = f"""
 {language_instruction}
 
@@ -1161,6 +1170,7 @@ def generate_video_script(
 {retention_extra}
 {modeling_block}
 {word_limit_instruction}
+{professional_extra}
 
 ESTILO DE GANCHO SOLICITADO: {hook_style_label}
 Template de referência: {hook_template}
@@ -1181,16 +1191,16 @@ Descrição: {request_data.idea_description or 'Não especificada'}
 ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
 
 [GANCHO]
-(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá".)
+(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá". Não antecipe aqui a lista inteira de itens do título.)
 
 [DESENVOLVIMENTO]
-(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)
+(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os hacks/itens; isso vai no bloco seguinte.)
 
 [CONTEÚDO PRINCIPAL]
-(3 pontos; uma quebra de padrão ou punchline a cada ~30s. Insider secrets, não frases motivacionais.)
+(toda a substância: pontos, números, ensino; punchline a cada ~30s onde fizer sentido.)
 
 [FECHAMENTO]
-(CTA que cria loop para o próximo vídeo.)
+(síntese breve + CTA que cria loop. NÃO repita a lista completa do conteúdo principal.)
 
 Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
 """
@@ -2758,9 +2768,109 @@ def generate_video_ideas(
         )
 
 
+def _professional_script_prompt_extra(
+    *,
+    language: str,
+    niche: str,
+    subniche: str,
+    max_words: Optional[int],
+) -> str:
+    """
+    Instruções para roteiro profissional na geração (proporção por bloco, aderência ao nicho, fechamento sem repetir lista).
+    Não substitui pós-processamento de rebalanceamento — orienta o modelo na origem.
+    """
+    lang = (language or "pt-br").lower()
+    n = (niche or "").strip() or "o nicho do usuário"
+    sn = (subniche or "").strip() or "o subnicho do usuário"
+
+    def _budget_lines_pt() -> list[str]:
+        if max_words and max_words >= 300:
+            mw = max_words
+            g1, g2 = max(40, int(mw * 0.12)), int(mw * 0.17)
+            d1, d2 = int(mw * 0.16), int(mw * 0.24)
+            m_min = int(mw * 0.45)
+            f1, f2 = int(mw * 0.07), int(mw * 0.14)
+            return [
+                f"ORÇAMENTO ORIENTATIVO (~{mw} palavras no roteiro completo):",
+                f"- [GANCHO]: só a abertura; NÃO listar todos os itens numerados aqui (no máximo 1 frase de preview). Alvo ~{g1}–{g2} palavras.",
+                f"- [DESENVOLVIMENTO]: ponte problema→promessa; sem enumeração completa dos pontos. Alvo ~{d1}–{d2} palavras.",
+                f"- [CONTEÚDO PRINCIPAL]: TODO o ensino, dados e itens prometidos no título (maior parte do texto). Busque pelo menos ~{m_min} palavras de substância quando o título prometer lista longa.",
+                f"- [FECHAMENTO]: 2–4 frases de síntese + 1 CTA forte. PROIBIDO repetir a lista inteira do conteúdo principal; PROIBIDO um segundo bloco tipo 'item 1 ao N'. Alvo ~{f1}–{f2} palavras.",
+            ]
+        return [
+            "PROPORÇÃO: gancho curto; desenvolvimento enxuto; quase todo o ensino no [CONTEÚDO PRINCIPAL]; [FECHAMENTO] só síntese + CTA, sem repetir hacks/lista.",
+        ]
+
+    def _budget_lines_en() -> list[str]:
+        if max_words and max_words >= 300:
+            mw = max_words
+            g1, g2 = max(40, int(mw * 0.12)), int(mw * 0.17)
+            d1, d2 = int(mw * 0.16), int(mw * 0.24)
+            m_min = int(mw * 0.45)
+            f1, f2 = int(mw * 0.07), int(mw * 0.14)
+            return [
+                f"WORD BUDGET GUIDE (~{mw} words total):",
+                f"- [GANCHO]: opening only; do NOT enumerate every numbered item (at most one preview sentence). Target ~{g1}–{g2} words.",
+                f"- [DESENVOLVIMENTO]: bridge problem→promise; no full list of hacks here. Target ~{d1}–{d2} words.",
+                f"- [CONTEÚDO PRINCIPAL]: ALL teaching, numbers, and items promised in the title (bulk of the script). Aim for at least ~{m_min} substantive words when the title promises a long list.",
+                f"- [FECHAMENTO]: 2–4 sentences recap + one strong CTA. FORBIDDEN to repeat the full main-content list; FORBIDDEN a second 'items 1 through N' block. Target ~{f1}–{f2} words.",
+            ]
+        return [
+            "PROPORTIONS: short hook; lean setup; most teaching in [CONTEÚDO PRINCIPAL]; [FECHAMENTO] is recap + CTA only—no repeated hack list.",
+        ]
+
+    def _budget_lines_es() -> list[str]:
+        if max_words and max_words >= 300:
+            mw = max_words
+            g1, g2 = max(40, int(mw * 0.12)), int(mw * 0.17)
+            d1, d2 = int(mw * 0.16), int(mw * 0.24)
+            m_min = int(mw * 0.45)
+            f1, f2 = int(mw * 0.07), int(mw * 0.14)
+            return [
+                f"ORIENTACIÓN DE PALABRAS (~{mw} en total):",
+                f"- [GANCHO]: solo apertura; NO enumerar todos los ítems (máx. 1 frase de adelanto). Objetivo ~{g1}–{g2} palabras.",
+                f"- [DESENVOLVIMENTO]: puente problema→promesa; sin lista completa aquí. Objetivo ~{d1}–{d2} palabras.",
+                f"- [CONTEÚDO PRINCIPAL]: TODA la enseñanza, datos e ítems del título (la mayor parte). Mín. ~{m_min} palabras sustantivas si el título promete lista larga.",
+                f"- [FECHAMENTO]: 2–4 frases de síntesis + 1 CTA. PROHIBIDO repetir la lista completa del bloque principal. Objetivo ~{f1}–{f2} palabras.",
+            ]
+        return [
+            "PROPORCIONES: gancho breve; desarrollo ligero; casi todo el contenido en [CONTEÚDO PRINCIPAL]; [FECHAMENTO] solo síntesis + CTA.",
+        ]
+
+    if lang.startswith("pt"):
+        head = [
+            "DISCIPLINA DE ROTEIRO PROFISSIONAL (qualidade na geração, sem inflar um único bloco):",
+            f'- Exemplos, analogias e histórias devem fazer sentido em "{n}" / "{sn}".',
+            "- PROIBIDO: metáforas de aviação (avião, piloto, hangar, pista, cabine, altitude, jato) salvo se nicho/subnicho forem explicitamente aviação ou aeronáutica.",
+            "- Não invente setores paralelos só para preencher.",
+            "- Texto puro para narração: sem markdown (**negrito**), sem # títulos.",
+        ]
+        return "\n".join(head + _budget_lines_pt()) + "\n\n"
+    if lang == "es":
+        head = [
+            "GUION PROFESIONAL (calidad al generar, sin hinchar un solo bloque):",
+            f'- Ejemplos y analogías deben encajar en "{n}" / "{sn}".',
+            "- PROHIBIDO: metáforas de aviación (avión, piloto, hangar, pista, cabina, altitud, jet) salvo que el nicho sea explícitamente aviación.",
+            "- No inventes otras industrias solo para rellenar.",
+            "- Texto plano: sin markdown (**negrita**), sin títulos con #.",
+        ]
+        return "\n".join(head + _budget_lines_es()) + "\n\n"
+    # en e default
+    head = [
+        "PROFESSIONAL SCRIPT DISCIPLINE (quality at generation—do not stuff one section with everything):",
+        f'- Examples and metaphors MUST fit "{n}" / "{sn}".',
+        "- FORBIDDEN: aviation metaphors (planes, pilots, hangars, runway, cockpit, altitude, jets) unless the niche is explicitly aviation/flying.",
+        "- Do not invent unrelated industries to pad the script.",
+        "- Plain narration text only: no markdown (**bold**), no # headings.",
+    ]
+    return "\n".join(head + _budget_lines_en()) + "\n\n"
+
+
 def _build_modeling_block(
     reference_video_title: Optional[str],
     hook_style: Optional[str],
+    niche: str = "",
+    subniche: str = "",
 ) -> str:
     """Monta o bloco de instrução de modelagem para injetar no prompt quando há vídeo de referência."""
     if not reference_video_title:
@@ -2770,6 +2880,12 @@ def _build_modeling_block(
         f"\nEstilo de Gancho obrigatório: '{hook_style}'\nTemplate de referência: {hook_template}"
         if hook_template else ""
     )
+    niche_line = ""
+    if (niche or subniche).strip():
+        niche_line = (
+            f'\n- Analogias e exemplos devem soar naturais em "{niche.strip()}" / "{subniche.strip()}". '
+            "Evite metáforas de aviação ou setores que não combinem com esse nicho.\n"
+        )
     return f"""
 MODO DE MODELAGEM ATIVADO:
 Você é um Roteirista Sênior com foco em retenção extrema.
@@ -2777,7 +2893,7 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 - NÃO copie o conteúdo; copie a ESPINHA DORSAL (como o criador organiza as informações).
 - Mantenha o Gatilho Mental do título original (Curiosidade, Medo, Ganho, Autoridade).{hook_instruction}
 - Use PUNCHLINE (quebra de padrão ou curiosidade) a cada ~30 segundos.
-- O CTA final deve criar loop para o próximo vídeo.
+- O CTA final deve criar loop para o próximo vídeo.{niche_line}
 """
 
 
@@ -2825,7 +2941,9 @@ def generate_script_impl(
             "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
         )
 
-    modeling_block = _build_modeling_block(reference_video_title, hook_style)
+    modeling_block = _build_modeling_block(
+        reference_video_title, hook_style, niche=niche, subniche=subniche
+    )
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
@@ -2847,11 +2965,19 @@ def generate_script_impl(
     if max_words:
         word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
 
+    professional_extra = _professional_script_prompt_extra(
+        language=language or "pt-br",
+        niche=niche,
+        subniche=subniche,
+        max_words=max_words,
+    )
+
     prompt = (
         f"{language_instruction}\n\n"
         f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
         + f"{word_limit_instruction}"
+        + professional_extra
         + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
         f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
     )
@@ -2864,10 +2990,10 @@ def generate_script_impl(
 
     prompt += (
         f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
-        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'.)\n\n"
-        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)\n\n"
+        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'. Não antecipe aqui a lista inteira de itens do título.)\n\n"
+        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os itens; isso fica no bloco principal.)\n\n"
         f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
-        f"[FECHAMENTO]\n(CTA que cria loop para o próximo vídeo.)\n\n"
+        f"[FECHAMENTO]\n(síntese breve + CTA com loop. NÃO repita a lista completa do conteúdo principal nem reenumere todos os itens.)\n\n"
         f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
     )
     # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens

@@ -70,6 +70,7 @@ import {
   ChevronUp,
   Copy,
   X,
+  Info,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/utils/toast';
@@ -334,7 +335,7 @@ function Day1ValidationStepper({
 
 function MyLaunchPageContent() {
   const { user, isLoading } = useAuth();
-  useLocale(); // subscreve ao locale para re-render ao trocar idioma
+  const { locale: appLocale } = useLocale(); // re-render ao trocar idioma + formatação numérica
   const router = useRouter();
   const searchParams = useSearchParams();
   const launchIdFromUrl = searchParams.get('launch_id');
@@ -2098,11 +2099,37 @@ function MyLaunchPageContent() {
 
                                         {/* ── Limite de Palavras (sempre visível) ── */}
                                         <div className="pt-1 space-y-1.5">
-                                          <p className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1">
-                                            📝 {t('dashboard.myLaunch.wordLimit', 'Limite de Palavras')}
-                                          </p>
                                           {(() => {
                                             const currentWords = maxWordsPerDay[task.day_number] ?? 300;
+                                            const numberLocale =
+                                              appLocale === 'pt-BR'
+                                                ? 'pt-BR'
+                                                : appLocale === 'es'
+                                                  ? 'es'
+                                                  : 'en';
+                                            const refLine1 = t(
+                                              'dashboard.myLaunch.wordLimitReferenceLine1',
+                                              '~2 mil palavras ≈ ~15 min de narração'
+                                            );
+                                            const refLine2 = t(
+                                              'dashboard.myLaunch.wordLimitReferenceLine2',
+                                              '~1.500 palavras ≈ ~10 min de narração'
+                                            );
+                                            const refLine3 = t(
+                                              'dashboard.myLaunch.wordLimitReferenceLine3',
+                                              '~800 palavras ≈ ~5 min de narração'
+                                            );
+                                            const refNote = t(
+                                              'dashboard.myLaunch.wordLimitReferenceNote',
+                                              'Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo.'
+                                            );
+                                            const refAria = t(
+                                              'dashboard.myLaunch.wordLimitReferenceAria',
+                                              'Referência: quantidade de palavras e duração aproximada da narração'
+                                            );
+                                            const titleFallback = [refLine1, refLine2, refLine3, refNote].join(
+                                              ' '
+                                            );
                                             const setWords = (val: number) => {
                                               const safeVal = Number.isFinite(val) ? val : 300;
                                               const clamped = Math.max(300, Math.min(2000, safeVal));
@@ -2119,6 +2146,45 @@ function MyLaunchPageContent() {
                                             };
                                             return (
                                               <div className="max-w-md space-y-2">
+                                                <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                  <span className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                                    📝{' '}
+                                                    {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
+                                                  </span>
+                                                  <span className="text-xs tabular-nums text-muted-foreground">
+                                                    {currentWords.toLocaleString(numberLocale)}{' '}
+                                                    {t(
+                                                      'dashboard.myLaunch.wordLimitWordsUnit',
+                                                      'palavras'
+                                                    )}
+                                                  </span>
+                                                  <span className="relative inline-flex">
+                                                    <button
+                                                      type="button"
+                                                      className="peer rounded-full border border-border bg-muted/50 p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                      aria-label={refAria}
+                                                      title={titleFallback}
+                                                    >
+                                                      <Info className="size-3.5 shrink-0" aria-hidden />
+                                                    </button>
+                                                    <div
+                                                      role="tooltip"
+                                                      className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] left-1/2 z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-2 text-left text-[11px] leading-snug text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 sm:peer-hover:visible sm:peer-hover:opacity-100 sm:peer-focus-visible:visible sm:peer-focus-visible:opacity-100"
+                                                    >
+                                                      <p className="font-medium text-foreground mb-1.5">
+                                                        {refAria}
+                                                      </p>
+                                                      <ul className="space-y-1 text-muted-foreground">
+                                                        <li>{refLine1}</li>
+                                                        <li>{refLine2}</li>
+                                                        <li>{refLine3}</li>
+                                                      </ul>
+                                                      <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+                                                        {refNote}
+                                                      </p>
+                                                    </div>
+                                                  </span>
+                                                </div>
                                                 <div className="flex items-center gap-2">
                                                   <input
                                                     type="range"

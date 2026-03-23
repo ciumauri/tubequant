@@ -1519,6 +1519,8 @@ def generate_plan_day_scripts(
                 subniche=subniche,
                 topic=idea_title,
                 idea_description=idea_desc or None,
+                hook_style=modeling.hook_style if modeling else None,
+                cta_style=modeling.cta_style if modeling and hasattr(modeling, "cta_style") else None,
                 output_language=llm_language,
             )
             mirror_warnings: list[str] = list(result.warnings or [])[:12]

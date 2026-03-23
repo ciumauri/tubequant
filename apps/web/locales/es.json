@@ -775,7 +775,15 @@
       "openKitViralHint": "El mismo guion se abre en la central: ahí generas narración, miniatura y exportaciones. No es otro paso para “modelar” el texto otra vez.",
       "generateThumbPrompt": "Generar prompt de miniatura",
       "copyThumbPrompt": "Copiar prompt miniatura",
-      "thumbPromptGenerated": "Prompt de miniatura generado. Ahora haz clic en \"Generar miniatura\"."
+      "thumbPromptGenerated": "Prompt de miniatura generado. Ahora haz clic en \"Generar miniatura\".",
+      "wordLimit": "Límite de palabras",
+      "wordLimitHint": "Este límite se aplica al generar cada guion de este día.",
+      "wordLimitWordsUnit": "palabras",
+      "wordLimitReferenceAria": "Referencia: palabras del guion y duración aproximada de la narración",
+      "wordLimitReferenceLine1": "~2.000 palabras ≈ ~15 min de narración",
+      "wordLimitReferenceLine2": "~1.500 palabras ≈ ~10 min de narración",
+      "wordLimitReferenceLine3": "~800 palabras ≈ ~5 min de narración",
+      "wordLimitReferenceNote": "Valores aproximados; el ritmo al hablar y el montaje cambian la duración final del vídeo."
     },
     "refreshSuccess": "Datos actualizados",
     "refreshSuccessDescription": "{{channels}} canal(es), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",

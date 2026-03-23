@@ -35,6 +35,14 @@ class MirrorModelingRequest(BaseModel):
     subniche: str = Field(..., min_length=1)
     topic: str = Field(..., min_length=1)
     idea_description: Optional[str] = None
+    hook_style: Optional[str] = Field(
+        None,
+        description="Estilo de gancho do dashboard (contra_intuitivo, resultado_negativo, etc.).",
+    )
+    cta_style: Optional[str] = Field(
+        None,
+        description="Estilo de CTA para o encerramento (desafio, comunidade, proximo_video, validacao_tribo).",
+    )
     interval_seconds: float = Field(120.0, ge=30.0, le=600.0, description="Janela temporal por chunk (s)")
     density_tolerance: float = Field(0.15, ge=0.05, le=0.4)
     max_retries_per_chunk: int = Field(2, ge=0, le=5)
@@ -99,6 +107,8 @@ def run_mirror_modeling(
         subniche=body.subniche,
         topic=body.topic,
         idea_description=body.idea_description,
+        hook_style=body.hook_style,
+        cta_style=body.cta_style,
         provider=body.provider,
         model=body.model,
         output_language=body.output_language,
