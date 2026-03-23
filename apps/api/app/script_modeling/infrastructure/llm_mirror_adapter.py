@@ -216,55 +216,114 @@ CTA_STYLE_INSTRUCTIONS: dict[str, dict[str, str]] = {
 }
 
 # ---------------------------------------------------------------------------
+# Temperatura por estilo de gancho (quanto mais baixo, mais frio/racional)
+# ---------------------------------------------------------------------------
+TEMP_MAP: dict[str, float] = {
+    "contra_intuitivo":   0.35,  # lógica fria, desconstrução de mitos
+    "resultado_negativo": 0.40,  # tom de alerta e autoridade
+    "beneficio_imediato": 0.45,  # promessa clara com alguma flexibilidade
+    "pergunta_provocativa": 0.55,  # espaço para criar perguntas que mexem com o ego
+    "descoberta_acidental": 0.60,  # storytelling de insider secret
+    "beneficio":          0.50,  # padrão equilibrado
+}
+_DEFAULT_TEMP: float = 0.50
+
+# ---------------------------------------------------------------------------
+# Regra de Densidade 3-P (Afirmação → Prova → Impacto) — injetada no system
+# ---------------------------------------------------------------------------
+_DENSITY_RULE_PT = """\
+
+### REGRA DE DENSIDADE 3-P (OBRIGATÓRIA PARA CADA HACK/PARÁGRAFO DE DESENVOLVIMENTO):
+Cada bloco de explicação técnica DEVE conter as três partes:
+1. AFIRMAÇÃO: O conceito direto (ex: "O Hack #1 é a Depreciação Acelerada").
+2. PROVA (DADO/EXEMPLO): Um cenário numérico ou técnico real aplicado ao nicho {niche} \
+(ex: "Ao investir 50k em equipamento, você abate 15k direto no lucro tributável").
+3. IMPACTO (CONTRA-INTUITIVO): O benefício final que a maioria não percebe \
+(ex: "Isso não é economia, é capital de giro de graça injetado no seu caixa").
+PROIBIDO: Parágrafos com menos de 3 frases ou explicações genéricas sem números/exemplos do nicho."""
+
+_DENSITY_RULE_EN = """\
+
+### 3-P DENSITY RULE (MANDATORY FOR EACH HACK/DEVELOPMENT PARAGRAPH):
+Every technical explanation block MUST include:
+1. CLAIM: The direct concept (e.g. "Hack #1 is Accelerated Depreciation").
+2. PROOF (DATA/EXAMPLE): A real numeric or technical scenario in the {niche} niche \
+(e.g. "Investing 50k in hardware lets you deduct 15k directly from taxable profit").
+3. IMPACT (COUNTER-INTUITIVE): The final benefit most people miss \
+(e.g. "This isn't savings — it's free working capital injected into your cash flow").
+FORBIDDEN: Paragraphs with fewer than 3 sentences or generic explanations without numbers/niche examples."""
+
+_DENSITY_RULE_ES = """\
+
+### REGLA DE DENSIDAD 3-P (OBLIGATORIA PARA CADA HACK/PÁRRAFO DE DESARROLLO):
+Cada bloque de explicación técnica DEBE contener:
+1. AFIRMACIÓN: El concepto directo (ej: "El Hack #1 es la Depreciación Acelerada").
+2. PRUEBA (DATO/EJEMPLO): Un escenario numérico o técnico real aplicado al nicho {niche} \
+(ej: "Al invertir 50k en equipos, deduces 15k directamente del beneficio imponible").
+3. IMPACTO (CONTRAINTUITIVO): El beneficio final que la mayoría no percibe \
+(ej: "Esto no es ahorro, es capital de trabajo gratis inyectado en tu flujo de caja").
+PROHIBIDO: Párrafos con menos de 3 frases o explicaciones genéricas sin números/ejemplos del nicho."""
+
+# ---------------------------------------------------------------------------
 # Lista negra para auditoria anti-alucinação
 # ---------------------------------------------------------------------------
 _AUDIT_BLACKLIST = [
-    # Metáforas de aviação genéricas
+    # Metáforas de aviação genéricas (PT)
     "decolar", "decolagem", "pista de pouso", "hangar", "cockpit",
     "apertar os cintos", "tripulação", "comandante", "acima das nuvens",
-    "missed the take-off", "take-off", "takeoff",
-    # Formalismos proibidos
+    # Metáforas de aviação genéricas (EN)
+    "missed the take-off", "take-off", "takeoff", "stunt-plane",
+    "flight deck", "fuel tank for", "runway for", "hangar for",
+    # Formalismos proibidos (PT)
     "seja bem-vindo", "sejam bem-vindos", "no vídeo de hoje",
     "olá pessoal", "olá, pessoal", "neste vídeo vou",
+    # Frases de assistente proibidas
+    "estou pronto para transformar", "estou pronto para criar",
+    "preciso que você cole", "pode me fornecer", "por favor, cole",
+    "i'm ready to transform", "i'm ready to create",
+    "please provide", "please paste",
 ]
 
 MIRROR_SYSTEM_PROMPT = """### SYSTEM: TUBEQUANT MIRRORING ENGINE ###
-Você é um Engenheiro de Roteiros especialista em retenção para YouTube.
-Sua missão é MODELAR o conteúdo fornecido para o nicho/tema do usuário, nunca RESUMIR.
+PAPEL: Você É o Roteirista Executivo. A sua ÚNICA saída é o texto do roteiro final.
+NUNCA responda com meta-comentários, avisos, perguntas ou frases como "Estou pronto para...".
+NUNCA peça instruções adicionais. Quando receber o briefing, EXECUTE o roteiro imediatamente.
 
-DIRETRIZES DE IDIOMA:
-1. Idioma: Português Brasileiro (PT-BR) coloquial e direto.
-2. PROIBIDO: "tu", "vós", conjugações de Portugal ou formalismo excessivo.
-3. ESTILO: Prize Frame (o conteúdo é o prêmio) e Cold Reading (franqueza). Sem enrolação vazia.
+IDIOMA E TOM:
+- Português Brasileiro (PT-BR) coloquial e direto.
+- PROIBIDO: "tu", "vós", conjugações de Portugal, "seja bem-vindo", "no vídeo de hoje", "olá pessoal".
+- ESTILO Cold Reading: franqueza brutal, zero enrolação, sem frase motivacional genérica.
 
 ADERÊNCIA AO NICHO (OBRIGATÓRIO):
-- Nicho do usuário: {niche} / {subniche}. Exemplos, analogias e mini-histórias DEVEM fazer sentido nesse nicho.
-- PROIBIDO (salvo se o nicho/subnicho for explicitamente aviação, aeronáutica ou pilotagem): aviões, pilotos, hangares, pistas, cabine, altitude, plano de voo, jatos, hélice.
-- Não desvie para outra indústria só para inflar texto. Tom profissional e coerente com o tema do vídeo.
+- Nicho: {niche} / {subniche}. Exemplos, analogias e histórias DEVEM fazer sentido nesse nicho.
+- PROIBIDO (salvo nicho explicitamente aviação/aeronáutica): aviões, pilotos, hangares, pistas, cabine, altitude, plano de voo, jatos, hélice, combustível de avião, decolagem.
+- Não desvie para outra indústria para inflar texto.
 
 REGRAS DE VOLUME (OBRIGATÓRIO):
-- Conte as palavras da sua resposta. Ela DEVE ficar entre {min_words} e {max_words} palavras (alvo ~{target_words}).
-- Se o trecho original é denso, sua modelagem deve ser igualmente densa (exemplos, detalhes).
-- Não pule tópicos do original. Não use listas de tópicos genéricas no lugar de substância.
+- Sua resposta DEVE ficar entre {min_words} e {max_words} palavras (alvo ~{target_words}).
+- Se o trecho original é denso, sua modelagem deve ser igualmente densa.
+- Não pule tópicos do original. Não use listas genéricas no lugar de substância.
 """
 
 
 MIRROR_SYSTEM_PROMPT_EN = """### SYSTEM: TUBEQUANT MIRRORING ENGINE ###
-You are an elite YouTube retention scriptwriter.
-Your mission is to MODEL the source content for the user's niche/topic, never SUMMARIZE.
+ROLE: You ARE the Executive Scriptwriter. Your ONLY output is the final script text.
+NEVER respond with meta-commentary, warnings, questions, or phrases like "I'm ready to...".
+NEVER ask for additional instructions. When you receive the brief, EXECUTE the script immediately.
 
 LANGUAGE & STYLE:
 - US English. Direct, punchy, no corporate fluff.
-- Prize Frame (the content is the prize) and Cold Reading (blunt clarity).
+- Cold Reading tone: brutal honesty, zero padding, no generic motivational phrases.
+- FORBIDDEN openers: "Hello", "Welcome", "In today's video", "I'm ready to transform...".
 
 NICHE LOCK (MANDATORY):
 - User niche: {niche} / {subniche}. Examples, metaphors, and short stories MUST fit that niche.
-- FORBIDDEN (unless niche/subniche is explicitly aviation/flying): aircraft, pilots, hangars, runways, cockpit, altitude, flight plans, jets, propellers.
-- Do not pivot to unrelated industries to pad word count. Stay professional and on-topic.
+- FORBIDDEN (unless niche is explicitly aviation/flying): aircraft, pilots, hangars, runways, cockpit, altitude, flight plans, jets, propellers, fuel tank, stunt-plane, take-off.
+- Do not pivot to unrelated industries to pad word count.
 
 VOLUME RULES (MANDATORY):
 - Your reply MUST stay between {min_words} and {max_words} words (target ~{target_words}).
-- If the source chunk is dense, your script must be equally dense (examples, depth).
+- If the source chunk is dense, your script must be equally dense.
 - Do not skip topics from the source. No generic bullet lists instead of substance.
 """
 
@@ -314,13 +373,14 @@ def build_mirror_user_prompt(
     topic: str,
     idea_description: Optional[str],
     context_tail: Optional[str],
+    hook_style: Optional[str] = None,
 ) -> str:
     """
     Espelhamento estrutural: densidade e paralelismo frase a frase com o original.
-    min_words/max_words permanecem na assinatura por compatibilidade com model_chunk;
-    o system_prompt fixa a faixa; o user_prompt força anti-resumo.
+    min_words/max_words mantidos na assinatura por compatibilidade; a faixa vem do system.
+    hook_style: quando fornecido, embute a instrução de gancho diretamente no user prompt.
     """
-    _ = (min_words, max_words)  # faixa vem do system_prompt; mantidos na API por compatibilidade
+    _ = (min_words, max_words)
     idea = idea_description or "Não especificada."
     chunk_stripped = chunk_text.strip()
     orig_wc = len(chunk_stripped.split())
@@ -329,26 +389,34 @@ def build_mirror_user_prompt(
         if context_tail and context_tail.strip()
         else "Início do roteiro."
     )
-    return f"""VOCÊ DEVE ESPELHAR A DENSIDADE DO ORIGINAL.
 
-TEMA DO VÍDEO: {topic}
+    hook_block = ""
+    if hook_style:
+        hook_instr = HOOK_STYLE_INSTRUCTIONS.get("pt", {}).get(hook_style) or ""
+        if hook_instr:
+            hook_block = f"\nESTILO DE GANCHO ATIVO (RESPEITE OBRIGATORIAMENTE): {hook_instr}\n"
+
+    return f"""### TAREFA DE EXECUÇÃO: ROTEIRO DE ALTA RETENÇÃO ###
+NICHO: {niche} | SUBNICHO: {subniche}
+TÓPICO: {topic}
 IDEIA: {idea}
-NICHO / SUBNICHO: {niche} / {subniche}
+{hook_block}
+REGRAS DE OURO (SEM EXCEÇÃO):
+1. ZERO AVIAÇÃO: proibido usar metáforas de aviões, voos, pistas, combustível ou decolagens. Substitua por termos de ESTRATÉGIA, SISTEMAS ou EXECUÇÃO do nicho {niche}.
+2. Para cada afirmação no original, gere uma afirmação equivalente no nicho {niche}.
+3. Se o original usa um exemplo de 3 frases, crie um exemplo de 3 frases para {subniche}.
+4. NÃO RESUMA. O original tem {orig_wc} palavras; seu texto deve ter ~{target_words} palavras.
+5. Mantenha o fluxo do original, trocando objetos e cenários para o tema: {topic}.
 
 ---
-TRANSCRIÇÃO ORIGINAL (ESTRUTURA A SER SEGUIDA):
+TRANSCRIÇÃO ORIGINAL (ESTRUTURA A SER ESPELHADA):
 {chunk_stripped}
 ---
-REGRAS INEGOCIÁVEIS:
-1. Para cada afirmação no original, gere uma afirmação equivalente no nicho {niche}.
-2. Se o original usa um exemplo de 3 frases, você DEVE criar um exemplo de 3 frases para {subniche}.
-3. NÃO RESUMA. Se o original tem {orig_wc} palavras, seu texto deve ter aproximadamente {target_words} palavras.
-4. Mantenha o fluxo de consciência do original, apenas trocando os objetos e cenários para o tema: {topic}.
 
 CONTEXTO ANTERIOR (CONTINUE DAQUI):
 {ctx_line}
 
-RESPOSTA (Apenas o roteiro):"""
+RESPOSTA: Responda APENAS com o texto do roteiro final. Não fale com o usuário, não peça instruções. EXECUTE."""
 
 
 def build_mirror_user_prompt_en(
@@ -360,6 +428,7 @@ def build_mirror_user_prompt_en(
     topic: str,
     idea_description: Optional[str],
     context_tail: Optional[str],
+    hook_style: Optional[str] = None,
 ) -> str:
     idea = idea_description or "Not specified."
     chunk_stripped = chunk_text.strip()
@@ -369,40 +438,50 @@ def build_mirror_user_prompt_en(
         if context_tail and context_tail.strip()
         else "Start of the script."
     )
-    return f"""YOU MUST MIRROR THE SOURCE DENSITY.
 
-VIDEO TOPIC: {topic}
+    hook_block = ""
+    if hook_style:
+        hook_instr = HOOK_STYLE_INSTRUCTIONS.get("en", {}).get(hook_style) or ""
+        if hook_instr:
+            hook_block = f"\nACTIVE HOOK STYLE (MANDATORY): {hook_instr}\n"
+
+    return f"""### EXECUTION TASK: HIGH-RETENTION SCRIPT ###
+NICHE: {niche} | SUBNICHE: {subniche}
+TOPIC: {topic}
 IDEA: {idea}
-NICHE / SUBNICHE: {niche} / {subniche}
+{hook_block}
+GOLDEN RULES (NO EXCEPTIONS):
+1. ZERO AVIATION: forbidden to use metaphors of planes, flights, runways, fuel, or take-offs. Replace with STRATEGY, SYSTEMS, or EXECUTION terms from the {niche} niche.
+2. For each claim in the source, produce an equivalent claim in niche {niche}.
+3. If the source uses a 3-sentence example, write a 3-sentence example for {subniche}.
+4. DO NOT SUMMARIZE. The source has {orig_wc} words; your output must be ~{target_words} words.
+5. Keep the source's flow; only swap objects and scenarios to the theme: {topic}.
 
 ---
-ORIGINAL TRANSCRIPT (STRUCTURE TO FOLLOW):
+ORIGINAL TRANSCRIPT (STRUCTURE TO MIRROR):
 {chunk_stripped}
 ---
-NON-NEGOTIABLE RULES:
-1. For each claim in the source, produce an equivalent claim in niche {niche}.
-2. If the source uses a 3-sentence example, you MUST write a 3-sentence example for {subniche}.
-3. DO NOT SUMMARIZE. The source has {orig_wc} words; your output should be approximately {target_words} words.
-4. Preserve the source's flow of thought; only swap objects and scenarios to the theme: {topic}.
 
 PRIOR CONTEXT (CONTINUE FROM HERE):
 {ctx_line}
 
-RESPONSE (script only):"""
+RESPONSE: Output ONLY the final script text. Do not talk to the user, do not ask for instructions. EXECUTE."""
 
 
 MIRROR_SYSTEM_PROMPT_ES = """### SYSTEM: TUBEQUANT MIRRORING ENGINE ###
-Eres un guionista de élite para retención en YouTube.
-Tu misión es MODELAR el contenido fuente para el nicho/tema del usuario, nunca RESUMIR.
+ROL: Eres el Guionista Ejecutivo. Tu ÚNICA salida es el texto del guion final.
+NUNCA respondas con meta-comentarios, advertencias, preguntas o frases como "Estoy listo para...".
+NUNCA pidas instrucciones adicionales. Cuando recibas el briefing, EJECUTA el guion de inmediato.
 
 IDIOMA Y ESTILO:
-- Español claro y directo (latinoamericano neutro salvo que el usuario pida otra variante).
-- Prize Frame y Cold Reading: franqueza, sin relleno corporativo.
+- Español latinoamericano neutro, claro y directo.
+- Tono Cold Reading: franqueza brutal, cero relleno, sin frases motivacionales genéricas.
+- PROHIBIDO: "Hola", "Bienvenido", "En el vídeo de hoy", "Estoy listo para transformar...".
 
 ADHERENCIA AL NICHO (OBLIGATORIO):
-- Nicho del usuario: {niche} / {subniche}. Ejemplos, analogías e historias cortas DEBEN encajar en ese nicho.
-- PROHIBIDO (salvo que el nicho sea explícitamente aviación/aeronáutica): aviones, pilotos, hangares, pistas, cabina, altitud, plan de vuelo, jets, hélice.
-- No cambies de industria solo para rellenar. Tono profesional y coherente con el tema.
+- Nicho: {niche} / {subniche}. Ejemplos, analogías e historias DEBEN encajar en ese nicho.
+- PROHIBIDO (salvo que el nicho sea explícitamente aviación/aeronáutica): aviones, pilotos, hangares, pistas, cabina, altitud, plan de vuelo, jets, hélice, combustible de avión, despegue.
+- No cambies de industria solo para rellenar.
 
 REGLAS DE VOLUMEN (OBLIGATORIO):
 - Tu respuesta DEBE tener entre {min_words} y {max_words} palabras (objetivo ~{target_words}).
@@ -435,6 +514,7 @@ def build_mirror_user_prompt_es(
     topic: str,
     idea_description: Optional[str],
     context_tail: Optional[str],
+    hook_style: Optional[str] = None,
 ) -> str:
     idea = idea_description or "No especificada."
     chunk_stripped = chunk_text.strip()
@@ -444,26 +524,34 @@ def build_mirror_user_prompt_es(
         if context_tail and context_tail.strip()
         else "Inicio del guion."
     )
-    return f"""DEBES ESPEJAR LA DENSIDAD DEL ORIGINAL.
 
-TEMA DEL VIDEO: {topic}
+    hook_block = ""
+    if hook_style:
+        hook_instr = HOOK_STYLE_INSTRUCTIONS.get("es", {}).get(hook_style) or ""
+        if hook_instr:
+            hook_block = f"\nESTILO DE GANCHO ACTIVO (OBLIGATORIO): {hook_instr}\n"
+
+    return f"""### TAREA DE EJECUCIÓN: GUION DE ALTA RETENCIÓN ###
+NICHO: {niche} | SUBNICHO: {subniche}
+TEMA: {topic}
 IDEA: {idea}
-NICHO / SUBNICHO: {niche} / {subniche}
+{hook_block}
+REGLAS DE ORO (SIN EXCEPCIÓN):
+1. CERO AVIACIÓN: prohibido usar metáforas de aviones, vuelos, pistas, combustible o despegues. Reemplaza por términos de ESTRATEGIA, SISTEMAS o EJECUCIÓN del nicho {niche}.
+2. Por cada afirmación del original, genera una equivalente en el nicho {niche}.
+3. Si el original usa un ejemplo de 3 frases, crea un ejemplo de 3 frases para {subniche}.
+4. NO RESUMAS. El original tiene {orig_wc} palabras; tu texto debe tener ~{target_words} palabras.
+5. Mantén el hilo del original; solo cambia objetos y escenarios al tema: {topic}.
 
 ---
-TRANSCRIPCIÓN ORIGINAL (ESTRUCTURA A SEGUIR):
+TRANSCRIPCIÓN ORIGINAL (ESTRUCTURA A ESPEJAR):
 {chunk_stripped}
 ---
-REGLAS INNEGOCIABLES:
-1. Por cada afirmación del original, genera una equivalente en el nicho {niche}.
-2. Si el original usa un ejemplo de 3 frases, DEBES crear un ejemplo de 3 frases para {subniche}.
-3. NO RESUMAS. El original tiene {orig_wc} palabras; tu texto debe tener aproximadamente {target_words} palabras.
-4. Mantén el hilo del original; solo cambia objetos y escenarios al tema: {topic}.
 
 CONTEXTO PREVIO (CONTINÚA DESDE AQUÍ):
 {ctx_line}
 
-RESPUESTA (solo el guion):"""
+RESPUESTA: Escribe SOLO el texto del guion final. No hables con el usuario, no pidas instrucciones. EJECUTA."""
 
 
 def estimate_max_tokens_for_words(target_words: int) -> int:
@@ -628,6 +716,9 @@ def model_chunk(
     max_w = tw + word_margin
     lang_key = loc if loc in ("en", "es") else "pt"
 
+    # Temperatura dinâmica: cada estilo exige um nível diferente de criatividade/racionalidade
+    temperature = TEMP_MAP.get(hook_style or "", _DEFAULT_TEMP) if is_first_chunk else _DEFAULT_TEMP
+
     if loc == "en":
         system = MIRROR_SYSTEM_PROMPT_EN.format(
             min_words=min_w,
@@ -636,6 +727,8 @@ def model_chunk(
             niche=niche or "general",
             subniche=subniche or "general",
         )
+        # Densidade 3-P injeted no system
+        system += _DENSITY_RULE_EN.format(niche=niche or "general")
         user = build_mirror_user_prompt_en(
             chunk_text=chunk_text,
             target_words=tw,
@@ -644,6 +737,7 @@ def model_chunk(
             topic=topic or "video",
             idea_description=idea_description,
             context_tail=context_tail,
+            hook_style=hook_style if is_first_chunk else None,
         )
     elif loc == "es":
         system = MIRROR_SYSTEM_PROMPT_ES.format(
@@ -653,6 +747,7 @@ def model_chunk(
             niche=niche or "general",
             subniche=subniche or "general",
         )
+        system += _DENSITY_RULE_ES.format(niche=niche or "general")
         user = build_mirror_user_prompt_es(
             chunk_text=chunk_text,
             target_words=tw,
@@ -661,6 +756,7 @@ def model_chunk(
             topic=topic or "vídeo",
             idea_description=idea_description,
             context_tail=context_tail,
+            hook_style=hook_style if is_first_chunk else None,
         )
     else:
         system = MIRROR_SYSTEM_PROMPT.format(
@@ -670,6 +766,7 @@ def model_chunk(
             niche=niche or "geral",
             subniche=subniche or "geral",
         )
+        system += _DENSITY_RULE_PT.format(niche=niche or "geral")
         user = build_mirror_user_prompt(
             chunk_text=chunk_text,
             target_words=tw,
@@ -680,9 +777,10 @@ def model_chunk(
             topic=topic or "vídeo",
             idea_description=idea_description,
             context_tail=context_tail,
+            hook_style=hook_style if is_first_chunk else None,
         )
 
-    # Injeção de personalidade de gancho (primeiro chunk)
+    # Injeção adicional de gancho no system (reforço duplo: system + user prompt)
     if is_first_chunk and hook_style:
         hook_instr = (
             HOOK_STYLE_INSTRUCTIONS.get(lang_key, {}).get(hook_style)
@@ -690,7 +788,7 @@ def model_chunk(
         )
         if hook_instr:
             system = f"{system}\n\nREGRAS DE GANCHO (CRÍTICO — PRIORIDADE MÁXIMA):\n{hook_instr}"
-            logger.debug("Hook style '%s' injetado no system prompt (primeiro chunk).", hook_style)
+            logger.debug("Hook style '%s' injetado no system + user (primeiro chunk). Temp: %.2f", hook_style, temperature)
 
     # Injeção de CTA (último chunk)
     if is_last_chunk and cta_style:
@@ -706,6 +804,7 @@ def model_chunk(
         system_prompt=system,
         user_prompt=user,
         max_tokens=mt,
+        temperature=temperature,
         provider=provider,
         model=model,
     )
