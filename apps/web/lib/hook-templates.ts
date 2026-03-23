@@ -107,6 +107,113 @@ export const SCRIPT_BLOCK_CONFIG: Record<ScriptBlockMarker, ScriptBlockConfig> =
   },
 }
 
+/** Normaliza variantes de marcador (ex.: CONTEUDO sem acento) para o formato canônico. */
+export function normalizeMarkdownMarkers(s: string): string {
+  return s.replace(/\[(CONTEUDO|CONTEÚDO)\s+PRINCIPAL\]/gi, '[CONTEÚDO PRINCIPAL]')
+}
+
+/** True se os 4 blocos obrigatórios aparecem no texto (com variação de acento no meio). */
+export function hasAllStructuredMarkers(text: string): boolean {
+  const u = text.toUpperCase()
+  return (
+    u.includes('[GANCHO]') &&
+    u.includes('[DESENVOLVIMENTO]') &&
+    (u.includes('[CONTEÚDO PRINCIPAL]') || u.includes('[CONTEUDO PRINCIPAL]')) &&
+    u.includes('[FECHAMENTO]')
+  )
+}
+
+/**
+ * Monta os 4 marcadores a partir de texto contínuo ou incompleto (espelha ensure_modeled_script_markers do backend).
+ */
+export function ensureScriptMarkersForDisplay(fullText: string, hookHint = ''): string {
+  const t0 = (fullText || '').trim()
+  const h0 = (hookHint || '').trim()
+  if (!t0) {
+    if (h0) {
+      return (
+        `[GANCHO]\n${h0}\n\n[DESENVOLVIMENTO]\n\n` +
+        `[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n`
+      )
+    }
+    return ''
+  }
+  let t = normalizeMarkdownMarkers(t0)
+  if (hasAllStructuredMarkers(t)) return t
+
+  const h = (hookHint || '').trim()
+  let body = t
+  if (h.length > 15) {
+    const lowH = h.toLowerCase()
+    const firstBlk = body.includes('\n\n')
+      ? body.split('\n\n')[0]!.trim()
+      : body.split('\n')[0]!.trim()
+    const lowFirst = firstBlk.toLowerCase()
+    const headH = lowH.slice(0, Math.min(60, lowH.length))
+    if (
+      lowFirst.startsWith(lowH.slice(0, Math.min(80, lowH.length))) ||
+      (headH.length > 0 && lowFirst.includes(headH))
+    ) {
+      body = body.slice(firstBlk.length).replace(/^\n+/, '').trim()
+    }
+  }
+  const paras = body.split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean)
+  let gancho = h || paras[0] || t.slice(0, 500)
+  let restParas: string[]
+  if (h) {
+    restParas = [...paras]
+    if (
+      restParas.length &&
+      (restParas[0] === h ||
+        restParas[0]!.includes(h) ||
+        h.includes(restParas[0]!.slice(0, Math.min(100, restParas[0]!.length))))
+    ) {
+      restParas = restParas.slice(1)
+    }
+  } else {
+    restParas = paras.length > 1 ? paras.slice(1) : []
+  }
+  if (!restParas.length) {
+    return (
+      `[GANCHO]\n${gancho}\n\n[DESENVOLVIMENTO]\n\n` +
+      `[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n`
+    )
+  }
+  const k = restParas.length
+  let dev = ''
+  let cont = ''
+  let fech = ''
+  if (k === 1) {
+    cont = restParas[0]!
+  } else if (k === 2) {
+    dev = restParas[0]!
+    cont = restParas[1]!
+  } else if (k === 3) {
+    dev = restParas[0]!
+    cont = restParas[1]!
+    fech = restParas[2]!
+  } else {
+    const i1 = Math.max(1, Math.floor(k / 3))
+    const i2 = Math.max(i1 + 1, Math.floor((2 * k) / 3))
+    dev = restParas.slice(0, i1).join('\n\n')
+    cont = restParas.slice(i1, i2).join('\n\n')
+    fech = restParas.slice(i2).join('\n\n')
+  }
+  return (
+    `[GANCHO]\n${gancho}\n\n[DESENVOLVIMENTO]\n${dev}\n\n` +
+    `[CONTEÚDO PRINCIPAL]\n${cont}\n\n[FECHAMENTO]\n${fech}`
+  ).trim()
+}
+
+/** Texto pronto para parse: sempre com 4 marcadores quando há conteúdo. */
+export function scriptForStructuredDisplay(raw: string, hookHint?: string): string {
+  const s = (raw || '').trim()
+  if (!s) return ''
+  const normalized = normalizeMarkdownMarkers(s)
+  if (hasAllStructuredMarkers(normalized)) return normalized
+  return ensureScriptMarkersForDisplay(normalized, hookHint ?? '')
+}
+
 /**
  * Divide o script modelado nos 4 blocos estruturados.
  * Retorna objeto com chave = marcador e valor = conteúdo do bloco.
@@ -114,31 +221,32 @@ export const SCRIPT_BLOCK_CONFIG: Record<ScriptBlockMarker, ScriptBlockConfig> =
  */
 export function parseScriptBlocks(script: string): Partial<Record<ScriptBlockMarker, string>> {
   const result: Partial<Record<ScriptBlockMarker, string>> = {}
-  const upper = script.toUpperCase()
+  const normalized = normalizeMarkdownMarkers(script.trim())
+  const upper = normalized.toUpperCase()
 
-  const hasBlocks = SCRIPT_BLOCK_MARKERS.some(m => upper.includes(m))
+  const hasBlocks = SCRIPT_BLOCK_MARKERS.some(m => upper.includes(m.toUpperCase()))
   if (!hasBlocks) {
-    result['[GANCHO]'] = script.trim()
+    result['[GANCHO]'] = normalized
     return result
   }
 
   for (let i = 0; i < SCRIPT_BLOCK_MARKERS.length; i++) {
     const marker = SCRIPT_BLOCK_MARKERS[i]
-    const start = upper.indexOf(marker)
+    const start = upper.indexOf(marker.toUpperCase())
     if (start === -1) continue
     const contentStart = start + marker.length
 
-    // Encontrar o próximo marcador que realmente existe no script
-    let end = script.length
+    let end = normalized.length
     for (let j = i + 1; j < SCRIPT_BLOCK_MARKERS.length; j++) {
-      const pos = upper.indexOf(SCRIPT_BLOCK_MARKERS[j])
+      const nextM = SCRIPT_BLOCK_MARKERS[j]
+      const pos = upper.indexOf(nextM.toUpperCase())
       if (pos !== -1) {
         end = pos
         break
       }
     }
 
-    result[marker] = script.slice(contentStart, end).trim()
+    result[marker] = normalized.slice(contentStart, end).trim()
   }
 
   return result

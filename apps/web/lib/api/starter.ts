@@ -997,6 +997,7 @@ export interface GenerateDayModelingContext {
   reference_video_title?: string;
   hook_style?: import('@/lib/hook-templates').HookStyle;
   max_words?: number;
+  video_index?: number;
 }
 
 /** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
@@ -1007,12 +1008,13 @@ export async function generatePlanDayIdeas(
 ): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
+  // Sempre enviar JSON válido: Content-Type application/json + body vazio quebra o parse no FastAPI
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: modeling ? JSON.stringify(modeling) : undefined,
+      body: JSON.stringify(modeling ?? {}),
     }
   );
   if (!response.ok) throw new Error('Falha ao gerar ideias do dia');
@@ -1023,7 +1025,8 @@ export async function generatePlanDayIdeas(
 export async function generatePlanDayScripts(
   planId: string,
   dayNumber: number,
-  modeling?: GenerateDayModelingContext
+  modeling?: GenerateDayModelingContext,
+  videoIndex?: number
 ): Promise<{
   videos: Array<{
     title?: string;
@@ -1036,12 +1039,14 @@ export async function generatePlanDayScripts(
 }> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
+  const payload: Record<string, unknown> = { ...(modeling ?? {}) }
+  if (videoIndex != null) payload.video_index = videoIndex
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: modeling ? JSON.stringify(modeling) : undefined,
+      body: JSON.stringify(payload),
     }
   );
   if (!response.ok) {

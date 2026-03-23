@@ -19,6 +19,7 @@ from app.shared.exceptions import (
     NotEligibleError,
 )
 from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music, audio, sidebar_modules, thumbnail, video, script_modeling
+from app.services.hybrid_llm_service import AllLLMProvidersFailedError
 
 logger = logging.getLogger(__name__)
 _root_path = (settings.root_path or "").strip() or ""
@@ -68,6 +69,38 @@ app.add_exception_handler(AccessDeniedError, _domain_exception_handler)
 app.add_exception_handler(ValidationError, _domain_exception_handler)
 app.add_exception_handler(NotEligibleError, _domain_exception_handler)
 app.add_exception_handler(DomainException, _domain_exception_handler)
+
+
+def _all_llm_providers_failed_handler(request, exc: AllLLMProvidersFailedError) -> JSONResponse:
+    """Evita 500 quando só há Groq e o RPD estourou, ou todos os BYOK falharam."""
+    orig = exc.original
+    err_s = str(orig).lower()
+    is_rate_limit = (
+        "429" in err_s
+        or "rate_limit" in err_s
+        or "rate limit" in err_s
+        or "too many requests" in err_s
+    )
+    try:
+        from openai import RateLimitError
+
+        if isinstance(orig, RateLimitError):
+            is_rate_limit = True
+    except ImportError:
+        pass
+
+    status_code = 429 if is_rate_limit else 503
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "detail": str(exc),
+            "code": "llm_all_providers_failed",
+            "configs_tried": exc.configs_tried,
+        },
+    )
+
+
+app.add_exception_handler(AllLLMProvidersFailedError, _all_llm_providers_failed_handler)
 
 app.include_router(auth.router)
 app.include_router(google_oauth.router)

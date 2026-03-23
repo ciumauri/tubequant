@@ -2910,11 +2910,223 @@ def generate_script_impl(
     }
 
 
+def _extract_gancho_from_marked_script(script: str) -> str:
+    """Extrai o texto do bloco [GANCHO] de um roteiro modelado."""
+    if not script:
+        return ""
+    match = re.search(
+        r"\[GANCHO\]\s*(.*?)(?=\[DESENVOLVIMENTO\]|\[CONTEÚDO PRINCIPAL\]|\[FECHAMENTO\]|$)",
+        script,
+        re.S | re.I,
+    )
+    if match:
+        return match.group(1).strip()[:400]
+    first = script.split("\n\n")[0] if "\n\n" in script else script.split("\n")[0]
+    return first.strip()[:300]
+
+
+# Roteiros modelados: split sem destruir blocos (usado pelo Meu Lançamento).
+_MARKED_SCRIPT_SPLIT_RE = re.compile(
+    r"(?i)(\[GANCHO\]|\[DESENVOLVIMENTO\]|\[CONTEÚDO PRINCIPAL\]|\[CONTEUDO PRINCIPAL\]|\[FECHAMENTO\])\s*",
+)
+_MARKERS_ORDER = (
+    "[GANCHO]",
+    "[DESENVOLVIMENTO]",
+    "[CONTEÚDO PRINCIPAL]",
+    "[FECHAMENTO]",
+)
+# Mínimo de palavras por bloco ao encolher (evita sumir seção inteira de uma vez).
+_MIN_WORDS_FLOOR_MARKED = {
+    "[GANCHO]": 18,
+    "[DESENVOLVIMENTO]": 12,
+    "[CONTEÚDO PRINCIPAL]": 24,
+    "[FECHAMENTO]": 8,
+}
+# Em empate de tamanho, encolher primeiro o gancho (caso típico: gancho longo “come” o limite).
+_TRIM_TIE_ORDER = {
+    "[GANCHO]": 0,
+    "[DESENVOLVIMENTO]": 1,
+    "[CONTEÚDO PRINCIPAL]": 2,
+    "[FECHAMENTO]": 3,
+}
+
+
+def _canon_script_block_marker(label: str) -> Optional[str]:
+    u = (label or "").strip().upper()
+    if u == "[CONTEUDO PRINCIPAL]":
+        return "[CONTEÚDO PRINCIPAL]"
+    for m in _MARKERS_ORDER:
+        if m.upper() == u:
+            return m
+    return None
+
+
+def _rebuild_marked_script_from_bodies(bodies: dict[str, str]) -> str:
+    chunks: List[str] = []
+    for m in _MARKERS_ORDER:
+        body = (bodies.get(m) or "").strip()
+        chunks.append(f"{m}\n{body}")
+    return "\n\n".join(chunks).strip()
+
+
+def enforce_max_words_preserving_script_markers(text: str, max_words: Optional[int]) -> str:
+    """
+    Aplica limite de palavras sem cortar com split() global no texto inteiro.
+
+    O split+join antigo apagava [DESENVOLVIMENTO]…[FECHAMENTO] quando o [GANCHO]
+    ultrapassava o limite (ex.: remodelar com limite 300).
+    """
+    if not max_words or max_words <= 0:
+        return (text or "").strip()
+    t = (text or "").strip()
+    if not t:
+        return t
+    if "[GANCHO]" not in t.upper():
+        words = t.split()
+        if len(words) <= max_words:
+            return t
+        return " ".join(words[:max_words]).strip()
+
+    parts = _MARKED_SCRIPT_SPLIT_RE.split(t)
+    prefix = (parts[0] or "").strip()
+    ordered: List[tuple[str, str]] = []
+    i = 1
+    while i < len(parts):
+        raw_label = parts[i]
+        canon = _canon_script_block_marker(raw_label)
+        body = (parts[i + 1] if i + 1 < len(parts) else "").strip()
+        if canon:
+            ordered.append((canon, body))
+        i += 2
+
+    if prefix and ordered:
+        mk0, bd0 = ordered[0]
+        ordered[0] = (mk0, (prefix + "\n\n" + bd0).strip() if bd0 else prefix)
+
+    if not ordered:
+        words = t.split()
+        return t if len(words) <= max_words else " ".join(words[:max_words]).strip()
+
+    bodies: dict[str, str] = {m: "" for m in _MARKERS_ORDER}
+    for mk, bd in ordered:
+        if mk in bodies:
+            if bodies[mk]:
+                bodies[mk] = (bodies[mk] + "\n\n" + bd).strip()
+            else:
+                bodies[mk] = bd
+
+    def _count_total() -> int:
+        return sum(len((bodies[m] or "").split()) for m in _MARKERS_ORDER)
+
+    total = _count_total()
+    if total <= max_words:
+        return _rebuild_marked_script_from_bodies(bodies)
+
+    max_iters = total + 50
+    it = 0
+    while total > max_words and it < max_iters:
+        it += 1
+        max_len = -1
+        candidates: List[str] = []
+        for mk in _MARKERS_ORDER:
+            w = (bodies[mk] or "").split()
+            floor = _MIN_WORDS_FLOOR_MARKED.get(mk, 5)
+            if len(w) > floor:
+                if len(w) > max_len:
+                    max_len = len(w)
+                    candidates = [mk]
+                elif len(w) == max_len:
+                    candidates.append(mk)
+        if not candidates:
+            break
+        mk_pick = min(candidates, key=lambda m: _TRIM_TIE_ORDER.get(m, 99))
+        w = (bodies[mk_pick] or "").split()
+        bodies[mk_pick] = " ".join(w[:-1]).strip()
+        total = _count_total()
+
+    return _rebuild_marked_script_from_bodies(bodies)
+
+
+def _has_all_modeled_markers(text: str) -> bool:
+    u = (text or "").upper()
+    return (
+        "[GANCHO]" in u
+        and "[DESENVOLVIMENTO]" in u
+        and ("[CONTEÚDO PRINCIPAL]" in u or "[CONTEUDO PRINCIPAL]" in u)
+        and "[FECHAMENTO]" in u
+    )
+
+
+def ensure_modeled_script_markers(full_text: str, hook_hint: str = "") -> str:
+    """
+    Garante os 4 marcadores [GANCHO]…[FECHAMENTO] para exibição no Meu Lançamento.
+    Usado quando o pipeline espelho (transcrição) devolve texto contínuo sem marcadores.
+    """
+    t = (full_text or "").strip()
+    h0 = (hook_hint or "").strip()
+    if not t:
+        # Sem corpo mas com gancho/título: ainda monta os 4 blocos (evita script vazio na API/UI).
+        if h0:
+            return (
+                f"[GANCHO]\n{h0}\n\n[DESENVOLVIMENTO]\n\n"
+                f"[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n"
+            )
+        return ""
+    # Não retornar cedo só com [GANCHO] — senão some desenvolvimento/conteúdo/fechamento na UI.
+    if _has_all_modeled_markers(t):
+        return t
+    h = (hook_hint or "").strip()
+    body = t
+    if h and len(h) > 15:
+        low_h = h.lower()
+        first_blk = body.split("\n\n")[0].strip() if "\n\n" in body else body.split("\n")[0].strip()
+        low_first = first_blk.lower()
+        if low_first.startswith(low_h[: min(80, len(low_h))]) or low_h[:60] in low_first:
+            body = body[len(first_blk) :].lstrip("\n").strip()
+    paras = [p.strip() for p in re.split(r"\n\s*\n+", body) if p.strip()]
+    gancho = h or (paras[0] if paras else t[:500])
+    if h:
+        rest_paras = paras[:]
+        if rest_paras and (rest_paras[0] == h or h in rest_paras[0] or rest_paras[0][: min(100, len(rest_paras[0]))] in h):
+            rest_paras = rest_paras[1:]
+    else:
+        rest_paras = paras[1:] if len(paras) > 1 else []
+    if not rest_paras:
+        return (
+            f"[GANCHO]\n{gancho}\n\n[DESENVOLVIMENTO]\n\n"
+            f"[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n"
+        )
+    k = len(rest_paras)
+    if k == 1:
+        dev, cont, fech = "", rest_paras[0], ""
+    elif k == 2:
+        dev, cont, fech = rest_paras[0], rest_paras[1], ""
+    elif k == 3:
+        dev, cont, fech = rest_paras[0], rest_paras[1], rest_paras[2]
+    else:
+        i1 = max(1, k // 3)
+        i2 = max(i1 + 1, (2 * k) // 3)
+        dev = "\n\n".join(rest_paras[:i1])
+        cont = "\n\n".join(rest_paras[i1:i2])
+        fech = "\n\n".join(rest_paras[i2:])
+    return "\n\n".join(
+        [
+            f"[GANCHO]\n{gancho}",
+            f"[DESENVOLVIMENTO]\n{dev}",
+            f"[CONTEÚDO PRINCIPAL]\n{cont}",
+            f"[FECHAMENTO]\n{fech}",
+        ]
+    ).strip()
+
+
 def _parse_hook_and_script(raw_script: str) -> tuple:
     """Extrai hook e roteiro do texto (formato HOOK: ... ROTEIRO: ... ou fallback). Sanitiza HTML/markdown."""
     raw = (raw_script or "").strip()
     hook = ""
     script = raw
+    if "[GANCHO]" in raw.upper():
+        hook_txt = _extract_gancho_from_marked_script(raw)
+        return _sanitize_text(hook_txt), _sanitize_text(raw)
     if "ROTEIRO:" in raw.upper():
         parts = re.split(r"\s*ROTEIRO\s*:\s*", raw, maxsplit=1, flags=re.I)
         if len(parts) >= 2:

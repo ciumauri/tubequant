@@ -51,6 +51,7 @@ import {
   SCRIPT_BLOCK_MARKERS,
   SCRIPT_BLOCK_CONFIG,
   parseScriptBlocks,
+  scriptForStructuredDisplay,
   type HookStyle,
 } from '@/lib/hook-templates';
 import { UpgradeModal } from '@/components/dashboard/upgrade-modal';
@@ -90,6 +91,8 @@ interface PlanDayVideo {
   title?: string;
   hook?: string;
   script?: string | string[];
+  /** ID do vídeo Outlier usado na modelagem (persistido para regerar sem seleção atual). */
+  reference_video_id?: string;
   reference_video_title?: string;
   hook_style?: string;
   modeled?: boolean;
@@ -107,6 +110,9 @@ interface PlanDayVideo {
   generated_prompt_used?: string;
   thumbnail_model_used?: string;
   thumbnail_tier_at_generation?: string;
+  /** Avisos do pipeline espelho (ex.: 429 no Groq). */
+  mirror_warnings?: string[];
+  generation_warnings?: string[];
   [k: string]: unknown;
 }
 
@@ -514,7 +520,21 @@ function MyLaunchPageContent() {
           // Carregar limite de palavras salvo
           const savedMaxWords = localStorage.getItem(`maxWords_${launchId}`);
           if (savedMaxWords) {
-            setMaxWordsPerDay(JSON.parse(savedMaxWords));
+            try {
+              const parsed = JSON.parse(savedMaxWords) as Record<string, number>;
+              const sanitized: Record<number, number> = {};
+              for (const [dayStr, val] of Object.entries(parsed)) {
+                const n = Number(val);
+                const clamped = Math.max(
+                  300,
+                  Math.min(2000, Number.isFinite(n) ? n : 300)
+                );
+                sanitized[Number(dayStr)] = clamped;
+              }
+              setMaxWordsPerDay(sanitized);
+            } catch {
+              /* ignore */
+            }
           }
         } catch {
           /* ignore */
@@ -916,22 +936,65 @@ function MyLaunchPageContent() {
     });
   };
 
-  const _getModelingContext = (dayNumber: number) => {
+  /** Referência de modelagem já salva no vídeo do plano (quando o outlier não está selecionado na UI). */
+  type ScriptGenPersistedRef = {
+    reference_video_id: string;
+    reference_video_title?: string;
+    hook_style?: HookStyle;
+  };
+
+  const _buildPersistedRefFromSlot = (
+    slot: PlanDayVideo | undefined
+  ): ScriptGenPersistedRef | undefined => {
+    const id = slot?.reference_video_id;
+    if (!id) return undefined;
+    return {
+      reference_video_id: String(id),
+      reference_video_title: slot.reference_video_title,
+      hook_style: slot.hook_style as HookStyle | undefined,
+    };
+  };
+
+  const _hasOutlierUiSelection = (dayNumber: number) => {
+    const videoId = selectedOutlierRef[dayNumber];
+    return Boolean(videoId && outlierFavorites.some((f) => f.video_id === videoId));
+  };
+
+  const _getScriptGenerationContext = (
+    dayNumber: number,
+    persisted?: ScriptGenPersistedRef
+  ) => {
+    const maxWords = maxWordsPerDay[dayNumber];
     const videoId = selectedOutlierRef[dayNumber];
     const fav = outlierFavorites.find((f) => f.video_id === videoId);
-    if (!fav) return undefined;
+    if (fav) {
+      return {
+        reference_video_id: fav.video_id,
+        reference_video_title: fav.title ?? undefined,
+        hook_style: selectedHookStyle[dayNumber],
+        max_words: maxWords || 300,
+      };
+    }
+    if (persisted?.reference_video_id) {
+      return {
+        reference_video_id: persisted.reference_video_id,
+        reference_video_title: persisted.reference_video_title,
+        hook_style: persisted.hook_style || selectedHookStyle[dayNumber],
+        max_words: maxWords || 300,
+      };
+    }
     return {
-      reference_video_id: fav.video_id,
-      reference_video_title: fav.title ?? undefined,
-      hook_style: selectedHookStyle[dayNumber],
-      max_words: maxWordsPerDay[dayNumber] || 300, // Usa o valor definido ou padrão de 300
+      max_words: maxWords || 300,
     };
   };
 
   const handleGenerateDayIdeas = async (dayNumber: number) => {
     if (!data?.content_plan_id || generatingIdeasDay !== null) return;
-    const modeling = _getModelingContext(dayNumber);
-    if (!modeling) {
+    const hasReference =
+      Boolean(selectedOutlierRef[dayNumber]) &&
+      outlierFavorites.some((f) => f.video_id === selectedOutlierRef[dayNumber]);
+    const hasHookStyle = Boolean(selectedHookStyle[dayNumber]);
+    if (!hasReference || !hasHookStyle) {
       toast.error(
         t(
           'dashboard.myLaunch.selectRefVideoToGenerateIdeas',
@@ -940,6 +1003,7 @@ function MyLaunchPageContent() {
       );
       return;
     }
+    const modeling = _getScriptGenerationContext(dayNumber);
     setGeneratingIdeasDay(dayNumber);
     try {
       await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling);
@@ -962,15 +1026,20 @@ function MyLaunchPageContent() {
     }
   };
 
-  const handleGenerateDayScripts = async (dayNumber: number, remodelHookStyle?: HookStyle) => {
+  const handleGenerateDayScripts = async (
+    dayNumber: number,
+    remodelHookStyle?: HookStyle,
+    videoIndex?: number,
+    persistedRef?: ScriptGenPersistedRef
+  ) => {
     if (!data?.content_plan_id || generatingScriptsDay !== null) return;
     setGeneratingScriptsDay(dayNumber);
     try {
-      let modeling = _getModelingContext(dayNumber);
+      let modeling = _getScriptGenerationContext(dayNumber, persistedRef);
       if (modeling && remodelHookStyle) {
         modeling = { ...modeling, hook_style: remodelHookStyle };
       }
-      await generatePlanDayScripts(data.content_plan_id, dayNumber, modeling);
+      await generatePlanDayScripts(data.content_plan_id, dayNumber, modeling, videoIndex);
       await refreshPlanDays();
       const msg = modeling
         ? t('dashboard.myLaunch.scriptsGeneratedModeled', 'Roteiros modelados gerados!')
@@ -2024,47 +2093,63 @@ function MyLaunchPageContent() {
                                               ))}
                                             </div>
 
-                                            {/* ── Limite de Palavras ── */}
-                                            <div className="pt-1">
-                                              <p className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1">
-                                                📝{' '}
-                                                {t(
-                                                  'dashboard.myLaunch.wordLimit',
-                                                  'Limite de Palavras'
-                                                )}
-                                              </p>
-                                              <Input
-                                                type="number"
-                                                placeholder="300"
-                                                value={maxWordsPerDay[task.day_number] || ''}
-                                                onChange={(e) => {
-                                                  const val = e.target.value
-                                                    ? parseInt(e.target.value)
-                                                    : undefined;
-                                                  setMaxWordsPerDay((prev) => {
-                                                    const next = { ...prev };
-                                                    if (val !== undefined) {
-                                                      next[task.day_number] = val;
-                                                    } else {
-                                                      delete next[task.day_number];
-                                                    }
-                                                    // Salvar no localStorage
-                                                    if (launchId) {
-                                                      localStorage.setItem(
-                                                        `maxWords_${launchId}`,
-                                                        JSON.stringify(next)
-                                                      );
-                                                    }
-                                                    return next;
-                                                  });
-                                                }}
-                                                className="h-7 text-xs w-24"
-                                                min="50"
-                                                max="2000"
-                                              />
-                                            </div>
                                           </div>
                                         )}
+
+                                        {/* ── Limite de Palavras (sempre visível) ── */}
+                                        <div className="pt-1 space-y-1.5">
+                                          <p className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1">
+                                            📝 {t('dashboard.myLaunch.wordLimit', 'Limite de Palavras')}
+                                          </p>
+                                          {(() => {
+                                            const currentWords = maxWordsPerDay[task.day_number] ?? 300;
+                                            const setWords = (val: number) => {
+                                              const safeVal = Number.isFinite(val) ? val : 300;
+                                              const clamped = Math.max(300, Math.min(2000, safeVal));
+                                              setMaxWordsPerDay((prev) => {
+                                                const next = { ...prev, [task.day_number]: clamped };
+                                                if (launchId) {
+                                                  localStorage.setItem(
+                                                    `maxWords_${launchId}`,
+                                                    JSON.stringify(next)
+                                                  );
+                                                }
+                                                return next;
+                                              });
+                                            };
+                                            return (
+                                              <div className="max-w-md space-y-2">
+                                                <div className="flex items-center gap-2">
+                                                  <input
+                                                    type="range"
+                                                    min={300}
+                                                    max={2000}
+                                                    step={10}
+                                                    value={currentWords}
+                                                    onChange={(e) => setWords(parseInt(e.target.value, 10))}
+                                                    className="w-full accent-brand"
+                                                  />
+                                                  <Input
+                                                    type="number"
+                                                    value={currentWords}
+                                                    onChange={(e) =>
+                                                      setWords(parseInt(e.target.value || '300', 10))
+                                                    }
+                                                    className="h-7 w-24 text-xs"
+                                                    min="300"
+                                                    max="2000"
+                                                  />
+                                                </div>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                  {t(
+                                                    'dashboard.myLaunch.wordLimitHint',
+                                                    'Esse limite é aplicado na geração de cada roteiro deste dia.'
+                                                  )}
+                                                </p>
+                                              </div>
+                                            );
+                                          })()}
+                                        </div>
                                       </div>
                                     )}
 
@@ -2119,36 +2204,12 @@ function MyLaunchPageContent() {
                                               ))}
                                               {(!planDay.videos || planDay.videos.length === 0) &&
                                                 !isLocked && (
-                                                  <Button
-                                                    size="sm"
-                                                    onClick={() =>
-                                                      handleGenerateDayScripts(task.day_number)
-                                                    }
-                                                    disabled={generatingScriptsDay !== null}
-                                                  >
-                                                    {generatingScriptsDay === task.day_number ? (
-                                                      <>
-                                                        <Loader2 className="size-4 animate-spin mr-1" />
-                                                        {t(
-                                                          'dashboard.myLaunch.generatingScripts',
-                                                          'Gerando roteiros…'
-                                                        )}
-                                                      </>
-                                                    ) : selectedOutlierRef[task.day_number] ? (
-                                                      <>
-                                                        {t(
-                                                          'dashboard.myLaunch.generateModeledScripts',
-                                                          'Gerar roteiros modelados'
-                                                        )}{' '}
-                                                        🎯
-                                                      </>
-                                                    ) : (
-                                                      t(
-                                                        'dashboard.myLaunch.generateScripts',
-                                                        'Gerar roteiros'
-                                                      )
+                                                  <p className="text-xs text-muted-foreground">
+                                                    {t(
+                                                      'dashboard.myLaunch.generateScriptsByVideoHint',
+                                                      'Gere o roteiro individualmente em cada aba de vídeo.'
                                                     )}
-                                                  </Button>
+                                                  </p>
                                                 )}
                                               {!isLocked && data?.content_plan_id && (
                                                 <Button
@@ -2265,13 +2326,27 @@ function MyLaunchPageContent() {
                                         </TabsContent>
                                         {[1, 2, 3].map((num) => {
                                           const v = planDay.videos?.[num - 1];
-                                          const scriptBlocks = v?.script
-                                            ? parseScriptBlocks(
-                                                Array.isArray(v.script)
-                                                  ? v.script.join('\n')
-                                                  : String(v.script)
-                                              )
+                                          const canGenerateThisVideo =
+                                            !isLocked &&
+                                            Boolean(planDay.ideas && planDay.ideas.length >= num);
+                                          const rawScriptForBlocks = v?.script
+                                            ? Array.isArray(v.script)
+                                              ? v.script.join('\n')
+                                              : String(v.script)
+                                            : '';
+                                          const hasScriptText = rawScriptForBlocks.trim().length > 0;
+                                          const displayScriptForBlocks = rawScriptForBlocks
+                                            ? scriptForStructuredDisplay(rawScriptForBlocks, v.hook)
+                                            : '';
+                                          const scriptBlocks = displayScriptForBlocks
+                                            ? parseScriptBlocks(displayScriptForBlocks)
                                             : null;
+                                          const mirrorWarnings = Array.isArray(v?.mirror_warnings)
+                                            ? v.mirror_warnings
+                                            : [];
+                                          const genWarnings = Array.isArray(v?.generation_warnings)
+                                            ? v.generation_warnings
+                                            : [];
                                           const isModeled = v?.modeled === true;
                                           const videoKit = null;
                                           return (
@@ -2280,6 +2355,55 @@ function MyLaunchPageContent() {
                                               value={`video-${num}`}
                                               className="mt-3 space-y-3"
                                             >
+                                              {!isLocked && data?.content_plan_id && (
+                                                <div className="flex items-center gap-2">
+                                                  <Button
+                                                    size="sm"
+                                                    variant={v?.script ? 'outline' : 'default'}
+                                                    onClick={() =>
+                                                      handleGenerateDayScripts(
+                                                        task.day_number,
+                                                        undefined,
+                                                        num,
+                                                        _buildPersistedRefFromSlot(
+                                                          planDay.videos?.[num - 1]
+                                                        )
+                                                      )
+                                                    }
+                                                    disabled={
+                                                      generatingScriptsDay !== null || !canGenerateThisVideo
+                                                    }
+                                                  >
+                                                    {generatingScriptsDay === task.day_number ? (
+                                                      <>
+                                                        <Loader2 className="size-4 animate-spin mr-1" />
+                                                        {t(
+                                                          'dashboard.myLaunch.generatingScripts',
+                                                          'Gerando roteiros…'
+                                                        )}
+                                                      </>
+                                                    ) : v?.script ? (
+                                                      t(
+                                                        'dashboard.myLaunch.regenerateScriptForVideo',
+                                                        'Regenerar roteiro deste vídeo'
+                                                      )
+                                                    ) : (
+                                                      t(
+                                                        'dashboard.myLaunch.generateScriptForVideo',
+                                                        'Gerar roteiro deste vídeo'
+                                                      )
+                                                    )}
+                                                  </Button>
+                                                  {!canGenerateThisVideo && (
+                                                    <p className="text-xs text-muted-foreground">
+                                                      {t(
+                                                        'dashboard.myLaunch.generateIdeasFirst',
+                                                        'Gere as ideias primeiro.'
+                                                      )}
+                                                    </p>
+                                                  )}
+                                                </div>
+                                              )}
                                               {v ? (
                                                 <>
                                                   {/* Badge de modelagem */}
@@ -2301,14 +2425,53 @@ function MyLaunchPageContent() {
                                                     </p>
                                                   )}
 
-                                                  {/* Script em blocos estruturados (se modelado) ou clássico */}
-                                                  {v.script &&
-                                                  scriptBlocks &&
-                                                  Object.keys(scriptBlocks).length > 1 ? (
+                                                  {!hasScriptText && (
+                                                    <div
+                                                      role="alert"
+                                                      className={cn(
+                                                        'rounded-lg border p-3 text-sm space-y-2',
+                                                        mirrorWarnings.length + genWarnings.length > 0
+                                                          ? 'border-destructive/40 bg-destructive/10'
+                                                          : 'border-amber-500/40 bg-amber-500/10'
+                                                      )}
+                                                    >
+                                                      <p
+                                                        className={cn(
+                                                          'font-medium',
+                                                          mirrorWarnings.length + genWarnings.length > 0
+                                                            ? 'text-destructive'
+                                                            : 'text-amber-700 dark:text-amber-400'
+                                                        )}
+                                                      >
+                                                        {t(
+                                                          'dashboard.myLaunch.scriptMissingTitle',
+                                                          'Roteiro não foi gerado ou veio vazio'
+                                                        )}
+                                                      </p>
+                                                      <p className="text-foreground-subtle text-xs">
+                                                        {t(
+                                                          'dashboard.myLaunch.scriptMissingHint',
+                                                          'Se o provedor de IA estiver no limite (ex.: erro 429), a modelagem pela transcrição pode falhar — o sistema tenta um roteiro alternativo. Toque em «Regenerar roteiro deste vídeo» ou aguarde alguns minutos.'
+                                                        )}
+                                                      </p>
+                                                      {(mirrorWarnings.length > 0 ||
+                                                        genWarnings.length > 0) && (
+                                                        <ul className="list-disc pl-4 text-xs text-muted-foreground space-y-1 max-h-40 overflow-y-auto">
+                                                          {[...mirrorWarnings, ...genWarnings].map(
+                                                            (w, wi) => (
+                                                              <li key={wi}>{sanitizeDisplayText(w)}</li>
+                                                            )
+                                                          )}
+                                                        </ul>
+                                                      )}
+                                                    </div>
+                                                  )}
+
+                                                  {/* Roteiro sempre em 4 blocos (Gancho → Fechamento) */}
+                                                  {hasScriptText && scriptBlocks && (
                                                     <div className="space-y-2">
                                                       {SCRIPT_BLOCK_MARKERS.map((marker) => {
                                                         const content = scriptBlocks[marker];
-                                                        if (!content) return null;
                                                         const cfg = SCRIPT_BLOCK_CONFIG[marker];
                                                         return (
                                                           <div
@@ -2327,15 +2490,21 @@ function MyLaunchPageContent() {
                                                             >
                                                               {cfg.emoji} {cfg.label}
                                                             </p>
-                                                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                                                              {sanitizeDisplayText(content)}
+                                                            <p className="text-sm text-foreground whitespace-pre-wrap min-h-5">
+                                                              {content?.trim()
+                                                                ? sanitizeDisplayText(content)
+                                                                : t(
+                                                                    'dashboard.myLaunch.scriptBlockEmpty',
+                                                                    '—'
+                                                                  )}
                                                             </p>
                                                           </div>
                                                         );
                                                       })}
                                                       {/* Botão Remodelar */}
                                                       {!isLocked &&
-                                                        selectedOutlierRef[task.day_number] && (
+                                                        (_hasOutlierUiSelection(task.day_number) ||
+                                                          Boolean(v.reference_video_id)) && (
                                                           <Button
                                                             type="button"
                                                             variant="outline"
@@ -2358,7 +2527,9 @@ function MyLaunchPageContent() {
                                                               );
                                                               handleGenerateDayScripts(
                                                                 task.day_number,
-                                                                next
+                                                                next,
+                                                                num,
+                                                                _buildPersistedRefFromSlot(v)
                                                               );
                                                             }}
                                                           >
@@ -2380,73 +2551,44 @@ function MyLaunchPageContent() {
                                                           </Button>
                                                         )}
                                                     </div>
-                                                  ) : (
-                                                    <>
-                                                      {v.hook && (
-                                                        <p className="text-sm text-foreground whitespace-pre-wrap">
-                                                          <span className="text-foreground-subtle">
-                                                            Hook:
-                                                          </span>{' '}
-                                                          {sanitizeDisplayText(v.hook)}
-                                                        </p>
-                                                      )}
-                                                      {v.script && (
-                                                        <div className="text-sm text-foreground whitespace-pre-wrap rounded-lg border border-border bg-surface-raised p-3 max-h-[320px] overflow-y-auto">
-                                                          <span className="text-foreground-subtle">
-                                                            Roteiro:
-                                                          </span>
-                                                          <div className="mt-1">
-                                                            {sanitizeDisplayText(
-                                                              Array.isArray(v.script)
-                                                                ? v.script.join('\n')
-                                                                : String(v.script)
-                                                            )}
-                                                          </div>
-                                                        </div>
-                                                      )}
-                                                    </>
                                                   )}
 
-                                                  {/* Overlay, análise de CTR e conceito da thumb: só no Kit Viral */}
-                                                  <div className="mt-1 space-y-1.5">
-                                                    <Button
-                                                      type="button"
-                                                      variant="default"
-                                                      size="sm"
-                                                      className="gap-1.5"
-                                                      onClick={() => {
-                                                        router.push(
-                                                          launchId
-                                                            ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}`
-                                                            : '/dashboard/kit-viral'
-                                                        );
-                                                      }}
-                                                    >
-                                                      <ExternalLink className="size-3.5" />
-                                                      {t(
-                                                        'dashboard.myLaunch.openKitViral',
-                                                        'Abrir no Kit Viral'
-                                                      )}
-                                                    </Button>
-                                                    <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
-                                                      {t(
-                                                        'dashboard.myLaunch.openKitViralHint',
-                                                        'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
-                                                      )}
-                                                    </p>
-                                                  </div>
+                                                  {v.script && (
+                                                    <div className="mt-1 space-y-1.5">
+                                                      <Button
+                                                        type="button"
+                                                        variant="default"
+                                                        size="sm"
+                                                        className="gap-1.5"
+                                                        onClick={() => {
+                                                          router.push(
+                                                            launchId
+                                                              ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}`
+                                                              : '/dashboard/kit-viral'
+                                                          );
+                                                        }}
+                                                      >
+                                                        <ExternalLink className="size-3.5" />
+                                                        {t(
+                                                          'dashboard.myLaunch.openKitViral',
+                                                          'Abrir no Kit Viral'
+                                                        )}
+                                                      </Button>
+                                                      <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
+                                                        {t(
+                                                          'dashboard.myLaunch.openKitViralHint',
+                                                          'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
+                                                        )}
+                                                      </p>
+                                                    </div>
+                                                  )}
                                                 </>
                                               ) : (
                                                 <p className="text-sm text-foreground-subtle">
-                                                  {planDay.ideas && planDay.ideas.length > 0
-                                                    ? t(
-                                                        'dashboard.myLaunch.generateScriptsFirst',
-                                                        'Gere os roteiros na aba Ideias.'
-                                                      )
-                                                    : t(
-                                                        'dashboard.myLaunch.generateIdeasFirst',
-                                                        'Gere as ideias primeiro.'
-                                                      )}
+                                                  {t(
+                                                    'dashboard.myLaunch.scriptWillAppearHere',
+                                                    'Use o botão acima para gerar o roteiro. Ele aparecerá aqui.'
+                                                  )}
                                                 </p>
                                               )}
                                             </TabsContent>

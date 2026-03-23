@@ -16,6 +16,19 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
+
+class AllLLMProvidersFailedError(Exception):
+    """
+    Nenhuma configuração BYOK conseguiu completar a geração (ex.: Groq 429 em todas as tentativas).
+    Handler HTTP traduz para 429/503 em vez de 500 genérico.
+    """
+
+    def __init__(self, message: str, *, original: Exception, configs_tried: int = 0):
+        super().__init__(message)
+        self.original = original
+        self.configs_tried = configs_tried
+
+
 # Limite para Gemini Vision: imagens > 2MB ou > 1536px podem causar INVALID_ARGUMENT
 _VISION_MAX_BYTES = 2 * 1024 * 1024  # 2MB
 _VISION_MAX_DIM = 1536
@@ -613,8 +626,10 @@ class HybridLLMService:
             last_exc: Optional[Exception] = None
             result: Optional[Dict[str, Any]] = None
             used_config: Optional[Dict[str, Any]] = None
-            
+            configs_tried = 0
+
             for cfg in queue:
+                configs_tried += 1
                 try:
                     result = _run_with_retry(cfg)
                     used_config = cfg
@@ -649,7 +664,16 @@ class HybridLLMService:
 
             if result is None or used_config is None:
                 assert last_exc is not None
-                raise last_exc
+                msg = (
+                    f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam. "
+                    "Se usa só Groq: o limite diário (RPD) pode ter sido atingido — "
+                    "adicione OpenAI ou Gemini em Configurações ou aguarde o reset."
+                )
+                raise AllLLMProvidersFailedError(
+                    msg,
+                    original=last_exc,
+                    configs_tried=configs_tried,
+                ) from last_exc
 
             # Calcular métricas
             response_time = int((time.time() - start_time) * 1000)
@@ -676,6 +700,8 @@ class HybridLLMService:
                 "cost_usd": result.get("cost_usd", "0.00")
             }
 
+        except AllLLMProvidersFailedError:
+            raise
         except Exception as e:
             response_time = int((time.time() - start_time) * 1000)
 
