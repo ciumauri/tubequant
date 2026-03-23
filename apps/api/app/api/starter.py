@@ -295,6 +295,7 @@ class GenerateDayModelingContext(BaseModel):
     reference_video_id: str | None = None
     reference_video_title: str | None = None
     hook_style: str | None = None
+    max_words: int | None = None
 
 
 @router.get("/launches/{launch_id}/outlier-favorites")
@@ -1502,6 +1503,7 @@ def generate_plan_day_scripts(
                 language=llm_language,
                 reference_video_title=modeling.reference_video_title if modeling else None,
                 hook_style=modeling.hook_style if modeling else None,
+                max_words=modeling.max_words if modeling else None,
             )
             raw = script_result.get("script") or ""
             hook, script = _parse_hook_and_script(raw)

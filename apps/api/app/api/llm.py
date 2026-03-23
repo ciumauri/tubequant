@@ -232,6 +232,7 @@ class ScriptGenerationRequest(BaseModel):
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
     temperature: Optional[float] = Field(default=0.7, description="Temperature")
+    max_words: Optional[int] = Field(None, ge=50, le=2000, description="Maximum word limit for the script")
     # Modelagem de sucesso
     reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier usado como molde estrutural")
     reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
@@ -1148,12 +1149,18 @@ def generate_video_script(
 
         retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
 
+        # Adicionar instrução de limite de palavras se especificado
+        word_limit_instruction = ""
+        if request_data.max_words:
+            word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {request_data.max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
+
         prompt = f"""
 {language_instruction}
 
 {RETENTION_COPYWRITER_RULES}
 {retention_extra}
 {modeling_block}
+{word_limit_instruction}
 
 ESTILO DE GANCHO SOLICITADO: {hook_style_label}
 Template de referência: {hook_template}
@@ -1198,6 +1205,10 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
 
         raw_script = result["content"] or ""
         narration_ready_text = get_clean_narration_text(raw_script)
+        
+        # Contar palavras e verificar se excedeu o limite
+        word_count = len(narration_ready_text.split())
+        exceeded_limit = request_data.max_words and word_count > request_data.max_words
 
         return {
             "script": raw_script,
@@ -1217,6 +1228,9 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
                 "retention_level": request_data.retention_level or "default",
+                "word_count": word_count,
+                "word_limit": request_data.max_words,
+                "exceeded_limit": exceeded_limit,
             }
         }
 
@@ -2781,6 +2795,7 @@ def generate_script_impl(
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
     hook_style: Optional[str] = None,
+    max_words: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
@@ -2827,10 +2842,16 @@ def generate_script_impl(
         else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
     )
 
+    # Adicionar instrução de limite de palavras se especificado
+    word_limit_instruction = ""
+    if max_words:
+        word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
+
     prompt = (
         f"{language_instruction}\n\n"
         f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
+        + f"{word_limit_instruction}"
         + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
         f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
     )
@@ -2863,6 +2884,11 @@ def generate_script_impl(
     )
     raw_script = result["content"] or ""
     narration_ready_text = get_clean_narration_text(raw_script)
+    
+    # Contar palavras e verificar se excedeu o limite
+    word_count = len(narration_ready_text.split())
+    exceeded_limit = max_words and word_count > max_words
+    
     return {
         "script": raw_script,
         "formatted_script": raw_script,
@@ -2877,6 +2903,9 @@ def generate_script_impl(
             "reference_video_title": reference_video_title,
             "hook_style": hook_style,
             "modeled": bool(reference_video_title),
+            "word_count": word_count,
+            "word_limit": max_words,
+            "exceeded_limit": exceeded_limit,
         }
     }
 

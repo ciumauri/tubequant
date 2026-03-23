@@ -33,6 +33,7 @@ class GenerateModeledScriptUseCase:
         language: str = "pt-br",
         provider: Optional[str] = None,
         model: Optional[str] = None,
+        max_words: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Gera e retorna o roteiro.
@@ -62,6 +63,7 @@ class GenerateModeledScriptUseCase:
             model=model,
             reference_video_title=reference_video_title,
             hook_style=hook_style,
+            max_words=max_words,
         )
 
         raw_script = result.get("script") or ""

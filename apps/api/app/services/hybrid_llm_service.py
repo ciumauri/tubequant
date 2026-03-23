@@ -551,6 +551,16 @@ class HybridLLMService:
                     if not self._should_retry_with_backoff(error_type, attempt):
                         raise attempt_exc
                     
+                    # Para rate limits, pular direto para o próximo provider sem esperar muito
+                    if error_type == ErrorType.RATE_LIMIT:
+                        retry_after = self._extract_retry_after(attempt_exc)
+                        if retry_after and retry_after > 300:  # Se esperar mais de 5 minutos, pular
+                            logger.warning(
+                                "Rate limit muito longo para %s / %s (%d segundos). Pulando para próximo provider",
+                                cfg.get("provider"), cfg.get("model"), retry_after
+                            )
+                            raise attempt_exc
+                    
                     # Para rate limits, verificar se temos um tempo específico de espera
                     if error_type == ErrorType.RATE_LIMIT:
                         retry_after = self._extract_retry_after(attempt_exc)
@@ -1144,8 +1154,18 @@ class HybridLLMService:
         all_cfgs = self._get_all_full_configs(user_id)
         if not all_cfgs:
             return []
+        
+        # DEBUG: Log para ver ordem
+        logger.info(f"Total configs encontradas: {len(all_cfgs)}")
+        for cfg in all_cfgs:
+            is_primary = self._config_dict_is_primary(cfg)
+            logger.info(f"Config: {cfg.get('provider')} / {cfg.get('model')} - Primary: {is_primary}")
+        
         primary_first = [c for c in all_cfgs if self._config_dict_is_primary(c)]
         others = [c for c in all_cfgs if not self._config_dict_is_primary(c)]
+        
+        logger.info(f"Primary configs: {len(primary_first)}, Other configs: {len(others)}")
+        
         merged = primary_first + others
         seen = set()
         out: List[Dict[str, Any]] = []
