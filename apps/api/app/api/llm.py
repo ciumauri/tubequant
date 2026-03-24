@@ -1116,7 +1116,10 @@ def generate_video_script(
     Gera roteiro longo apenas via pipeline Expert (anti-drift por seções).
     Único caminho público — sem fallback para prompt monolítico.
     """
-    from app.use_cases.generate_outlier_script_expert import GenerateOutlierScriptExpertUseCase
+    from app.use_cases.generate_outlier_script_expert import (
+        GenerateOutlierScriptExpertUseCase,
+        expert_script_to_four_markers,
+    )
 
     try:
         topic = (request_data.topic or "").strip() or f"{request_data.niche}: {request_data.subniche}"
@@ -1153,10 +1156,11 @@ def generate_video_script(
             user_niche=user_niche,
             hook_style=(request_data.hook_style or "contra_intuitivo"),
             target_words=target_words,
+            language=request_data.language or "pt-br",
             state=request_data.expert_pipeline_state,
         )
 
-        raw_script = (expert.get("script") or "").strip()
+        raw_script = expert_script_to_four_markers(expert)
         narration_ready_text = get_clean_narration_text(raw_script)
         word_count = expert.get("word_count") or len(narration_ready_text.split())
         exceeded_limit = bool(request_data.max_words and word_count > request_data.max_words)
@@ -2849,6 +2853,12 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 """
 
 
+def _target_words_for_expert(max_words: Optional[int], duration_minutes: int) -> int:
+    if max_words is not None:
+        return max(1900, min(2100, int(max_words)))
+    return min(2100, max(1900, int((duration_minutes or 10) * 150)))
+
+
 def generate_script_impl(
     db: Session,
     user_id: str,
@@ -2866,107 +2876,46 @@ def generate_script_impl(
     max_words: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
-    Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
-    Retorna {"script": str, "metadata": {...}}.
+    Gera roteiro longo apenas via pipeline Expert (mesmo caminho que POST /api/llm/generate-script).
+    Saída nos 4 marcadores [GANCHO]…[FECHAMENTO] para Meu Lançamento e narração.
+    Os parâmetros provider/model são ignorados (o expert usa LLMGateway com a chave do usuário).
     """
-    llm_service = get_llm_service(db)
-    language_map = {
-        "pt-br": "português do Brasil",
-        "pt-pt": "português de Portugal",
-        "en": "english",
-        "es": "español"
-    }
-    content_language = language_map.get(language or "pt-br", "português do Brasil")
-    if language and language.startswith("pt"):
-        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
-    elif language == "es":
-        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
-    else:
-        # Modo Global / Inglês: Ghostwriter Nativo EUA (CPM arbitrage, voz IA ElevenLabs/Play.ht)
-        language_instruction = (
-            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
-            "RULES:\n"
-            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
-            "2. Adapt cultural references for an American audience.\n"
-            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
-            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
+    from app.use_cases.generate_outlier_script_expert import (
+        GenerateOutlierScriptExpertUseCase,
+        expert_script_to_four_markers,
+    )
+
+    topic_f = (topic or "").strip() or f"{niche}: {subniche}"
+    objective_parts: List[str] = []
+    if idea_description and str(idea_description).strip():
+        objective_parts.append(str(idea_description).strip())
+    if reference_video_title and str(reference_video_title).strip():
+        objective_parts.append(
+            "Referência estrutural (molde de ritmo apenas; NÃO copiar domínio/tema nem exemplos do vídeo): "
+            + str(reference_video_title).strip()
         )
-
-    modeling_block = _build_modeling_block(
-        reference_video_title, hook_style, niche=niche, subniche=subniche
+    objective = (
+        " ".join(objective_parts)
+        if objective_parts
+        else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
     )
-    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
-
-    # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
-    list_count = 0
-    if topic:
-        _m = re.search(r'\b(?:top|os?|as?)\s*(\d+)\b', topic, re.I)
-        if _m:
-            list_count = int(_m.group(1))
-
-    content_instruction = (
-        f"Desenvolva TODOS os {list_count} itens prometidos no título, numerados de 1 a {list_count}, "
-        f"cada um com descrição detalhada e uma frase de impacto (punchline)."
-        if list_count >= 4
-        else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
-    )
-
-    # Adicionar instrução de limite de palavras se especificado
-    word_limit_instruction = ""
-    if max_words:
-        word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
-
-    professional_extra = _professional_script_prompt_extra(
+    user_niche = f"{niche} / {subniche}".strip()
+    tw = _target_words_for_expert(max_words, duration_minutes)
+    use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=user_id)
+    expert = use_case.execute(
+        topic=topic_f,
+        objective=objective,
+        user_niche=user_niche,
+        hook_style=(hook_style or "contra_intuitivo"),
+        target_words=tw,
         language=language or "pt-br",
-        niche=niche,
-        subniche=subniche,
-        max_words=max_words,
+        state=None,
     )
-
-    prompt = (
-        f"{language_instruction}\n\n"
-        f"{RETENTION_COPYWRITER_RULES}\n"
-        + (f"{modeling_block}\n" if modeling_block else "")
-        + f"{word_limit_instruction}"
-        + professional_extra
-        + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
-        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
-    )
-    if topic or idea_description:
-        prompt += (
-            f"\nBaseie o conteúdo nesta ideia:\n"
-            f"Título/tema: {topic or 'Não especificado'}\n"
-            f"Descrição: {idea_description or 'Não especificada'}\n"
-        )
-
-    prompt += (
-        f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
-        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'. Não antecipe aqui a lista inteira de itens do título.)\n\n"
-        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os itens; isso fica no bloco principal.)\n\n"
-        f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
-        f"[FECHAMENTO]\n(síntese breve + CTA com loop. NÃO repita a lista completa do conteúdo principal nem reenumere todos os itens.)\n\n"
-        f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
-    )
-    # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens
-    script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
-
-    result = llm_service.generate_content(
-        user_id=user_id,
-        prompt=prompt,
-        request_type="script_generation",
-        max_tokens=script_max_tokens,
-        temperature=0.7,
-        provider=provider,
-        model=model,
-    )
-    raw_script = result["content"] or ""
+    raw_script = expert_script_to_four_markers(expert)
     narration_ready_text = get_clean_narration_text(raw_script)
-    
-    # Contar palavras e verificar se excedeu o limite
     word_count = len(narration_ready_text.split())
-    exceeded_limit = max_words and word_count > max_words
-    
+    exceeded_limit = bool(max_words and word_count > max_words)
+
     return {
         "script": raw_script,
         "formatted_script": raw_script,
@@ -2974,17 +2923,29 @@ def generate_script_impl(
         "metadata": {
             "niche": niche,
             "subniche": subniche,
-            "provider": result["provider"],
-            "model": result["model"],
-            "tokens_used": result["tokens_used"],
-            "cost_usd": result["cost_usd"],
+            "duration_minutes": duration_minutes,
+            "style": style,
+            "language": language or "pt-br",
+            "provider": "expert_pipeline",
+            "model": "multi_step",
+            "tokens_used": 0,
+            "cost_usd": "0",
             "reference_video_title": reference_video_title,
             "hook_style": hook_style,
             "modeled": bool(reference_video_title),
             "word_count": word_count,
             "word_limit": max_words,
             "exceeded_limit": exceeded_limit,
-        }
+            "script_pipeline": "expert",
+            "expert": {
+                "outlier": expert.get("outlier"),
+                "titles": expert.get("titles"),
+                "hook": expert.get("hook"),
+                "outline": expert.get("outline"),
+                "sections": expert.get("sections"),
+                "validation": expert.get("validation"),
+            },
+        },
     }
 
 

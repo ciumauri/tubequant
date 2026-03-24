@@ -13,8 +13,7 @@ class GenerateModeledScriptUseCase:
     O script retornado contém os marcadores:
         [GANCHO] [DESENVOLVIMENTO] [CONTEÚDO PRINCIPAL] [FECHAMENTO]
 
-    Quando não há referência, delega para generate_script_impl com o formato
-    clássico HOOK: ... ROTEIRO: ...
+    Sempre delega a generate_script_impl (pipeline Expert, 4 marcadores [GANCHO]…).
     """
 
     def __init__(self, db: Session):

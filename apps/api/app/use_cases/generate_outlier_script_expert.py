@@ -6,10 +6,34 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.outlier import OutlierPattern
 from app.services.llm_gateway import LLMGateway
 
 logger = logging.getLogger(__name__)
+
+# Ritmo genérico — NÃO puxar molde do banco (evita vazamento de vocabulário de outro setor).
+NEUTRAL_RHYTHM_STUB = (
+    "Molde só de ritmo: gancho com tensão → contexto do problema → revelar o outlier com dado → "
+    "escalar o custo de errar → virada → lição acionável → CTA. "
+    "Todo exemplo concreto (nomes, profissões, produtos) deve ser exclusivamente do NICHO do usuário."
+)
+
+
+def expert_script_to_four_markers(expert: Dict[str, Any]) -> str:
+    """Converte seções do expert nos 4 marcadores esperados pelo Meu Lançamento / UI."""
+    sec = expert.get("sections") or {}
+
+    def _blk(*keys: str) -> str:
+        parts = [(sec.get(k) or "").strip() for k in keys]
+        return "\n\n".join(p for p in parts if p).strip()
+
+    gancho = _blk("hook")
+    dev = _blk("contexto", "introdução_do_outlier")
+    cont = _blk("escalada_de_tensão", "ponto_de_virada", "lição")
+    fech = _blk("conclusão", "cta")
+    return (
+        f"[GANCHO]\n{gancho}\n\n[DESENVOLVIMENTO]\n{dev}\n\n"
+        f"[CONTEÚDO PRINCIPAL]\n{cont}\n\n[FECHAMENTO]\n{fech}\n"
+    ).strip()
 
 DEFAULT_OUTLINE = [
     "Hook",
@@ -80,20 +104,36 @@ class GenerateOutlierScriptExpertUseCase:
         self.llm = llm_gateway or LLMGateway(db=db, user_id=user_id)
         self.cfg = _safe_load_prompts_config()
 
-    def _pick_neutral_pattern(self, target_words: int) -> str:
-        q = self.db.query(OutlierPattern).filter(
-            OutlierPattern.word_count.between(int(target_words * 0.6), int(target_words * 1.4))
-        )
-        row = q.order_by(OutlierPattern.performance_score.desc()).first()
-        if not row:
-            row = self.db.query(OutlierPattern).order_by(OutlierPattern.performance_score.desc()).first()
-        return row.structure_neutral if row else "{{GANCHO}} {{CONCEITO}} {{PROVA}} {{IMPACTO}} {{CTA}}"
-
     def _agent_prompt(self, key: str, fallback: str) -> str:
         return (
             ((self.cfg.get("agents") or {}).get(key) or {}).get("prompt")
             or fallback
         )
+
+    def _prefix_llm(self, user_niche: str, language: str) -> str:
+        lang = (language or "pt-br").lower()
+        if lang.startswith("en"):
+            lang_line = "OUTPUT LANGUAGE: English (US) only. No Portuguese.\n\n"
+            lock = (
+                f"NICHE LOCK (MANDATORY): Every example, job, product, metaphor MUST fit ONLY: {user_niche}. "
+                "FORBIDDEN unless the niche text explicitly names that industry: aviation, aircraft, pilots, airlines, "
+                "film studios, aerial cinematography, documentaries, festivals, camera rigs unrelated to the niche. "
+                "Never import the subject domain of a reference video title into your examples.\n\n"
+            )
+        elif lang == "es":
+            lang_line = "IDIOMA DE SALIDA: español solamente.\n\n"
+            lock = (
+                f"NICHO (OBLIGATORIO): ejemplos y metáforas SOLO en: {user_niche}. "
+                "PROHIBIDO salvo que el nicho lo diga: aviación, cine/aéreo, festivales, estudios, drones narrativos fuera del nicho.\n\n"
+            )
+        else:
+            lang_line = "IDIOMA DE SAÍDA: português do Brasil (PT-BR) apenas.\n\n"
+            lock = (
+                f"ADERÊNCIA AO NICHO (OBRIGATÓRIO): exemplos, profissões, produtos e metáforas APENAS em: {user_niche}. "
+                "PROIBIDO salvo o nicho mencionar explicitamente: aviação, aviões, pilotos, cinema/Hollywood, gravação aérea, "
+                "festivais de filme fora do nicho. Não traga o tema de um vídeo de referência para os exemplos.\n\n"
+            )
+        return lang_line + lock
 
     def execute(
         self,
@@ -103,6 +143,7 @@ class GenerateOutlierScriptExpertUseCase:
         user_niche: str,
         target_words: int = 2000,
         hook_style: str = "contra_intuitivo",
+        language: str = "pt-br",
         state: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         target_words = max(1900, min(2100, int(target_words)))
@@ -112,8 +153,9 @@ class GenerateOutlierScriptExpertUseCase:
         mem.setdefault("user_niche", user_niche)
         mem.setdefault("sections_completed", {})
 
-        neutral_pattern = self._pick_neutral_pattern(target_words)
+        neutral_pattern = NEUTRAL_RHYTHM_STUB
         mem["neutral_pattern_preview"] = neutral_pattern[:240]
+        prefix = self._prefix_llm(user_niche, language)
 
         # Step 1: outlier
         if not mem.get("outlier"):
@@ -122,7 +164,7 @@ class GenerateOutlierScriptExpertUseCase:
                 "Gere um outlier forte (estatística ou fato raro) para o tema: {topic}.",
             )
             mem["outlier"] = self.llm.ask(
-                p.format(topic=topic),
+                prefix + p.format(topic=topic),
                 temperature=0.45,
             )
 
@@ -132,7 +174,7 @@ class GenerateOutlierScriptExpertUseCase:
                 "title_agent",
                 "Crie 5 títulos baseados neste outlier: {outlier}.",
             )
-            titles_raw = self.llm.ask(p.format(outlier=mem["outlier"]), temperature=0.65)
+            titles_raw = self.llm.ask(prefix + p.format(outlier=mem["outlier"]), temperature=0.65)
             mem["titles"] = _first_non_empty_lines(titles_raw, 5)
             mem["title"] = (mem["titles"][0] if mem["titles"] else f"{topic}: o outlier que ninguém esperava")
 
@@ -146,7 +188,7 @@ class GenerateOutlierScriptExpertUseCase:
                 f"{p}\n\nTítulo: {mem['title']}\nOutlier central: {mem['outlier']}\n"
                 f"Estilo de gancho: {hook_style}\nTom: dramático, cold reading."
             )
-            mem["hook"] = self.llm.ask(hook_prompt, temperature=0.55)
+            mem["hook"] = self.llm.ask(prefix + hook_prompt, temperature=0.55)
 
         # Step 4: outline
         if not mem.get("outline"):
@@ -155,7 +197,8 @@ class GenerateOutlierScriptExpertUseCase:
                 "Crie o outline completo usando: 1) Hook, 2) Contexto, 3) Introdução do Outlier, 4) Escalada de Tensão, 5) Ponto de Virada, 6) Lição, 7) Conclusão, 8) CTA.",
             )
             outline_raw = self.llm.ask(
-                f"{p}\n\nTema: {topic}\nOutlier: {mem['outlier']}\nObjetivo: {objective}",
+                prefix
+                + f"{p}\n\nTema: {topic}\nOutlier: {mem['outlier']}\nObjetivo: {objective}",
                 temperature=0.35,
             )
             parsed = _first_non_empty_lines(outline_raw, 8)
@@ -187,7 +230,8 @@ class GenerateOutlierScriptExpertUseCase:
                 f"HOOK BASE: {mem['hook']}\n"
             )
             prompt = (
-                script_agent_prompt.format(
+                prefix
+                + script_agent_prompt.format(
                     section_name=section_name,
                     outlier=mem["outlier"],
                     topic=topic,
@@ -251,6 +295,7 @@ class GenerateOutlierScriptExpertUseCase:
                 "used_ideas": mem.get("used_ideas", []),
                 "objective": objective,
                 "user_niche": user_niche,
+                "language": language,
             },
             "state_json": json.dumps(
                 {
@@ -262,6 +307,7 @@ class GenerateOutlierScriptExpertUseCase:
                     "sections_completed": completed,
                     "objective": objective,
                     "user_niche": user_niche,
+                    "language": language,
                 },
                 ensure_ascii=False,
             ),
