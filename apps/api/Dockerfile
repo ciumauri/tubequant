@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Dependências do sistema: build, Postgres, ffmpeg (narração em chunks), Playwright, Whisper
+# Dependências do sistema: build, Postgres, ffmpeg (narração em chunks), Playwright, Whisper, Tubequant Determinístico
 RUN apt-get update && apt-get install -y \
     gcc \
     libpq-dev \
@@ -17,6 +17,8 @@ RUN apt-get update && apt-get install -y \
     libavutil-dev \
     libswscale-dev \
     libswresample-dev \
+    python3-dev \
+    build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # Whisper/torch primeiro (wheel grande); depois o resto — menos falhas por timeout/rede/OOM no mesmo passo.
@@ -31,6 +33,9 @@ RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('p
 
 # Instalar Playwright e navegadores
 RUN playwright install --with-deps
+
+# Baixar modelo Whisper base (cache para primeira execução)
+RUN python -c "import whisper; whisper.load_model('base')" || echo "Whisper será baixado no primeiro uso"
 
 COPY . .
 
