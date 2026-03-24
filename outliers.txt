@@ -1,0 +1,13 @@
+# Exemplos de URLs para ingestão massiva via CLI
+# Formato: URL,niche_original,score_performance
+# 
+# Exemplos de vídeos de alta performance (substitua com URLs reais):
+# https://www.youtube.com/watch?v=exemplo1,Aviação,85.5
+# https://www.youtube.com/watch?v=exemplo2,Cinema,92.3
+# https://www.youtube.com/watch?v=exemplo3,Finanças,78.1
+# https://www.youtube.com/watch?v=exemplo4,Marketing,88.7
+# https://www.youtube.com/watch?v=exemplo5,Tecnologia,91.2
+
+# Vídeos reais para teste (descomente quando pronto):
+# https://www.youtube.com/watch?v=dQw4w9WgXcQ,Music,95.0
+# https://www.youtube.com/watch?v=jNQXAC9IVRw,Tecnologia,89.5

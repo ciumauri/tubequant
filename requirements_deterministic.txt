@@ -1,0 +1,26 @@
+# Dependências para o Sistema Determinístico Tubequant V3
+# Instale com: pip install -r requirements_deterministic.txt
+
+# Transcrição de Vídeos
+youtube-transcript-api>=0.6.0
+yt-dlp>=2023.12.30
+openai-whisper>=20231117
+
+# Processamento de Áudio (para Whisper)
+ffmpeg-python>=0.2.0
+
+# Banco de Dados (se ainda não tiver)
+sqlalchemy>=2.0.0
+alembic>=1.12.0
+
+# API (se ainda não tiver)
+fastapi>=0.104.0
+uvicorn>=0.24.0
+
+# Utilitários
+python-dotenv>=1.0.0
+pydantic>=2.5.0
+requests>=2.31.0
+
+# Logging e Monitoramento
+structlog>=23.2.0
