@@ -111,6 +111,7 @@ def toggle_scraper(
 @router.post("/{scraper_name}/run-now", response_model=ScraperExecutionResult)
 def run_scraper_now(
     scraper_name: str,
+    enable_outlier_ingest: bool = False,
     current_user: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ):
@@ -119,4 +120,11 @@ def run_scraper_now(
     if scraper_name != YOUTUBE_TRENDING_SCRAPER_NAME:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scraper not found")
     scheduler = ScraperSchedulerService(db)
-    return scheduler.run_now(scraper_name, lambda: run_youtube_trending_scrape(db))
+    return scheduler.run_now(
+        scraper_name,
+        lambda: run_youtube_trending_scrape(
+            db,
+            user_id=str(current_user.id),
+            auto_ingest_outliers=enable_outlier_ingest,
+        ),
+    )

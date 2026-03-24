@@ -238,6 +238,10 @@ class ScriptGenerationRequest(BaseModel):
     reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
     hook_style: Optional[str] = Field(None, description="Estilo de gancho viral: negativo|descoberta|contra_intuitivo|beneficio|pergunta")
     retention_level: Optional[str] = Field("default", description="default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação")
+    expert_pipeline_state: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Estado JSON para retomar o pipeline expert (retry por seção).",
+    )
 
 
 class TitleGenerationRequest(BaseModel):
@@ -1109,116 +1113,53 @@ def generate_video_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Gera script para vídeo usando LLM do usuário.
+    Gera roteiro longo apenas via pipeline Expert (anti-drift por seções).
+    Único caminho público — sem fallback para prompt monolítico.
     """
+    from app.use_cases.generate_outlier_script_expert import GenerateOutlierScriptExpertUseCase
+
     try:
-        llm_service = get_llm_service(db)
-        
-        # Determinar idioma para o prompt
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal", 
-            "en": "english",
-            "es": "español"
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
-        
-        # Instrução de idioma baseada no selecionado
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
+        topic = (request_data.topic or "").strip() or f"{request_data.niche}: {request_data.subniche}"
+        objective_parts: List[str] = []
+        if request_data.idea_description and request_data.idea_description.strip():
+            objective_parts.append(request_data.idea_description.strip())
+        if request_data.reference_video_title and request_data.reference_video_title.strip():
+            objective_parts.append(
+                f"Referência estrutural (outlier/molde): {request_data.reference_video_title.strip()}"
+            )
+        if request_data.target_audience and request_data.target_audience.strip():
+            objective_parts.append(f"Público-alvo: {request_data.target_audience.strip()}")
+        if request_data.key_points:
+            objective_parts.append("Pontos-chave: " + "; ".join(request_data.key_points[:12]))
+        if (request_data.retention_level or "").lower() == "hardcore":
+            objective_parts.append("Retenção: hardcore — gancho curto, zero enrolação, tensão constante.")
+        objective = (
+            " ".join(objective_parts)
+            if objective_parts
+            else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
+        )
+
+        user_niche = f"{request_data.niche} / {request_data.subniche}".strip()
+
+        if request_data.max_words is not None:
+            target_words = max(1900, min(2100, int(request_data.max_words)))
         else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-        
-        modeling_block = _build_modeling_block(
-            reference_video_title=request_data.reference_video_title,
-            hook_style=request_data.hook_style,
-            niche=request_data.niche,
-            subniche=request_data.subniche,
-        )
-        hook_style_label = request_data.hook_style or "beneficio"
-        hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
+            target_words = min(2100, max(1900, int((request_data.duration_minutes or 10) * 150)))
 
-        retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
-
-        # Adicionar instrução de limite de palavras se especificado
-        word_limit_instruction = ""
-        if request_data.max_words:
-            word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {request_data.max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
-
-        professional_extra = _professional_script_prompt_extra(
-            language=request_data.language or "pt-br",
-            niche=request_data.niche,
-            subniche=request_data.subniche,
-            max_words=request_data.max_words,
+        use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=str(current_user.id))
+        expert = use_case.execute(
+            topic=topic,
+            objective=objective,
+            user_niche=user_niche,
+            hook_style=(request_data.hook_style or "contra_intuitivo"),
+            target_words=target_words,
+            state=request_data.expert_pipeline_state,
         )
 
-        prompt = f"""
-{language_instruction}
-
-{RETENTION_COPYWRITER_RULES}
-{retention_extra}
-{modeling_block}
-{word_limit_instruction}
-{professional_extra}
-
-ESTILO DE GANCHO SOLICITADO: {hook_style_label}
-Template de referência: {hook_template}
-NICHO: {request_data.niche} / {request_data.subniche}
-IMPORTANTE: Use exemplos e analogias que reflitam EXATAMENTE este nicho. NUNCA use exemplos de aviação, aviões, aeronaves ou similares, exceto se o nicho for sobre isso.
-Duração alvo: {request_data.duration_minutes} minutos.
-Estilo do vídeo: {request_data.style or 'educational'}
-"""
-        if request_data.reference_video_title:
-            prompt += f"\nVÍDEO DE REFERÊNCIA (modele a espinha dorsal, não copie): {request_data.reference_video_title}\n"
-        if request_data.topic or request_data.idea_description:
-            prompt += f"""
-Baseie o conteúdo nesta ideia:
-Título/tema: {request_data.topic or 'Não especificado'}
-Descrição: {request_data.idea_description or 'Não especificada'}
-"""
-        prompt += """
-ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
-
-[GANCHO]
-(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá". Não antecipe aqui a lista inteira de itens do título.)
-
-[DESENVOLVIMENTO]
-(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os hacks/itens; isso vai no bloco seguinte.)
-
-[CONTEÚDO PRINCIPAL]
-(toda a substância: pontos, números, ensino; punchline a cada ~30s onde fizer sentido.)
-
-[FECHAMENTO]
-(síntese breve + CTA que cria loop. NÃO repita a lista completa do conteúdo principal.)
-
-Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
-"""
-
-        result = llm_service.generate_content(
-            user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="script_generation",
-            max_tokens=request_data.max_tokens or 2000,
-            temperature=request_data.temperature or 0.7
-        )
-
-        raw_script = result["content"] or ""
+        raw_script = (expert.get("script") or "").strip()
         narration_ready_text = get_clean_narration_text(raw_script)
-        
-        # Contar palavras e verificar se excedeu o limite
-        word_count = len(narration_ready_text.split())
-        exceeded_limit = request_data.max_words and word_count > request_data.max_words
+        word_count = expert.get("word_count") or len(narration_ready_text.split())
+        exceeded_limit = bool(request_data.max_words and word_count > request_data.max_words)
 
         return {
             "script": raw_script,
@@ -1230,10 +1171,10 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
                 "duration_minutes": request_data.duration_minutes,
                 "style": request_data.style or "educational",
                 "language": request_data.language or "pt-br",
-                "provider": result["provider"],
-                "model": result["model"],
-                "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"],
+                "provider": "expert_pipeline",
+                "model": "multi_step",
+                "tokens_used": 0,
+                "cost_usd": "0",
                 "reference_video_title": request_data.reference_video_title,
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
@@ -1241,7 +1182,18 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
                 "word_count": word_count,
                 "word_limit": request_data.max_words,
                 "exceeded_limit": exceeded_limit,
-            }
+                "script_pipeline": "expert",
+                "expert": {
+                    "outlier": expert.get("outlier"),
+                    "titles": expert.get("titles"),
+                    "hook": expert.get("hook"),
+                    "outline": expert.get("outline"),
+                    "sections": expert.get("sections"),
+                    "validation": expert.get("validation"),
+                    "state": expert.get("state"),
+                    "state_json": expert.get("state_json"),
+                },
+            },
         }
 
     except Exception as e:

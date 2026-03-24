@@ -351,37 +351,49 @@ class TestLLMGeneration:
         assert "error" in data
 
 
+def _expert_script_response():
+    body = ("word " * 1950).strip() + " mas?"
+    wc = len(body.split())
+    return {
+        "status": "success",
+        "script": body,
+        "word_count": wc,
+        "outlier": "90% teste outlier frase longa suficiente",
+        "title": "T",
+        "titles": ["a", "b", "c", "d", "e"],
+        "hook": "h",
+        "outline": ["Hook"],
+        "sections": {},
+        "validation": {"word_count_ok": True, "word_count": wc},
+        "state": {},
+        "state_json": "{}",
+    }
+
+
 class TestStarterAIEndpoints:
     """Testes para endpoints específicos do Starter AI."""
-    
-    @patch('app.api.llm.get_llm_service')
-    def test_generate_video_script_success(self, mock_get_service, client):
-        """Testa geração de script de vídeo."""
-        mock_service = MagicMock()
-        mock_service.generate_content.return_value = {
-            "content": "Script content here",
-            "provider": "openai",
-            "model": "gpt-4o",
-            "tokens_used": 500,
-            "response_time_ms": 1000,
-            "cost_usd": "0.005"
-        }
-        mock_get_service.return_value = mock_service
-        
+
+    @patch(
+        "app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute",
+        return_value=_expert_script_response(),
+    )
+    def test_generate_video_script_success(self, mock_ex, client):
+        """Testa geração de script de vídeo (pipeline expert)."""
         request_data = {
             "niche": "Technology",
             "subniche": "AI",
             "duration_minutes": 10,
             "style": "educational",
-            "language": "pt-br"
+            "language": "pt-br",
         }
-        
+
         response = client.post("/api/llm/generate-script", json=request_data)
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "script" in data
         assert "metadata" in data
+        assert data["metadata"].get("script_pipeline") == "expert"
     
     @patch('app.api.llm.get_llm_service')
     def test_generate_video_titles_success(self, mock_get_service, client):
@@ -440,55 +452,24 @@ class TestStarterAIEndpoints:
         assert "ideas" in data
         assert "metadata" in data
     
-    @patch('app.api.llm.get_llm_service')
-    def test_generate_video_script_different_languages(self, mock_get_service, client):
-        """Testa geração de script com diferentes idiomas."""
-        mock_service = Mock()
-        mock_service.generate_content.return_value = {
-            "content": "Script content",
-            "provider": "openai",
-            "model": "gpt-4",
-            "tokens_used": 500,
-            "response_time_ms": 1000,
-            "cost_usd": "0.01"
-        }
-        mock_get_service.return_value = mock_service
-        
-        # Testar pt-pt
-        response = client.post(
-            "/api/llm/generate-script",
-            json={
-                "niche": "Tech",
-                "subniche": "AI",
-                "duration_minutes": 10,
-                "language": "pt-pt"
-            }
-        )
-        assert response.status_code == 200
-        
-        # Testar es
-        response = client.post(
-            "/api/llm/generate-script",
-            json={
-                "niche": "Tech",
-                "subniche": "AI",
-                "duration_minutes": 10,
-                "language": "es"
-            }
-        )
-        assert response.status_code == 200
-        
-        # Testar en
-        response = client.post(
-            "/api/llm/generate-script",
-            json={
-                "niche": "Tech",
-                "subniche": "AI",
-                "duration_minutes": 10,
-                "language": "en"
-            }
-        )
-        assert response.status_code == 200
+    @patch(
+        "app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute",
+        return_value=_expert_script_response(),
+    )
+    def test_generate_video_script_different_languages(self, mock_ex, client):
+        """Idioma permanece nos metadados; geração é sempre pipeline expert."""
+        for lang in ("pt-pt", "es", "en"):
+            response = client.post(
+                "/api/llm/generate-script",
+                json={
+                    "niche": "Tech",
+                    "subniche": "AI",
+                    "duration_minutes": 10,
+                    "language": lang,
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["metadata"]["language"] == lang
     
     @patch('app.api.llm.get_llm_service')
     def test_generate_video_titles_different_languages(self, mock_get_service, client):
