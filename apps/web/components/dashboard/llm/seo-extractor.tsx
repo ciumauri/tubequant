@@ -1,27 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
-import { 
-  Search, 
-  Copy, 
-  CheckCircle, 
-  XCircle, 
-  Loader2, 
-  FileText, 
-  Hash, 
+import {
+  TrendingUp,
+  Search,
+  Copy,
+  CheckCircle,
+  XCircle,
+  Loader2,
+  FileText,
+  Hash,
   Clock,
   Tag,
   Type,
-  BookOpen,
-  TrendingUp
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n/translate';
@@ -33,7 +24,7 @@ import {
   validateSeoContent,
   prepareSeoContent,
   type SeoExtractionResponse,
-  type SeoHealthResponse
+  type SeoHealthResponse,
 } from '@/lib/api/seo-extractor';
 
 interface SeoExtractorProps {
@@ -45,7 +36,11 @@ interface SeoExtractorProps {
   compact?: boolean;
 }
 
-export function SeoExtractor({ initialContent = '', onSeoExtracted, compact = false }: SeoExtractorProps) {
+export function SeoExtractor({
+  initialContent = '',
+  onSeoExtracted,
+  compact = false,
+}: SeoExtractorProps) {
   const [videoText, setVideoText] = useState(initialContent);
   const [seoData, setSeoData] = useState<SeoExtractionResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -66,7 +61,7 @@ export function SeoExtractor({ initialContent = '', onSeoExtracted, compact = fa
     try {
       const preparedContent = prepareSeoContent(videoText);
       const response = await extractSeoElements({ video_text: preparedContent });
-      
+
       if (response.success) {
         setSeoData(response);
         onSeoExtracted?.(response);
@@ -107,358 +102,370 @@ export function SeoExtractor({ initialContent = '', onSeoExtracted, compact = fa
 
   if (compact) {
     return (
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5" />
-            SEO Extractor
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="seo-content">Conteúdo do Vídeo</Label>
-            <Textarea
-              id="seo-content"
+      <div className="card-neon rounded-xl border bg-surface-raised p-4">
+        <div className="mb-4 flex items-center gap-2">
+          <TrendingUp className="size-5 text-brand" />
+          <h3 className="text-lg font-semibold text-foreground">SEO Extractor</h3>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-2">
+              Conteúdo do Vídeo
+            </label>
+            <textarea
               placeholder="Cole seu roteiro ou transcrição aqui..."
               value={videoText}
               onChange={(e) => setVideoText(e.target.value)}
               rows={4}
-              className="resize-none"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none"
             />
           </div>
-          
-          <Button 
-            onClick={handleExtractSeo} 
+
+          <button
+            onClick={handleExtractSeo}
             disabled={isLoading || !videoText.trim()}
-            className="w-full"
+            className={cn(
+              'inline-flex items-center gap-2 rounded-lg border border-brand/40 bg-brand/15 px-4 py-2 text-sm font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60 disabled:opacity-50 disabled:cursor-not-allowed',
+              isLoading && 'opacity-50 cursor-not-allowed'
+            )}
           >
             {isLoading ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" />
                 Extraindo SEO...
               </>
             ) : (
               <>
-                <Search className="mr-2 h-4 w-4" />
+                <Search className="size-4" />
                 Extrair SEO
               </>
             )}
-          </Button>
+          </button>
 
           {error && (
-            <Alert variant="destructive">
-              <XCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <div className="rounded-lg border border-destructive/40 bg-destructive/15 p-3">
+              <div className="flex items-center gap-2 text-sm text-destructive">
+                <XCircle className="size-4" />
+                {error}
+              </div>
+            </div>
           )}
 
           {seoData?.success && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-green-600">
-                <CheckCircle className="h-4 w-4" />
-                <span className="text-sm font-medium">SEO extraído com sucesso!</span>
+            <div className="rounded-lg border border-green-500/40 bg-green-500/15 p-3">
+              <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
+                <CheckCircle className="size-4" />
+                SEO extraído com sucesso!
               </div>
-              
-              <div className="grid grid-cols-1 gap-2 text-sm">
+              <div className="mt-2 text-sm text-foreground">
                 <div>
-                  <span className="font-medium">Palavra-chave:</span> {seoData.primary_keyword}
+                  <strong>Palavra-chave:</strong> {seoData.primary_keyword}
                 </div>
                 <div>
-                  <span className="font-medium">Tags:</span> {seoData.tags}
+                  <strong>Tags:</strong> {seoData.tags}
                 </div>
               </div>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold flex items-center gap-2">
-            <TrendingUp className="h-6 w-6" />
-            SEO Extractor Plus
+    <div className="min-w-0 space-y-6">
+      <div className="card-neon rounded-xl border bg-surface-raised p-4 sm:p-6">
+        <div className="mb-4">
+          <h2 className="mb-1 text-xl font-semibold text-foreground">
+            {t('pages.seoExtractor.title', 'SEO Extractor Plus')}
           </h2>
-          <p className="text-muted-foreground">
-            Extraia elementos SEO virais de roteiros e transcrições
+          <p className="text-sm text-foreground-subtle">
+            {t(
+              'pages.seoExtractor.subtitle',
+              'Extraia elementos SEO virais de roteiros e transcrições'
+            )}
           </p>
         </div>
-        
-        {healthStatus && (
-          <Badge 
-            variant={healthStatus.status === 'healthy' ? 'default' : 'destructive'}
-            className="text-xs"
-          >
-            {healthStatus.status}
-          </Badge>
-        )}
-      </div>
 
-      {/* Input Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FileText className="h-5 w-5" />
-            Conteúdo do Vídeo
-          </CardTitle>
-          <CardDescription>
-            Cole seu roteiro ou transcrição para extração SEO. Mínimo 100 caracteres.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="video-text">Conteúdo</Label>
-            <Textarea
-              id="video-text"
-              placeholder="Cole aqui o roteiro completo ou transcrição do vídeo..."
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-2">
+              {t('pages.seoExtractor.contentLabel', 'Conteúdo do Vídeo')}
+            </label>
+            <textarea
+              placeholder={t(
+                'pages.seoExtractor.contentPlaceholder',
+                'Cole aqui o roteiro completo ou transcrição do vídeo...'
+              )}
               value={videoText}
               onChange={(e) => setVideoText(e.target.value)}
               rows={8}
-              className="resize-none"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none"
             />
-            <div className="text-right text-sm text-muted-foreground">
-              {videoText.length} / 50.000 caracteres
+            <div className="mt-1 text-right text-xs text-muted-foreground">
+              {videoText.length} / 50.000 {t('pages.seoExtractor.characters', 'caracteres')}
             </div>
           </div>
-          
-          <Button 
-            onClick={handleExtractSeo} 
+
+          <button
+            onClick={handleExtractSeo}
             disabled={isLoading || !videoText.trim()}
-            size="lg"
-            className="w-full"
+            className={cn(
+              'inline-flex items-center gap-2 rounded-lg border border-brand/40 bg-brand/15 px-6 py-3 text-sm font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60 disabled:opacity-50 disabled:cursor-not-allowed',
+              isLoading && 'opacity-50 cursor-not-allowed'
+            )}
           >
             {isLoading ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Extraindo elementos SEO...
+                <Loader2 className="size-4 animate-spin" />
+                {t('pages.seoExtractor.extracting', 'Extraindo elementos SEO...')}
               </>
             ) : (
               <>
-                <Search className="mr-2 h-4 w-4" />
-                Extrair SEO Viral
+                <Search className="size-4" />
+                {t('pages.seoExtractor.extractButton', 'Extrair SEO Viral')}
               </>
             )}
-          </Button>
+          </button>
 
           {error && (
-            <Alert variant="destructive">
-              <XCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <div className="rounded-lg border border-destructive/40 bg-destructive/15 p-3">
+              <div className="flex items-center gap-2 text-sm text-destructive">
+                <XCircle className="size-4" />
+                {error}
+              </div>
+            </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      {/* Results Section */}
+      {/* Results */}
       {seoData?.success && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-green-600">
-              <CheckCircle className="h-5 w-5" />
-              SEO Extraído com Sucesso
-            </CardTitle>
-            <CardDescription>
-              Elementos SEO virais gerados para: {seoData.primary_keyword}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Tabs defaultValue="titles" className="w-full">
-              <TabsList className="grid w-full grid-cols-5">
-                <TabsTrigger value="titles" className="flex items-center gap-1">
-                  <Type className="h-4 w-4" />
-                  Títulos
-                </TabsTrigger>
-                <TabsTrigger value="description" className="flex items-center gap-1">
-                  <FileText className="h-4 w-4" />
-                  Descrição
-                </TabsTrigger>
-                <TabsTrigger value="tags" className="flex items-center gap-1">
-                  <Tag className="h-4 w-4" />
-                  Tags
-                </TabsTrigger>
-                <TabsTrigger value="chapters" className="flex items-center gap-1">
-                  <Clock className="h-4 w-4" />
-                  Capítulos
-                </TabsTrigger>
-                <TabsTrigger value="hashtags" className="flex items-center gap-1">
-                  <Hash className="h-4 w-4" />
-                  Hashtags
-                </TabsTrigger>
-              </TabsList>
+        <div className="card-neon rounded-xl border bg-surface-raised p-4 sm:p-6">
+          <div className="mb-6">
+            <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 text-green-600 dark:text-green-400">
+              <CheckCircle className="size-5" />
+              {t('pages.seoExtractor.successTitle', 'SEO Extraído com Sucesso')}
+            </h3>
+            <p className="text-sm text-foreground-subtle">
+              {t('pages.seoExtractor.successSubtitle', 'Elementos SEO virais gerados para:')}{' '}
+              {seoData.primary_keyword}
+            </p>
+          </div>
 
-              {/* Viral Titles */}
-              <TabsContent value="titles" className="space-y-4">
-                <div className="space-y-2">
-                  <Label className="text-base font-medium">Títulos Virais</Label>
-                  {seoData.viral_titles.map((title, index) => (
-                    <div key={index} className="flex items-center gap-2 p-3 bg-muted rounded-lg">
-                      <Badge variant="outline" className="text-xs">
-                        {index + 1}
-                      </Badge>
-                      <span className="flex-1">{title}</span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => copyToClipboard(title, `title-${index}`)}
-                      >
-                        {copiedField === `title-${index}` ? (
-                          <CheckCircle className="h-4 w-4 text-green-600" />
-                        ) : (
-                          <Copy className="h-4 w-4" />
-                        )}
-                      </Button>
+          {/* Tabs */}
+          <div className="space-y-6">
+            {/* Viral Titles */}
+            <div>
+              <h4 className="mb-3 text-base font-medium text-foreground flex items-center gap-2">
+                <Type className="size-4" />
+                {t('pages.seoExtractor.viralTitles', 'Títulos Virais')}
+              </h4>
+              <div className="space-y-2">
+                {seoData.viral_titles.map((title, index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-3"
+                  >
+                    <div className="inline-flex items-center justify-center rounded-md border border-border bg-background px-2 py-1 text-xs font-medium">
+                      {index + 1}
+                    </div>
+                    <span className="flex-1 text-sm text-foreground">{title}</span>
+                    <button
+                      onClick={() => copyToClipboard(title, `title-${index}`)}
+                      className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-brand/10 hover:border-brand/40 hover:text-brand"
+                    >
+                      {copiedField === `title-${index}` ? (
+                        <CheckCircle className="size-3.5 text-brand" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* YouTube Description */}
+            <div>
+              <h4 className="mb-3 text-base font-medium text-foreground flex items-center gap-2">
+                <FileText className="size-4" />
+                {t('pages.seoExtractor.youtubeDescription', 'Descrição YouTube (Wealth-Building)')}
+              </h4>
+              <div className="relative">
+                <textarea
+                  value={seoData.youtube_description}
+                  readOnly
+                  rows={8}
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none pr-12"
+                />
+                <button
+                  onClick={() => copyToClipboard(seoData.youtube_description, 'description')}
+                  className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-brand/10 hover:border-brand/40 hover:text-brand"
+                >
+                  {copiedField === 'description' ? (
+                    <CheckCircle className="size-3.5 text-brand" />
+                  ) : (
+                    <Copy className="size-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Tags */}
+            <div>
+              <h4 className="mb-3 text-base font-medium text-foreground flex items-center gap-2">
+                <Tag className="size-4" />
+                {t('pages.seoExtractor.tags', 'Tags (15 termos)')}
+              </h4>
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {formatTags(seoData.tags).map((tag, index) => (
+                    <div
+                      key={index}
+                      className="inline-flex items-center rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium"
+                    >
+                      {tag}
                     </div>
                   ))}
                 </div>
-              </TabsContent>
-
-              {/* YouTube Description */}
-              <TabsContent value="description" className="space-y-4">
-                <div className="space-y-2">
-                  <Label className="text-base font-medium">Descrição YouTube (Wealth-Building)</Label>
-                  <div className="relative">
-                    <Textarea
-                      value={seoData.youtube_description}
-                      readOnly
-                      rows={8}
-                      className="resize-none pr-12"
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="absolute top-2 right-2"
-                      onClick={() => copyToClipboard(seoData.youtube_description, 'description')}
-                    >
-                      {copiedField === 'description' ? (
-                        <CheckCircle className="h-4 w-4 text-green-600" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
-                </div>
-              </TabsContent>
-
-              {/* Tags */}
-              <TabsContent value="tags" className="space-y-4">
-                <div className="space-y-2">
-                  <Label className="text-base font-medium">Tags (15 termos)</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {formatTags(seoData.tags).map((tag, index) => (
-                      <Badge key={index} variant="secondary" className="text-xs">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted-foreground">Formato para YouTube:</span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => copyToClipboard(seoData.tags, 'tags')}
-                    >
-                      {copiedField === 'tags' ? (
-                        <CheckCircle className="h-4 w-4 text-green-600" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                      Copiar tags
-                    </Button>
-                  </div>
-                </div>
-              </TabsContent>
-
-              {/* Chapters */}
-              <TabsContent value="chapters" className="space-y-4">
-                <div className="space-y-2">
-                  <Label className="text-base font-medium">Capítulos com Timestamp</Label>
-                  <div className="space-y-2">
-                    {formatChapters(seoData.chapters).map((chapter, index) => (
-                      <div key={index} className="flex items-center gap-3 p-2 bg-muted rounded">
-                        <Badge variant="outline" className="font-mono text-xs">
-                          {chapter.time}
-                        </Badge>
-                        <span className="flex-1 text-sm">{chapter.title}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => copyToClipboard(seoData.chapters, 'chapters')}
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-foreground-subtle">
+                    {t('pages.seoExtractor.youtubeFormat', 'Formato para YouTube')}:
+                  </span>
+                  <button
+                    onClick={() => copyToClipboard(seoData.tags, 'tags')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
                   >
-                    {copiedField === 'chapters' ? (
-                      <CheckCircle className="h-4 w-4 text-green-600" />
+                    {copiedField === 'tags' ? (
+                      <>
+                        <CheckCircle className="size-3.5" />
+                        {t('pages.seoExtractor.copied', 'Copiado!')}
+                      </>
                     ) : (
-                      <Copy className="h-4 w-4" />
+                      <>
+                        <Copy className="size-3.5" />
+                        {t('pages.seoExtractor.copyTags', 'Copiar tags')}
+                      </>
                     )}
-                    Copiar capítulos
-                  </Button>
-                </div>
-              </TabsContent>
-
-              {/* Hashtags */}
-              <TabsContent value="hashtags" className="space-y-4">
-                <div className="space-y-2">
-                  <Label className="text-base font-medium">Hashtags</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {seoData.hashtags.map((hashtag, index) => (
-                      <Badge key={index} variant="outline" className="text-xs">
-                        {hashtag}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted-foreground">Formato para redes sociais:</span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => copyToClipboard(seoData.hashtags.join(' '), 'hashtags')}
-                    >
-                      {copiedField === 'hashtags' ? (
-                        <CheckCircle className="h-4 w-4 text-green-600" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                      Copiar hashtags
-                    </Button>
-                  </div>
-                </div>
-              </TabsContent>
-            </Tabs>
-
-            <Separator />
-
-            {/* Metadata */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-              <div>
-                <span className="font-medium">Palavras:</span>
-                <div>{seoData.metadata.word_count}</div>
-              </div>
-              <div>
-                <span className="font-medium">Alvo:</span>
-                <div>{seoData.metadata.target_words}</div>
-              </div>
-              <div>
-                <span className="font-medium">Método:</span>
-                <div>{seoData.metadata.generation_method}</div>
-              </div>
-              <div>
-                <span className="font-medium">Validação:</span>
-                <div className={cn(
-                  "font-medium",
-                  seoData.metadata.validation.overall_valid ? "text-green-600" : "text-red-600"
-                )}>
-                  {seoData.metadata.validation.overall_valid ? "✓ Válido" : "✗ Inválido"}
+                  </button>
                 </div>
               </div>
             </div>
-          </CardContent>
-        </Card>
+
+            {/* Chapters */}
+            <div>
+              <h4 className="mb-3 text-base font-medium text-foreground flex items-center gap-2">
+                <Clock className="size-4" />
+                {t('pages.seoExtractor.chapters', 'Capítulos com Timestamp')}
+              </h4>
+              <div className="space-y-2">
+                {formatChapters(seoData.chapters).map((chapter, index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-2"
+                  >
+                    <div className="inline-flex items-center justify-center rounded-md border border-border bg-background px-2 py-1 text-xs font-mono">
+                      {chapter.time}
+                    </div>
+                    <span className="flex-1 text-sm text-foreground">{chapter.title}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3">
+                <button
+                  onClick={() => copyToClipboard(seoData.chapters, 'chapters')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
+                >
+                  {copiedField === 'chapters' ? (
+                    <>
+                      <CheckCircle className="size-3.5" />
+                      {t('pages.seoExtractor.copied', 'Copiado!')}
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-3.5" />
+                      {t('pages.seoExtractor.copyChapters', 'Copiar capítulos')}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Hashtags */}
+            <div>
+              <h4 className="mb-3 text-base font-medium text-foreground flex items-center gap-2">
+                <Hash className="size-4" />
+                {t('pages.seoExtractor.hashtags', 'Hashtags')}
+              </h4>
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {seoData.hashtags.map((hashtag, index) => (
+                    <div
+                      key={index}
+                      className="inline-flex items-center rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium"
+                    >
+                      {hashtag}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-foreground-subtle">
+                    {t('pages.seoExtractor.socialFormat', 'Formato para redes sociais')}:
+                  </span>
+                  <button
+                    onClick={() => copyToClipboard(seoData.hashtags.join(' '), 'hashtags')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
+                  >
+                    {copiedField === 'hashtags' ? (
+                      <>
+                        <CheckCircle className="size-3.5" />
+                        {t('pages.seoExtractor.copied', 'Copiado!')}
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3.5" />
+                        {t('pages.seoExtractor.copyHashtags', 'Copiar hashtags')}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Metadata */}
+          <div className="mt-6 pt-6 border-t border-border">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+              <div>
+                <span className="font-medium text-foreground">Palavras:</span>
+                <div className="text-foreground-subtle">{seoData.metadata.word_count}</div>
+              </div>
+              <div>
+                <span className="font-medium text-foreground">Alvo:</span>
+                <div className="text-foreground-subtle">{seoData.metadata.target_words}</div>
+              </div>
+              <div>
+                <span className="font-medium text-foreground">Método:</span>
+                <div className="text-foreground-subtle">{seoData.metadata.generation_method}</div>
+              </div>
+              <div>
+                <span className="font-medium text-foreground">Validação:</span>
+                <div
+                  className={cn(
+                    'font-medium',
+                    seoData.metadata.validation.overall_valid
+                      ? 'text-green-500'
+                      : 'text-destructive'
+                  )}
+                >
+                  {seoData.metadata.validation.overall_valid ? '✓ Válido' : '✗ Inválido'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
