@@ -775,7 +775,7 @@ class HybridLLMService:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
             from google import genai
-            from google import types
+            from google.generativeai import types
 
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
