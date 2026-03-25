@@ -43,7 +43,9 @@ export interface SeoHealthResponse {
 /**
  * Extrai elementos SEO virais do conteúdo do vídeo
  */
-export async function extractSeoElements(request: SeoExtractionRequest): Promise<SeoExtractionResponse> {
+export async function extractSeoElements(
+  request: SeoExtractionRequest
+): Promise<SeoExtractionResponse> {
   const token = getStoredToken();
   const baseUrl = getApiBaseUrl();
 
@@ -51,7 +53,7 @@ export async function extractSeoElements(request: SeoExtractionRequest): Promise
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(request),
   });
@@ -60,9 +62,14 @@ export async function extractSeoElements(request: SeoExtractionRequest): Promise
     if (response.status === 401) {
       throw new ApiAuthError('Unauthorized');
     }
-    
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+
+    try {
+      const errorData = await response.json();
+      throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+    } catch (parseError) {
+      // Se falhar o parse do JSON, usa status text genérico
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
   }
 
   return response.json();
@@ -82,7 +89,13 @@ export async function checkSeoExtractorHealth(): Promise<SeoHealthResponse> {
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    try {
+      const errorData = await response.json();
+      throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+    } catch (parseError) {
+      // Se falhar o parse do JSON, usa status text genérico
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
   }
 
   return response.json();
@@ -92,7 +105,10 @@ export async function checkSeoExtractorHealth(): Promise<SeoHealthResponse> {
  * Formata tags para exibição
  */
 export function formatTags(tags: string): string[] {
-  return tags.split(',').map(tag => tag.trim()).filter(tag => tag.length > 0);
+  return tags
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
 }
 
 /**
@@ -101,7 +117,7 @@ export function formatTags(tags: string): string[] {
 export function formatChapters(chapters: string): Array<{ time: string; title: string }> {
   const lines = chapters.split('\n');
   return lines
-    .map(line => {
+    .map((line) => {
       const match = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+)$/);
       if (match) {
         return {
@@ -123,7 +139,10 @@ export function validateSeoContent(videoText: string): { valid: boolean; error?:
   }
 
   if (videoText.trim().length < 100) {
-    return { valid: false, error: 'O conteúdo deve ter pelo menos 100 caracteres para extração SEO eficaz' };
+    return {
+      valid: false,
+      error: 'O conteúdo deve ter pelo menos 100 caracteres para extração SEO eficaz',
+    };
   }
 
   if (videoText.length > 50000) {

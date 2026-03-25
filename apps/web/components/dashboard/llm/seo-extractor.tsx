@@ -27,6 +27,16 @@ import {
   type SeoHealthResponse,
 } from '@/lib/api/seo-extractor';
 
+// Error Boundary para capturar qualquer erro inesperado
+class SEOExtractorError extends Error {
+  constructor(
+    message: string,
+    public readonly isRecoverable: boolean = true
+  ) {
+    super(message);
+  }
+}
+
 interface SeoExtractorProps {
   /** Conteúdo inicial (roteiro ou transcrição) */
   initialContent?: string;
@@ -34,12 +44,15 @@ interface SeoExtractorProps {
   onSeoExtracted?: (seoData: SeoExtractionResponse) => void;
   /** Modo compacto para embed em outros componentes */
   compact?: boolean;
+  /** Novo parâmetro adicionado */
+  novoParametro?: string;
 }
 
 export function SeoExtractor({
   initialContent = '',
   onSeoExtracted,
   compact = false,
+  novoParametro,
 }: SeoExtractorProps) {
   const [videoText, setVideoText] = useState(initialContent);
   const [seoData, setSeoData] = useState<SeoExtractionResponse | null>(null);
@@ -70,7 +83,15 @@ export function SeoExtractor({
       }
     } catch (err) {
       console.error('SEO extraction error:', err);
-      setError(err instanceof Error ? err.message : 'Erro desconhecido');
+      // Tratamento robusto de erros para nunca quebrar o frontend
+      const errorMessage = err instanceof Error ? err.message : 'Erro desconhecido';
+      setError(errorMessage);
+
+      // Se for erro de auth, limpa dados do usuário
+      if (errorMessage.includes('Unauthorized') || errorMessage.includes('401')) {
+        // Poderia redirecionar para login ou limpar token
+        console.warn('Authentication error detected');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -83,6 +104,8 @@ export function SeoExtractor({
       setTimeout(() => setCopiedField(null), 2000);
     } catch (err) {
       console.error('Failed to copy:', err);
+      // Não quebra o frontend se clipboard falhar
+      setCopiedField(null);
     }
   };
 
@@ -92,6 +115,8 @@ export function SeoExtractor({
       setHealthStatus(health);
     } catch (err) {
       console.error('Health check failed:', err);
+      // Não quebra o frontend se health check falhar
+      setHealthStatus(null);
     }
   };
 

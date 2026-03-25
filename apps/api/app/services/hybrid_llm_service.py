@@ -774,8 +774,8 @@ class HybridLLMService:
                                temperature: float) -> Dict[str, Any]:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
-            from google.generativeai import genai
-            from google.generativeai import types
+            from google import genai
+            from google import types
 
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
