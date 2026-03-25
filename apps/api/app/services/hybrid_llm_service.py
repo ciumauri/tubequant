@@ -775,7 +775,6 @@ class HybridLLMService:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
             from google import genai
-            from google.generativeai import types
 
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
@@ -784,7 +783,6 @@ class HybridLLMService:
             # O SDK atual (google-genai) não permite desativar thinking via thinking_budget.
             # Compensamos reservando tokens extras para o pensamento além do output desejado.
             is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
-            thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
             # Modelos thinking consomem ~4000-6000 tokens internos de pensamento.
             # Definimos o orçamento total = tokens desejados + margem para thinking.
             desired_output = max(max_tokens or 2048, 2048)
@@ -793,21 +791,16 @@ class HybridLLMService:
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
-                config=types.GenerateContentConfig(
+                config=genai.types.GenerateContentConfig(
                     max_output_tokens=output_budget,
                     temperature=temperature,
-                    thinking_config=thinking_cfg,
-                    system_instruction=(
-                        "Você é um assistente especialista em conteúdo para YouTube. "
-                        "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
-                        "Siga rigorosamente o formato solicitado pelo usuário."
-                    ),
-                ),
+                )
             )
 
             content = response.text or ""
             tokens_used = (response.usage_metadata.total_token_count
-                           if response.usage_metadata else int(len(content.split()) * 1.3))
+                           if hasattr(response, 'usage_metadata') and response.usage_metadata 
+                           else int(len(content.split()) * 1.3))
 
             return {
                 "content": content,
@@ -815,7 +808,8 @@ class HybridLLMService:
                 "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
                 "metadata": {
                     "finish_reason": (response.candidates[0].finish_reason
-                                      if response.candidates else "unknown")
+                                      if hasattr(response, 'candidates') and response.candidates 
+                                      else "unknown")
                 }
             }
 
