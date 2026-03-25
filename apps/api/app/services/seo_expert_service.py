@@ -4,7 +4,7 @@ import json
 import logging
 from typing import Dict, Any
 
-from app.services.ai_service import AIService
+from app.services.llm_ai_service import LLMService
 from app.core.entities.seo_kit import SeoKit
 from app.infrastructure.prompt_repository import SeoPrompts
 
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 class SeoExpertService:
     """Specialized service for extracting viral SEO elements from video content"""
     
-    def __init__(self, ai_service: AIService):
+    def __init__(self, ai_service: LLMService):
         self.ai_service = ai_service
     
     async def analyze_video_content(self, text: str) -> SeoKit:
@@ -26,23 +26,18 @@ class SeoExpertService:
         Returns:
             SeoKit: Complete SEO kit with viral elements
         """
-        try:
-            # Get specialized prompt
-            prompt = SeoPrompts.get_seo_extraction_prompt(text)
-            
-            # Generate SEO analysis
-            result = await self.ai_service.generate_json(
-                prompt=prompt,
-                temperature=0.3,
-                max_tokens=2000
-            )
-            
-            # Validate and create SEO kit
-            return self._create_seo_kit_from_result(result)
-            
-        except Exception as e:
-            logger.error(f"Error in SEO analysis: {e}")
-            raise
+        # Get specialized prompt
+        prompt = SeoPrompts.get_seo_extraction_prompt(text)
+        
+        # Generate SEO analysis
+        result = await self.ai_service.generate_json(
+            prompt=prompt,
+            temperature=0.3,
+            max_tokens=2000
+        )
+        
+        # Validate and create SEO kit
+        return self._create_seo_kit_from_result(result)
     
     def _create_seo_kit_from_result(self, result: Dict[str, Any]) -> SeoKit:
         """Create SeoKit from AI result with validation"""

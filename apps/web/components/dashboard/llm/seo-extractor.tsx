@@ -75,11 +75,15 @@ export function SeoExtractor({
       const preparedContent = prepareSeoContent(videoText);
       const response = await extractSeoElements({ video_text: preparedContent });
 
+      // Verifica se a resposta foi bem-sucedida
       if (response.success) {
         setSeoData(response);
         onSeoExtracted?.(response);
       } else {
+        // Mostra a mensagem de erro da resposta
         setError(response.error || 'Falha na extração SEO');
+        // Mesmo com erro, seta os dados para o usuário ver o que foi retornado
+        setSeoData(response);
       }
     } catch (err) {
       console.error('SEO extraction error:', err);
@@ -266,20 +270,32 @@ export function SeoExtractor({
       </div>
 
       {/* Results */}
-      {seoData?.success && (
+      {seoData && (
         <div className="card-neon rounded-xl border bg-surface-raised p-4 sm:p-6">
-          <div className="mb-6">
-            <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 text-green-600 dark:text-green-400">
-              <CheckCircle className="size-5" />
-              {t('pages.seoExtractor.successTitle', 'SEO Extraído com Sucesso')}
-            </h3>
-            <p className="text-sm text-foreground-subtle">
-              {t('pages.seoExtractor.successSubtitle', 'Elementos SEO virais gerados para:')}{' '}
-              {seoData.primary_keyword}
-            </p>
-          </div>
+          {seoData.success ? (
+            <div className="mb-6">
+              <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 text-green-600 dark:text-green-400">
+                <CheckCircle className="size-5" />
+                {t('pages.seoExtractor.successTitle', 'SEO Extraído com Sucesso')}
+              </h3>
+              <p className="text-sm text-foreground-subtle">
+                {t('pages.seoExtractor.successSubtitle', 'Elementos SEO virais gerados para:')}{' '}
+                {seoData.primary_keyword}
+              </p>
+            </div>
+          ) : (
+            <div className="mb-6">
+              <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 text-orange-600 dark:text-orange-400">
+                <XCircle className="size-5" />
+                {t('pages.seoExtractor.errorTitle', 'SEO Extraído com Erro')}
+              </h3>
+              <p className="text-sm text-foreground-subtle">
+                {seoData.error || 'Ocorreu um erro durante a extração SEO'}
+              </p>
+            </div>
+          )}
 
-          {/* Tabs */}
+          {/* Always show all data if available */}
           <div className="space-y-6">
             {/* Viral Titles */}
             <div>

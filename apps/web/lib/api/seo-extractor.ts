@@ -49,30 +49,176 @@ export async function extractSeoElements(
   const token = getStoredToken();
   const baseUrl = getApiBaseUrl();
 
-  const response = await fetch(`${baseUrl}/api/v1/seo/extract`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(request),
-  });
+  try {
+    const response = await fetch(`${baseUrl}/api/v1/seo/extract`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(request),
+    });
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new ApiAuthError('Unauthorized');
+    if (!response.ok) {
+      if (response.status === 401) {
+        throw new ApiAuthError('Unauthorized');
+      }
+
+      // Para erros de servidor, retorna um objeto de erro em vez de lançar exceção
+      if (response.status >= 500) {
+        try {
+          const errorData = await response.json();
+          const errorMessage = errorData.detail || 'Serviço de SEO temporariamente indisponível.';
+
+          // Retorna um objeto de resposta simulado com mensagem de erro
+          return {
+            success: false,
+            topic: 'Erro de Serviço',
+            primary_keyword: 'Erro',
+            viral_titles: ['Serviço Indisponível', 'Tente Novamente', 'Mais Tarde'],
+            youtube_description:
+              'Serviço de SEO temporariamente indisponível. Tente novamente em alguns minutos.',
+            tags: 'erro,indisponível,temporário',
+            chapters: '0:00 Serviço Indisponível\n1:00 Tente Novamente',
+            hashtags: ['#erro', '#indisponível'],
+            metadata: {
+              word_count: 0,
+              target_words: 1000,
+              generation_method: 'fallback',
+              validation: {
+                word_count_ok: false,
+                outlier_position_ok: false,
+                overall_valid: false,
+              },
+            },
+            error: 'Serviço de SEO temporariamente indisponível',
+          };
+        } catch (parseError) {
+          // Se não conseguir parse do erro, retorna resposta padrão
+          return {
+            success: false,
+            topic: 'Erro de Serviço',
+            primary_keyword: 'Erro',
+            viral_titles: ['Serviço Indisponível', 'Tente Novamente', 'Mais Tarde'],
+            youtube_description:
+              'Serviço de SEO temporariamente indisponível. Tente novamente em alguns minutos.',
+            tags: 'erro,indisponível,temporário',
+            chapters: '0:00 Serviço Indisponível\n1:00 Tente Novamente',
+            hashtags: ['#erro', '#indisponível'],
+            metadata: {
+              word_count: 0,
+              target_words: 1000,
+              generation_method: 'fallback',
+              validation: {
+                word_count_ok: false,
+                outlier_position_ok: false,
+                overall_valid: false,
+              },
+            },
+            error: 'Serviço de SEO temporariamente indisponível',
+          };
+        }
+      }
+
+      // Para erros de configuração (4xx), também retorna fallback
+      if (response.status === 412 || response.status === 429 || response.status === 503) {
+        try {
+          const errorData = await response.json();
+          const errorMessage = errorData.detail || 'Erro de configuração do serviço.';
+
+          return {
+            success: false,
+            topic: 'Erro de Configuração',
+            primary_keyword: 'configurar',
+            viral_titles: ['Configure LLM', 'Verifique Configurações', 'Tente Novamente'],
+            youtube_description: errorMessage,
+            tags: 'configuração,llm,erro',
+            chapters: '0:00 Erro\n0:30 Solução',
+            hashtags: ['#configuração', '#llm'],
+            metadata: {
+              word_count: 0,
+              target_words: 1000,
+              generation_method: 'error',
+              validation: {
+                word_count_ok: false,
+                outlier_position_ok: false,
+                overall_valid: false,
+              },
+            },
+            error: errorMessage,
+          };
+        } catch (parseError) {
+          return {
+            success: false,
+            topic: 'Erro de Configuração',
+            primary_keyword: 'configurar',
+            viral_titles: ['Configure LLM', 'Verifique Configurações', 'Tente Novamente'],
+            youtube_description: 'Verifique as configurações do LLM e tente novamente.',
+            tags: 'configuração,llm,erro',
+            chapters: '0:00 Erro\n0:30 Solução',
+            hashtags: ['#configuração', '#llm'],
+            metadata: {
+              word_count: 0,
+              target_words: 1000,
+              generation_method: 'error',
+              validation: {
+                word_count_ok: false,
+                outlier_position_ok: false,
+                overall_valid: false,
+              },
+            },
+            error: 'Erro de configuração do serviço.',
+          };
+        }
+      }
+
+      // Para outros erros (4xx), lança exceção normalmente
+      try {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+      } catch (parseError) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
     }
 
-    try {
-      const errorData = await response.json();
-      throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
-    } catch (parseError) {
-      // Se falhar o parse do JSON, usa status text genérico
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    const data = await response.json();
+
+    // Validação básica da resposta
+    if (!data || typeof data !== 'object' || !('primary_keyword' in data)) {
+      throw new Error('Resposta inválida do servidor SEO');
     }
+
+    return data;
+  } catch (error) {
+    // Se for ApiAuthError ou outros erros que devem ser lançados, propaga
+    if (error instanceof ApiAuthError) {
+      throw error;
+    }
+
+    // Para erros de rede ou outros, retorna resposta de erro padrão
+    return {
+      success: false,
+      topic: 'Erro de Conexão',
+      primary_keyword: 'Erro',
+      viral_titles: ['Serviço Indisponível', 'Tente Novamente', 'Mais Tarde'],
+      youtube_description:
+        'Erro de conexão com o serviço de SEO. Verifique sua conexão e tente novamente.',
+      tags: 'erro,conexão,indisponível',
+      chapters: '0:00 Erro de Conexão\n1:00 Verifique Internet',
+      hashtags: ['#erro', '#conexão'],
+      metadata: {
+        word_count: 0,
+        target_words: 1000,
+        generation_method: 'fallback',
+        validation: {
+          word_count_ok: false,
+          outlier_position_ok: false,
+          overall_valid: false,
+        },
+      },
+      error: 'Erro de conexão com o serviço de SEO',
+    };
   }
-
-  return response.json();
 }
 
 /**

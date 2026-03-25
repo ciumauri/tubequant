@@ -1,8 +1,10 @@
 """SEO Extractor API Endpoint - Plus Module for viral SEO extraction"""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import JSONResponse
 import logging
+from app.api.dependencies import get_current_user
+from app.models.user import User
 
 from app.schemas.seo_schema import SeoExtractionRequest, SeoExtractionResponse
 from app.core.use_cases.extract_seo_use_case import ExtractSeoUseCase
@@ -14,7 +16,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/seo", tags=["seo-extractor"])
 
 @router.post("/extract", response_model=SeoExtractionResponse)
-async def extract_seo(request: SeoExtractionRequest):
+async def extract_seo(request: SeoExtractionRequest, current_user: User = Depends(get_current_user)):
     """
     Extract viral SEO elements from video content
     
@@ -31,13 +33,13 @@ async def extract_seo(request: SeoExtractionRequest):
     - Raw transcriptions from third-party sources
     """
     try:
-        # Initialize services
-        ai_service = LLMService()
+        # Initialize services com o usuário logado
+        ai_service = LLMService(user_id=str(current_user.id))
         seo_service = SeoExpertService(ai_service=ai_service)
         use_case = ExtractSeoUseCase(seo_service=seo_service)
         
         # Execute SEO extraction
-        result = await use_case.execute(request.video_text)
+        result = await use_case.execute(request.video_text, str(current_user.id))
         
         logger.info(f"SEO extraction completed for text length: {len(request.video_text)}")
         return result
@@ -46,6 +48,32 @@ async def extract_seo(request: SeoExtractionRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"SEO extraction error: {e}")
+        
+        # Trata erros específicos de LLM
+        error_msg = str(e)
+        if ("Nenhuma LLM configurada" in error_msg or 
+            "cadastre pelo menos um provedor" in error_msg or
+            "Todos os provedor(es) LLM" in error_msg or
+            "limite diário" in error_msg or
+            "RPD" in error_msg):
+            
+            # Retorna erro 412 para problemas de configuração
+            if "Nenhuma LLM configurada" in error_msg:
+                error_text = "Nenhuma LLM configurada. Configure um provedor nas Configurações."
+                status_code = 412  # Precondition Failed
+            elif "limite diário" in error_msg or "RPD" in error_msg:
+                error_text = "Limite diário de LLM atingido. Tente novamente mais tarde ou configure outro provedor."
+                status_code = 429  # Too Many Requests
+            else:
+                error_text = "Serviços de LLM indisponíveis. Verifique suas configurações."
+                status_code = 503  # Service Unavailable
+                
+            raise HTTPException(
+                status_code=status_code,
+                detail=error_text
+            )
+        
+        # Para outros erros, retorna 500
         raise HTTPException(
             status_code=500,
             detail=f"SEO extraction failed: {str(e)}"

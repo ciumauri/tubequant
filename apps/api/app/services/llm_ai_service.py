@@ -3,16 +3,17 @@
 from typing import Dict, Any, Optional
 import json
 
-from app.services.ai_service import AIService
 from app.core.database import SessionLocal
 from app.models.llm_config import UserLLMConfig
 from app.services.llm_gateway import LLMGateway
 
-class LLMService(AIService):
+class LLMService:
     """Implementation of AIService using existing LLM Gateway"""
     
     def __init__(self, user_id: Optional[str] = None):
-        self.user_id = user_id or self._get_default_user_id()
+        self.user_id = user_id
+        if not self.user_id:
+            raise Exception("User ID is required for LLM operations")
         self._db = SessionLocal()
         self.llm_gateway = LLMGateway(db=self._db, user_id=self.user_id)
     
@@ -53,26 +54,6 @@ class LLMService(AIService):
             raise Exception(f"Failed to parse JSON response: {e}")
         except Exception as e:
             raise Exception(f"LLM JSON generation failed: {e}")
-    
-    def _get_default_user_id(self) -> str:
-        """Get default user ID with LLM configuration"""
-        try:
-            from app.models.llm_config import UserLLMConfig
-            db = SessionLocal()
-            config = db.query(UserLLMConfig).filter(
-                UserLLMConfig.is_active == True
-            ).first()
-            
-            if config:
-                user_id = config.user_id
-                db.close()
-                return user_id
-            
-            db.close()
-            raise Exception("No active LLM configuration found")
-            
-        except Exception as e:
-            raise Exception(f"Failed to get default user ID: {e}")
     
     def __del__(self):
         """Cleanup database connection"""
