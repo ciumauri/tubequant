@@ -19,7 +19,7 @@ from app.shared.exceptions import (
     NotEligibleError,
 )
 from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music, audio, sidebar_modules, thumbnail, video, script_modeling
-from app.api.v1 import scripts as scripts_v1
+from app.api.v1 import scripts as scripts_v1, seo_extractor
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError
 
 logger = logging.getLogger(__name__)
@@ -125,6 +125,7 @@ app.include_router(thumbnail.router)
 app.include_router(video.router)
 app.include_router(script_modeling.router)
 app.include_router(scripts_v1.router)
+app.include_router(seo_extractor.router)
 
 
 @app.on_event("startup")
