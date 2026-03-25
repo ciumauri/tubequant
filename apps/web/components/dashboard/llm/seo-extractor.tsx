@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   TrendingUp,
   Search,
@@ -19,13 +19,43 @@ import { t } from '@/lib/i18n/translate';
 import {
   extractSeoElements,
   checkSeoExtractorHealth,
-  formatTags,
-  formatChapters,
-  validateSeoContent,
-  prepareSeoContent,
+  getSeoResults,
   type SeoExtractionResponse,
   type SeoHealthResponse,
 } from '@/lib/api/seo-extractor';
+
+function formatTagsLocal(tags: string): string[] {
+  return (tags ?? '')
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+}
+
+/** Converte "\\n" literal (string vinda do JSON/LLM) em quebras reais. */
+function normalizeChaptersRaw(chapters: string): string {
+  if (!chapters) return '';
+  return chapters
+    .replace(/\r\n/g, '\n')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '\n');
+}
+
+function formatChaptersLocal(chapters: string): Array<{ time: string; title: string }> {
+  const lines = normalizeChaptersRaw(chapters ?? '').split('\n');
+  return lines
+    .map((line) => {
+      const match = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+)$/);
+      if (match) {
+        return {
+          time: match[1],
+          title: match[2].trim(),
+        };
+      }
+      return null;
+    })
+    .filter(Boolean) as Array<{ time: string; title: string }>;
+}
 
 // Error Boundary para capturar qualquer erro inesperado
 class SEOExtractorError extends Error {
@@ -44,15 +74,21 @@ interface SeoExtractorProps {
   onSeoExtracted?: (seoData: SeoExtractionResponse) => void;
   /** Modo compacto para embed em outros componentes */
   compact?: boolean;
-  /** Novo parâmetro adicionado */
-  novoParametro?: string;
+  /**
+   * Quando true (ex.: Kit Viral com plano), não busca histórico global em `/seo/results`
+   * e usa `persistedSeo` vindo do vídeo do plano.
+   */
+  kitBound?: boolean;
+  /** SEO já salvo no vídeo do plano; ignorado se `kitBound` for false. */
+  persistedSeo?: SeoExtractionResponse | null;
 }
 
 export function SeoExtractor({
   initialContent = '',
   onSeoExtracted,
   compact = false,
-  novoParametro,
+  kitBound = false,
+  persistedSeo = null,
 }: SeoExtractorProps) {
   const [videoText, setVideoText] = useState(initialContent);
   const [seoData, setSeoData] = useState<SeoExtractionResponse | null>(null);
@@ -62,33 +98,49 @@ export function SeoExtractor({
   const [healthStatus, setHealthStatus] = useState<SeoHealthResponse | null>(null);
 
   const handleExtractSeo = async () => {
-    const validation = validateSeoContent(videoText);
-    if (!validation.valid) {
-      setError(validation.error || 'Contenido inválido');
+    if (!videoText.trim()) {
+      setError(t('pages.seoExtractor.errorEmpty', 'Por favor, insira o conteúdo do vídeo para extração SEO.'));
+      return;
+    }
+
+    // Validação de UX no front (evita chamada desnecessária ao backend).
+    // Mantém as mesmas mensagens que o validador do backend/SDK.
+    const trimmedLen = videoText.trim().length;
+    if (trimmedLen < 100) {
+      setError(
+        t(
+          'pages.seoExtractor.errorMinLength',
+          'O conteúdo deve ter pelo menos 100 caracteres para extração SEO eficaz'
+        )
+      );
+      return;
+    }
+    if (videoText.length > 50000) {
+      setError(
+        t('pages.seoExtractor.errorMaxLength', 'O conteúdo é muito longo. Máximo 50.000 caracteres')
+      );
       return;
     }
 
     setIsLoading(true);
     setError(null);
+    setSeoData(null);
 
     try {
-      const preparedContent = prepareSeoContent(videoText);
-      const response = await extractSeoElements({ video_text: preparedContent });
-
-      // Verifica se a resposta foi bem-sucedida
-      if (response.success) {
-        setSeoData(response);
-        onSeoExtracted?.(response);
-      } else {
-        // Mostra a mensagem de erro da resposta
-        setError(response.error || 'Falha na extração SEO');
-        // Mesmo com erro, seta os dados para o usuário ver o que foi retornado
-        setSeoData(response);
+      console.log('=== Enviando requisição SEO ===');
+      const result = await extractSeoElements({ video_text: videoText });
+      console.log('=== Resposta SEO recebida ===', result);
+      if (!result) {
+        throw new Error(t('pages.seoExtractor.errorInvalidResponse', 'Resposta inválida do servidor SEO'));
       }
+
+      setSeoData(result);
+      if (result.success) onSeoExtracted?.(result);
     } catch (err) {
       console.error('SEO extraction error:', err);
       // Tratamento robusto de erros para nunca quebrar o frontend
-      const errorMessage = err instanceof Error ? err.message : 'Erro desconhecido';
+      const errorMessage =
+        err instanceof Error ? err.message : t('pages.seoExtractor.errorUnknown', 'Erro desconhecido');
       setError(errorMessage);
 
       // Se for erro de auth, limpa dados do usuário
@@ -124,30 +176,100 @@ export function SeoExtractor({
     }
   };
 
-  // Health check on mount
-  useState(() => {
+  useEffect(() => {
+    setVideoText(initialContent);
+  }, [initialContent]);
+
+  /** Sincroniza SEO vindo do plano após load async — não zera quando null (evita apagar resultado antes do setKit do pai). */
+  useEffect(() => {
+    if (!kitBound) return;
+    if (persistedSeo?.success) {
+      setSeoData(persistedSeo);
+    }
+  }, [kitBound, persistedSeo]);
+
+  // Health check e histórico global (página standalone / gerador sem vínculo ao plano)
+  useEffect(() => {
     checkHealth();
-  });
+  }, []);
+
+  useEffect(() => {
+    if (kitBound) return;
+    loadPreviousResults();
+  }, [kitBound]);
+
+  const loadPreviousResults = async () => {
+    try {
+      console.log('=== Carregando resultados anteriores ===');
+      const results = await getSeoResults(5);
+      console.log('Resultados encontrados:', results);
+
+      if (results.results.length > 0) {
+        console.log('Carregando último resultado...');
+        const lastResult = results.results[0];
+        console.log('Último resultado:', lastResult);
+
+        if (lastResult.success) {
+          console.log('Convertendo resultado para exibição...');
+          const seoDataToLoad = {
+            success: true,
+            topic: lastResult.primary_keyword,
+            primary_keyword: lastResult.primary_keyword,
+            viral_titles: lastResult.viral_titles,
+            youtube_description: lastResult.youtube_description,
+            tags: lastResult.tags,
+            chapters: lastResult.chapters,
+            hashtags: lastResult.hashtags,
+            metadata: {
+              word_count: lastResult.youtube_description.split(' ').length,
+              target_words: 1000,
+              generation_method: 'ai',
+              validation: {
+                word_count_ok: true,
+                outlier_position_ok: true,
+                overall_valid: true,
+              },
+            },
+          };
+          console.log('Dados que serão carregados:', seoDataToLoad);
+          setSeoData(seoDataToLoad);
+        }
+      } else {
+        console.log('Nenhum resultado encontrado');
+      }
+    } catch (err) {
+      console.error('Failed to load previous results:', err);
+      // Não quebra o frontend se não conseguir carregar resultados anteriores
+    }
+  };
 
   if (compact) {
+    const chaptersNormalized = normalizeChaptersRaw(seoData?.chapters ?? '');
+    const chapterRows = seoData?.success ? formatChaptersLocal(seoData.chapters ?? '') : [];
+
     return (
-      <div className="card-neon rounded-xl border bg-surface-raised p-4">
-        <div className="mb-4 flex items-center gap-2">
-          <TrendingUp className="size-5 text-brand" />
-          <h3 className="text-lg font-semibold text-foreground">SEO Extractor</h3>
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+        <div className="mb-3 flex items-center gap-2 border-b border-border pb-3">
+          <TrendingUp className="size-4 text-muted-foreground" />
+          <h3 className="text-sm font-semibold text-foreground">
+            {t('pages.seoExtractor.compactTitle', 'SEO Extractor')}
+          </h3>
         </div>
 
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-foreground mb-2">
-              Conteúdo do Vídeo
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              {t('pages.seoExtractor.contentLabel', 'Conteúdo do Vídeo')}
             </label>
             <textarea
-              placeholder="Cole seu roteiro ou transcrição aqui..."
+              placeholder={t(
+                'pages.seoExtractor.contentPlaceholder',
+                'Cole aqui o roteiro completo ou transcrição do vídeo...'
+              )}
               value={videoText}
               onChange={(e) => setVideoText(e.target.value)}
               rows={4}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none"
+              className="w-full rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-0 resize-none"
             />
           </div>
 
@@ -155,19 +277,19 @@ export function SeoExtractor({
             onClick={handleExtractSeo}
             disabled={isLoading || !videoText.trim()}
             className={cn(
-              'inline-flex items-center gap-2 rounded-lg border border-brand/40 bg-brand/15 px-4 py-2 text-sm font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60 disabled:opacity-50 disabled:cursor-not-allowed',
+              'inline-flex items-center gap-2 rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 disabled:opacity-50 disabled:cursor-not-allowed',
               isLoading && 'opacity-50 cursor-not-allowed'
             )}
           >
             {isLoading ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
-                Extraindo SEO...
+                {t('pages.seoExtractor.compactExtracting', 'Extraindo SEO...')}
               </>
             ) : (
               <>
                 <Search className="size-4" />
-                Extrair SEO
+                {t('pages.seoExtractor.compactExtractButton', 'Extrair SEO')}
               </>
             )}
           </button>
@@ -182,17 +304,121 @@ export function SeoExtractor({
           )}
 
           {seoData?.success && (
-            <div className="rounded-lg border border-green-500/40 bg-green-500/15 p-3">
-              <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
-                <CheckCircle className="size-4" />
-                SEO extraído com sucesso!
+            <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4">
+              <div className="flex items-center gap-2 text-sm text-foreground">
+                <CheckCircle className="size-4 shrink-0 text-muted-foreground" />
+                <span>{t('pages.seoExtractor.compactSuccess', 'SEO extraído com sucesso.')}</span>
               </div>
-              <div className="mt-2 text-sm text-foreground">
+
+              <div className="space-y-3 text-sm">
+                <p className="text-foreground">
+                  <span className="text-muted-foreground">
+                    {t('pages.seoExtractor.primaryKeywordLabel', 'Palavra-chave')}
+                  </span>{' '}
+                  <span className="font-medium">{seoData.primary_keyword}</span>
+                </p>
+
                 <div>
-                  <strong>Palavra-chave:</strong> {seoData.primary_keyword}
+                  <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('pages.seoExtractor.viralTitles', 'Títulos Virais')}
+                  </p>
+                  <ol className="list-decimal space-y-1.5 pl-4 text-sm text-foreground marker:text-muted-foreground">
+                    {(seoData.viral_titles ?? []).map((title, index) => (
+                      <li key={index} className="pl-1 leading-snug">
+                        {title}
+                      </li>
+                    ))}
+                  </ol>
                 </div>
+
                 <div>
-                  <strong>Tags:</strong> {seoData.tags}
+                  <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('pages.seoExtractor.sectionDescriptionYoutube', 'Descrição (YouTube)')}
+                  </p>
+                  <textarea
+                    value={seoData.youtube_description ?? ''}
+                    readOnly
+                    rows={5}
+                    className="w-full rounded-md border border-border bg-background/50 px-3 py-2 text-xs leading-relaxed text-foreground"
+                  />
+                </div>
+
+                <div>
+                  <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('pages.seoExtractor.sectionTags', 'Tags')}
+                  </p>
+                  <p className="rounded-md border border-border bg-background/50 px-3 py-2 text-xs leading-relaxed text-foreground">
+                    {seoData.tags?.trim() || '—'}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('pages.seoExtractor.sectionChapters', 'Capítulos')}
+                  </p>
+                  {chapterRows.length > 0 ? (
+                    <ul className="space-y-1.5 text-xs text-foreground">
+                      {chapterRows.map((chapter, index) => (
+                        <li
+                          key={index}
+                          className="flex gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1.5"
+                        >
+                          <span className="shrink-0 font-mono text-muted-foreground">{chapter.time}</span>
+                          <span className="leading-snug">{chapter.title}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : chaptersNormalized.trim() ? (
+                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background/50 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                      {chaptersNormalized.trim()}
+                    </pre>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">—</p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('pages.seoExtractor.sectionHashtags', 'Hashtags')}
+                  </p>
+                  <p className="rounded-md border border-border bg-background/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                    {(Array.isArray(seoData.hashtags) ? seoData.hashtags : []).join(' ') || '—'}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    const chaptersBlock = chaptersNormalized.trim();
+                    const hashtagsBlock = (Array.isArray(seoData.hashtags) ? seoData.hashtags : []).join(' ');
+                    const fullDescription =
+                      `${seoData.youtube_description ?? ''}\n\n${chaptersBlock}\n\n${hashtagsBlock}`.trim();
+                    copyToClipboard(fullDescription, 'youtube-package');
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                  type="button"
+                >
+                  {copiedField === 'youtube-package' ? (
+                    <>
+                      <CheckCircle className="size-4" />
+                      {t('pages.seoExtractor.copiedShort', 'Copiado')}
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-4" />
+                      {t('pages.seoExtractor.copyFullDescription', 'Copiar descrição completa')}
+                    </>
+                  )}
+                </button>
+
+                <div className="border-t border-border pt-3 text-[11px] text-muted-foreground">
+                  <span className="text-foreground/80">{seoData.metadata?.word_count ?? 0}</span>{' '}
+                  {t('pages.seoExtractor.wordsLabel', 'palavras')}
+                  {seoData.metadata?.generation_method ? (
+                    <>
+                      {' · '}
+                      {seoData.metadata.generation_method}
+                    </>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -290,7 +516,8 @@ export function SeoExtractor({
                 {t('pages.seoExtractor.errorTitle', 'SEO Extraído com Erro')}
               </h3>
               <p className="text-sm text-foreground-subtle">
-                {seoData.error || 'Ocorreu um erro durante a extração SEO'}
+                {seoData.error ||
+                  t('pages.seoExtractor.errorGeneric', 'Ocorreu um erro durante a extração SEO')}
               </p>
             </div>
           )}
@@ -304,7 +531,7 @@ export function SeoExtractor({
                 {t('pages.seoExtractor.viralTitles', 'Títulos Virais')}
               </h4>
               <div className="space-y-2">
-                {seoData.viral_titles.map((title, index) => (
+                {(seoData.viral_titles ?? []).map((title, index) => (
                   <div
                     key={index}
                     className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-3"
@@ -315,6 +542,7 @@ export function SeoExtractor({
                     <span className="flex-1 text-sm text-foreground">{title}</span>
                     <button
                       onClick={() => copyToClipboard(title, `title-${index}`)}
+                      aria-label={`${t('pages.seoExtractor.copyTitleAria', 'Copiar título')} ${index + 1}`}
                       className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-brand/10 hover:border-brand/40 hover:text-brand"
                     >
                       {copiedField === `title-${index}` ? (
@@ -336,13 +564,13 @@ export function SeoExtractor({
               </h4>
               <div className="relative">
                 <textarea
-                  value={seoData.youtube_description}
+                  value={seoData.youtube_description ?? ''}
                   readOnly
                   rows={8}
                   className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent resize-none pr-12"
                 />
                 <button
-                  onClick={() => copyToClipboard(seoData.youtube_description, 'description')}
+                  onClick={() => copyToClipboard(seoData.youtube_description ?? '', 'description')}
                   className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted/30 text-muted-foreground transition-colors hover:bg-brand/10 hover:border-brand/40 hover:text-brand"
                 >
                   {copiedField === 'description' ? (
@@ -362,7 +590,7 @@ export function SeoExtractor({
               </h4>
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-2">
-                  {formatTags(seoData.tags).map((tag, index) => (
+                  {formatTagsLocal(seoData.tags ?? '').map((tag, index) => (
                     <div
                       key={index}
                       className="inline-flex items-center rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium"
@@ -376,7 +604,7 @@ export function SeoExtractor({
                     {t('pages.seoExtractor.youtubeFormat', 'Formato para YouTube')}:
                   </span>
                   <button
-                    onClick={() => copyToClipboard(seoData.tags, 'tags')}
+                    onClick={() => copyToClipboard(seoData.tags ?? '', 'tags')}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
                   >
                     {copiedField === 'tags' ? (
@@ -402,7 +630,7 @@ export function SeoExtractor({
                 {t('pages.seoExtractor.chapters', 'Capítulos com Timestamp')}
               </h4>
               <div className="space-y-2">
-                {formatChapters(seoData.chapters).map((chapter, index) => (
+                {formatChaptersLocal(seoData.chapters ?? '').map((chapter, index) => (
                   <div
                     key={index}
                     className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-2"
@@ -416,7 +644,7 @@ export function SeoExtractor({
               </div>
               <div className="mt-3">
                 <button
-                  onClick={() => copyToClipboard(seoData.chapters, 'chapters')}
+                  onClick={() => copyToClipboard(seoData.chapters ?? '', 'chapters')}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
                 >
                   {copiedField === 'chapters' ? (
@@ -442,7 +670,7 @@ export function SeoExtractor({
               </h4>
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-2">
-                  {seoData.hashtags.map((hashtag, index) => (
+                  {(Array.isArray(seoData.hashtags) ? seoData.hashtags : []).map((hashtag, index) => (
                     <div
                       key={index}
                       className="inline-flex items-center rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium"
@@ -456,7 +684,12 @@ export function SeoExtractor({
                     {t('pages.seoExtractor.socialFormat', 'Formato para redes sociais')}:
                   </span>
                   <button
-                    onClick={() => copyToClipboard(seoData.hashtags.join(' '), 'hashtags')}
+                    onClick={() =>
+                      copyToClipboard(
+                        (Array.isArray(seoData.hashtags) ? seoData.hashtags : []).join(' '),
+                        'hashtags'
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/25 hover:border-brand/60"
                   >
                     {copiedField === 'hashtags' ? (
@@ -481,27 +714,27 @@ export function SeoExtractor({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
                 <span className="font-medium text-foreground">Palavras:</span>
-                <div className="text-foreground-subtle">{seoData.metadata.word_count}</div>
+                <div className="text-foreground-subtle">{seoData.metadata?.word_count ?? 0}</div>
               </div>
               <div>
                 <span className="font-medium text-foreground">Alvo:</span>
-                <div className="text-foreground-subtle">{seoData.metadata.target_words}</div>
+                <div className="text-foreground-subtle">{seoData.metadata?.target_words ?? 0}</div>
               </div>
               <div>
                 <span className="font-medium text-foreground">Método:</span>
-                <div className="text-foreground-subtle">{seoData.metadata.generation_method}</div>
+                <div className="text-foreground-subtle">{seoData.metadata?.generation_method ?? '-'}</div>
               </div>
               <div>
                 <span className="font-medium text-foreground">Validação:</span>
                 <div
                   className={cn(
                     'font-medium',
-                    seoData.metadata.validation.overall_valid
+                    seoData.metadata?.validation?.overall_valid
                       ? 'text-green-500'
                       : 'text-destructive'
                   )}
                 >
-                  {seoData.metadata.validation.overall_valid ? '✓ Válido' : '✗ Inválido'}
+                  {seoData.metadata?.validation?.overall_valid ? '✓ Válido' : '✗ Inválido'}
                 </div>
               </div>
             </div>

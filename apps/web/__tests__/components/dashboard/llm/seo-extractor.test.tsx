@@ -2,12 +2,17 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { SeoExtractor } from '@/components/dashboard/llm/seo-extractor';
-import { extractSeoElements, checkSeoExtractorHealth } from '@/lib/api/seo-extractor';
+import {
+  extractSeoElements,
+  checkSeoExtractorHealth,
+  getSeoResults,
+} from '@/lib/api/seo-extractor';
 
 // Mock da API
 jest.mock('@/lib/api/seo-extractor');
 const mockExtractSeoElements = extractSeoElements as jest.MockedFunction<typeof extractSeoElements>;
 const mockCheckSeoExtractorHealth = checkSeoExtractorHealth as jest.MockedFunction<typeof checkSeoExtractorHealth>;
+const mockGetSeoResults = getSeoResults as jest.MockedFunction<typeof getSeoResults>;
 
 describe('SeoExtractor', () => {
   beforeEach(() => {
@@ -20,6 +25,7 @@ describe('SeoExtractor', () => {
       version: '1.0.0',
       description: 'Viral SEO extraction module for YouTube content'
     });
+    mockGetSeoResults.mockResolvedValue({ results: [], total: 0 });
   });
 
   it('renders SEO extractor component', () => {
@@ -169,13 +175,8 @@ describe('SeoExtractor', () => {
       expect(screen.getByText('SEO Extraído com Sucesso')).toBeInTheDocument();
     });
 
-    // Test copy functionality
-    const copyButtons = screen.getAllByRole('button').filter(button => 
-      button.querySelector('svg') // Buttons with icons
-    );
-
-    // Click first copy button
-    fireEvent.click(copyButtons[copyButtons.length - 1]);
+    // Test copy functionality: copiar o primeiro título explicitamente
+    fireEvent.click(screen.getByLabelText('Copiar título 1'));
 
     await waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Test Title');

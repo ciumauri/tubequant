@@ -3,7 +3,7 @@
  * Extrai elementos SEO virais de conteúdo de vídeo (roteiros ou transcrições)
  */
 
-import { getApiBaseUrl } from './config';
+import { getApiBaseUrl, getAuthHeaders } from './config';
 import { getStoredToken } from './auth';
 import { ApiAuthError } from './dashboard';
 
@@ -38,6 +38,24 @@ export interface SeoHealthResponse {
   service: string;
   version: string;
   description: string;
+}
+
+export interface SeoResultResponse {
+  id: string;
+  primary_keyword: string;
+  viral_titles: string[];
+  youtube_description: string;
+  tags: string;
+  chapters: string;
+  hashtags: string[];
+  success: boolean;
+  error_message?: string;
+  created_at: string;
+}
+
+export interface SeoResultsListResponse {
+  results: SeoResultResponse[];
+  total: number;
 }
 
 /**
@@ -219,6 +237,33 @@ export async function extractSeoElements(
       error: 'Erro de conexão com o serviço de SEO',
     };
   }
+}
+
+/**
+ * Busca resultados anteriores de SEO do usuário
+ */
+export async function getSeoResults(limit: number = 10): Promise<SeoResultsListResponse> {
+  const baseUrl = getApiBaseUrl();
+  const token = getStoredToken();
+  console.log('=== Token para SEO Results ===', token ? 'Presente' : 'Ausente');
+
+  const response = await fetch(`${baseUrl}/api/v1/seo/results?limit=${limit}`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('=== Erro na resposta SEO Results ===', errorText);
+    throw new Error(`Failed to fetch SEO results: ${response.statusText} - ${errorText}`);
+  }
+
+  const data = await response.json();
+  console.log('=== Dados recebidos SEO Results ===', data);
+  return data;
 }
 
 /**

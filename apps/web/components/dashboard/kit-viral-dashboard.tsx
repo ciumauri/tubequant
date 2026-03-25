@@ -70,6 +70,7 @@ import {
 } from '@/lib/api/audio';
 import { getApiBaseUrl } from '@/lib/api/config';
 import { getStoredToken } from '@/lib/api/auth';
+import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
 import { getOrFetchImageBlobUrl } from '@/lib/image-cache';
 import { toast } from '@/lib/utils/toast';
 
@@ -135,6 +136,8 @@ export interface KitViralPayload {
   scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>;
   /** Vídeo final renderizado (URLs de download). */
   final_video_urls?: string[] | null;
+  /** Resultado do SEO Extractor Plus, persistido no vídeo do plano (por launch/day/video ou draft). */
+  seo_extraction?: SeoExtractionResponse;
 }
 
 /** Resolve content_plan_id do launch (roadmap ou listLaunches). */
@@ -232,6 +235,7 @@ async function persistKitToPlan(
         kit.selected_thumb_option_index ?? existing.selected_thumb_option_index,
       extracted_from_script_id: kit.extracted_from_script_id ?? existing.extracted_from_script_id,
       scene_previews: scenePreviews,
+      seo_extraction: kit.seo_extraction ?? existing.seo_extraction,
     };
     await updatePlanDay(planId, dayNumber, { videos });
   } catch (e) {
@@ -291,6 +295,7 @@ function kitFromPlanVideo(
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
     thumbnail_audit: v.thumbnail_audit as ThumbnailAudit | undefined,
     thumbnail_ideas: (v.thumbnail_ideas as ThumbnailVariationItem[] | undefined) ?? undefined,
+    seo_extraction: v.seo_extraction as SeoExtractionResponse | undefined,
   };
 }
 
@@ -686,12 +691,8 @@ export interface ViralProductionGuideRow {
 const WPM = 155;
 const WORDS_PER_SEC = WPM / 60;
 
-/** Proporções para thumbnail e imagens de cenas (vídeo, Shorts, quadrado). */
-const ASPECT_RATIO_OPTIONS: { id: '16:9' | '9:16' | '1:1'; label: string }[] = [
-  { id: '16:9', label: '16:9 (vídeo)' },
-  { id: '9:16', label: '9:16 (Shorts)' },
-  { id: '1:1', label: '1:1 (quadrado)' },
-];
+/** Proporções para thumbnail e imagens de cenas (vídeo, Shorts, quadrado). Labels via `t('kitViral.aspectRatio*')`. */
+const ASPECT_RATIO_IDS = ['16:9', '9:16', '1:1'] as const;
 
 /** Modelos Workers AI (TubeQuant AI) para thumb + cenas. */
 const CLOUDFLARE_SCENE_MODELS: { id: string; label: string }[] = [
@@ -1025,6 +1026,12 @@ export function KitViralDashboard() {
     : draftContext
       ? { type: 'draft', draftId: draftContext.draftId }
       : null;
+
+  const seoExtractorEmbedKey = planContext
+    ? planContext.type === 'launch'
+      ? `seo-kit-${planContext.launchId}-d${planContext.dayNumber}-v${planContext.videoIndex}`
+      : `seo-kit-draft-${planContext.draftId}`
+    : 'seo-kit';
 
   /** Carrega kit do plano (backend): kitContext (Meu Lançamento) ou draft_id (Gerador). Sem storage. */
   useEffect(() => {
@@ -2040,7 +2047,10 @@ export function KitViralDashboard() {
       return;
     }
     setGeneratingFinalVideo(true);
-    setFinalVideoProgress({ progress: 0, current_step: 'Enfileirado' });
+    setFinalVideoProgress({
+      progress: 0,
+      current_step: t('kitViral.finalVideoStepQueued', 'Enfileirado'),
+    });
     // Limpa links antigos para não mostrar "Baixar vídeo 1" do vídeo anterior durante o novo render
     setKit((prev) => ({ ...prev, final_video_urls: [] }));
     setFinalVideoProgress({
@@ -2223,7 +2233,7 @@ export function KitViralDashboard() {
               href="/dashboard/content-generator"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"
             >
-              {t('kitViral.generateNewVariation', 'Gerar nova variação')}
+              {t('kitViral.newVariation', 'Gerar nova variação')}
             </Link>
             {kitContext && (
               <>
@@ -2559,9 +2569,13 @@ export function KitViralDashboard() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {ASPECT_RATIO_OPTIONS.map((r) => (
-                          <SelectItem key={r.id} value={r.id} className="text-xs">
-                            {r.label}
+                        {ASPECT_RATIO_IDS.map((id) => (
+                          <SelectItem key={id} value={id} className="text-xs">
+                            {id === '16:9'
+                              ? t('kitViral.aspectRatio169', '16:9 (vídeo)')
+                              : id === '9:16'
+                                ? t('kitViral.aspectRatio916', '9:16 (Shorts)')
+                                : t('kitViral.aspectRatio11', '1:1 (quadrado)')}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -3265,9 +3279,20 @@ export function KitViralDashboard() {
           </CardHeader>
           <CardContent>
             <SeoExtractor
+              key={seoExtractorEmbedKey}
               compact={true}
               initialContent={scriptDisplay}
+              kitBound={!!planContext}
+              persistedSeo={kit?.seo_extraction ?? null}
               onSeoExtracted={(seoData) => {
+                if (seoData.success && planContext) {
+                  setKit((prev) => {
+                    if (!prev) return prev;
+                    const next = { ...prev, seo_extraction: seoData };
+                    persistKitToPlan(next, planContext, contentPlanIdRef);
+                    return next;
+                  });
+                }
                 toast.success(t('kitViral.seoExtractedSuccess', 'SEO extraído com sucesso!'));
               }}
             />

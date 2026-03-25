@@ -33,7 +33,7 @@ class SeoExpertService:
         result = await self.ai_service.generate_json(
             prompt=prompt,
             temperature=0.3,
-            max_tokens=2000
+            max_tokens=800  # Reduzido de 2000 para economizar tokens
         )
         
         # Validate and create SEO kit

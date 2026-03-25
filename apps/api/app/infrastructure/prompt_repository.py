@@ -16,38 +16,34 @@ Comment below what you found most helpful and subscribe for more content like th
 """
 
     SEO_EXTRACTION_PROMPT = """
-### ROLE: YOUTUBE SEO ANALYST ###
-Analise o texto abaixo e extraia o DNA de SEO para o YouTube Studio.
+Analyze the input text and extract viral YouTube SEO elements.
+Return valid JSON in the SAME LANGUAGE as the input text.
 
-REGRAS CRÍTICAS:
-1. Foque APENAS no conteúdo real presente no texto
-2. NÃO invente informações que não estão no texto
-3. Extraia palavras-chave que realmente aparecem no conteúdo
-4. Os títulos devem refletir o valor real do vídeo
-5. A descrição deve seguir o padrão Wealth-Building
+Language rules:
+- If the input is English, ALL generated content inside JSON values must be English.
+- If the input is Portuguese, ALL generated content inside JSON values must be Portuguese.
 
-TEXTO: {text}
+JSON rules:
+- Keep the JSON KEYS exactly as specified (do NOT translate keys).
+- Return ONLY the JSON (no markdown, no explanations).
 
-SAÍDA (JSON):
 {{
-    "primary_keyword": "O termo mais forte para busca presente no texto",
-    "viral_titles": [
-        "Título 1 (Choque/Controvérsia baseado no texto)",
-        "Título 2 (Lista/How-to baseado no texto)", 
-        "Título 3 (Busca/Keyword baseado no texto)"
-    ],
-    "youtube_description": "Use o modelo Wealth-Building com 4 bullets 'In this video, you'll learn:' baseados no conteúdo real",
-    "tags": "15 termos separados por vírgula, todos presentes no texto",
-    "chapters": "Formato 0:00 Título (Baseado nos tópicos reais do texto)",
-    "hashtags": ["#hashtag1", "#hashtag2", "#hashtag3"]
+  "primary_keyword": "term main",
+  "viral_titles": ["title 1", "title 2", "title 3"],
+  "youtube_description": "description with bullets",
+  "tags": "tag1,tag2,tag3",
+  "chapters": "0:00 Title\\n1:00 Title",
+  "hashtags": ["#tag1", "#tag2"]
 }}
+
+INPUT_TEXT: {text}
 """
 
     @classmethod
     def get_seo_extraction_prompt(cls, text: str) -> str:
         """Get SEO extraction prompt with text"""
-        # Limit text to avoid token overflow
-        limited_text = text[:4000] if len(text) > 4000 else text
+        # Limit text to avoid token overflow - reduzido drasticamente
+        limited_text = text[:2000] if len(text) > 2000 else text
         return cls.SEO_EXTRACTION_PROMPT.format(text=limited_text)
     
     @classmethod

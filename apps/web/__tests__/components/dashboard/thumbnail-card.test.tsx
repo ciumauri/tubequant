@@ -27,9 +27,9 @@ describe('ThumbnailCard', () => {
         onRegenerate={mockOnRegenerate}
       />
     )
-    expect(screen.getByText(/Visual Preview/i)).toBeInTheDocument()
+    expect(screen.getByText(/Pré-visualização/i)).toBeInTheDocument()
     expect(screen.getByText(/O roteiro está pronto/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /GERAR VIRAL/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gerar viral/i })).toBeInTheDocument()
   })
 
   it('renders skeleton when isLoading and no image', () => {
@@ -41,7 +41,7 @@ describe('ThumbnailCard', () => {
         isLoading={true}
       />
     )
-    expect(screen.getByText(/Visual Preview/i)).toBeInTheDocument()
+    expect(screen.getByText(/Pré-visualização/i)).toBeInTheDocument()
     expect(screen.queryByText(/O roteiro está pronto/i)).not.toBeInTheDocument()
   })
 
@@ -55,7 +55,7 @@ describe('ThumbnailCard', () => {
     )
     expect(screen.getByText(/IA Desenhando/i)).toBeInTheDocument()
     expect(screen.getByText(/Aplicando regras/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /REGENERAR VIRAL|GERAR VIRAL/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Regenerar viral|Gerar viral/i })).toBeDisabled()
   })
 
   it('renders image with data URL', () => {
@@ -69,7 +69,7 @@ describe('ThumbnailCard', () => {
     const img = screen.getByAltText('Thumbnail gerada')
     expect(img).toBeInTheDocument()
     expect(img).toHaveAttribute('src', 'data:image/png;base64,abc123')
-    expect(screen.getByRole('button', { name: /REGENERAR VIRAL/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Regenerar viral/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Baixar PNG/i })).toBeInTheDocument()
   })
 
@@ -105,7 +105,7 @@ describe('ThumbnailCard', () => {
         onRegenerate={mockOnRegenerate}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /GERAR VIRAL/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Gerar viral/i }))
     expect(mockOnRegenerate).toHaveBeenCalledTimes(1)
   })
 
@@ -117,7 +117,7 @@ describe('ThumbnailCard', () => {
         onRegenerate={mockOnRegenerate}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /REGENERAR VIRAL/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Regenerar viral/i }))
     expect(mockOnRegenerate).toHaveBeenCalledTimes(1)
   })
 
@@ -129,7 +129,7 @@ describe('ThumbnailCard', () => {
         onRegenerate={mockOnRegenerate}
       />
     )
-    const btn = screen.getByRole('button', { name: /REGENERAR VIRAL|GERAR VIRAL/i })
+    const btn = screen.getByRole('button', { name: /Regenerar viral|Gerar viral/i })
     fireEvent.click(btn)
     expect(mockOnRegenerate).not.toHaveBeenCalled()
   })

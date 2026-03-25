@@ -29,6 +29,9 @@ class ExtractSeoUseCase:
         Returns:
             SeoExtractionResponse: Complete SEO analysis
         """
+        logger.info(f"=== SEO Extraction Execute Called === user_id: {user_id}, text_length: {len(video_text)}")
+        print(f"*** USE CASE EXECUTE *** user_id: {user_id}")
+        
         try:
             # Clean and validate input
             cleaned_text = self._clean_text(video_text)
@@ -128,11 +131,21 @@ class ExtractSeoUseCase:
     def _save_result(self, user_id: str, video_text: str, seo_kit: Optional[SeoKit], success: bool, error_message: Optional[str]):
         """Save SEO extraction result to database"""
         try:
+            logger.info(f"Attempting to save SEO result - user_id: {user_id}, success: {success}")
+            
+            # Valida se user_id é UUID válido
+            import uuid as uuid_lib
+            try:
+                user_uuid = uuid_lib.UUID(user_id)
+            except:
+                logger.error(f"Invalid user_id format: {user_id}")
+                return
+            
             db = SessionLocal()
             
             if success and seo_kit:
                 result = SeoResult(
-                    user_id=uuid.UUID(user_id),
+                    user_id=user_uuid,
                     video_text=video_text[:1000],  # Limit stored text
                     primary_keyword=seo_kit.primary_keyword,
                     viral_titles=seo_kit.viral_titles,
@@ -144,9 +157,10 @@ class ExtractSeoUseCase:
                     success=True,
                     error_message=None
                 )
+                logger.info(f"Created SeoResult for keyword: {seo_kit.primary_keyword}")
             else:
                 result = SeoResult(
-                    user_id=uuid.UUID(user_id),
+                    user_id=user_uuid,
                     video_text=video_text[:1000],
                     primary_keyword="error",
                     viral_titles=[],
@@ -158,9 +172,12 @@ class ExtractSeoUseCase:
                     success=False,
                     error_message=error_message
                 )
+                logger.info(f"Created SeoResult for error: {error_message}")
             
             db.add(result)
             db.commit()
+            db.flush()  # Força a escrita
+            logger.info(f"SEO result saved successfully with ID: {result.id}")
             db.close()
             
         except Exception as e:
