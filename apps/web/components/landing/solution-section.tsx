@@ -1,7 +1,8 @@
 'use client';
 
-import { BarChart3, Target, TrendingUp } from 'lucide-react';
 import { Link } from '@/components/link';
+import { ArrowRight, Zap, Target, TrendingUp, BarChart3 } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
 
 export function SolutionSection() {
   return (
@@ -10,11 +11,14 @@ export function SolutionSection() {
         {/* Header */}
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Três passos. Uma clareza
-            <span className="text-brand"> diferente.</span>
+            {t('landing.solution.title', 'Três passos. Uma clareza')}
+            <span className="text-brand">
+              {' '}
+              {t('landing.solution.titleHighlight', 'diferente.')}
+            </span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
-            Simples de começar. Poderoso no resultado.
+            {t('landing.solution.subtitle', 'Simples de começar. Poderoso no resultado.')}
           </p>
         </div>
 
@@ -25,14 +29,18 @@ export function SolutionSection() {
             <div className="inline-flex items-center justify-center w-16 h-16 bg-brand text-white rounded-full text-2xl font-bold mb-6">
               1
             </div>
-            <h3 className="text-xl font-semibold text-foreground mb-4">Conecta</h3>
+            <h3 className="text-xl font-semibold text-foreground mb-4">
+              {t('landing.solution.step1.title', 'Conecta')}
+            </h3>
             <p className="text-muted-foreground leading-relaxed mb-4">
-              Sem complicação. Conecte seu canal em 30 segundos e receba um diagnóstico completo
-              sobre onde você está.
+              {t(
+                'landing.solution.step1.description',
+                'Sem complicação. Conecte seu canal em 30 segundos e receba um diagnóstico completo sobre onde você está.'
+              )}
             </p>
             <div className="inline-flex items-center text-sm text-brand">
               <BarChart3 className="w-4 h-4 mr-2" />
-              Análise instantânea
+              {t('landing.solution.step1.feature', 'Análise instantânea')}
             </div>
           </div>
 
@@ -41,14 +49,18 @@ export function SolutionSection() {
             <div className="inline-flex items-center justify-center w-16 h-16 bg-brand text-white rounded-full text-2xl font-bold mb-6">
               2
             </div>
-            <h3 className="text-xl font-semibold text-foreground mb-4">Define</h3>
+            <h3 className="text-xl font-semibold text-foreground mb-4">
+              {t('landing.solution.step2.title', 'Define')}
+            </h3>
             <p className="text-muted-foreground leading-relaxed mb-4">
-              Escolha seus objetivos. O TubeQuant calcula exatamente quando você vai chegar baseado
-              em dados reais.
+              {t(
+                'landing.solution.step2.description',
+                'Escolha seus objetivos. O TubeQuant calcula exatamente quando você vai chegar baseado em dados reais.'
+              )}
             </p>
             <div className="inline-flex items-center text-sm text-brand">
               <Target className="w-4 h-4 mr-2" />
-              Metas com data
+              {t('landing.solution.step2.feature', 'Metas com data')}
             </div>
           </div>
 
@@ -57,13 +69,18 @@ export function SolutionSection() {
             <div className="inline-flex items-center justify-center w-16 h-16 bg-brand text-white rounded-full text-2xl font-bold mb-6">
               3
             </div>
-            <h3 className="text-xl font-semibold text-foreground mb-4">Acompanha</h3>
+            <h3 className="text-xl font-semibold text-foreground mb-4">
+              {t('landing.solution.step3.title', 'Acompanha')}
+            </h3>
             <p className="text-muted-foreground leading-relaxed mb-4">
-              Mudou algo? O TubeQuant recalcula. Veja o impacto de cada decisão em tempo real.
+              {t(
+                'landing.solution.step3.description',
+                'Mudou algo? O TubeQuant recalcula. Veja o impacto de cada decisão em tempo real.'
+              )}
             </p>
             <div className="inline-flex items-center text-sm text-brand">
               <TrendingUp className="w-4 h-4 mr-2" />
-              Projeções live
+              {t('landing.solution.step3.feature', 'Projeções live')}
             </div>
           </div>
         </div>
@@ -79,11 +96,13 @@ export function SolutionSection() {
               </div>
               <div className="ml-4 flex-1">
                 <blockquote className="text-lg text-foreground italic leading-relaxed">
-                  "Se você continuar assim, vai atingir 100K inscritos em 8 meses. Mudar a
-                  frequência de posts para 3x por semana encurta para 5."
+                  {t(
+                    'landing.solution.example',
+                    '"Se você continuar assim, vai atingir 100K inscritos em 8 meses. Mudar a frequência de posts para 3x por semana encurta para 5."'
+                  )}
                 </blockquote>
                 <div className="mt-4 text-sm text-muted-foreground">
-                  — Exemplo de insight do TubeQuant
+                  {t('landing.solution.exampleAuthor', '— Exemplo de insight do TubeQuant')}
                 </div>
               </div>
             </div>
@@ -96,7 +115,7 @@ export function SolutionSection() {
             href="/login"
             className="inline-flex items-center px-8 py-4 bg-brand text-white font-semibold rounded-lg shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200"
           >
-            Começar agora →
+            {t('landing.solution.cta', 'Começar agora →')}
           </Link>
         </div>
       </div>

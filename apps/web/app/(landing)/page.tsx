@@ -9,6 +9,7 @@ import { PricingSection } from '@/components/landing/pricing-section';
 import { TestimonialsSection } from '@/components/landing/testimonials-section';
 import { Footer } from '@/components/landing/footer';
 import { ThemeToggleLanding } from '@/components/landing/theme-toggle-landing';
+import { LocaleSwitcherLanding } from '@/components/landing/locale-switcher-landing';
 
 export const metadata: Metadata = {
   title: 'TubeQuant - Plataforma Inteligente de Análise YouTube | Starter & Pro',
@@ -57,7 +58,10 @@ export const metadata: Metadata = {
 export default function LandingPage() {
   return (
     <main className="min-h-screen bg-background">
-      <ThemeToggleLanding />
+      <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
+        <LocaleSwitcherLanding />
+        <ThemeToggleLanding />
+      </div>
       <HeroSection />
       <PainPointsSection />
       <SolutionSection />

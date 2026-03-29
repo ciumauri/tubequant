@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle, ArrowRight, Users, TrendingUp, Target } from 'lucide-react';
+import { CheckCircle, ArrowRight } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
 
 export function QuizSection() {
   const [currentStep, setCurrentStep] = useState(0);
@@ -11,48 +12,99 @@ export function QuizSection() {
   const questions = [
     {
       id: 'channel_goal',
-      question: 'Qual é o seu rumo?',
-      subtitle: 'O que você quer alcançar com seu canal?',
+      question: t('landing.quiz.q1.question', 'Qual é o seu rumo?'),
+      subtitle: t('landing.quiz.q1.subtitle', 'O que você quer alcançar com seu canal?'),
       options: [
-        { value: 'monetization', label: 'Rumo definido: Monetização' },
-        { value: 'growth', label: 'Rumo definido: Crescimento' },
-        { value: 'community', label: 'Rumo definido: Comunidade' },
-        { value: 'brand', label: 'Rumo definido: Marca pessoal' },
-        { value: 'exploring', label: 'Ainda explorando opções' },
+        {
+          value: 'monetization',
+          label: t('landing.quiz.q1.options.monetization', 'Rumo definido: Monetização'),
+        },
+        {
+          value: 'growth',
+          label: t('landing.quiz.q1.options.growth', 'Rumo definido: Crescimento'),
+        },
+        {
+          value: 'community',
+          label: t('landing.quiz.q1.options.community', 'Rumo definido: Comunidade'),
+        },
+        {
+          value: 'brand',
+          label: t('landing.quiz.q1.options.brand', 'Rumo definido: Marca pessoal'),
+        },
+        {
+          value: 'exploring',
+          label: t('landing.quiz.q1.options.exploring', 'Ainda explorando opções'),
+        },
       ],
     },
     {
       id: 'experience',
-      question: 'Como você descreveria seu nível como criador hoje?',
-      subtitle: 'Seja honesto - isso nos ajuda a personalizar sua experiência',
+      question: t('landing.quiz.q2.question', 'Como você descreveria seu nível como criador hoje?'),
+      subtitle: t(
+        'landing.quiz.q2.subtitle',
+        'Seja honesto - isso nos ajuda a personalizar sua experiência'
+      ),
       options: [
-        { value: 'beginner', label: 'Iniciante: Começando agora' },
-        { value: 'intermediate', label: 'Intermediário: Já tenho algum conteúdo' },
-        { value: 'advanced', label: 'Avançado: Canal estabelecido' },
-        { value: 'professional', label: 'Profissional: Vivo disso' },
+        {
+          value: 'beginner',
+          label: t('landing.quiz.q2.options.beginner', 'Iniciante: Começando agora'),
+        },
+        {
+          value: 'intermediate',
+          label: t(
+            'landing.quiz.q2.options.intermediate',
+            'Intermediário: Já tenho algum conteúdo'
+          ),
+        },
+        {
+          value: 'advanced',
+          label: t('landing.quiz.q2.options.advanced', 'Avançado: Canal estabelecido'),
+        },
+        {
+          value: 'professional',
+          label: t('landing.quiz.q2.options.professional', 'Profissional: Vivo disso'),
+        },
       ],
     },
     {
       id: 'tools',
-      question: 'Você já usa alguma ferramenta de análise?',
-      subtitle: 'Isso nos ajuda a entender seu contexto atual',
+      question: t('landing.quiz.q3.question', 'Você já usa alguma ferramenta de análise?'),
+      subtitle: t('landing.quiz.q3.subtitle', 'Isso nos ajuda a entender seu contexto atual'),
       options: [
-        { value: 'youtube_studio', label: 'Apenas YouTube Studio' },
-        { value: 'other_tools', label: 'Outras ferramentas pagas' },
-        { value: 'spreadsheets', label: 'Planilhas/manual' },
-        { value: 'none', label: 'Nenhuma ferramenta' },
+        {
+          value: 'youtube_studio',
+          label: t('landing.quiz.q3.options.youtube_studio', 'Apenas YouTube Studio'),
+        },
+        {
+          value: 'other_tools',
+          label: t('landing.quiz.q3.options.other_tools', 'Outras ferramentas pagas'),
+        },
+        {
+          value: 'spreadsheets',
+          label: t('landing.quiz.q3.options.spreadsheets', 'Planilhas/manual'),
+        },
+        { value: 'none', label: t('landing.quiz.q3.options.none', 'Nenhuma ferramenta') },
       ],
     },
     {
       id: 'challenge',
-      question: 'O que mais te atrapalha hoje?',
-      subtitle: 'Identificar o problema é o primeiro passo para resolvê-lo',
+      question: t('landing.quiz.q4.question', 'O que mais te atrapalha hoje?'),
+      subtitle: t(
+        'landing.quiz.q4.subtitle',
+        'Identificar o problema é o primeiro passo para resolvê-lo'
+      ),
       options: [
-        { value: 'growth', label: 'Crescimento lento' },
-        { value: 'monetization', label: 'Dificuldade em monetizar' },
-        { value: 'content', label: 'Ideias de conteúdo' },
-        { value: 'consistency', label: 'Manter constância' },
-        { value: 'algorithm', label: 'Entender algoritmo' },
+        { value: 'growth', label: t('landing.quiz.q4.options.growth', 'Crescimento lento') },
+        {
+          value: 'monetization',
+          label: t('landing.quiz.q4.options.monetization', 'Dificuldade em monetizar'),
+        },
+        { value: 'content', label: t('landing.quiz.q4.options.content', 'Ideias de conteúdo') },
+        {
+          value: 'consistency',
+          label: t('landing.quiz.q4.options.consistency', 'Manter constância'),
+        },
+        { value: 'algorithm', label: t('landing.quiz.q4.options.algorithm', 'Entender algoritmo') },
       ],
     },
   ];
@@ -69,7 +121,12 @@ export function QuizSection() {
     e.preventDefault();
     // Aqui você enviaria os dados para sua API
     console.log('Respostas:', { ...answers, email });
-    alert('Obrigado! Vamos analisar suas respostas e entrar em contato.');
+    alert(
+      t(
+        'landing.quiz.thanks.message',
+        'Obrigado! Vamos analisar suas respostas e entrar em contato.'
+      )
+    );
   };
 
   const progress = ((currentStep + 1) / questions.length) * 100;
@@ -82,26 +139,34 @@ export function QuizSection() {
             <div className="inline-flex items-center justify-center w-16 h-16 bg-green-500/10 rounded-full mb-6">
               <CheckCircle className="w-8 h-8 text-green-500" />
             </div>
-            <h2 className="text-3xl font-bold text-foreground mb-4">Obrigado de verdade.</h2>
+            <h2 className="text-3xl font-bold text-foreground mb-4">
+              {t('landing.quiz.thanks.title', 'Obrigado de verdade.')}
+            </h2>
             <p className="text-xl text-muted-foreground mb-8">
-              Suas respostas nos ajudam a construir a melhor ferramenta para você.
+              {t(
+                'landing.quiz.thanks.subtitle',
+                'Suas respostas nos ajudam a construir a melhor ferramenta para você.'
+              )}
             </p>
 
             {/* Email Capture */}
             <form onSubmit={handleSubmit} className="max-w-md mx-auto">
               <div className="bg-card rounded-xl p-6 border shadow-lg">
                 <h3 className="text-lg font-semibold text-foreground mb-2">
-                  Receba sua análise personalizada
+                  {t('landing.quiz.thanks.formTitle', 'Receba sua análise personalizada')}
                 </h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Deixe seu email e enviaremos insights baseados nas suas respostas
+                  {t(
+                    'landing.quiz.thanks.formSubtitle',
+                    'Deixe seu email e enviaremos insights baseados nas suas respostas'
+                  )}
                 </p>
                 <div className="flex gap-2">
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="seu@email.com"
+                    placeholder={t('landing.quiz.thanks.emailPlaceholder', 'seu@email.com')}
                     required
                     className="flex-1 px-4 py-2 border border-input rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring focus:border-transparent outline-none"
                   />
@@ -109,7 +174,7 @@ export function QuizSection() {
                     type="submit"
                     className="px-6 py-2 bg-brand text-white font-medium rounded-lg hover:bg-brand/90 transition-colors"
                   >
-                    Enviar
+                    {t('landing.quiz.thanks.submit', 'Enviar')}
                   </button>
                 </div>
               </div>
@@ -128,11 +193,14 @@ export function QuizSection() {
         {/* Header */}
         <div className="text-center mb-12">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Seja dono do seu
-            <span className="text-brand"> rumo.</span>
+            {t('landing.quiz.title', 'Seja dono do seu')}
+            <span className="text-brand"> {t('landing.quiz.titleHighlight', 'rumo.')}</span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-            Responda 4 perguntas rápidas e descubra como o TubeQuant pode transformar seu canal
+            {t(
+              'landing.quiz.subtitle',
+              'Responda 4 perguntas rápidas e descubra como o TubeQuant pode transformar seu canal'
+            )}
           </p>
         </div>
 
@@ -140,7 +208,9 @@ export function QuizSection() {
         <div className="mb-8">
           <div className="flex items-center justify-between text-sm text-muted-foreground mb-2">
             <span>
-              Pergunta {currentStep + 1} de {questions.length}
+              {t('landing.quiz.progress', 'Pergunta {{current}} de {{total}}')
+                .replace('{{current}}', String(currentStep + 1))
+                .replace('{{total}}', String(questions.length))}
             </span>
             <span>{Math.round(progress)}%</span>
           </div>

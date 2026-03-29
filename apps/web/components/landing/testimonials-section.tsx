@@ -1,65 +1,84 @@
-'use client'
+'use client';
 
-import { Link } from '@/components/link'
-import { Star, Quote } from 'lucide-react'
+import { Link } from '@/components/link';
+import { Star, Quote } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
 
 const testimonials = [
   {
-    name: 'João Silva',
-    role: 'Criador de Conteúdo - Tecnologia',
+    name: t('landing.testimonials.t1.name', 'João Silva'),
+    role: t('landing.testimonials.t1.role', 'Criador de Conteúdo - Tecnologia'),
     avatar: 'JS',
-    content: 'O TubeQuant transformou completamente minha estratégia. As projeções são tão precisas que consegui planejar melhor meu conteúdo e triplicar meus ganhos em 3 meses.',
+    content: t(
+      'landing.testimonials.t1.content',
+      'O TubeQuant transformou completamente minha estratégia. As projeções são tão precisas que consegui planejar melhor meu conteúdo e triplicar meus ganhos em 3 meses.'
+    ),
     rating: 5,
-    growth: '+300% ganhos'
+    growth: t('landing.testimonials.t1.growth', '+300% ganhos'),
   },
   {
-    name: 'Maria Santos',
-    role: 'Canal de Beleza',
+    name: t('landing.testimonials.t2.name', 'Maria Santos'),
+    role: t('landing.testimonials.t2.role', 'Canal de Beleza'),
     avatar: 'MS',
-    content: 'A análise de concorrentes me deu insights que nenhuma outra ferramenta oferecia. Finalmente entendi o que fazia meus competidores terem sucesso.',
+    content: t(
+      'landing.testimonials.t2.content',
+      'A análise de concorrentes me deu insights que nenhuma outra ferramenta oferecia. Finalmente entendi o que fazia meus competidores terem sucesso.'
+    ),
     rating: 5,
-    growth: '+150% inscritos'
+    growth: t('landing.testimonials.t2.growth', '+150% inscritos'),
   },
   {
-    name: 'Pedro Costa',
-    role: 'Educador Financeiro',
+    name: t('landing.testimonials.t3.name', 'Pedro Costa'),
+    role: t('landing.testimonials.t3.role', 'Educador Financeiro'),
     avatar: 'PC',
-    content: 'Como analista de dados, valorizo muito a precisão. O TubeQuant superou minhas expectativas com algoritmos 98% mais precisos que as alternativas.',
+    content: t(
+      'landing.testimonials.t3.content',
+      'Como analista de dados, valorizo muito a precisão. O TubeQuant superou minhas expectativas com algoritmos 98% mais precisos que as alternativas.'
+    ),
     rating: 5,
-    growth: '+200% engajamento'
+    growth: t('landing.testimonials.t3.growth', '+200% engajamento'),
   },
   {
-    name: 'Ana Oliveira',
-    role: 'Canal de Culinaría',
+    name: t('landing.testimonials.t4.name', 'Ana Oliveira'),
+    role: t('landing.testimonials.t4.role', 'Canal de Culinaría'),
     avatar: 'AO',
-    content: 'O suporte é incrível e as ferramentas são intuitivas. Comecei com o plano Starter e já migrei para o Pro - vale cada centavo!',
+    content: t(
+      'landing.testimonials.t4.content',
+      'O suporte é incrível e as ferramentas são intuitivas. Comecei com o plano Starter e já migrei para o Pro - vale cada centavo!'
+    ),
     rating: 5,
-    growth: '+180% views'
+    growth: t('landing.testimonials.t4.growth', '+180% views'),
   },
   {
-    name: 'Carlos Mendes',
-    role: 'Gamer e Streamer',
+    name: t('landing.testimonials.t5.name', 'Carlos Mendes'),
+    role: t('landing.testimonials.t5.role', 'Gamer e Streamer'),
     avatar: 'CM',
-    content: 'Os vídeos em alta me ajudam a identificar tendências antes de todo mundo. Estou sempre um passo à frente da concorrência.',
+    content: t(
+      'landing.testimonials.t5.content',
+      'Os vídeos em alta me ajudam a identificar tendências antes de todo mundo. Estou sempre um passo à frente da concorrência.'
+    ),
     rating: 5,
-    growth: '+250% crescimento'
+    growth: t('landing.testimonials.t5.growth', '+250% crescimento'),
   },
   {
-    name: 'Lucia Fernandes',
-    role: 'Canal de Educação',
+    name: t('landing.testimonials.t6.name', 'Lucia Fernandes'),
+    role: t('landing.testimonials.t6.role', 'Canal de Educação'),
     avatar: 'LF',
-    content: 'A estimativa de ganhos é tão precisa que consigo planejar investimentos no meu canal com segurança. Ferramenta indispensável!',
+    content: t(
+      'landing.testimonials.t6.content',
+      'A estimativa de ganhos é tão precisa que consigo planejar investimentos no meu canal com segurança. Ferramenta indispensável!'
+    ),
     rating: 5,
-    growth: '+120% receita'
-  }
-]
+    growth: t('landing.testimonials.t6.growth', '+120% receita'),
+  },
+];
 
 const stats = [
   { number: '10K+', label: 'Criadores Ativos' },
   { number: '98%', label: 'Precisão' },
   { number: '4.9★', label: 'Avaliação' },
-  { number: '24/7', label: 'Suporte' }
-]
+  { number: '24/7', label: 'Suporte' },
+];
 
 export function TestimonialsSection() {
   return (
@@ -68,13 +87,17 @@ export function TestimonialsSection() {
         {/* Header */}
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Criadores que estão
+            {t('landing.testimonials.title', 'Criadores que estão')}
             <span className="text-brand">
-              {' '}transformando seus canais
+              {' '}
+              {t('landing.testimonials.titleHighlight', 'transformando seus canais')}
             </span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
-            Junte-se a milhares de criadores que já alcançaram resultados extraordinários
+            {t(
+              'landing.testimonials.subtitle',
+              'Junte-se a milhares de criadores que já alcançaram resultados extraordinários'
+            )}
           </p>
         </div>
 
@@ -101,9 +124,7 @@ export function TestimonialsSection() {
               <Quote className="w-8 h-8 text-brand mb-4 opacity-20" />
 
               {/* Content */}
-              <p className="text-muted-foreground mb-6 leading-relaxed">
-                "{testimonial.content}"
-              </p>
+              <p className="text-muted-foreground mb-6 leading-relaxed">"{testimonial.content}"</p>
 
               {/* Rating */}
               <div className="flex mb-4">
@@ -123,9 +144,7 @@ export function TestimonialsSection() {
                     <div className="text-sm text-muted-foreground">{testimonial.role}</div>
                   </div>
                 </div>
-                <div className="text-brand font-semibold text-sm">
-                  {testimonial.growth}
-                </div>
+                <div className="text-brand font-semibold text-sm">{testimonial.growth}</div>
               </div>
             </div>
           ))}
@@ -134,28 +153,30 @@ export function TestimonialsSection() {
         {/* Social Proof - tema dark: fundo primary, botões em contraste fixo (não somem no hover) */}
         <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground text-center border-primary/50 shadow-(--neon-glow-strong) dark:bg-primary dark:text-primary-foreground">
           <h3 className="text-2xl font-bold mb-4">
-            Pronto para transformar seu canal?
+            {t('landing.testimonials.ctaTitle', 'Pronto para transformar seu canal?')}
           </h3>
           <p className="text-primary-foreground/80 mb-6 max-w-2xl mx-auto">
-            Junte-se a milhares de criadores que estão crescendo exponencialmente 
-            com dados e insights inteligentes
+            {t(
+              'landing.testimonials.ctaSubtitle',
+              'Junte-se a milhares de criadores que estão crescendo exponencialmente com dados e insights inteligentes'
+            )}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
               href="/login"
               className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
             >
-              Testar 7 dias grátis
+              {t('landing.testimonials.ctaButton', 'Testar 7 dias grátis')}
             </Link>
-            <button
-              type="button"
-              className="border-2 border-white text-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-primary transition-colors dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-primary"
+            <Link
+              href="#pricing"
+              className="inline-block bg-transparent text-primary-foreground px-8 py-3 rounded-lg font-semibold border border-primary-foreground hover:bg-primary-foreground hover:text-primary transition-colors"
             >
-              Ver Casos de Sucesso
-            </button>
+              {t('landing.testimonials.ctaButton2', 'Ver planos')}
+            </Link>
           </div>
         </div>
       </div>
     </section>
-  )
+  );
 }

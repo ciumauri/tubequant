@@ -2,6 +2,7 @@
 
 import { Link } from '@/components/link';
 import { Check, X, Star, TrendingUp } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
 
 /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
 const plans = [
@@ -72,20 +73,26 @@ const plans = [
 
 const differentiators = [
   {
-    title: 'Precisão Superior',
-    description: 'Nossos algoritmos são 98% mais precisos que concorrentes',
+    title: t('landing.comparison.precision.title', 'Precisão Superior'),
+    description: t(
+      'landing.comparison.precision.description',
+      'Nossos algoritmos são 98% mais precisos que concorrentes'
+    ),
     icon: TrendingUp,
     color: 'text-primary',
   },
   {
-    title: 'Preço Justo',
-    description: 'Até 3x mais barato que ferramentas similares',
+    title: t('landing.comparison.price.title', 'Preço Justo'),
+    description: t(
+      'landing.comparison.price.description',
+      'Até 3x mais barato que ferramentas similares'
+    ),
     icon: Star,
     color: 'text-primary',
   },
   {
-    title: 'Análise Global',
-    description: 'Cobre canais e vídeos do mundo todo',
+    title: t('landing.comparison.global.title', 'Análise Global'),
+    description: t('landing.comparison.global.description', 'Cobre canais e vídeos do mundo todo'),
     icon: TrendingUp,
     color: 'text-primary',
   },
@@ -98,10 +105,17 @@ export function ComparisonSection() {
         {/* Header */}
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Por que escolher o<span className="text-brand"> TubeQuant?</span>
+            {t('landing.comparison.title', 'Por que escolher o')}
+            <span className="text-brand">
+              {' '}
+              {t('landing.comparison.titleHighlight', 'TubeQuant?')}
+            </span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
-            Compare nossos planos com a concorrência e veja a diferença
+            {t(
+              'landing.comparison.subtitle',
+              'Compare nossos planos com a concorrência e veja a diferença'
+            )}
           </p>
         </div>
 
@@ -192,7 +206,10 @@ export function ComparisonSection() {
         {/* Bottom Note */}
         <div className="mt-12 text-center">
           <p className="text-muted-foreground">
-            🎯 <strong>30 dias de garantia</strong> - Não ficou satisfeito? Reembolso integral.
+            {t(
+              'landing.comparison.guarantee',
+              '🎯 30 dias de garantia - Não ficou satisfeito? Reembolso integral.'
+            )}
           </p>
         </div>
       </div>

@@ -1,6 +1,7 @@
-'use client'
+'use client';
 
-import { AlertTriangle, TrendingDown, Clock, Eye } from 'lucide-react'
+import { AlertTriangle, Target, Clock, Zap, TrendingDown, Eye } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
 
 export function PainPointsSection() {
   return (
@@ -9,14 +10,17 @@ export function PainPointsSection() {
         {/* Header */}
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Você cria. O futuro continua
+            {t('landing.painPoints.title', 'Você cria. O futuro continua')}
             <span className="text-brand">
-              {' '}incerto.
+              {' '}
+              {t('landing.painPoints.titleHighlight', 'incerto.')}
             </span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
-            Você posta, edita, se dedica. Mas nenhuma ferramenta te diz quando vai chegar 
-            onde quer — dado o comportamento de hoje.
+            {t(
+              'landing.painPoints.subtitle',
+              'Você posta, edita, se dedica. Mas nenhuma ferramenta te diz quando vai chegar onde quer — dado o comportamento de hoje.'
+            )}
           </p>
         </div>
 
@@ -27,11 +31,13 @@ export function PainPointsSection() {
               <TrendingDown className="w-6 h-6 text-red-500" />
             </div>
             <h3 className="text-lg font-semibold text-foreground mb-2">
-              A palpiteira
+              {t('landing.painPoints.uselessData.title', 'A palpiteira')}
             </h3>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              Saber quantos views teve ontem não muda amanhã. 
-              Olhar métricas passadas não constrói futuro.
+              {t(
+                'landing.painPoints.uselessData.description',
+                'Saber quantos views teve ontem não muda amanhã. Olhar métricas passadas não constrói futuro.'
+              )}
             </p>
           </div>
 
@@ -40,11 +46,13 @@ export function PainPointsSection() {
               <Clock className="w-6 h-6 text-orange-500" />
             </div>
             <h3 className="text-lg font-semibold text-foreground mb-2">
-              O sonho sem data
+              {t('landing.painPoints.dreamWithoutDate.title', 'O sonho sem data')}
             </h3>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              Você tem meta de 100K inscritos. Falta ter data. 
-              Nenhuma ferramenta diz quando — dado seu conteúdo atual.
+              {t(
+                'landing.painPoints.dreamWithoutDate.description',
+                'Você tem meta de 100K inscritos. Falta ter data. Nenhuma ferramenta diz quando — dado seu conteúdo atual.'
+              )}
             </p>
           </div>
 
@@ -53,11 +61,13 @@ export function PainPointsSection() {
               <AlertTriangle className="w-6 h-6 text-yellow-500" />
             </div>
             <h3 className="text-lg font-semibold text-foreground mb-2">
-              A ansiedade do não-saber
+              {t('landing.painPoints.anxiety.title', 'A ansiedade do não-saber')}
             </h3>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              Não é falta de dedicação. É falta de visão. 
-              Você não sabe se está no caminho certo.
+              {t(
+                'landing.painPoints.anxiety.description',
+                'Não é falta de dedicação. É falta de visão. Você não sabe se está no caminho certo.'
+              )}
             </p>
           </div>
 
@@ -66,11 +76,13 @@ export function PainPointsSection() {
               <Eye className="w-6 h-6 text-blue-500" />
             </div>
             <h3 className="text-lg font-semibold text-foreground mb-2">
-              E o algoritmo?
+              {t('landing.painPoints.algorithm.title', 'E o algoritmo?')}
             </h3>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              Se você não sabe a resposta sobre seu canal, 
-              imagina sobre as mudanças do YouTube?
+              {t(
+                'landing.painPoints.algorithm.description',
+                'Se você não sabe a resposta sobre seu canal, imagina sobre as mudanças do YouTube?'
+              )}
             </p>
           </div>
         </div>
@@ -84,5 +96,5 @@ export function PainPointsSection() {
         </div>
       </div>
     </section>
-  )
+  );
 }

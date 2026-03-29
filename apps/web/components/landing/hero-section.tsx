@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle, Play, TrendingUp, Users } from 'lucide-react';
+import { useState, useEffect } from 'react';
 import { Link } from '@/components/link';
+import { ArrowRight, Play, BarChart3, TrendingUp, Users, Eye } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
 
 export function HeroSection() {
   const [email, setEmail] = useState('');
@@ -22,19 +23,21 @@ export function HeroSection() {
           {/* Badge */}
           <div className="inline-flex items-center px-4 py-2 bg-primary/10 text-brand rounded-full text-sm font-medium mb-8 border border-primary/20">
             <TrendingUp className="w-4 h-4 mr-2" />
-            🚀 Ferramenta #1 para Criadores YouTube
+            {t('landing.hero.badge', '🚀 Ferramenta #1 para Criadores YouTube')}
           </div>
 
           {/* Main Heading */}
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground mb-6">
-            <span className="block">Qual o rumo do seu</span>
-            <span className="block text-brand">canal?</span>
+            <span className="block">{t('landing.hero.title', 'Qual o rumo do seu')}</span>
+            <span className="block text-brand">{t('landing.hero.titleHighlight', 'canal?')}</span>
           </h1>
 
           {/* Subheading */}
           <p className="text-xl text-muted-foreground mb-10 max-w-3xl mx-auto leading-relaxed">
-            Você pode saber quantos views teve ontem, mas sabe quando vai chegar onde quer? Não viva
-            do passado. O que importa é o futuro do seu canal.
+            {t(
+              'landing.hero.subtitle',
+              'Você pode saber quantos views teve ontem, mas sabe quando vai chegar onde quer? Não viva do passado. O que importa é o futuro do seu canal.'
+            )}
           </p>
 
           {/* CTA Buttons */}
@@ -44,13 +47,13 @@ export function HeroSection() {
               className="inline-flex items-center justify-center px-8 py-4 bg-primary text-primary-foreground font-semibold rounded-lg shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200"
             >
               <Play className="w-5 h-5 mr-2" />
-              Ver como funciona
+              {t('landing.hero.ctaPrimary', 'Ver como funciona')}
             </Link>
             <Link
               href="#pain-points"
               className="inline-flex items-center justify-center px-8 py-4 bg-background text-foreground font-semibold rounded-lg shadow-md hover:shadow-(--neon-glow) border hover:border-(--neon-border) transform hover:-translate-y-1 transition-all duration-200"
             >
-              Entrar na lista →
+              {t('landing.hero.ctaSecondary', 'Entrar na lista →')}
             </Link>
           </div>
 
@@ -58,19 +61,27 @@ export function HeroSection() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 max-w-4xl mx-auto">
             <div className="text-center">
               <div className="text-3xl font-bold text-foreground mb-1">10K+</div>
-              <div className="text-sm text-muted-foreground">Canais Analisados</div>
+              <div className="text-sm text-muted-foreground">
+                {t('landing.hero.trustChannels', 'Canais Analisados')}
+              </div>
             </div>
             <div className="text-center">
               <div className="text-3xl font-bold text-foreground mb-1">98%</div>
-              <div className="text-sm text-muted-foreground">Precisão</div>
+              <div className="text-sm text-muted-foreground">
+                {t('landing.hero.trustAccuracy', 'Precisão')}
+              </div>
             </div>
             <div className="text-center">
               <div className="text-3xl font-bold text-foreground mb-1">24/7</div>
-              <div className="text-sm text-muted-foreground">Monitoramento</div>
+              <div className="text-sm text-muted-foreground">
+                {t('landing.hero.trustMonitoring', 'Monitoramento')}
+              </div>
             </div>
             <div className="text-center">
-              <div className="text-3xl font-bold text-foreground mb-1">4.9★</div>
-              <div className="text-sm text-muted-foreground">Avaliação</div>
+              <div className="text-3xl font-bold text-foreground mb-1">4.9⭐</div>
+              <div className="text-sm text-muted-foreground">
+                {t('landing.hero.trustRating', 'Avaliação')}
+              </div>
             </div>
           </div>
         </div>
@@ -78,25 +89,30 @@ export function HeroSection() {
         {/* Email Capture */}
         <div className="mt-16 max-w-md mx-auto">
           <div className="card-neon bg-card rounded-xl shadow-lg p-6 border">
-            <h3 className="text-lg font-semibold text-foreground mb-2">Receba Análise Gratuita</h3>
+            <h3 className="text-lg font-semibold text-foreground mb-2">
+              {t('landing.hero.emailCaptureTitle', 'Receba Análise Gratuita')}
+            </h3>
             <p className="text-sm text-muted-foreground mb-4">
-              Digite seu email e receba uma análise completa do seu canal
+              {t(
+                'landing.hero.emailCaptureSubtitle',
+                'Digite seu email e receba uma análise completa do seu canal'
+              )}
             </p>
-            <form className="flex gap-2">
+            <div className="flex gap-2">
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="seu@email.com"
-                className="flex-1 px-4 py-2 border border-input rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring focus:border-transparent outline-none"
+                placeholder={t('landing.hero.emailPlaceholder', 'seu@email.com')}
+                className="flex-1 px-4 py-2 bg-background border border-border rounded-lg text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
               />
               <button
                 type="submit"
-                className="px-6 py-2 bg-primary text-primary-foreground font-medium rounded-lg hover:bg-primary/90 transition-colors"
+                className="px-4 py-2 bg-primary text-primary-foreground font-medium rounded-lg hover:bg-primary/90 transition-colors"
               >
-                Enviar
+                {t('landing.hero.emailSubmit', 'Enviar')}
               </button>
-            </form>
+            </div>
           </div>
         </div>
       </div>
