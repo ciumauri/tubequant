@@ -15,71 +15,71 @@ import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { Link } from '@/components/link';
 
-const features = [
-  {
-    icon: BarChart3,
-    title: t('landing.features.realtimeAnalysis.title', 'Análise em Tempo Real'),
-    description: t(
-      'landing.features.realtimeAnalysis.description',
-      'Monitore o crescimento do seu canal com dados atualizados em tempo real e métricas precisas de engajamento.'
-    ),
-    color: 'text-brand',
-    bgColor: 'bg-primary/10',
-  },
-  {
-    icon: DollarSign,
-    title: t('landing.features.earningsEstimate.title', 'Estimativa de Ganhos'),
-    description: t(
-      'landing.features.earningsEstimate.description',
-      'Calcule com precisão seus ganhos potenciais baseados em CPM real do seu nicho e país.'
-    ),
-    color: 'text-green-600',
-    bgColor: 'bg-green-50',
-  },
-  {
-    icon: Users,
-    title: t('landing.features.competitorAnalysis.title', 'Análise de Concorrentes'),
-    description: t(
-      'landing.features.competitorAnalysis.description',
-      'Compare seu desempenho com concorrentes e descubra oportunidades de crescimento.'
-    ),
-    color: 'text-blue-600',
-    bgColor: 'bg-blue-50',
-  },
-  {
-    icon: TrendingUp,
-    title: t('landing.features.trendingVideos.title', 'Vídeos em Alta'),
-    description: t(
-      'landing.features.trendingVideos.description',
-      'Descubra conteúdo trending no seu nicho e identifique padrões de sucesso.'
-    ),
-    color: 'text-purple-600',
-    bgColor: 'bg-purple-50',
-  },
-  {
-    icon: Target,
-    title: t('landing.features.projections.title', 'Projeções Inteligentes'),
-    description: t(
-      'landing.features.projections.description',
-      'Preveja marcos de crescimento com base em dados históricos e machine learning.'
-    ),
-    color: 'text-orange-600',
-    bgColor: 'bg-orange-50',
-  },
-  {
-    icon: Zap,
-    title: t('landing.features.actionableInsights.title', 'Insights Acionáveis'),
-    description: t(
-      'landing.features.actionableInsights.description',
-      'Receba recomendações personalizadas para otimizar seu conteúdo e estratégia.'
-    ),
-    color: 'text-red-600',
-    bgColor: 'bg-red-50',
-  },
-];
-
 export function FeaturesSection() {
   useLocale(); // Force re-render when locale changes
+
+  const features = [
+    {
+      icon: BarChart3,
+      title: t('landing.features.realtimeAnalysis.title', 'Análise em Tempo Real'),
+      description: t(
+        'landing.features.realtimeAnalysis.description',
+        'Monitore o crescimento do seu canal com dados atualizados em tempo real e métricas precisas de engajamento.'
+      ),
+      color: 'text-brand',
+      bgColor: 'bg-primary/10',
+    },
+    {
+      icon: DollarSign,
+      title: t('landing.features.earningsEstimate.title', 'Estimativa de Ganhos'),
+      description: t(
+        'landing.features.earningsEstimate.description',
+        'Calcule com precisão seus ganhos potenciais baseados em CPM real do seu nicho e país.'
+      ),
+      color: 'text-green-600',
+      bgColor: 'bg-green-50',
+    },
+    {
+      icon: Users,
+      title: t('landing.features.competitorAnalysis.title', 'Análise de Concorrentes'),
+      description: t(
+        'landing.features.competitorAnalysis.description',
+        'Compare seu desempenho com concorrentes e descubra oportunidades de crescimento.'
+      ),
+      color: 'text-blue-600',
+      bgColor: 'bg-blue-50',
+    },
+    {
+      icon: TrendingUp,
+      title: t('landing.features.trendingVideos.title', 'Vídeos em Alta'),
+      description: t(
+        'landing.features.trendingVideos.description',
+        'Descubra conteúdo trending no seu nicho e identifique padrões de sucesso.'
+      ),
+      color: 'text-purple-600',
+      bgColor: 'bg-purple-50',
+    },
+    {
+      icon: Target,
+      title: t('landing.features.projections.title', 'Projeções Inteligentes'),
+      description: t(
+        'landing.features.projections.description',
+        'Preveja marcos de crescimento com base em dados históricos e machine learning.'
+      ),
+      color: 'text-orange-600',
+      bgColor: 'bg-orange-50',
+    },
+    {
+      icon: Zap,
+      title: t('landing.features.actionableInsights.title', 'Insights Acionáveis'),
+      description: t(
+        'landing.features.actionableInsights.description',
+        'Receba recomendações personalizadas para otimizar seu conteúdo e estratégia.'
+      ),
+      color: 'text-red-600',
+      bgColor: 'bg-red-50',
+    },
+  ];
   return (
     <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

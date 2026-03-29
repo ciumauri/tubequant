@@ -5,101 +5,127 @@ import { Check, X, Star, TrendingUp } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 
-/** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
-const plans = [
-  {
-    name: 'TubeQuant Starter',
-    description: 'Iniciantes: nichos, planos de conteúdo, vídeos em alta',
-    price: 'R$ 97/mês',
-    priceNote: '7 dias grátis',
-    color: 'border-primary bg-primary/5',
-    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
-    features: [
-      { name: 'Starter Wizard e nichos recomendados', included: true },
-      { name: 'Planos de conteúdo 7/14/30 dias', included: true },
-      { name: 'Vídeos em alta por país/nicho', included: true },
-      { name: 'Rastreador de canais e explorar nichos', included: true },
-      { name: 'Estimativa básica de ganhos', included: true },
-      { name: 'Até 3 canais', included: true },
-      { name: 'Até 10 canais', included: false },
-      { name: 'Comparação de canais', included: false },
-      { name: 'Projeções de crescimento', included: false },
-      { name: 'Estimativa avançada (CPM nicho/país)', included: false },
-      { name: 'Hybrid Data Config e API', included: false },
-    ],
-  },
-  {
-    name: 'TubeQuant Pro',
-    description: 'Avançado: CPM granular, comparação, projeções',
-    price: 'R$ 147/mês',
-    color: 'border-primary bg-primary/5',
-    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
-    popular: true,
-    features: [
-      { name: 'Starter Wizard e nichos recomendados', included: true },
-      { name: 'Planos de conteúdo 7/14/30 dias', included: true },
-      { name: 'Vídeos em alta por país/nicho', included: true },
-      { name: 'Rastreador de canais e explorar nichos', included: true },
-      { name: 'Estimativa básica de ganhos', included: true },
-      { name: 'Até 3 canais', included: true },
-      { name: 'Até 10 canais', included: true },
-      { name: 'Comparação de canais', included: true },
-      { name: 'Projeções de crescimento', included: true },
-      { name: 'Estimativa avançada (CPM nicho/país)', included: true },
-      { name: 'Hybrid Data Config e API', included: true },
-    ],
-  },
-  {
-    name: 'Concorrentes',
-    description: 'Outras ferramentas',
-    price: 'R$ 197-297/mês',
-    color: 'border-border bg-muted',
-    buttonColor: 'bg-muted text-muted-foreground cursor-not-allowed',
-    disabled: true,
-    features: [
-      { name: 'Starter Wizard e nichos recomendados', included: false },
-      { name: 'Planos de conteúdo 7/14/30 dias', included: false },
-      { name: 'Vídeos em alta por país/nicho', included: false },
-      { name: 'Rastreador de canais e explorar nichos', included: false },
-      { name: 'Estimativa básica de ganhos', included: true },
-      { name: 'Até 3 canais', included: false },
-      { name: 'Até 10 canais', included: false },
-      { name: 'Comparação de canais', included: false },
-      { name: 'Projeções de crescimento', included: false },
-      { name: 'Estimativa avançada (CPM nicho/país)', included: false },
-      { name: 'Hybrid Data Config e API', included: false },
-    ],
-  },
-];
-
-const differentiators = [
-  {
-    title: t('landing.comparison.precision.title', 'Precisão Superior'),
-    description: t(
-      'landing.comparison.precision.description',
-      'Nossos algoritmos são 98% mais precisos que concorrentes'
-    ),
-    icon: TrendingUp,
-    color: 'text-primary',
-  },
-  {
-    title: t('landing.comparison.price.title', 'Preço Justo'),
-    description: t(
-      'landing.comparison.price.description',
-      'Até 3x mais barato que ferramentas similares'
-    ),
-    icon: Star,
-    color: 'text-primary',
-  },
-  {
-    title: t('landing.comparison.global.title', 'Análise Global'),
-    description: t('landing.comparison.global.description', 'Cobre canais e vídeos do mundo todo'),
-    icon: TrendingUp,
-    color: 'text-primary',
-  },
-];
-
 export function ComparisonSection() {
+  useLocale(); // Force re-render when locale changes
+
+  // Obter textos traduzidos para features
+  const starterFeatures = [
+    t('landing.pricing.starter.features.0', 'Starter Wizard e nichos recomendados'),
+    t('landing.pricing.starter.features.1', 'Planos de conteúdo 7/14/30 dias'),
+    t('landing.pricing.starter.features.2', 'Vídeos em alta por país/nicho'),
+    t('landing.pricing.starter.features.3', 'Rastreador de canais e explorar nichos'),
+    t('landing.pricing.starter.features.4', 'Estimativa básica de ganhos'),
+    t('landing.pricing.starter.features.5', 'Até 3 canais'),
+    t('landing.pricing.pro.features.5', 'Até 10 canais'),
+    t('landing.pricing.pro.features.1', 'Comparação de canais'),
+    t('landing.pricing.pro.features.2', 'Projeções de crescimento'),
+    t('landing.pricing.pro.features.3', 'Estimativa avançada (CPM nicho/país)'),
+    t('landing.pricing.pro.features.4', 'Hybrid Data Config e API'),
+  ];
+
+  /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
+  const plans = [
+    {
+      name: t('landing.pricing.starter.name', 'TubeQuant Starter'),
+      description: t(
+        'landing.pricing.starter.description',
+        'Iniciantes: nichos, planos de conteúdo, vídeos em alta'
+      ),
+      price: 'R$ 97/mês',
+      priceNote: t('landing.pricing.starter.trial', '7 dias grátis'),
+      color: 'border-primary bg-primary/5',
+      buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+      features: [
+        { name: starterFeatures[0], included: true },
+        { name: starterFeatures[1], included: true },
+        { name: starterFeatures[2], included: true },
+        { name: starterFeatures[3], included: true },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: true },
+        { name: starterFeatures[6], included: false },
+        { name: starterFeatures[7], included: false },
+        { name: starterFeatures[8], included: false },
+        { name: starterFeatures[9], included: false },
+        { name: starterFeatures[10], included: false },
+      ],
+    },
+    {
+      name: t('landing.pricing.pro.name', 'TubeQuant Pro'),
+      description: t(
+        'landing.pricing.pro.description',
+        'Avançado: CPM granular, comparação, projeções'
+      ),
+      price: 'R$ 147/mês',
+      color: 'border-primary bg-primary/10',
+      buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+      popular: true,
+      features: [
+        { name: starterFeatures[0], included: true },
+        { name: starterFeatures[1], included: true },
+        { name: starterFeatures[2], included: true },
+        { name: starterFeatures[3], included: true },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: true },
+        { name: starterFeatures[6], included: true },
+        { name: starterFeatures[7], included: true },
+        { name: starterFeatures[8], included: true },
+        { name: starterFeatures[9], included: true },
+        { name: starterFeatures[10], included: true },
+      ],
+    },
+    {
+      name: t('landing.pricing.competitors.name', 'Concorrentes'),
+      description: t('landing.pricing.competitors.description', 'Outras ferramentas'),
+      price: 'R$ 197-297/mês',
+      color: 'border-border bg-muted/30',
+      buttonColor: 'bg-muted hover:bg-muted/80 text-muted-foreground cursor-not-allowed',
+      disabled: true,
+      features: [
+        { name: starterFeatures[0], included: false },
+        { name: starterFeatures[1], included: false },
+        { name: starterFeatures[2], included: false },
+        { name: starterFeatures[3], included: false },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: false },
+        { name: starterFeatures[6], included: false },
+        { name: starterFeatures[7], included: false },
+        { name: starterFeatures[8], included: false },
+        { name: starterFeatures[9], included: false },
+        { name: starterFeatures[10], included: false },
+      ],
+    },
+  ];
+
+  const differentiators = [
+    {
+      title: t('landing.comparison.precision.title', 'Precisão Superior'),
+      description: t(
+        'landing.comparison.precision.description',
+        'Nossos algoritmos são 98% mais precisos que concorrentes'
+      ),
+      icon: TrendingUp,
+      color: 'text-primary',
+    },
+    {
+      title: t('landing.comparison.price.title', 'Preço Justo'),
+      description: t(
+        'landing.comparison.price.description',
+        'Até 3x mais barato que ferramentas similares'
+      ),
+      icon: Star,
+      color: 'text-primary',
+    },
+    {
+      title: t('landing.comparison.global.title', 'Análise Global'),
+      description: t(
+        'landing.comparison.global.description',
+        'Cobre canais e vídeos do mundo todo'
+      ),
+      icon: TrendingUp,
+      color: 'text-primary',
+    },
+  ];
+
   return (
     <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

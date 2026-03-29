@@ -5,75 +5,6 @@ import { Star, Quote } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 
-const testimonials = [
-  {
-    name: t('landing.testimonials.t1.name', 'João Silva'),
-    role: t('landing.testimonials.t1.role', 'Criador de Conteúdo - Tecnologia'),
-    avatar: 'JS',
-    content: t(
-      'landing.testimonials.t1.content',
-      'O TubeQuant transformou completamente minha estratégia. As projeções são tão precisas que consegui planejar melhor meu conteúdo e triplicar meus ganhos em 3 meses.'
-    ),
-    rating: 5,
-    growth: t('landing.testimonials.t1.growth', '+300% ganhos'),
-  },
-  {
-    name: t('landing.testimonials.t2.name', 'Maria Santos'),
-    role: t('landing.testimonials.t2.role', 'Canal de Beleza'),
-    avatar: 'MS',
-    content: t(
-      'landing.testimonials.t2.content',
-      'A análise de concorrentes me deu insights que nenhuma outra ferramenta oferecia. Finalmente entendi o que fazia meus competidores terem sucesso.'
-    ),
-    rating: 5,
-    growth: t('landing.testimonials.t2.growth', '+150% inscritos'),
-  },
-  {
-    name: t('landing.testimonials.t3.name', 'Pedro Costa'),
-    role: t('landing.testimonials.t3.role', 'Educador Financeiro'),
-    avatar: 'PC',
-    content: t(
-      'landing.testimonials.t3.content',
-      'Como analista de dados, valorizo muito a precisão. O TubeQuant superou minhas expectativas com algoritmos 98% mais precisos que as alternativas.'
-    ),
-    rating: 5,
-    growth: t('landing.testimonials.t3.growth', '+200% engajamento'),
-  },
-  {
-    name: t('landing.testimonials.t4.name', 'Ana Oliveira'),
-    role: t('landing.testimonials.t4.role', 'Canal de Culinaría'),
-    avatar: 'AO',
-    content: t(
-      'landing.testimonials.t4.content',
-      'O suporte é incrível e as ferramentas são intuitivas. Comecei com o plano Starter e já migrei para o Pro - vale cada centavo!'
-    ),
-    rating: 5,
-    growth: t('landing.testimonials.t4.growth', '+180% views'),
-  },
-  {
-    name: t('landing.testimonials.t5.name', 'Carlos Mendes'),
-    role: t('landing.testimonials.t5.role', 'Gamer e Streamer'),
-    avatar: 'CM',
-    content: t(
-      'landing.testimonials.t5.content',
-      'Os vídeos em alta me ajudam a identificar tendências antes de todo mundo. Estou sempre um passo à frente da concorrência.'
-    ),
-    rating: 5,
-    growth: t('landing.testimonials.t5.growth', '+250% crescimento'),
-  },
-  {
-    name: t('landing.testimonials.t6.name', 'Lucia Fernandes'),
-    role: t('landing.testimonials.t6.role', 'Canal de Educação'),
-    avatar: 'LF',
-    content: t(
-      'landing.testimonials.t6.content',
-      'A estimativa de ganhos é tão precisa que consigo planejar investimentos no meu canal com segurança. Ferramenta indispensável!'
-    ),
-    rating: 5,
-    growth: t('landing.testimonials.t6.growth', '+120% receita'),
-  },
-];
-
 const stats = [
   { number: '10K+', label: 'Criadores Ativos' },
   { number: '98%', label: 'Precisão' },
@@ -82,6 +13,77 @@ const stats = [
 ];
 
 export function TestimonialsSection() {
+  useLocale(); // Force re-render when locale changes
+
+  const testimonials = [
+    {
+      name: t('landing.testimonials.t1.name', 'João Silva'),
+      role: t('landing.testimonials.t1.role', 'Criador de Conteúdo - Tecnologia'),
+      avatar: 'JS',
+      content: t(
+        'landing.testimonials.t1.content',
+        'O TubeQuant transformou completamente minha estratégia. As projeções são tão precisas que consegui planejar melhor meu conteúdo e triplicar meus ganhos em 3 meses.'
+      ),
+      rating: 5,
+      growth: t('landing.testimonials.t1.growth', '+300% ganhos'),
+    },
+    {
+      name: t('landing.testimonials.t2.name', 'Maria Santos'),
+      role: t('landing.testimonials.t2.role', 'Canal de Beleza'),
+      avatar: 'MS',
+      content: t(
+        'landing.testimonials.t2.content',
+        'A análise de concorrentes me deu insights que nenhuma outra ferramenta oferecia. Finalmente entendi o que fazia meus competidores terem sucesso.'
+      ),
+      rating: 5,
+      growth: t('landing.testimonials.t2.growth', '+150% inscritos'),
+    },
+    {
+      name: t('landing.testimonials.t3.name', 'Pedro Costa'),
+      role: t('landing.testimonials.t3.role', 'Educador Financeiro'),
+      avatar: 'PC',
+      content: t(
+        'landing.testimonials.t3.content',
+        'Como analista de dados, valorizo muito a precisão. O TubeQuant superou minhas expectativas com algoritmos 98% mais precisos que as alternativas.'
+      ),
+      rating: 5,
+      growth: t('landing.testimonials.t3.growth', '+200% engajamento'),
+    },
+    {
+      name: t('landing.testimonials.t4.name', 'Ana Oliveira'),
+      role: t('landing.testimonials.t4.role', 'Canal de Culinaría'),
+      avatar: 'AO',
+      content: t(
+        'landing.testimonials.t4.content',
+        'O suporte é incrível e as ferramentas são intuitivas. Comecei com o plano Starter e já migrei para o Pro - vale cada centavo!'
+      ),
+      rating: 5,
+      growth: t('landing.testimonials.t4.growth', '+180% views'),
+    },
+    {
+      name: t('landing.testimonials.t5.name', 'Carlos Mendes'),
+      role: t('landing.testimonials.t5.role', 'Gamer e Streamer'),
+      avatar: 'CM',
+      content: t(
+        'landing.testimonials.t5.content',
+        'Os vídeos em alta me ajudam a identificar tendências antes de todo mundo. Estou sempre um passo à frente da concorrência.'
+      ),
+      rating: 5,
+      growth: t('landing.testimonials.t5.growth', '+250% crescimento'),
+    },
+    {
+      name: t('landing.testimonials.t6.name', 'Lucia Fernandes'),
+      role: t('landing.testimonials.t6.role', 'Canal de Educação'),
+      avatar: 'LF',
+      content: t(
+        'landing.testimonials.t6.content',
+        'A estimativa de ganhos é tão precisa que consigo planejar investimentos no meu canal com segurança. Ferramenta indispensável!'
+      ),
+      rating: 5,
+      growth: t('landing.testimonials.t6.growth', '+120% receita'),
+    },
+  ];
+
   return (
     <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

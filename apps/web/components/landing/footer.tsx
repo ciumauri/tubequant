@@ -14,41 +14,43 @@ import { Link } from '@/components/link';
 import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 
-const footerLinks = {
-  product: [
-    { name: t('landing.footer.product.resources', 'Recursos'), href: '#features' },
-    { name: t('landing.footer.product.pricing', 'Preços'), href: '#pricing' },
-    { name: t('landing.footer.product.cases', 'Cases de Sucesso'), href: '#testimonials' },
-    { name: t('landing.footer.product.api', 'API'), href: '/api/docs' },
-  ],
-  company: [
-    { name: t('landing.footer.company.about', 'Sobre Nós'), href: '/about' },
-    { name: t('landing.footer.company.blog', 'Blog'), href: '/blog' },
-    { name: t('landing.footer.company.careers', 'Carreiras'), href: '/careers' },
-    { name: t('landing.footer.company.contact', 'Contato'), href: '/contact' },
-  ],
-  resources: [
-    { name: t('landing.footer.resources.docs', 'Documentação'), href: '/docs' },
-    { name: t('landing.footer.resources.tutorials', 'Tutoriais'), href: '/tutorials' },
-    { name: t('landing.footer.resources.webinars', 'Webinars'), href: '/webinars' },
-    { name: t('landing.footer.resources.community', 'Comunidade'), href: '/community' },
-  ],
-  legal: [
-    { name: t('landing.footer.legal.terms', 'Termos de Uso'), href: '/terms' },
-    { name: t('landing.footer.legal.privacy', 'Política de Privacidade'), href: '/privacy' },
-    { name: t('landing.footer.legal.lgpd', 'LGPD'), href: '/lgpd' },
-    { name: t('landing.footer.legal.cookies', 'Cookies'), href: '/cookies' },
-  ],
-};
-
-const socialLinks = [
-  { icon: Youtube, href: 'https://youtube.com/@tubequant', label: 'YouTube' },
-  { icon: Twitter, href: 'https://twitter.com/tubequant', label: 'Twitter' },
-  { icon: Instagram, href: 'https://instagram.com/tubequant', label: 'Instagram' },
-  { icon: Linkedin, href: 'https://linkedin.com/company/tubequant', label: 'LinkedIn' },
-];
-
 export function Footer() {
+  useLocale(); // Force re-render when locale changes
+
+  const footerLinks = {
+    product: [
+      { name: t('landing.footer.product.resources', 'Recursos'), href: '#features' },
+      { name: t('landing.footer.product.pricing', 'Preços'), href: '#pricing' },
+      { name: t('landing.footer.product.cases', 'Cases de Sucesso'), href: '#testimonials' },
+      { name: t('landing.footer.product.api', 'API'), href: '/api/docs' },
+    ],
+    company: [
+      { name: t('landing.footer.company.about', 'Sobre Nós'), href: '/about' },
+      { name: t('landing.footer.company.blog', 'Blog'), href: '/blog' },
+      { name: t('landing.footer.company.careers', 'Carreiras'), href: '/careers' },
+      { name: t('landing.footer.company.contact', 'Contato'), href: '/contact' },
+    ],
+    resources: [
+      { name: t('landing.footer.resources.docs', 'Documentação'), href: '/docs' },
+      { name: t('landing.footer.resources.tutorials', 'Tutoriais'), href: '/tutorials' },
+      { name: t('landing.footer.resources.webinars', 'Webinars'), href: '/webinars' },
+      { name: t('landing.footer.resources.community', 'Comunidade'), href: '/community' },
+    ],
+    legal: [
+      { name: t('landing.footer.legal.terms', 'Termos de Uso'), href: '/terms' },
+      { name: t('landing.footer.legal.privacy', 'Política de Privacidade'), href: '/privacy' },
+      { name: t('landing.footer.legal.lgpd', 'LGPD'), href: '/lgpd' },
+      { name: t('landing.footer.legal.cookies', 'Cookies'), href: '/cookies' },
+    ],
+  };
+
+  const socialLinks = [
+    { icon: Youtube, href: 'https://youtube.com/@tubequant', label: 'YouTube' },
+    { icon: Twitter, href: 'https://twitter.com/tubequant', label: 'Twitter' },
+    { icon: Instagram, href: 'https://instagram.com/tubequant', label: 'Instagram' },
+    { icon: Linkedin, href: 'https://linkedin.com/company/tubequant', label: 'LinkedIn' },
+  ];
+
   return (
     <footer className="bg-surface text-foreground border-t border-(--neon-border)">
       {/* Main Footer */}
