@@ -4,9 +4,11 @@ import { useState, useEffect } from 'react';
 import { Link } from '@/components/link';
 import { ArrowRight, Play, BarChart3, TrendingUp, Users, Eye } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 export function HeroSection() {
   const [email, setEmail] = useState('');
+  useLocale(); // Force re-render when locale changes
 
   return (
     <section className="relative bg-linear-to-br from-background via-background to-surface overflow-hidden">

@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import { CheckCircle, ArrowRight } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 export function QuizSection() {
+  useLocale(); // Force re-render when locale changes
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState({});
   const [email, setEmail] = useState('');

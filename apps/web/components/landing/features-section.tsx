@@ -12,11 +12,12 @@ import {
   Globe,
 } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 import { Link } from '@/components/link';
 
 const features = [
   {
-    icon: TrendingUp,
+    icon: BarChart3,
     title: t('landing.features.realtimeAnalysis.title', 'Análise em Tempo Real'),
     description: t(
       'landing.features.realtimeAnalysis.description',
@@ -33,53 +34,54 @@ const features = [
       'Calcule com precisão seus ganhos potenciais baseados em CPM real do seu nicho e país.'
     ),
     color: 'text-green-600',
-    bgColor: 'bg-green-500/10',
+    bgColor: 'bg-green-50',
   },
   {
-    icon: Target,
+    icon: Users,
     title: t('landing.features.competitorAnalysis.title', 'Análise de Concorrentes'),
     description: t(
       'landing.features.competitorAnalysis.description',
       'Compare seu desempenho com concorrentes e descubra oportunidades de crescimento.'
     ),
     color: 'text-blue-600',
-    bgColor: 'bg-blue-500/10',
+    bgColor: 'bg-blue-50',
   },
   {
-    icon: Eye,
+    icon: TrendingUp,
     title: t('landing.features.trendingVideos.title', 'Vídeos em Alta'),
     description: t(
       'landing.features.trendingVideos.description',
       'Descubra conteúdo trending no seu nicho e identifique padrões de sucesso.'
     ),
     color: 'text-purple-600',
-    bgColor: 'bg-purple-500/10',
+    bgColor: 'bg-purple-50',
   },
   {
-    icon: BarChart3,
+    icon: Target,
     title: t('landing.features.projections.title', 'Projeções Inteligentes'),
     description: t(
       'landing.features.projections.description',
       'Preveja marcos de crescimento com base em dados históricos e machine learning.'
     ),
     color: 'text-orange-600',
-    bgColor: 'bg-orange-500/10',
+    bgColor: 'bg-orange-50',
   },
   {
     icon: Zap,
-    title: t('landing.features.insights.title', 'Insights Acionáveis'),
+    title: t('landing.features.actionableInsights.title', 'Insights Acionáveis'),
     description: t(
-      'landing.features.insights.description',
+      'landing.features.actionableInsights.description',
       'Receba recomendações personalizadas para otimizar seu conteúdo e estratégia.'
     ),
     color: 'text-red-600',
-    bgColor: 'bg-red-500/10',
+    bgColor: 'bg-red-50',
   },
 ];
 
 export function FeaturesSection() {
+  useLocale(); // Force re-render when locale changes
   return (
-    <section className="py-20 bg-surface">
+    <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-16">
@@ -99,43 +101,38 @@ export function FeaturesSection() {
         </div>
 
         {/* Features Grid */}
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8 mb-16">
           {features.map((feature, index) => (
             <div
               key={index}
-              className="card-neon bg-card rounded-xl p-6 shadow-sm hover:shadow-(--neon-glow-strong) transition-all duration-300 border"
+              className="card-neon bg-card rounded-xl p-6 border hover:shadow-(--neon-glow) transition-all duration-300"
             >
-              {/* Icon */}
-              <div className={`inline-flex p-3 rounded-lg ${feature.bgColor} mb-4`}>
+              <div className={`inline-flex p-3 rounded-full ${feature.bgColor} mb-4`}>
                 <feature.icon className={`w-6 h-6 ${feature.color}`} />
               </div>
-
-              {/* Content */}
               <h3 className="text-lg font-semibold text-foreground mb-2">{feature.title}</h3>
-              <p className="text-muted-foreground leading-relaxed">{feature.description}</p>
+              <p className="text-muted-foreground">{feature.description}</p>
             </div>
           ))}
         </div>
 
-        {/* Bottom CTA - tema dark: fundo primary, botão em contraste fixo */}
-        <div className="mt-16 text-center">
-          <div className="card-neon bg-primary rounded-2xl p-8 text-primary-foreground border-primary/50 shadow-(--neon-glow-strong) dark:bg-primary dark:text-primary-foreground">
-            <h3 className="text-2xl font-bold mb-4">
-              {t('landing.features.ctaTitle', 'Comece a transformar seu canal hoje')}
-            </h3>
-            <p className="text-primary-foreground/80 mb-6 max-w-2xl mx-auto">
-              {t(
-                'landing.features.ctaSubtitle',
-                'Junte-se a milhares de criadores que já estão usando o TubeQuant para potencializar seu crescimento no YouTube'
-              )}
-            </p>
-            <Link
-              href="/login"
-              className="inline-block bg-white text-primary px-8 py-3 rounded-lg font-semibold hover:bg-white/90 hover:text-primary transition-colors dark:bg-white dark:text-primary dark:hover:bg-white/90"
-            >
-              {t('landing.features.ctaButton', 'Testar 7 dias grátis')}
-            </Link>
-          </div>
+        {/* CTA */}
+        <div className="text-center">
+          <h3 className="text-2xl font-bold text-foreground mb-4">
+            {t('landing.features.ctaTitle', 'Comece a transformar seu canal hoje')}
+          </h3>
+          <p className="text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
+            {t(
+              'landing.features.ctaSubtitle',
+              'Junte-se a milhares de criadores que já estão usando o TubeQuant para potencializar seu crescimento no YouTube'
+            )}
+          </p>
+          <Link
+            href="#pricing"
+            className="inline-flex items-center px-8 py-4 bg-primary text-primary-foreground font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+          >
+            {t('landing.features.ctaButton', 'Testar 7 dias grátis')}
+          </Link>
         </div>
       </div>
     </section>

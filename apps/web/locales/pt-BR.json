@@ -122,6 +122,7 @@
     "pricing": {
       "title": "Planos que crescem com você",
       "subtitle": "Escolha o plano perfeito para sua jornada no YouTube",
+      "mostPopular": "MAIS POPULAR",
       "starter": {
         "name": "TubeQuant Starter",
         "description": "Iniciantes: nichos, planos de conteúdo, vídeos em alta",
@@ -187,6 +188,8 @@
       "title": "Por que escolher o",
       "titleHighlight": "TubeQuant?",
       "subtitle": "Compare nossos planos com a concorrência e veja a diferença",
+      "features": "Recursos",
+      "mostPopular": "MAIS POPULAR",
       "precision": {
         "title": "Precisão Superior",
         "description": "Nossos algoritmos são 98% mais precisos que concorrentes"
@@ -255,6 +258,45 @@
         "emailPlaceholder": "seu@email.com",
         "emailSubmit": "Enviar"
       }
+    },
+    "footer": {
+      "description": "Plataforma inteligente para análise de canais YouTube. Transforme dados em crescimento real com nossas ferramentas avançadas.",
+      "product": {
+        "title": "Produto",
+        "resources": "Recursos",
+        "pricing": "Preços",
+        "cases": "Cases de Sucesso",
+        "api": "API"
+      },
+      "company": {
+        "title": "Empresa",
+        "about": "Sobre Nós",
+        "blog": "Blog",
+        "careers": "Carreiras",
+        "contact": "Contato"
+      },
+      "resources": {
+        "title": "Recursos",
+        "docs": "Documentação",
+        "tutorials": "Tutoriais",
+        "webinars": "Webinars",
+        "community": "Comunidade"
+      },
+      "legal": {
+        "title": "Legal",
+        "terms": "Termos de Uso",
+        "privacy": "Política de Privacidade",
+        "lgpd": "LGPD",
+        "cookies": "Cookies"
+      },
+      "contact": {
+        "email": "Email",
+        "phone": "Telefone",
+        "address": "Endereço"
+      },
+      "copyright": "© 2024 TubeQuant. Todos os direitos reservados.",
+      "madeWith": "Feito com ❤️ no Brasil",
+      "brazilian": "Orgulhosamente brasileiro"
     }
   },
   "auth": {

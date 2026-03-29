@@ -3,6 +3,7 @@
 import { Link } from '@/components/link';
 import { Check, X, Star, TrendingUp } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
 const plans = [
@@ -137,7 +138,9 @@ export function ComparisonSection() {
           <div className="min-w-[800px]">
             {/* Plans Header */}
             <div className="grid grid-cols-4 gap-4 mb-6">
-              <div className="font-semibold text-foreground">Recursos</div>
+              <div className="font-semibold text-foreground">
+                {t('landing.comparison.features', 'Recursos')}
+              </div>
               {plans.map((plan, index) => (
                 <div
                   key={index}
@@ -145,7 +148,7 @@ export function ComparisonSection() {
                 >
                   {plan.popular && (
                     <div className="inline-block px-2 py-1 bg-primary text-primary-foreground text-xs rounded-full mb-2">
-                      MAIS POPULAR
+                      {t('landing.comparison.mostPopular', 'MAIS POPULAR')}
                     </div>
                   )}
                   <h3 className="font-bold text-lg">{plan.name}</h3>

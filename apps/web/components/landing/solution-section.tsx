@@ -3,8 +3,10 @@
 import { Link } from '@/components/link';
 import { ArrowRight, Zap, Target, TrendingUp, BarChart3 } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 export function SolutionSection() {
+  useLocale(); // Force re-render when locale changes
   return (
     <section className="py-20 bg-surface">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

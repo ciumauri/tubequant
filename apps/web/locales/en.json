@@ -21,8 +21,8 @@
     "languageLabel": "Language",
     "language": {
       "english": "English",
-      "spanish": "Español",
-      "portuguese": "Português"
+      "spanish": "Spanish",
+      "portuguese": "Portuguese"
     }
   },
   "landing": {
@@ -32,7 +32,7 @@
       "titleHighlight": "channel?",
       "subtitle": "You might know yesterday's views, but do you know when you'll reach your goals? Don't live in the past. What matters is your channel's future.",
       "ctaPrimary": "See how it works",
-      "ctaSecondary": "Join the waitlist →",
+      "ctaSecondary": "Join waitlist →",
       "trustChannels": "Channels Analyzed",
       "trustAccuracy": "Accuracy",
       "trustMonitoring": "Monitoring",
@@ -121,6 +121,7 @@
     "pricing": {
       "title": "Plans that grow with you",
       "subtitle": "Choose the perfect plan for your YouTube journey",
+      "mostPopular": "MOST POPULAR",
       "starter": {
         "name": "TubeQuant Starter",
         "description": "Beginners: niches, content plans, trending videos",
@@ -186,6 +187,8 @@
       "title": "Why choose",
       "titleHighlight": "TubeQuant?",
       "subtitle": "Compare our plans with competitors and see the difference",
+      "features": "Features",
+      "mostPopular": "MOST POPULAR",
       "precision": {
         "title": "Superior Accuracy",
         "description": "Our algorithms are 98% more accurate than competitors"
@@ -254,6 +257,45 @@
         "emailPlaceholder": "your@email.com",
         "emailSubmit": "Send"
       }
+    },
+    "footer": {
+      "description": "Intelligent platform for YouTube channel analysis. Transform data into real growth with our advanced tools.",
+      "product": {
+        "title": "Product",
+        "resources": "Resources",
+        "pricing": "Pricing",
+        "cases": "Success Stories",
+        "api": "API"
+      },
+      "company": {
+        "title": "Company",
+        "about": "About Us",
+        "blog": "Blog",
+        "careers": "Careers",
+        "contact": "Contact"
+      },
+      "resources": {
+        "title": "Resources",
+        "docs": "Documentation",
+        "tutorials": "Tutorials",
+        "webinars": "Webinars",
+        "community": "Community"
+      },
+      "legal": {
+        "title": "Legal",
+        "terms": "Terms of Use",
+        "privacy": "Privacy Policy",
+        "lgpd": "LGPD",
+        "cookies": "Cookies"
+      },
+      "contact": {
+        "email": "Email",
+        "phone": "Phone",
+        "address": "Address"
+      },
+      "copyright": "© 2024 TubeQuant. All rights reserved.",
+      "madeWith": "Made with ❤️ in Brazil",
+      "brazilian": "Proudly Brazilian"
     }
   },
   "auth": {

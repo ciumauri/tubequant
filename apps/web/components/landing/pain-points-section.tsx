@@ -2,8 +2,10 @@
 
 import { AlertTriangle, Target, Clock, Zap, TrendingDown, Eye } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 export function PainPointsSection() {
+  useLocale(); // Force re-render when locale changes
   return (
     <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

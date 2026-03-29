@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Link } from '@/components/link';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 const footerLinks = {
   product: [

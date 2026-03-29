@@ -3,6 +3,7 @@
 import { Link } from '@/components/link';
 import { Star, Quote } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 const testimonials = [
   {

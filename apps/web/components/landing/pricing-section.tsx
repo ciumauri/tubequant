@@ -2,6 +2,7 @@
 
 import { Check, Star, Zap, Shield } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 import { Link } from '@/components/link';
 
 /** Recursos alinhados ao sistema: Starter AI (iniciantes) e Pro (monitoramento avançado). Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica, SISTEMA_FUNCIONAL. */
@@ -102,6 +103,8 @@ const faqs = [
 ];
 
 export function PricingSection() {
+  useLocale(); // Force re-render when locale changes
+
   return (
     <section id="pricing" className="py-20 bg-surface">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -127,7 +130,7 @@ export function PricingSection() {
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
                   <div className="bg-primary text-primary-foreground px-4 py-1 rounded-full text-sm font-medium">
-                    MAIS POPULAR
+                    {t('landing.pricing.mostPopular', 'MAIS POPULAR')}
                   </div>
                 </div>
               )}

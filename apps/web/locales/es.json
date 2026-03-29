@@ -121,6 +121,7 @@
     "pricing": {
       "title": "Planes que crecen contigo",
       "subtitle": "Elige el plan perfecto para tu viaje en YouTube",
+      "mostPopular": "MÁS POPULAR",
       "starter": {
         "name": "TubeQuant Starter",
         "description": "Principiantes: nichos, planes de contenido, videos en tendencia",
@@ -186,6 +187,8 @@
       "title": "Por qué elegir",
       "titleHighlight": "TubeQuant?",
       "subtitle": "Compara nuestros planes con competidores y ve la diferencia",
+      "features": "Características",
+      "mostPopular": "MÁS POPULAR",
       "precision": {
         "title": "Precisión Superior",
         "description": "Nuestros algoritmos son 98% más precisos que competidores"
@@ -254,6 +257,45 @@
         "emailPlaceholder": "tu@email.com",
         "emailSubmit": "Enviar"
       }
+    },
+    "footer": {
+      "description": "Plataforma inteligente para análisis de canales YouTube. Transforma datos en crecimiento real con nuestras herramientas avanzadas.",
+      "product": {
+        "title": "Producto",
+        "resources": "Recursos",
+        "pricing": "Precios",
+        "cases": "Casos de Éxito",
+        "api": "API"
+      },
+      "company": {
+        "title": "Empresa",
+        "about": "Sobre Nosotros",
+        "blog": "Blog",
+        "careers": "Carreras",
+        "contact": "Contacto"
+      },
+      "resources": {
+        "title": "Recursos",
+        "docs": "Documentación",
+        "tutorials": "Tutoriales",
+        "webinars": "Webinars",
+        "community": "Comunidad"
+      },
+      "legal": {
+        "title": "Legal",
+        "terms": "Términos de Uso",
+        "privacy": "Política de Privacidad",
+        "lgpd": "LGPD",
+        "cookies": "Cookies"
+      },
+      "contact": {
+        "email": "Correo",
+        "phone": "Teléfono",
+        "address": "Dirección"
+      },
+      "copyright": "© 2024 TubeQuant. Todos los derechos reservados.",
+      "madeWith": "Hecho con ❤️ en Brasil",
+      "brazilian": "Orgullosamente brasileño"
     }
   },
   "auth": {
