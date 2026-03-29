@@ -93,7 +93,7 @@ export function PainPointsSection() {
         <div className="text-center">
           <div className="inline-flex items-center px-6 py-3 bg-surface rounded-full text-muted-foreground text-sm font-medium border">
             <span className="w-2 h-2 bg-brand rounded-full mr-2 animate-pulse"></span>
-            Não é mais um app de métricas
+            {t('landing.painPoints.badge', 'Não é mais um app de métricas')}
           </div>
         </div>
       </div>

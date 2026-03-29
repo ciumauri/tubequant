@@ -40,12 +40,14 @@
       "emailCaptureTitle": "Obtener Análisis Gratuito",
       "emailCaptureSubtitle": "Ingresa tu email y recibe un análisis completo de tu canal",
       "emailPlaceholder": "tu@email.com",
-      "emailSubmit": "Enviar"
+      "emailSubmit": "Enviar",
+      "badge": "No es solo una app de métricas"
     },
     "painPoints": {
       "title": "Tú creas. El futuro permanece",
       "titleHighlight": "incierto.",
-      "subtitle": "Publicas, editas, te dedicas. Pero ninguna herramienta te dice cuándo llegarás a donde quieres — dado el comportamiento de hoy.",
+      "badge": "No es solo una app de métricas",
+      "problems": "Publicas, editas, te dedicas. Pero ninguna herramienta te dice cuándo llegarás a donde quieres — dado el comportamiento de hoy.",
       "uselessData": {
         "title": "Datos inútiles",
         "description": "Saber las vistas de ayer no cambia mañana. Mirar métricas pasadas no construye el futuro."

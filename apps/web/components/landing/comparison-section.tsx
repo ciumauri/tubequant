@@ -191,7 +191,7 @@ export function ComparisonSection() {
             {plans[0].features.map((feature, featureIndex) => (
               <div
                 key={featureIndex}
-                className="grid grid-cols-4 gap-4 py-3 border-t border-border"
+                className="grid grid-cols-4 gap-4 py-4 border-t border-border"
               >
                 <div className="text-foreground">{feature.name}</div>
                 {plans.map((plan, planIndex) => (
