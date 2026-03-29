@@ -16,11 +16,11 @@ export function ComparisonSection() {
     t('landing.pricing.starter.features.3', 'Rastreador de canais e explorar nichos'),
     t('landing.pricing.starter.features.4', 'Estimativa básica de ganhos'),
     t('landing.pricing.starter.features.5', 'Até 3 canais'),
-    t('landing.pricing.pro.features.5', 'Até 10 canais'),
-    t('landing.pricing.pro.features.1', 'Comparação de canais'),
-    t('landing.pricing.pro.features.2', 'Projeções de crescimento'),
-    t('landing.pricing.pro.features.3', 'Estimativa avançada (CPM nicho/país)'),
-    t('landing.pricing.pro.features.4', 'Hybrid Data Config e API'),
+    t('landing.pricing.pro.features.5', 'Hasta 10 canales'),
+    t('landing.pricing.pro.features.1', 'Comparación de canales'),
+    t('landing.pricing.pro.features.2', 'Proyecciones de crecimiento'),
+    t('landing.pricing.pro.features.3', 'Estimación avanzada (CPM nicho/país)'),
+    t('landing.pricing.pro.features.4', 'Hybrid Data Config y API'),
   ];
 
   /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */

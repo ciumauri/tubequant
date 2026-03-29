@@ -5,15 +5,15 @@ import { Star, Quote } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 
-const stats = [
-  { number: '10K+', label: 'Criadores Ativos' },
-  { number: '98%', label: 'Precisão' },
-  { number: '4.9★', label: 'Avaliação' },
-  { number: '24/7', label: 'Suporte' },
-];
-
 export function TestimonialsSection() {
   useLocale(); // Force re-render when locale changes
+
+  const stats = [
+    { number: '10K+', label: t('landing.testimonials.stats.active', 'Criadores Ativos') },
+    { number: '98%', label: t('landing.testimonials.stats.accuracy', 'Precisão') },
+    { number: '4.9★', label: t('landing.testimonials.stats.rating', 'Avaliação') },
+    { number: '24/7', label: t('landing.testimonials.stats.support', 'Suporte') },
+  ];
 
   const testimonials = [
     {

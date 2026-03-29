@@ -153,6 +153,9 @@
         ],
         "cta": "Start Now"
       },
+      "enterpriseTitle": "Need more? Meet Enterprise",
+      "enterpriseSubtitle": "For agencies, teams and custom needs",
+      "enterpriseCta": "Talk to sales",
       "competitors": {
         "name": "Competitors",
         "description": "Other tools",
@@ -180,6 +183,10 @@
         "q3": {
           "question": "What YouTube data do I need to connect?",
           "answer": "Just your channel link. We don't ask for passwords or private access to your account."
+        },
+        "q4": {
+          "question": "Is the data secure?",
+          "answer": "Absolutely! We use end-to-end encryption and follow best data security practices."
         }
       }
     },
@@ -256,6 +263,57 @@
         "emailSubtitle": "Leave your email and we'll send insights based on your answers",
         "emailPlaceholder": "your@email.com",
         "emailSubmit": "Send"
+      }
+    },
+    "testimonials": {
+      "title": "Creators who are",
+      "titleHighlight": "transforming their channels",
+      "subtitle": "Join thousands of creators who have already achieved extraordinary results",
+      "stats": {
+        "active": "Active Creators",
+        "accuracy": "Accuracy",
+        "rating": "Rating",
+        "support": "Support"
+      },
+      "ctaTitle": "Ready to transform your channel?",
+      "ctaSubtitle": "Join thousands of creators growing exponentially with data and intelligent insights",
+      "ctaButton": "Try 7 days free",
+      "ctaButton2": "View plans",
+      "t1": {
+        "name": "John Smith",
+        "role": "Content Creator - Technology",
+        "content": "TubeQuant completely transformed my strategy. The projections are so accurate that I managed to better plan my content and triple my earnings in 3 months.",
+        "growth": "+300% earnings"
+      },
+      "t2": {
+        "name": "Maria Santos",
+        "role": "Beauty Channel",
+        "content": "The competitor analysis gave me insights that no other tool offered. I finally understood what made my competitors successful.",
+        "growth": "+150% subscribers"
+      },
+      "t3": {
+        "name": "Peter Costa",
+        "role": "Financial Educator",
+        "content": "As a data analyst, I really value accuracy. TubeQuant exceeded my expectations with algorithms 98% more accurate than alternatives.",
+        "growth": "+200% engagement"
+      },
+      "t4": {
+        "name": "Ana Oliveira",
+        "role": "Cooking Channel",
+        "content": "The support is incredible and the tools are intuitive. I started with the Starter plan and already migrated to Pro - worth every cent!",
+        "growth": "+180% views"
+      },
+      "t5": {
+        "name": "Carlos Mendes",
+        "role": "Gamer and Streamer",
+        "content": "Trending videos help me identify trends before anyone else. I'm always one step ahead of the competition.",
+        "growth": "+250% growth"
+      },
+      "t6": {
+        "name": "Lucia Fernandes",
+        "role": "Education Channel",
+        "content": "The earnings estimate is so accurate that I can plan investments in my channel with confidence. Indispensable tool!",
+        "growth": "+120% revenue"
       }
     },
     "footer": {

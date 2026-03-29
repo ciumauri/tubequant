@@ -116,6 +116,12 @@
       },
       "ctaTitle": "Comienza a transformar tu canal hoy",
       "ctaSubtitle": "Únete a miles de creadores que ya usan TubeQuant para potenciar su crecimiento en YouTube",
+      "stats": {
+        "active": "Creadores Activos",
+        "accuracy": "Precisión",
+        "rating": "Evaluación",
+        "support": "Soporte"
+      },
       "ctaButton": "Probar 7 días gratis"
     },
     "pricing": {
@@ -153,6 +159,9 @@
         ],
         "cta": "Comenzar Ahora"
       },
+      "enterpriseTitle": "¿Necesitas más? Conoce el Enterprise",
+      "enterpriseSubtitle": "Para agencias, equipos y necesidades personalizadas",
+      "enterpriseCta": "Hablar con ventas",
       "competitors": {
         "name": "Competidores",
         "description": "Otras herramientas",
@@ -180,6 +189,10 @@
         "q3": {
           "question": "¿Qué datos de YouTube necesito conectar?",
           "answer": "Solo el enlace de tu canal. No pedimos contraseñas o acceso privado a tu cuenta."
+        },
+        "q4": {
+          "question": "¿Los datos son seguros?",
+          "answer": "¡Absolutamente! Usamos cifrado de punta a punta y seguimos las mejores prácticas de seguridad de datos."
         }
       }
     },
@@ -258,7 +271,58 @@
         "emailSubmit": "Enviar"
       }
     },
-    "footer": {
+    "testimonials": {
+      "title": "Creadores que están",
+      "titleHighlight": "transformando sus canales",
+      "subtitle": "Únete a miles de creadores que ya han logrado resultados extraordinarios",
+      "stats": {
+        "active": "Creadores Activos",
+        "accuracy": "Precisión",
+        "rating": "Evaluación",
+        "support": "Soporte"
+      },
+      "ctaTitle": "¿Listo para transformar tu canal?",
+      "ctaSubtitle": "Únete a miles de creadores que están creciendo exponencialmente con datos e insights inteligentes",
+      "ctaButton": "Probar 7 días gratis",
+      "ctaButton2": "Ver planes",
+      "t1": {
+        "name": "Juan Silva",
+        "role": "Creador de Contenido - Tecnología",
+        "content": "TubeQuant transformó completamente mi estrategia. Las proyecciones son tan precisas que logré planificar mejor mi contenido y triplicar mis ganancias en 3 meses.",
+        "growth": "+300% ganancias"
+      },
+      "t2": {
+        "name": "María Santos",
+        "role": "Canal de Belleza",
+        "content": "El análisis de competidores me dio insights que ninguna otra herramienta ofrecía. Finalmente entendí qué hacía que mis competidores tuvieran éxito.",
+        "growth": "+150% suscriptores"
+      },
+      "t3": {
+        "name": "Pedro Costa",
+        "role": "Educador Financiero",
+        "content": "Como analista de datos, valorizo mucho la precisión. TubeQuant superó mis expectativas con algoritmos 98% más precisos que las alternativas.",
+        "growth": "+200% engagement"
+      },
+      "t4": {
+        "name": "Ana Oliveira",
+        "role": "Canal de Cocina",
+        "content": "El soporte es increíble y las herramientas son intuitivas. Empecé con el plan Starter y ya migré al Pro - vale cada centavo!",
+        "growth": "+180% visualizaciones"
+      },
+      "t5": {
+        "name": "Carlos Mendes",
+        "role": "Gamer y Streamer",
+        "content": "Los videos en tendencia me ayudan a identificar tendencias antes que nadie. Siempre estoy un paso ahead de la competencia.",
+        "growth": "+250% crecimiento"
+      },
+      "t6": {
+        "name": "Lucia Fernandes",
+        "role": "Canal de Educación",
+        "content": "La estimación de ganancias es tan precisa que puedo planificar inversiones en mi canal con seguridad. ¡Herramienta indispensable!",
+        "growth": "+120% ingresos"
+      }
+    },
+    "quiz": {
       "description": "Plataforma inteligente para análisis de canales YouTube. Transforma datos en crecimiento real con nuestras herramientas avanzadas.",
       "product": {
         "title": "Producto",
