@@ -1,89 +1,85 @@
-'use client'
+'use client';
 
-import { Link } from '@/components/link'
-import { Check, Star, Zap, Shield } from 'lucide-react'
+import { Link } from '@/components/link';
+import { Check, Star, Zap, Shield } from 'lucide-react';
 
 /** Recursos alinhados ao sistema: Starter AI (iniciantes) e Pro (monitoramento avançado). Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica, SISTEMA_FUNCIONAL. */
 const pricingPlans = [
   {
-    name: 'Starter',
-    description: 'Para quem está começando: nichos, planos de conteúdo e vídeos em alta',
-    price: 'R$ 47',
+    name: 'TubeQuant Starter',
+    description: 'Iniciantes: nichos, planos de conteúdo, vídeos em alta',
+    price: 'R$ 97',
     period: '/mês',
     trial: '7 dias grátis',
     color: 'border-border',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     features: [
-      'Starter Wizard: objetivo, tempo e nichos recomendados',
-      'Planos de conteúdo 7/14/30 dias (título + roteiro por dia)',
-      'Vídeos em alta por país e nicho',
+      'Starter Wizard e nichos recomendados',
+      'Planos de conteúdo 7/14/30 dias',
+      'Vídeos em alta por país/nicho',
       'Rastreador de canais e explorar nichos',
-      'Banco de títulos e descoberta de canais',
-      'Ranking por nicho',
       'Estimativa básica de ganhos',
-      'Dashboard e insights',
-      'Suporte por email e comunidade'
+      'Até 3 canais',
     ],
-    cta: 'Testar 7 dias grátis'
+    cta: 'Começar Agora',
   },
   {
-    name: 'Pro',
-    description: 'Monitoramento avançado: CPM granular, comparação e projeções',
-    price: 'R$ 97',
+    name: 'TubeQuant Pro',
+    description: 'Avançado: CPM granular, comparação, projeções',
+    price: 'R$ 147',
     period: '/mês',
     color: 'border-primary',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     popular: true,
     features: [
       'Tudo do Starter',
-      'Estimativa avançada: CPM por nicho e país, bulk e benchmarks',
-      'Hybrid Data Config: múltiplas fontes (API + scraping)',
-      'Comparação de canais lado a lado',
-      'Projeções de crescimento (marcos de inscritos)',
-      'Dados históricos e séries temporais',
-      'API access e exportação de dados',
-      'Suporte prioritário'
+      'Comparação de canais',
+      'Projeções de crescimento',
+      'Estimativa avançada (CPM nicho/país)',
+      'Hybrid Data Config e API',
+      'Até 10 canais',
     ],
-    cta: 'Assinar Agora'
+    cta: 'Começar Agora',
   },
   {
-    name: 'Enterprise',
-    description: 'Para agências e equipes',
-    price: 'R$ 297',
+    name: 'Concorrentes',
+    description: 'Outras ferramentas',
+    price: 'R$ 197-297',
     period: '/mês',
-    color: 'border-primary',
-    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+    color: 'border-border',
+    buttonColor: 'bg-muted hover:bg-muted/80 text-muted-foreground cursor-not-allowed',
     features: [
-      'Tudo do plano Pro',
-      'Multi-usuários',
-      'Dashboard personalizado',
-      'Integração e API dedicada',
-      'Success manager e SLA',
-      'Treinamento para equipe',
-      'White label opcional'
+      'Funcionalidades básicas',
+      'Sem suporte especializado',
+      'Interface complexa',
+      'Atualizações lentas',
+      'Preço elevado',
     ],
-    cta: 'Assinar Agora'
-  }
-]
+    cta: 'Não recomendado',
+  },
+];
 
 const faqs = [
   {
     question: 'Posso cancelar a qualquer momento?',
-    answer: 'Sim! Você pode cancelar sua assinatura a qualquer momento sem taxas ou penalidades.'
+    answer: 'Sim! Você pode cancelar sua assinatura a qualquer momento sem taxas ou penalidades.',
   },
   {
     question: 'O TubeQuant funciona com canais de qualquer tamanho?',
-    answer: 'Sim! Nossas ferramentas são eficazes desde canais pequenos até grandes criadores com milhões de inscritos.'
+    answer:
+      'Sim! Nossas ferramentas são eficazes desde canais pequenos até grandes criadores com milhões de inscritos.',
   },
   {
     question: 'Qual a diferença entre Starter e Pro?',
-    answer: 'O Starter é focado em quem está começando: wizard de nichos, planos de conteúdo (7/14/30 dias), vídeos em alta e rastreador. O Pro inclui tudo isso mais estimativa avançada (CPM por nicho/país), Hybrid Data Config, comparação de canais, projeções de crescimento e API.'
+    answer:
+      'O Starter é focado em quem está começando: wizard de nichos, planos de conteúdo (7/14/30 dias), vídeos em alta e rastreador. O Pro inclui tudo isso mais estimativa avançada (CPM por nicho/país), Hybrid Data Config, comparação de canais, projeções de crescimento e API.',
   },
   {
     question: 'Os dados são seguros?',
-    answer: 'Absolutamente! Usamos criptografia de ponta a ponta e seguimos as melhores práticas de segurança de dados.'
-  }
-]
+    answer:
+      'Absolutamente! Usamos criptografia de ponta a ponta e seguimos as melhores práticas de segurança de dados.',
+  },
+];
 
 export function PricingSection() {
   return (
@@ -100,12 +96,13 @@ export function PricingSection() {
         </div>
 
         {/* Pricing Cards - botões alinhados no bottom */}
-        <div className="grid md:grid-cols-3 gap-8 mb-16 items-stretch">
+        <div className="grid md:grid-cols-3 gap-8 mb-16 items-stretch max-w-6xl mx-auto">
           {pricingPlans.map((plan, index) => (
             <div
               key={index}
-              className={`card-neon relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${plan.popular ? 'shadow-(--neon-glow-strong) ring-2 ring-primary/30' : ''
-                } hover:shadow-(--neon-glow-strong) transition-all duration-300`}
+              className={`card-neon relative flex flex-col bg-card rounded-2xl p-8 border-2 ${plan.color} ${
+                plan.popular ? 'shadow-(--neon-glow-strong) ring-2 ring-primary/30' : ''
+              } hover:shadow-(--neon-glow-strong) transition-all duration-300`}
             >
               {plan.popular && (
                 <div className="absolute -top-4 left-1/2 transform -translate-x-1/2">
@@ -151,21 +148,21 @@ export function PricingSection() {
           ))}
         </div>
 
-        {/* Trust Badges */}
-        <div className="card-neon bg-card rounded-2xl p-8 text-center mb-16 border">
-          <div className="flex flex-wrap justify-center items-center gap-8">
-            <div className="flex items-center text-muted-foreground">
-              <Shield className="w-5 h-5 mr-2 text-green-600" />
-              <span>30 dias de garantia</span>
-            </div>
-            <div className="flex items-center text-muted-foreground">
-              <Zap className="w-5 h-5 mr-2 text-yellow-600" />
-              <span>Cancelamento a qualquer momento</span>
-            </div>
-            <div className="flex items-center text-muted-foreground">
-              <Star className="w-5 h-5 mr-2 text-blue-600" />
-              <span>4.9/5 de avaliação</span>
-            </div>
+        {/* Enterprise CTA */}
+        <div className="text-center">
+          <div className="card-neon bg-card rounded-2xl p-8 border">
+            <h3 className="text-xl font-semibold text-foreground mb-2">
+              Precisa de mais? Conheça o Enterprise
+            </h3>
+            <p className="text-muted-foreground mb-4">
+              Para agências, equipes e necessidades personalizadas
+            </p>
+            <Link
+              href="#contact"
+              className="inline-flex items-center px-6 py-3 bg-primary text-primary-foreground font-medium rounded-lg hover:bg-primary/90 transition-colors"
+            >
+              Falar com vendas
+            </Link>
           </div>
         </div>
 
@@ -176,8 +173,8 @@ export function PricingSection() {
           </h3>
           <div className="space-y-4">
             {faqs.map((faq, index) => (
-              <div key={index} className="card-neon bg-card rounded-lg p-6 border">
-                <h4 className="font-semibold text-foreground mb-2">{faq.question}</h4>
+              <div key={index} className="card-neon bg-card rounded-xl p-6 border">
+                <h4 className="text-lg font-semibold text-foreground mb-2">{faq.question}</h4>
                 <p className="text-muted-foreground">{faq.answer}</p>
               </div>
             ))}
@@ -185,5 +182,5 @@ export function PricingSection() {
         </div>
       </div>
     </section>
-  )
+  );
 }

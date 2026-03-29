@@ -1,14 +1,14 @@
-'use client'
+'use client';
 
-import { Link } from '@/components/link'
-import { Check, X, Star, TrendingUp } from 'lucide-react'
+import { Link } from '@/components/link';
+import { Check, X, Star, TrendingUp } from 'lucide-react';
 
 /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
 const plans = [
   {
     name: 'TubeQuant Starter',
     description: 'Iniciantes: nichos, planos de conteúdo, vídeos em alta',
-    price: 'R$ 47/mês',
+    price: 'R$ 97/mês',
     priceNote: '7 dias grátis',
     color: 'border-primary bg-primary/5',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
@@ -18,16 +18,18 @@ const plans = [
       { name: 'Vídeos em alta por país/nicho', included: true },
       { name: 'Rastreador de canais e explorar nichos', included: true },
       { name: 'Estimativa básica de ganhos', included: true },
+      { name: 'Até 3 canais', included: true },
+      { name: 'Até 10 canais', included: false },
       { name: 'Comparação de canais', included: false },
       { name: 'Projeções de crescimento', included: false },
       { name: 'Estimativa avançada (CPM nicho/país)', included: false },
       { name: 'Hybrid Data Config e API', included: false },
-    ]
+    ],
   },
   {
     name: 'TubeQuant Pro',
     description: 'Avançado: CPM granular, comparação, projeções',
-    price: 'R$ 97/mês',
+    price: 'R$ 147/mês',
     color: 'border-primary bg-primary/5',
     buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
     popular: true,
@@ -37,16 +39,18 @@ const plans = [
       { name: 'Vídeos em alta por país/nicho', included: true },
       { name: 'Rastreador de canais e explorar nichos', included: true },
       { name: 'Estimativa básica de ganhos', included: true },
+      { name: 'Até 3 canais', included: true },
+      { name: 'Até 10 canais', included: true },
       { name: 'Comparação de canais', included: true },
       { name: 'Projeções de crescimento', included: true },
       { name: 'Estimativa avançada (CPM nicho/país)', included: true },
       { name: 'Hybrid Data Config e API', included: true },
-    ]
+    ],
   },
   {
     name: 'Concorrentes',
     description: 'Outras ferramentas',
-    price: 'R$ 150-300/mês',
+    price: 'R$ 197-297/mês',
     color: 'border-border bg-muted',
     buttonColor: 'bg-muted text-muted-foreground cursor-not-allowed',
     disabled: true,
@@ -56,34 +60,36 @@ const plans = [
       { name: 'Vídeos em alta por país/nicho', included: false },
       { name: 'Rastreador de canais e explorar nichos', included: false },
       { name: 'Estimativa básica de ganhos', included: true },
+      { name: 'Até 3 canais', included: false },
+      { name: 'Até 10 canais', included: false },
       { name: 'Comparação de canais', included: false },
       { name: 'Projeções de crescimento', included: false },
       { name: 'Estimativa avançada (CPM nicho/país)', included: false },
       { name: 'Hybrid Data Config e API', included: false },
-    ]
-  }
-]
+    ],
+  },
+];
 
 const differentiators = [
   {
     title: 'Precisão Superior',
     description: 'Nossos algoritmos são 98% mais precisos que concorrentes',
     icon: TrendingUp,
-    color: 'text-primary'
+    color: 'text-primary',
   },
   {
     title: 'Preço Justo',
     description: 'Até 3x mais barato que ferramentas similares',
     icon: Star,
-    color: 'text-primary'
+    color: 'text-primary',
   },
   {
-    title: 'Foco Brasil',
-    description: 'Otimizado para mercado brasileiro e nichos locais',
+    title: 'Análise Global',
+    description: 'Cobre canais e vídeos do mundo todo',
     icon: TrendingUp,
-    color: 'text-primary'
-  }
-]
+    color: 'text-primary',
+  },
+];
 
 export function ComparisonSection() {
   return (
@@ -92,10 +98,7 @@ export function ComparisonSection() {
         {/* Header */}
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Por que escolher o
-            <span className="text-brand">
-              {' '}TubeQuant?
-            </span>
+            Por que escolher o<span className="text-brand"> TubeQuant?</span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
             Compare nossos planos com a concorrência e veja a diferença
@@ -109,12 +112,8 @@ export function ComparisonSection() {
               <div className={`inline-flex p-3 rounded-full ${diff.color} bg-primary/10 mb-4`}>
                 <diff.icon className={`w-6 h-6 ${diff.color}`} />
               </div>
-              <h3 className="text-lg font-semibold text-foreground mb-2">
-                {diff.title}
-              </h3>
-              <p className="text-muted-foreground">
-                {diff.description}
-              </p>
+              <h3 className="text-lg font-semibold text-foreground mb-2">{diff.title}</h3>
+              <p className="text-muted-foreground">{diff.description}</p>
             </div>
           ))}
         </div>
@@ -147,7 +146,10 @@ export function ComparisonSection() {
 
             {/* Features */}
             {plans[0].features.map((feature, featureIndex) => (
-              <div key={featureIndex} className="grid grid-cols-4 gap-4 py-3 border-t border-border">
+              <div
+                key={featureIndex}
+                className="grid grid-cols-4 gap-4 py-3 border-t border-border"
+              >
                 <div className="text-foreground">{feature.name}</div>
                 {plans.map((plan, planIndex) => (
                   <div key={planIndex} className="text-center">
@@ -195,5 +197,5 @@ export function ComparisonSection() {
         </div>
       </div>
     </section>
-  )
+  );
 }
