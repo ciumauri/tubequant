@@ -1,16 +1,21 @@
 # Motor F: Scene Visualizer (Engenharia de Roteiro Visual)
 
-O **Motor F** gera um **Guia de Cenas** cronológico a partir do roteiro de áudio: **uma única chamada ao LLM** devolve um **array JSON** com cenas (~15–20s de conteúdo cada), tempo estimado, resumo do áudio e um prompt B-Roll em inglês. Não gera imagens (evita custo de API de imagem); entrega **prompts prontos** para Midjourney, Leonardo.ai ou DALL·E.
+O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (canal dark): **uma chamada LLM** devolve um **array JSON** com **muitas cenas curtas** (~4–6s no corpo do vídeo; hook 0:00–0:30 mais rápido; últimos ~20% um pouco mais lentos), alinhado a **~10–15 estímulos visuais por minuto**. Não gera imagens; entrega **prompts** para Midjourney, Leonardo.ai ou DALL·E.
+
+**Meta de quantidade:** a API estima a duração da fala (~**155 palavras/min**) e calcula `TARGET_SCENE_COUNT ≈ duração_seg / 5` (teto **200** cenas), passando isso no prompt. **`max_tokens`** de saída escala com a meta (~110 tokens/cena, máx. 32k).
+
+No **Kit Viral**, a coluna **Narração** continua vinda do **roteiro fatiado em N blocos de palavras** (`calculateSyncGuide` no front), com **N = número de cenas** devolvidas — igual ao PDF (`calculate_sync_guide`).
 
 ---
 
 ## Objetivo
 
-Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não basta — é preciso **direção de arte** alinhada ao áudio.
+Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta — é preciso **ritmo visual constante** (trocar estímulo antes do cérebro cansar).
 
-- **Sincronia:** `timestamp_estimated` e `audio_segment` vêm **do modelo** no JSON (formato pedido no system prompt), não há tokenização NLTK nem pipeline por frase no backend.
-- **Estilo:** o prompt do sistema exige 8k, cinematic lighting, dramatic contrast, photorealistic, dark tech; caos/erros → vermelho/digital; sucesso → neon azul/verde.
-- **Curadoria:** o TubeQuant entrega o prompt certo e na ordem certa; o usuário cola no gerador de imagens.
+- **Pacing:** pedido explícito no system prompt (hook 2–3s; meio 4–6s; clímax 5–7s).
+- **LLM:** devolve `timestamp_estimated`, `audio_segment` curto (≤12 palavras) e `scene_prompt_en`.
+- **Estilo:** 8k, cinematic, dark tech; caos → vermelho/digital; sucesso → neon azul/verde.
+- **Curadoria:** prompts na ordem do roteiro; o editor aplica zoom/corte/texto/gráfico além de imagem nova.
 
 ---
 
@@ -35,7 +40,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não
 
 ### Pipeline (LLM)
 
-- Tudo em **`apps/api/app/api/llm.py`**: constante **`VISUAL_SCRIPT_SYSTEM`**, montagem do user prompt com o roteiro (até ~12k caracteres), **`llm_service.generate_content`** (`request_type="script_generation"`, `max_tokens=3000`, `temperature=0.4`).
+- **`apps/api/app/api/llm.py`**: **`VISUAL_SCRIPT_SYSTEM`**, métricas (`_visual_script_targets`, `_visual_script_max_tokens`), roteiro até ~12k caracteres, **`generate_content`** (`request_type="script_generation"`, `max_tokens` dinâmico, `temperature≈0.35`).
 - **`_parse_visual_scenes_from_llm`**: aceita JSON array puro ou objeto com chave `scenes`; tolera bloco markdown \`\`\`json.
 
 ### PDF / SyncEngine
@@ -50,7 +55,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não
 
 ### Custo / tuning
 
-O número de cenas e os timestamps vêm **da resposta do LLM**, não de env `VISUAL_SCENE_*`. Comentários em `apps/api/.env.example` com `VISUAL_SCENE_MAX_SCENES`, `VISUAL_SCENE_MAX_WORKERS`, etc. referem-se a um **pipeline antigo (removido)** e **não** controlam este endpoint. Ajustes finos: prompt em `VISUAL_SCRIPT_SYSTEM`, `max_tokens` / `temperature` na chamada `generate_content`, ou configuração dos provedores via **hybrid LLM** no produto.
+A **quantidade alvo** de cenas é derivada do **número de palavras** (e heurística 155 wpm + ~5s/cena); timestamps e `audio_segment` vêm **do LLM** dentro desse briefing. Comentários `VISUAL_SCENE_*` no `.env.example` são **legado** e não governam este endpoint. Ajustes: `VISUAL_SCRIPT_SYSTEM`, fatores em `_visual_script_targets` / `_visual_script_max_tokens`, ou provedores no **hybrid LLM**.
 
 ---
 

@@ -1279,18 +1279,65 @@ def generate_video_script(
         )
 
 
-# Motor F: Scene Visualizer — guia de cenas cronológico (Direção de Arte), uma chamada LLM
-VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube videos.
-Your task: given an audio script, output a SCENE GUIDE — one visual prompt per 15-20 seconds of content.
+# Motor F: Scene Visualizer — guia de cenas para retenção (canal dark: estímulo visual frequente)
+VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube (monetization-focused).
+Goal: maximize retention — change visual stimulus before the viewer habituates (~10–15 visual beats per minute on average).
+
+You will be given TARGET_SCENE_COUNT and ESTIMATED_MINUTES. Output EXACTLY that many scenes (±8% is acceptable), covering the full script from start to end in order.
+
+PACING (timestamp_estimated must reflect segment length; contiguous, no gaps, no overlap):
+- 0:00–0:30 (hook): faster cuts — each scene ~2–3 seconds.
+- From 0:30 until ~80% of total runtime: main pace — each scene ~4–6 seconds (this is the default).
+- Last ~20% of runtime (climax/close): slightly slower — each scene ~5–7 seconds.
+
+Stimulus can be: new image, zoom, cut, motion graphic, chart, short b-roll, text-on-screen, transition — describe clearly in scene_prompt_en.
+
 Rules:
-- timestamp_estimated: use format "M:SS-M:SS" (e.g. "0:00-0:15", "0:15-0:30").
-- audio_segment: short summary (1 line) of what the voice says in that segment.
-- scene_prompt_en: ONE image prompt in English for Midjourney or DALL-E. The image must illustrate what is being said.
-Style requirements for scene_prompt_en: Always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic" and match the mood:
-  - If audio talks about bugs/errors/chaos: describe corrupted screens, red binary codes, dark desk, tension.
-  - If audio talks about success/solution: describe clean data centers, neon blue/green lights, futuristic dashboards.
-  - Use "dark tech aesthetic" or "unreal engine 5 render" when appropriate.
-Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en. No markdown, no explanation."""
+- timestamp_estimated: format "M:SS-M:SS" or "MM:SS-MM:SS" (e.g. "0:00-0:03", "1:05-1:11"). Sequential timeline.
+- audio_segment: max one short phrase (≤12 words) — what the voice says in that beat (not full paragraphs).
+- scene_prompt_en: ONE English image/video-style prompt (Midjourney/DALL-E). Must match what is being said.
+Style for scene_prompt_en: always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic"; dark tech mood:
+  - chaos/errors: corrupted UI, red data, tension, dark desk
+  - success: clean dashboards, neon blue/green, futuristic calm
+  - use "dark tech aesthetic" or "unreal engine 5 render" when it fits
+
+Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en.
+No markdown fences, no commentary."""
+
+
+def _visual_script_word_count(script: str) -> int:
+    return len((script or "").split())
+
+
+def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
+    """
+    Meta de cenas para canal dark: ~1 cena a cada ~5s de fala (~12/min), alinhado a retenção.
+    Duração estimada: 155 palavras/min (mesma heurística do guia no front/PDF).
+    Retorna (target_scenes, duration_minutes, duration_seconds).
+    """
+    wpm = 155.0
+    if word_count <= 0:
+        return 20, 0.0, 0.0
+    duration_min = word_count / wpm
+    duration_sec = duration_min * 60.0
+    # ~5s por estímulo em média (faixa 10–15/min)
+    target = int(round(duration_sec / 5.0))
+    target = max(16, min(200, target))
+    return target, duration_min, duration_sec
+
+
+def _visual_script_max_tokens(target_scenes: int) -> int:
+    """Orçamento de saída: cenas longas em JSON precisam de mais tokens."""
+    # ~80–120 tokens/cena típico em JSON; margem para thinking models
+    return min(32768, max(6144, target_scenes * 110))
+
+
+def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
+    start = index * step_seconds
+    end = (index + 1) * step_seconds
+    sm, ss = divmod(start, 60)
+    em, es = divmod(end, 60)
+    return f"{sm}:{ss:02d}-{em}:{es:02d}"
 
 
 def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
@@ -1319,26 +1366,36 @@ def generate_visual_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Motor F: a partir do roteiro de áudio, gera um guia de cenas (timestamp, resumo do áudio, prompt visual em inglês).
-    Cada cena cobre ~15-20s. Prompts prontos para Midjourney/DALL-E (8k, cinematic, dark tech).
+    Motor F: guia de cenas para retenção (canal dark) — muitas cenas curtas (~4–6s no corpo),
+    hook mais rápido, clímax um pouco mais lento. Prompts prontos para Midjourney/DALL-E.
     """
     try:
         llm_service = get_llm_service(db)
+        script_body = request_data.script[:12000]
+        wc = _visual_script_word_count(script_body)
+        target_scenes, est_min, est_sec = _visual_script_targets(wc)
+        max_out = _visual_script_max_tokens(target_scenes)
+
         prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+
+SCRIPT_METRICS (use these numbers; do not invent a different scene count):
+- Word count (approx): {wc}
+- Estimated voice duration at ~155 wpm: {est_min:.2f} minutes ({est_sec:.0f} seconds)
+- TARGET_SCENE_COUNT: {target_scenes} scenes (stay within ±8% if needed for clean sentence boundaries)
 
 AUDIO SCRIPT:
 ---
-{request_data.script[:12000]}
+{script_body}
 ---
 
-Output the JSON array of scenes now:"""
+Output the JSON array of exactly about {target_scenes} scenes now, covering the full script in order:"""
 
         result = llm_service.generate_content(
             user_id=str(current_user.id),
             prompt=prompt,
             request_type="script_generation",
-            max_tokens=3000,
-            temperature=0.4,
+            max_tokens=max_out,
+            temperature=0.35,
         )
         raw = result.get("content") or ""
         parsed = _parse_visual_scenes_from_llm(raw)
@@ -1346,7 +1403,7 @@ Output the JSON array of scenes now:"""
         for i, item in enumerate(parsed):
             if not isinstance(item, dict):
                 continue
-            ts = (item.get("timestamp_estimated") or "").strip() or f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"
+            ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(i, 5)
             audio = (item.get("audio_segment") or "").strip() or "—"
             prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
             if prompt_en and prompt_en != "—":
@@ -1363,7 +1420,7 @@ Output the JSON array of scenes now:"""
                     scenes.append(
                         VisualSceneItem(
                             timestamp_estimated=item.get(
-                                "timestamp_estimated", f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"
+                                "timestamp_estimated", _fallback_timestamp_estimated(i, 5)
                             ),
                             audio_segment=item.get("audio_segment", "—"),
                             scene_prompt_en=item.get("scene_prompt_en", "—"),

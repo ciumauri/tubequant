@@ -1398,7 +1398,7 @@ export interface VisualScriptOptions {
 
 /**
  * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
- * Uma chamada LLM → JSON com cenas (~15–20s): timestamp_estimated, audio_segment, scene_prompt_en.
+ * Uma chamada LLM → JSON com muitas cenas curtas (retenção dark ~4–6s no corpo); timestamp_estimated, audio_segment, scene_prompt_en.
  */
 export async function generateVisualScript(
   script: string,
