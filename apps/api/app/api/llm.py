@@ -14,8 +14,9 @@ from sqlalchemy import func
 from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
 from app.models.user import User, SubscriptionPlan
+from app.models.llm_config import UserLLMConfig
 from app.models.thumbnail_history import ThumbnailHistory
-from app.services.hybrid_llm_service import HybridLLMService
+from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
 from app.services.image_service import (
     apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
@@ -181,6 +182,25 @@ class LLMConfigCreate(BaseModel):
     api_key: str = Field(..., description="API key for the provider")
     model: str = Field(..., description="Model name")
     custom_settings: Optional[Dict[str, Any]] = None
+    config_name: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="Nome para identificar esta chave (ex.: várias contas do mesmo provedor).",
+    )
+
+
+class LLMConfigUpdate(BaseModel):
+    """PATCH parcial: só campos enviados são atualizados."""
+
+    provider: Optional[str] = Field(None, description="Provider name")
+    model: Optional[str] = Field(None, description="Model name")
+    api_key: Optional[str] = Field(None, description="Nova chave; omitir ou vazio mantém a atual")
+    config_name: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="Nome amigável; string vazia remove o nome.",
+    )
+    custom_settings: Optional[Dict[str, Any]] = None
 
 
 class LLMConfigResponse(BaseModel):
@@ -190,6 +210,7 @@ class LLMConfigResponse(BaseModel):
     model: str
     available_models: List[str]
     custom_settings: Optional[Dict[str, Any]]
+    config_name: Optional[str] = None
     last_used_at: Optional[datetime]
     created_at: datetime
     is_enabled: bool = True
@@ -198,6 +219,25 @@ class LLMConfigResponse(BaseModel):
 
 class LLMConfigWithKeyResponse(LLMConfigResponse):
     api_key: str
+
+
+def _user_llm_to_response(config: UserLLMConfig, llm_service: HybridLLMService) -> LLMConfigResponse:
+    providers = llm_service.get_available_providers()
+    provider_info = next((p for p in providers if p["name"] == config.provider_id), {})
+    settings = config.custom_settings or {}
+    return LLMConfigResponse(
+        id=str(config.id),
+        provider=config.provider_id,
+        display_name=provider_info.get("display_name", config.provider_id),
+        config_name=getattr(config, "config_name", None),
+        model=config.model_name,
+        available_models=[m["name"] for m in provider_info.get("models", [])],
+        custom_settings={k: v for k, v in settings.items() if not str(k).startswith("_")},
+        last_used_at=config.last_used_at,
+        created_at=config.created_at,
+        is_enabled=bool(settings.get("_enabled", True)),
+        is_primary=bool(settings.get("_primary", False)),
+    )
 
 
 class ContentGenerationRequest(BaseModel):
@@ -306,7 +346,13 @@ class VisualScriptRequest(BaseModel):
         None,
         ge=1,
         le=400,
-        description="Teto de cenas (frases). Omite = env VISUAL_SCENE_MAX_SCENES ou 150.",
+        description="Teto de cenas (frases). Omite = env VISUAL_SCENE_MAX_SCENES ou ~48.",
+    )
+    batch_chunk: Optional[int] = Field(
+        None,
+        ge=0,
+        le=20,
+        description="Frases por chamada LLM (lote). 0 = legado (1 chamada por frase). Omite = env VISUAL_SCENE_BATCH_CHUNK ou 8.",
     )
     max_workers: Optional[int] = Field(
         None,
@@ -830,37 +876,52 @@ def create_llm_config(
     db: Session = Depends(get_db)
 ):
     """
-    Cria ou atualiza configuração de LLM do usuário.
+    Cria uma nova configuração BYOK (permite várias chaves do mesmo provedor).
+    Para editar uma existente, use PATCH /configs/{config_id}.
     """
     try:
         llm_service = get_llm_service(db)
-        config = llm_service.save_user_llm_config(
+        config = llm_service.create_user_llm_config(
             user_id=str(current_user.id),
             provider=config_data.provider,
             api_key=config_data.api_key,
             model=config_data.model,
-            custom_settings=config_data.custom_settings
+            config_name=config_data.config_name,
+            custom_settings=config_data.custom_settings,
         )
-        
-        # Obter informações do provedor
-        providers = llm_service.get_available_providers()
-        provider_info = next((p for p in providers if p["name"] == config_data.provider), {})
-        
-        return LLMConfigResponse(
-            id=str(config.id),
-            provider=config.provider_id,
-            display_name=provider_info.get("display_name", config.provider_id),
-            model=config.model_name,
-            available_models=[model["name"] for model in provider_info.get("models", [])],
-            custom_settings=config.custom_settings,
-            last_used_at=config.last_used_at,
-            created_at=config.created_at
-        )
-        
+        return _user_llm_to_response(config, llm_service)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Error saving LLM config: {str(e)}"
+        )
+
+
+@router.patch("/configs/{config_id}", response_model=LLMConfigResponse)
+def patch_llm_config(
+    config_id: str,
+    body: LLMConfigUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Atualiza provedor, modelo, chave e/ou nome amigável de uma config existente."""
+    try:
+        llm_service = get_llm_service(db)
+        patch = body.model_dump(exclude_unset=True)
+        if not patch:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nenhum campo para atualizar")
+        config = llm_service.update_user_llm_config_from_patch(
+            str(current_user.id), config_id, patch
+        )
+        return _user_llm_to_response(config, llm_service)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="LLM config not found")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Error updating LLM config: {str(e)}",
         )
 
 
@@ -913,12 +974,15 @@ def get_llm_config_key(
             id=config["id"],
             provider=config["provider"],
             display_name=config["display_name"],
+            config_name=config.get("config_name"),
             model=config["model"],
             available_models=config["available_models"],
             custom_settings=config["custom_settings"],
             last_used_at=config["last_used_at"],
             created_at=config["created_at"],
-            api_key=api_key
+            is_enabled=config.get("is_enabled", True),
+            is_primary=config.get("is_primary", False),
+            api_key=api_key,
         )
         
     except HTTPException:
@@ -1223,17 +1287,19 @@ def generate_visual_script(
     """
     try:
         from app.services.production_guide_service import run_sentence_level_visual_pipeline
+        from app.services.scene_engine import BROLL_BATCH_MARKER
 
         llm_service = get_llm_service(db)
         script = (request_data.script or "")[:12000]
 
         def _generate_broll(full_prompt: str) -> str:
+            is_batch = BROLL_BATCH_MARKER in full_prompt
             result = llm_service.generate_content(
                 user_id=str(current_user.id),
                 prompt=full_prompt,
                 request_type="visual_broll_scene",
-                max_tokens=1100,
-                temperature=0.42,
+                max_tokens=3800 if is_batch else 720,
+                temperature=0.36 if is_batch else 0.42,
             )
             return (result.get("content") or "").strip()
 
@@ -1244,6 +1310,7 @@ def generate_visual_script(
             parallel=request_data.parallel,
             max_workers=request_data.max_workers,
             max_scenes=request_data.max_scenes,
+            batch_chunk=request_data.batch_chunk,
         )
         scenes: List[VisualSceneItem] = []
         for row in rows:
@@ -1256,6 +1323,9 @@ def generate_visual_script(
                 )
             )
         return VisualScriptResponse(scenes=scenes)
+    except AllLLMProvidersFailedError:
+        # Deixa o handler global (503/429 + code llm_all_providers_failed) — não mascarar como 500.
+        raise
     except HTTPException:
         raise
     except Exception as e:

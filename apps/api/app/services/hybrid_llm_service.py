@@ -294,43 +294,90 @@ class HybridLLMService:
             )
             raise
     
-    def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str, 
-                           custom_settings: Optional[Dict] = None) -> UserLLMConfig:
-        """Salva configuração de LLM do usuário."""
+    @staticmethod
+    def _normalize_config_name(name: Optional[str]) -> Optional[str]:
+        if not name or not str(name).strip():
+            return None
+        return str(name).strip()[:100]
+
+    def create_user_llm_config(
+        self,
+        user_id: str,
+        provider: str,
+        api_key: str,
+        model: str,
+        *,
+        config_name: Optional[str] = None,
+        custom_settings: Optional[Dict] = None,
+    ) -> UserLLMConfig:
+        """Cria uma nova configuração BYOK (várias por provedor)."""
         try:
-            # Verificar se já existe configuração para este provedor
-            existing_config = self.db.query(UserLLMConfig).filter(
-                UserLLMConfig.user_id == user_id,
-                UserLLMConfig.provider_id == provider
-            ).first()
-            
             encrypted_key = self.encrypt_api_key(api_key)
-            
-            if existing_config:
-                # Atualizar configuração existente
-                existing_config.api_key = encrypted_key
-                existing_config.model_name = model
-                existing_config.custom_settings = custom_settings
-                existing_config.is_active = True
-                config = existing_config
-            else:
-                # Criar nova configuração
-                config = UserLLMConfig(
-                    user_id=user_id,
-                    provider_id=provider,
-                    api_key=encrypted_key,
-                    model_name=model,
-                    custom_settings=custom_settings
-                )
-                self.db.add(config)
-            
+            config = UserLLMConfig(
+                user_id=user_id,
+                provider_id=provider,
+                config_name=self._normalize_config_name(config_name),
+                api_key=encrypted_key,
+                model_name=model,
+                custom_settings=custom_settings,
+            )
+            self.db.add(config)
             self.db.commit()
+            self.db.refresh(config)
             return config
-            
         except Exception as e:
             self.db.rollback()
-            logger.error(f"Error saving user LLM config: {e}")
+            logger.error(f"Error creating user LLM config: {e}")
             raise
+
+    def update_user_llm_config_from_patch(
+        self, user_id: str, config_id: str, patch: Dict[str, Any]
+    ) -> UserLLMConfig:
+        """Atualiza só os campos presentes em `patch` (resultado de model_dump(exclude_unset=True))."""
+        try:
+            config = (
+                self.db.query(UserLLMConfig)
+                .filter(
+                    UserLLMConfig.id == config_id,
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,
+                )
+                .first()
+            )
+            if not config:
+                raise ValueError("Config not found")
+            if "provider" in patch and (patch["provider"] or "").strip():
+                config.provider_id = str(patch["provider"]).strip()
+            if "model" in patch and (patch["model"] or "").strip():
+                config.model_name = str(patch["model"]).strip()
+            if "api_key" in patch and patch["api_key"] and str(patch["api_key"]).strip():
+                config.api_key = self.encrypt_api_key(str(patch["api_key"]).strip())
+            if "config_name" in patch:
+                config.config_name = self._normalize_config_name(patch["config_name"])
+            if "custom_settings" in patch and patch["custom_settings"] is not None:
+                merged = dict(config.custom_settings or {})
+                merged.update(patch["custom_settings"])
+                config.custom_settings = merged
+            self.db.commit()
+            self.db.refresh(config)
+            return config
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error updating user LLM config: {e}")
+            raise
+
+    def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str,
+                             custom_settings: Optional[Dict] = None,
+                             config_name: Optional[str] = None) -> UserLLMConfig:
+        """Compat: sempre cria nova entrada (use update_user_llm_config para editar por id)."""
+        return self.create_user_llm_config(
+            user_id,
+            provider,
+            api_key,
+            model,
+            config_name=config_name,
+            custom_settings=custom_settings,
+        )
     
     def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
         """Retorna todas as configurações LLM do usuário (ativas e desativadas)."""
@@ -351,6 +398,7 @@ class HybridLLMService:
                     "id": str(config.id),
                     "provider": config.provider_id,
                     "display_name": provider_info.get("display_name", config.provider_id),
+                    "config_name": getattr(config, "config_name", None),
                     "model": config.model_name,
                     "available_models": [model["name"] for model in provider_info.get("models", [])],
                     "custom_settings": {k: v for k, v in settings.items() if not k.startswith("_")},
@@ -1151,6 +1199,7 @@ class HybridLLMService:
                 result.append({
                     "config_id": str(c.id),
                     "provider": c.provider_id,
+                    "config_name": getattr(c, "config_name", None),
                     "api_key": api_key,
                     "model": c.model_name,
                     "base_url": provider_info.get("base_url"),
@@ -1179,7 +1228,14 @@ class HybridLLMService:
         logger.info(f"Total configs encontradas: {len(all_cfgs)}")
         for cfg in all_cfgs:
             is_primary = self._config_dict_is_primary(cfg)
-            logger.info(f"Config: {cfg.get('provider')} / {cfg.get('model')} - Primary: {is_primary}")
+            label = cfg.get("config_name") or cfg.get("provider")
+            logger.info(
+                "Config: %s / %s (%s) - Primary: %s",
+                cfg.get("provider"),
+                cfg.get("model"),
+                label,
+                is_primary,
+            )
         
         primary_first = [c for c in all_cfgs if self._config_dict_is_primary(c)]
         others = [c for c in all_cfgs if not self._config_dict_is_primary(c)]

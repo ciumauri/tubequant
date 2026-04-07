@@ -34,6 +34,8 @@ class UserLLMConfig(Base):
     id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
     user_id = Column(CompatUUID(), nullable=False, index=True)
     provider_id = Column(String(50), nullable=False)  # openai, gemini, groq, anthropic
+    # Nome amigável (ex.: "Gemini trabalho", "OpenAI backup") — várias chaves do mesmo provedor.
+    config_name = Column(String(100), nullable=True)
     api_key = Column(Text, nullable=False)  # Criptografado
     model_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True)

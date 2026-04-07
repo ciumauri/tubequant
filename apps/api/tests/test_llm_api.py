@@ -101,10 +101,11 @@ class TestLLMConfigs:
         mock_config.provider_id = "openai"
         mock_config.model_name = "gpt-4o"
         mock_config.custom_settings = None
+        mock_config.config_name = "Minha OpenAI"
         mock_config.last_used_at = None
         mock_config.created_at = datetime.utcnow()
         
-        mock_service.save_user_llm_config.return_value = mock_config
+        mock_service.create_user_llm_config.return_value = mock_config
         mock_service.get_available_providers.return_value = [
             {
                 "name": "openai",
@@ -133,7 +134,7 @@ class TestLLMConfigs:
     def test_create_llm_config_error(self, mock_get_service, client):
         """Testa tratamento de erro ao criar configuração."""
         mock_service = MagicMock()
-        mock_service.save_user_llm_config.side_effect = ValueError("Invalid API key")
+        mock_service.create_user_llm_config.side_effect = ValueError("Invalid API key")
         mock_get_service.return_value = mock_service
         
         config_data = {
@@ -155,11 +156,14 @@ class TestLLMConfigs:
                 "id": str(uuid.uuid4()),
                 "provider": "openai",
                 "display_name": "OpenAI",
+                "config_name": None,
                 "model": "gpt-4o",
                 "available_models": ["gpt-4o", "gpt-3.5-turbo"],
                 "custom_settings": None,
                 "last_used_at": None,
-                "created_at": datetime.utcnow().isoformat()
+                "created_at": datetime.utcnow().isoformat(),
+                "is_enabled": True,
+                "is_primary": False,
             }
         ]
         mock_get_service.return_value = mock_service
@@ -183,11 +187,14 @@ class TestLLMConfigs:
                 "id": config_id,
                 "provider": "openai",
                 "display_name": "OpenAI",
+                "config_name": "Conta teste",
                 "model": "gpt-4o",
                 "available_models": ["gpt-4o"],
                 "custom_settings": None,
                 "last_used_at": None,
-                "created_at": datetime.utcnow().isoformat()
+                "created_at": datetime.utcnow().isoformat(),
+                "is_enabled": True,
+                "is_primary": False,
             }
         ]
         mock_service.get_user_api_key.return_value = "sk-test1234567890"

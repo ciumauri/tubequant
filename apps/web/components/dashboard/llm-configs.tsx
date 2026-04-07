@@ -42,6 +42,8 @@ interface LLMConfig {
   id: string
   provider: string
   display_name: string
+  /** Nome amigável definido pelo usuário (várias chaves do mesmo provedor). */
+  config_name?: string | null
   model: string
   available_models: string[]
   api_key?: string
@@ -103,13 +105,15 @@ export function LLMConfigs() {
   const [newConfig, setNewConfig] = useState({
     provider: '',
     api_key: '',
-    model: ''
+    model: '',
+    config_name: '',
   })
 
   const [editConfig, setEditConfig] = useState({
     provider: '',
     api_key: '',
-    model: ''
+    model: '',
+    config_name: '',
   })
 
   useEffect(() => {
@@ -169,10 +173,19 @@ export function LLMConfigs() {
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
+      const body: Record<string, string> = {
+        provider: newConfig.provider,
+        api_key: newConfig.api_key,
+        model: newConfig.model,
+      }
+      if (newConfig.config_name.trim()) {
+        body.config_name = newConfig.config_name.trim()
+      }
+
       const response = await fetch(`${getApiBaseUrl()}/api/llm/configs`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(newConfig),
+        body: JSON.stringify(body),
       })
 
       if (!response.ok) {
@@ -182,7 +195,7 @@ export function LLMConfigs() {
 
       setMessage({ type: 'success', text: t('llmGen.configSaveSuccess', 'Configuração salva com sucesso!') })
       setShowAddForm(false)
-      setNewConfig({ provider: '', api_key: '', model: '' })
+      setNewConfig({ provider: '', api_key: '', model: '', config_name: '' })
       fetchData()
 
     } catch (error: any) {
@@ -303,7 +316,8 @@ export function LLMConfigs() {
     setEditConfig({
       provider: config.provider,
       api_key: '',
-      model: config.model
+      model: config.model,
+      config_name: config.config_name?.trim() ?? '',
     })
     
     // Buscar a chave atual do backend
@@ -319,7 +333,11 @@ export function LLMConfigs() {
 
       if (response.ok) {
         const data = await response.json()
-        setEditConfig(prev => ({ ...prev, api_key: data.api_key }))
+        setEditConfig((prev) => ({
+          ...prev,
+          api_key: data.api_key,
+          config_name: (data.config_name as string | undefined)?.trim() ?? prev.config_name,
+        }))
       }
     } catch (error) {
       console.error('Error fetching API key for edit:', error)
@@ -329,6 +347,7 @@ export function LLMConfigs() {
   }
 
   const handleUpdateConfig = async () => {
+    if (!editingConfig) return
     try {
       setMessage(null)
 
@@ -336,17 +355,19 @@ export function LLMConfigs() {
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      // Se API key está vazia, não enviamos no payload
-      const configToSend = {
+      const patch: Record<string, string> = {
         provider: editConfig.provider,
         model: editConfig.model,
-        ...(editConfig.api_key && { api_key: editConfig.api_key })
+        config_name: editConfig.config_name.trim(),
+      }
+      if (editConfig.api_key?.trim()) {
+        patch.api_key = editConfig.api_key.trim()
       }
 
-      const response = await fetch(`${getApiBaseUrl()}/api/llm/configs`, {
-        method: 'POST',
+      const response = await fetch(`${getApiBaseUrl()}/api/llm/configs/${editingConfig.id}`, {
+        method: 'PATCH',
         headers,
-        body: JSON.stringify(configToSend),
+        body: JSON.stringify(patch),
       })
 
       if (!response.ok) {
@@ -419,6 +440,23 @@ export function LLMConfigs() {
       {showAddForm && (
         <SettingsSection title={t('pages.llm.newConfigTitle', 'Nova configuração LLM')} description={t('pages.llm.newConfigDesc', 'Adicione um provedor de IA para geração de conteúdo')}>
           <div className="space-y-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="config-name" className="text-xs font-medium text-foreground-subtle">
+                {t('pages.llm.configNameLabel', 'Nome desta chave (opcional)')}
+              </Label>
+              <Input
+                id="config-name"
+                placeholder={t(
+                  'pages.llm.configNamePlaceholder',
+                  'Ex.: Gemini trabalho, OpenAI backup — útil com várias chaves do mesmo provedor'
+                )}
+                value={newConfig.config_name}
+                onChange={(e) => setNewConfig((prev) => ({ ...prev, config_name: e.target.value }))}
+                maxLength={100}
+                className="w-full"
+              />
+            </div>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
@@ -527,8 +565,21 @@ export function LLMConfigs() {
 
       {/* Edit Configuration Form */}
       {showEditForm && (
-        <SettingsSection title={t('pages.llm.editConfigTitle', 'Editar configuração')} description={t('pages.llm.editConfigDesc', 'Atualize provedor, modelo e chave API')}>
+        <SettingsSection title={t('pages.llm.editConfigTitle', 'Editar configuração')} description={t('pages.llm.editConfigDesc', 'Atualize nome, provedor, modelo e chave API')}>
           <div className="space-y-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="edit-config-name" className="text-xs font-medium text-foreground-subtle">
+                {t('pages.llm.configNameLabel', 'Nome desta chave (opcional)')}
+              </Label>
+              <Input
+                id="edit-config-name"
+                placeholder={t('pages.llm.configNamePlaceholder', 'Ex.: Gemini trabalho')}
+                value={editConfig.config_name}
+                onChange={(e) => setEditConfig((prev) => ({ ...prev, config_name: e.target.value }))}
+                maxLength={100}
+              />
+            </div>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
@@ -591,7 +642,7 @@ export function LLMConfigs() {
             <div className="flex flex-wrap gap-2">
               <Button
                 onClick={handleUpdateConfig}
-                disabled={!editConfig.provider || !editConfig.model || !editConfig.api_key}
+                disabled={!editConfig.provider || !editConfig.model}
               >
                 {t('llmGen.updateConfig', 'Atualizar configuração')}
               </Button>
@@ -600,7 +651,7 @@ export function LLMConfigs() {
                 onClick={() => {
                   setShowEditForm(false)
                   setEditingConfig(null)
-                  setEditConfig({ provider: '', api_key: '', model: '' })
+                  setEditConfig({ provider: '', api_key: '', model: '', config_name: '' })
                 }}
               >
                 {t('common.cancel', 'Cancelar')}
@@ -650,7 +701,11 @@ export function LLMConfigs() {
                       <div>
                         <div className="flex items-center gap-2">
                           <Settings className="size-4 text-foreground-subtle" />
-                          <span className="font-medium text-foreground">{config.display_name}</span>
+                          <span className="font-medium text-foreground">
+                            {config.config_name?.trim()
+                              ? config.config_name.trim()
+                              : config.display_name}
+                          </span>
                           {config.is_primary && (
                             <Badge className="bg-yellow-500/15 text-yellow-500 border-yellow-500/30 text-xs px-1.5 py-0">
                               {t('llmGen.primaryBadge', 'Padrão')}
@@ -658,6 +713,12 @@ export function LLMConfigs() {
                           )}
                         </div>
                         <p className="mt-0.5 text-xs text-foreground-subtle">
+                          {config.config_name?.trim() ? (
+                            <>
+                              <span className="text-foreground/80">{config.display_name}</span>
+                              {' · '}
+                            </>
+                          ) : null}
                           {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
                           {config.last_used_at &&
                             ` • ${t('llmGen.lastUsed', 'Último uso')}: ${new Date(config.last_used_at).toLocaleDateString()}`}
