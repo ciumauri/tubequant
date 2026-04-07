@@ -1398,7 +1398,7 @@ export interface VisualScriptOptions {
 
 /**
  * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
- * Retorna lista de cenas com timestamp, narração por frase e prompt em inglês para Midjourney/DALL-E.
+ * Uma chamada LLM → JSON com cenas (~15–20s): timestamp_estimated, audio_segment, scene_prompt_en.
  */
 export async function generateVisualScript(
   script: string,

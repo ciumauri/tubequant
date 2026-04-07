@@ -230,6 +230,9 @@ async function persistKitToPlan(
       visual_scenes: kit.visual_scenes ?? existing.visual_scenes,
       visual_scenes_from_script_id:
         kit.visual_scenes_from_script_id ?? existing.visual_scenes_from_script_id,
+      ...(typeof kit.visual_scenes_failed_for_script_id === 'string'
+        ? { visual_scenes_failed_for_script_id: kit.visual_scenes_failed_for_script_id }
+        : {}),
       short_thumb_options: kit.short_thumb_options ?? existing.short_thumb_options,
       selected_thumb_option_index:
         kit.selected_thumb_option_index ?? existing.selected_thumb_option_index,
@@ -270,8 +273,13 @@ function kitFromPlanVideo(
     language,
     thumbnail_concept: v.thumbnail_concept as string | undefined,
     thumbnail_text: v.thumbnail_text as string | undefined,
-    visual_scenes: v.visual_scenes as VisualSceneItem[] | undefined,
+    visual_scenes: normalizeVisualScenesFromApi(
+      (v.visual_scenes as unknown[] | null | undefined) ?? undefined
+    ),
     visual_scenes_from_script_id: v.visual_scenes_from_script_id as string | undefined,
+    visual_scenes_failed_for_script_id: v.visual_scenes_failed_for_script_id as
+      | string
+      | undefined,
     short_thumb_options: v.short_thumb_options as string[] | undefined,
     selected_thumb_option_index: (v.selected_thumb_option_index as number) ?? 0,
     extracted_from_script_id: v.extracted_from_script_id as string | undefined,
@@ -581,24 +589,36 @@ function getScriptTextForVisualMotor(kit: KitViralPayload | null | undefined): s
   return getCleanNarrationText(kit.script || kit.formatted_script || '').trim();
 }
 
-/** Frases para alinhar narração na UI ao texto da voz (heurística ~ backend). */
-function splitSentencesForNarrationDisplay(text: string): string[] {
-  if (!text?.trim()) return [];
-  const parts = text.replace(/\r/g, '').split(/(?<=[.!?])\s+|\n+/);
-  const out: string[] = [];
-  for (const p of parts) {
-    const s = p.trim();
-    if (!s) continue;
-    if (s.length > 220 && /[;:]/.test(s)) {
-      for (const sub of s.split(/(?<=[;:])\s+/)) {
-        const t = sub.trim();
-        if (t) out.push(t);
-      }
-    } else {
-      out.push(s);
-    }
+/**
+ * Identifica de forma estável o roteiro enviado ao Motor F (texto completo + hash).
+ * Evita tratar como “mesmo roteiro” só os 400 primeiros caracteres e divergência roteiro cru vs texto do motor.
+ */
+function getVisualScriptFingerprint(scriptForMotor: string): string {
+  if (scriptForMotor.length < 50) return '';
+  let h = 2166136261;
+  for (let i = 0; i < scriptForMotor.length; i++) {
+    h ^= scriptForMotor.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  return out;
+  return `${scriptForMotor.length}_${(h >>> 0).toString(36)}`;
+}
+
+/** Normaliza itens vindos da API / plan_json (snake_case e defaults). */
+function normalizeVisualScenesFromApi(scenes: unknown[] | null | undefined): VisualSceneItem[] {
+  if (!Array.isArray(scenes)) return [];
+  return scenes.map((raw) => {
+    const r = raw as Record<string, unknown>;
+    const ts = r.timestamp_estimated ?? r.timestampEstimated;
+    const audio = r.audio_segment ?? r.audioSegment;
+    const desc = r.scene_description_pt ?? r.sceneDescriptionPt;
+    const prompt = r.scene_prompt_en ?? r.scenePromptEn;
+    return {
+      timestamp_estimated: typeof ts === 'string' ? ts : String(ts ?? ''),
+      audio_segment: typeof audio === 'string' ? audio : String(audio ?? ''),
+      scene_description_pt: typeof desc === 'string' ? desc : String(desc ?? ''),
+      scene_prompt_en: typeof prompt === 'string' ? prompt : String(prompt ?? ''),
+    };
+  });
 }
 
 /**
@@ -727,34 +747,46 @@ function parseDurationFromTimeLabel(timeLabel: string): number {
 }
 
 /**
- * Sincronia cirúrgica: divide o roteiro limpo em N blocos (N = número de cenas),
- * cada bloco com ~igual quantidade de palavras; tempo baseado em 155 palavras/min.
- * Uma linha = uma cena com seu prompt B-roll.
+ * Igual à produção (main) + backend `calculate_sync_guide`:
+ * divide o roteiro limpo em N blocos de palavras (N = número de cenas retornadas pelo LLM),
+ * tempo ~155 wpm; a LLM só fornece prompts (`scene_prompt_en`) e opcionalmente `scene_description_pt`.
+ * A narração na tabela vem do roteiro, não de `audio_segment` da API.
  */
-/**
- * Motor F (sentence-level): usa timestamp + narração por frase — não redivide o roteiro em blocos de palavras.
- */
-function calculateSyncGuideFromSentenceScenes(
-  visualScenes: Array<{
-    timestamp_estimated?: string;
-    audio_segment?: string;
-    scene_description_pt?: string;
-    scene_prompt_en?: string;
-  }>,
-  /** Texto limpo da voz (idioma real da narração); se o nº de frases bater com as cenas, substitui audio_segment na tabela. */
-  masterNarrationClean?: string
+function calculateSyncGuide(
+  cleanScript: string,
+  visualScenes: Array<{ scene_prompt_en?: string; scene_description_pt?: string }>,
+  wpm = WPM
 ): ViralProductionGuideRow[] {
-  if (!visualScenes?.length) return [];
-  const master = (masterNarrationClean || '').trim();
-  const masterSents = master ? splitSentencesForNarrationDisplay(master) : [];
-  const useMaster = masterSents.length > 0 && masterSents.length === visualScenes.length;
+  if (!cleanScript?.trim() || !visualScenes?.length) return [];
+  const words = cleanScript.trim().split(/\s+/).filter(Boolean);
+  const totalWords = words.length;
+  if (totalWords === 0) return [];
 
-  return visualScenes.map((s, i) => ({
-    timeLabel: (s.timestamp_estimated || '').trim().replace(/\s*-\s*/, ' - '),
-    narrationText: useMaster ? masterSents[i]! : (s.audio_segment || '').trim(),
-    sceneDescriptionPt: (s.scene_description_pt || '').trim(),
-    suggestedVisual: s.scene_prompt_en ?? '',
-  }));
+  const numScenes = visualScenes.length;
+  const wordsPerSec = wpm / 60;
+  const guide: ViralProductionGuideRow[] = [];
+  let currentTime = 0;
+  let wordIdx = 0;
+
+  for (let i = 0; i < numScenes; i++) {
+    const startIdx = wordIdx;
+    const isLast = i === numScenes - 1;
+    const endIdx = isLast ? totalWords : startIdx + Math.floor(totalWords / numScenes);
+    wordIdx = endIdx;
+    const sceneWords = words.slice(startIdx, endIdx);
+    const sceneText = sceneWords.join(' ');
+    const wordCount = sceneWords.length;
+    const durationSec = wordCount / wordsPerSec;
+    const endTime = currentTime + durationSec;
+    guide.push({
+      timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
+      narrationText: sceneText,
+      sceneDescriptionPt: (visualScenes[i]?.scene_description_pt || '').trim(),
+      suggestedVisual: visualScenes[i]?.scene_prompt_en ?? '',
+    });
+    currentTime = endTime;
+  }
+  return guide;
 }
 
 /**
@@ -1404,11 +1436,23 @@ export function KitViralDashboard() {
     return () => {};
   }, [galleryPreviewItem?.id, galleryPreviewItem?.image_url]);
 
+  const scriptTextForVisualMotor = useMemo(
+    () => getScriptTextForVisualMotor(kit),
+    [kit?.script, kit?.formatted_script, kit?.narration_ready_text]
+  );
+  const visualScriptFingerprint = useMemo(
+    () =>
+      scriptTextForVisualMotor.length >= 50
+        ? getVisualScriptFingerprint(scriptTextForVisualMotor)
+        : '',
+    [scriptTextForVisualMotor]
+  );
+
   // Gera guia visual de cenas na primeira abertura (ou quando o script mudou); persiste no kit
   const [generatingVisualScriptAuto, setGeneratingVisualScriptAuto] = useState(false);
   useEffect(() => {
-    const scriptForMotor = getScriptTextForVisualMotor(kit);
-    const scriptIdVs = scriptForMotor.length >= 50 ? scriptForMotor.slice(0, 400) : '';
+    const scriptIdVs = visualScriptFingerprint;
+    const scriptForMotor = scriptTextForVisualMotor;
     const hasVisualScenes = Boolean(kit?.visual_scenes?.length);
     const visualScriptChanged = scriptIdVs && kit?.visual_scenes_from_script_id !== scriptIdVs;
     const visualAlreadyFailed =
@@ -1423,11 +1467,13 @@ export function KitViralDashboard() {
     setGeneratingVisualScriptAuto(true);
     generateVisualScript(scriptForMotor)
       .then((res) => {
+        const scenes = normalizeVisualScenesFromApi(res.scenes);
         const updated: KitViralPayload = {
           ...kit,
-          visual_scenes: res.scenes,
+          visual_scenes: scenes,
           visual_scenes_from_script_id: scriptIdVs,
           visual_scenes_failed_for_script_id: undefined,
+          scene_previews: [],
           updated_at: new Date().toISOString(),
         };
         setKit(updated);
@@ -1445,9 +1491,8 @@ export function KitViralDashboard() {
       .finally(() => setGeneratingVisualScriptAuto(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kit in body for latest ref
   }, [
-    kit?.script,
-    kit?.formatted_script,
-    kit?.narration_ready_text,
+    visualScriptFingerprint,
+    scriptTextForVisualMotor,
     kit?.visual_scenes?.length,
     kit?.visual_scenes_from_script_id,
     kit?.visual_scenes_failed_for_script_id,
@@ -1936,12 +1981,14 @@ export function KitViralDashboard() {
     setGeneratingVisualScript(true);
     try {
       const res = await generateVisualScript(scriptToUse);
-      const scriptIdVs = scriptToUse.slice(0, 400);
+      const scriptIdVs = getVisualScriptFingerprint(scriptToUse);
+      const scenes = normalizeVisualScenesFromApi(res.scenes);
       const updated: KitViralPayload = {
         ...kit!,
-        visual_scenes: res.scenes,
+        visual_scenes: scenes,
         visual_scenes_from_script_id: scriptIdVs,
         visual_scenes_failed_for_script_id: undefined,
+        scene_previews: [],
         updated_at: new Date().toISOString(),
       };
       setKit(updated);
@@ -1968,10 +2015,9 @@ export function KitViralDashboard() {
   );
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt;
-  /** Guia Viral de Produção unificado: sync por cenas (155 wpm) ou fallback por frase. */
+  /** Guia Viral de Produção: como na main — sync por N cenas (palavras do roteiro + prompts da API) ou fallback por frase. */
   const viralProductionGuide = useMemo(() => {
-    if (kit?.visual_scenes?.length)
-      return calculateSyncGuideFromSentenceScenes(kit.visual_scenes, narrationText);
+    if (kit?.visual_scenes?.length) return calculateSyncGuide(narrationText, kit.visual_scenes, WPM);
     return getEditingGuideFallback(narrationText, WPM);
   }, [narrationText, kit?.visual_scenes]);
 
@@ -2198,7 +2244,6 @@ export function KitViralDashboard() {
 
   const scriptForReady = (kit?.script || kit?.formatted_script || '').trim();
   const scriptIdForReady = scriptForReady.length >= 80 ? scriptForReady.slice(0, 400) : '';
-  const scriptIdForVisual = scriptForReady.length >= 50 ? scriptForReady.slice(0, 400) : '';
   const hasOptions = Boolean(
     kit?.short_thumb_options?.length || kit?.extracted_thumb_options?.length
   );
@@ -2212,11 +2257,13 @@ export function KitViralDashboard() {
     !alreadyFailedForThisScript;
   const hasVisualScenes = Boolean(kit?.visual_scenes?.length);
   const visualScriptChanged =
-    scriptIdForVisual && kit?.visual_scenes_from_script_id !== scriptIdForVisual;
+    Boolean(visualScriptFingerprint) &&
+    kit?.visual_scenes_from_script_id !== visualScriptFingerprint;
   const visualFailedForScript =
-    scriptIdForVisual && kit?.visual_scenes_failed_for_script_id === scriptIdForVisual;
+    Boolean(visualScriptFingerprint) &&
+    kit?.visual_scenes_failed_for_script_id === visualScriptFingerprint;
   const needsVisualScenes =
-    scriptForReady.length >= 50 &&
+    scriptTextForVisualMotor.length >= 50 &&
     (!hasVisualScenes || visualScriptChanged) &&
     !visualFailedForScript;
 
