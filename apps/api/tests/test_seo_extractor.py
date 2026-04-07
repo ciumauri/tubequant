@@ -1,10 +1,8 @@
 """SEO Extractor Plus - Comprehensive Test Suite"""
 
 import pytest
-from unittest.mock import Mock, AsyncMock, patch
-from fastapi.testclient import TestClient
+from unittest.mock import Mock, AsyncMock, patch, MagicMock
 
-from app.main import app
 from app.schemas.seo_schema import SeoExtractionRequest, SeoExtractionResponse
 from app.core.entities.seo_kit import SeoKit
 from app.core.use_cases.extract_seo_use_case import ExtractSeoUseCase
@@ -12,7 +10,11 @@ from app.services.seo_expert_service import SeoExpertService
 from app.services.ai_service import AIService
 from app.services.llm_ai_service import LLMService
 
-client = TestClient(app)
+from tests.seo_test_helpers import make_seo_extraction_response, long_enough_video_text
+
+SEO_TEXT_TOO_SHORT_PT = (
+    "Texto muito curto para análise SEO. Forneça pelo menos 100 caracteres."
+)
 
 
 class MockAIService(AIService):
@@ -224,7 +226,7 @@ class TestExtractSeoUseCase:
         """Test error with too short text"""
         video_text = "Short"
         
-        with pytest.raises(ValueError, match="Video text is too short"):
+        with pytest.raises(ValueError, match="muito curto"):
             await use_case.execute(video_text)
     
     @pytest.mark.asyncio
@@ -232,7 +234,7 @@ class TestExtractSeoUseCase:
         """Test error with empty text"""
         video_text = ""
         
-        with pytest.raises(ValueError, match="Video text is too short"):
+        with pytest.raises(ValueError, match="muito curto"):
             await use_case.execute(video_text)
     
     def test_clean_text(self, use_case):
@@ -268,7 +270,7 @@ class TestExtractSeoUseCase:
 class TestSeoExtractorAPI:
     """Test SEO Extractor API Endpoints"""
     
-    def test_health_check(self):
+    def test_health_check(self, client):
         """Test health check endpoint"""
         response = client.get("/api/v1/seo/health")
         
@@ -281,27 +283,31 @@ class TestSeoExtractorAPI:
     @patch('app.api.v1.seo_extractor.LLMService')
     @patch('app.api.v1.seo_extractor.SeoExpertService')
     @patch('app.api.v1.seo_extractor.ExtractSeoUseCase')
-    def test_extract_seo_success(self, mock_use_case, mock_seo_service, mock_llm_service):
+    def test_extract_seo_success(self, mock_use_case, mock_seo_service, mock_llm_service, client, auth_headers):
         """Test successful SEO extraction endpoint"""
         # Setup mocks
-        mock_response = SeoExtractionResponse(
+        mock_response = make_seo_extraction_response(
             primary_keyword="digital marketing",
             viral_titles=["Title 1", "Title 2", "Title 3"],
             youtube_description="Test description",
             tags="tag1, tag2, tag3",
             chapters="0:00 Intro",
-            hashtags=["#tag1", "#tag2"]
+            hashtags=["#tag1", "#tag2"],
         )
         
-        mock_use_case_instance = AsyncMock()
-        mock_use_case_instance.execute.return_value = mock_response
+        mock_use_case_instance = MagicMock()
+        mock_use_case_instance.execute = AsyncMock(return_value=mock_response)
+        mock_use_case_instance._save_result = Mock()
         mock_use_case.return_value = mock_use_case_instance
         
         # Make request
-        video_text = "In this comprehensive video about digital marketing, we will explore proven strategies that work in today's competitive landscape. This video covers essential techniques for social media marketing, content creation, and SEO optimization that will help your business grow significantly."
+        video_text = long_enough_video_text(
+            "Today's competitive landscape and social media marketing depth."
+        )
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": video_text}
+            json={"video_text": video_text},
+            headers=auth_headers,
         )
         
         assert response.status_code == 200
@@ -312,42 +318,47 @@ class TestSeoExtractorAPI:
     @patch('app.api.v1.seo_extractor.LLMService')
     @patch('app.api.v1.seo_extractor.SeoExpertService')
     @patch('app.api.v1.seo_extractor.ExtractSeoUseCase')
-    def test_extract_seo_short_text(self, mock_use_case, mock_seo_service, mock_llm_service):
+    def test_extract_seo_short_text(self, mock_use_case, mock_seo_service, mock_llm_service, client, auth_headers):
         """Test SEO extraction with short text"""
-        mock_use_case_instance = AsyncMock()
-        mock_use_case_instance.execute.side_effect = ValueError("Video text is too short")
+        mock_use_case_instance = MagicMock()
+        mock_use_case_instance.execute = AsyncMock(side_effect=ValueError(SEO_TEXT_TOO_SHORT_PT))
+        mock_use_case_instance._save_result = Mock()
         mock_use_case.return_value = mock_use_case_instance
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": "Short text"}
+            json={"video_text": "Short text"},
+            headers=auth_headers,
         )
         
         assert response.status_code == 400
-        assert "too short" in response.json()["detail"].lower()
+        assert "curto" in response.json()["detail"].lower()
     
     @patch('app.api.v1.seo_extractor.LLMService')
     @patch('app.api.v1.seo_extractor.SeoExpertService')
     @patch('app.api.v1.seo_extractor.ExtractSeoUseCase')
-    def test_extract_seo_empty_text(self, mock_use_case, mock_seo_service, mock_llm_service):
+    def test_extract_seo_empty_text(self, mock_use_case, mock_seo_service, mock_llm_service, client, auth_headers):
         """Test SEO extraction with empty text"""
-        mock_use_case_instance = AsyncMock()
-        mock_use_case_instance.execute.side_effect = ValueError("Video text is too short")
+        mock_use_case_instance = MagicMock()
+        mock_use_case_instance.execute = AsyncMock(side_effect=ValueError(SEO_TEXT_TOO_SHORT_PT))
+        mock_use_case_instance._save_result = Mock()
         mock_use_case.return_value = mock_use_case_instance
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": ""}
+            json={"video_text": ""},
+            headers=auth_headers,
         )
         
         assert response.status_code == 400
-        assert "too short" in response.json()["detail"].lower()
+        assert "curto" in response.json()["detail"].lower()
     
-    def test_extract_seo_missing_text(self):
+    def test_extract_seo_missing_text(self, client, auth_headers):
         """Test SEO extraction with missing video_text field"""
         response = client.post(
             "/api/v1/seo/extract",
-            json={}
+            json={},
+            headers=auth_headers,
         )
         
         assert response.status_code == 422  # Validation error
@@ -355,16 +366,18 @@ class TestSeoExtractorAPI:
     @patch('app.api.v1.seo_extractor.LLMService')
     @patch('app.api.v1.seo_extractor.SeoExpertService')
     @patch('app.api.v1.seo_extractor.ExtractSeoUseCase')
-    def test_extract_seo_llm_failure(self, mock_use_case, mock_seo_service, mock_llm_service):
+    def test_extract_seo_llm_failure(self, mock_use_case, mock_seo_service, mock_llm_service, client, auth_headers):
         """Test SEO extraction with LLM failure"""
         # Make use case raise exception
-        mock_use_case_instance = AsyncMock()
-        mock_use_case_instance.execute.side_effect = Exception("LLM Error")
+        mock_use_case_instance = MagicMock()
+        mock_use_case_instance.execute = AsyncMock(side_effect=Exception("LLM Error"))
+        mock_use_case_instance._save_result = Mock()
         mock_use_case.return_value = mock_use_case_instance
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": "Long enough text for testing purposes with comprehensive content about digital marketing strategies and techniques that can help businesses grow their online presence effectively through various channels and methods"}
+            json={"video_text": long_enough_video_text("Channels and methods for online presence.")},
+            headers=auth_headers,
         )
         
         assert response.status_code == 500
@@ -376,33 +389,23 @@ class TestLLMService:
     
     @patch('app.services.llm_ai_service.SessionLocal')
     @patch('app.services.llm_ai_service.LLMGateway')
-    def test_init_with_default_user(self, mock_gateway, mock_session):
-        """Test LLM service initialization with default user"""
-        # Mock database query
-        mock_config = Mock()
-        mock_config.user_id = "test-user-id"
-        
+    def test_init_with_user_id(self, mock_gateway, mock_session):
+        """LLMService exige user_id e instancia o gateway com a sessão."""
         mock_db = Mock()
-        mock_query = Mock()
-        mock_query.filter.return_value.first.return_value = mock_config
-        mock_db.query.return_value = mock_query
         mock_session.return_value = mock_db
-        
-        service = LLMService()
-        
-        assert service.user_id == "test-user-id"
-        mock_db.close.assert_called_once()
-    
+        mock_gateway.return_value = Mock()
+
+        uid = "00000000-0000-0000-0000-000000000001"
+        service = LLMService(user_id=uid)
+
+        assert service.user_id == uid
+        mock_gateway.assert_called_once()
+        mock_session.assert_called_once()
+
     @patch('app.services.llm_ai_service.SessionLocal')
-    def test_init_no_active_config(self, mock_session):
-        """Test LLM service initialization with no active config"""
-        mock_db = Mock()
-        mock_query = Mock()
-        mock_query.filter.return_value.first.return_value = None
-        mock_db.query.return_value = mock_query
-        mock_session.return_value = mock_db
-        
-        with pytest.raises(Exception, match="No active LLM configuration found"):
+    def test_init_requires_user_id(self, mock_session):
+        """Sem user_id o serviço não inicia."""
+        with pytest.raises(Exception, match="User ID is required for LLM operations"):
             LLMService()
 
 

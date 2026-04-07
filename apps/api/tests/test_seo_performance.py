@@ -4,14 +4,11 @@ import pytest
 import asyncio
 import time
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch, AsyncMock
-from fastapi.testclient import TestClient
-
-from app.main import app
+from unittest.mock import patch, AsyncMock, MagicMock, Mock
 from app.core.use_cases.extract_seo_use_case import ExtractSeoUseCase
 from app.services.seo_expert_service import SeoExpertService
 
-client = TestClient(app)
+from tests.seo_test_helpers import make_seo_extraction_response, long_enough_video_text
 
 
 class TestSeoExtractorPerformance:
@@ -115,7 +112,7 @@ class TestSeoExtractorPerformance:
             assert processing_time < 2.0  # Max 2 seconds per request
             assert result.primary_keyword == "large content analysis"
     
-    def test_api_concurrent_load(self):
+    def test_api_concurrent_load(self, client, auth_headers):
         """Test API endpoint under concurrent load"""
         # Mock the entire pipeline
         with patch('app.api.v1.seo_extractor.LLMService'), \
@@ -123,24 +120,28 @@ class TestSeoExtractorPerformance:
              patch('app.api.v1.seo_extractor.ExtractSeoUseCase') as mock_use_case:
             
             # Setup mock response
-            mock_response = {
-                "primary_keyword": "load testing",
-                "viral_titles": ["Title 1", "Title 2", "Title 3"],
-                "youtube_description": "Test description",
-                "tags": "load, testing, performance",
-                "chapters": "0:00 Intro\n1:00 Content",
-                "hashtags": ["#loadtesting", "#performance"]
-            }
+            mock_response = make_seo_extraction_response(
+                primary_keyword="load testing",
+                viral_titles=["Title 1", "Title 2", "Title 3"],
+                youtube_description="Test description",
+                tags="load, testing, performance",
+                chapters="0:00 Intro\n1:00 Content",
+                hashtags=["#loadtesting", "#performance"],
+            )
             
-            mock_instance = AsyncMock()
-            mock_instance.execute.return_value = mock_response
+            mock_instance = MagicMock()
+            mock_instance.execute = AsyncMock(return_value=mock_response)
+            mock_instance._save_result = Mock()
             mock_use_case.return_value = mock_instance
             
+            video_text = long_enough_video_text("Load testing performance evaluation.")
+
             # Run concurrent requests
             def make_request():
                 return client.post(
                     "/api/v1/seo/extract",
-                    json={"video_text": "Load testing content for performance evaluation"}
+                    json={"video_text": video_text},
+                    headers=auth_headers,
                 )
             
             start_time = time.time()
@@ -194,7 +195,7 @@ class TestSeoExtractorPerformance:
                 # Memory growth should be reasonable (less than 100MB)
                 assert memory_growth < 100 * 1024 * 1024, f"Memory grew too much: {memory_growth / 1024 / 1024:.2f}MB"
     
-    def test_rate_limiting_behavior(self):
+    def test_rate_limiting_behavior(self, client, auth_headers):
         """Test rate limiting behavior (if implemented)"""
         # This test would be relevant if rate limiting is implemented
         # For now, just test that the system handles rapid requests gracefully
@@ -204,7 +205,8 @@ class TestSeoExtractorPerformance:
         for i in range(10):
             response = client.post(
                 "/api/v1/seo/extract",
-                json={"video_text": f"Rate limit test content {i}"}
+                json={"video_text": long_enough_video_text(f"Rate limit iteration {i}.")},
+                headers=auth_headers,
             )
             responses.append(response)
         
@@ -212,8 +214,8 @@ class TestSeoExtractorPerformance:
         status_codes = [r.status_code for r in responses]
         unique_codes = set(status_codes)
         
-        # Should not have unexpected errors
-        assert all(code in [200, 400, 429, 500] for code in unique_codes)
+        allowed = {200, 400, 412, 422, 429, 500, 503}
+        assert all(code in allowed for code in unique_codes)
 
 
 class TestSeoExtractorStress:
@@ -251,8 +253,9 @@ class TestSeoExtractorStress:
             assert result.primary_keyword == "extreme content"
             
         except Exception as e:
-            # Should fail gracefully, not crash
-            assert "too long" in str(e).lower() or "large" in str(e).lower()
+            # Should fail gracefully, not crash (mensagens em PT)
+            msg = str(e).lower()
+            assert "muito longo" in msg or "limite" in msg or "large" in msg or "too long" in msg
     
     @pytest.mark.asyncio
     async def test_rapid_succession_requests(self):
@@ -281,10 +284,11 @@ class TestSeoExtractorStress:
         seo_service = SeoExpertService(ai_service=mock_ai)
         use_case = ExtractSeoUseCase(seo_service=seo_service)
         
-        # Fire requests rapidly
+        # Fire requests rapidly (texto >= 100 caracteres cada)
+        base = long_enough_video_text("Rapid succession stress test. ")
         tasks = []
         for i in range(20):
-            task = use_case.execute(f"Rapid test content {i}")
+            task = use_case.execute(f"{base} iteration {i}.")
             tasks.append(task)
             # Small delay between requests
             await asyncio.sleep(0.001)
@@ -299,7 +303,7 @@ class TestSeoExtractorStress:
         avg_time = sum(mock_ai.request_times) / len(mock_ai.request_times)
         assert avg_time < 1.0  # Average should be under 1 second
     
-    def test_malformed_content_handling(self):
+    def test_malformed_content_handling(self, client, auth_headers):
         """Test handling of malformed content"""
         malformed_contents = [
             "",  # Empty
@@ -315,11 +319,12 @@ class TestSeoExtractorStress:
         for content in malformed_contents:
             response = client.post(
                 "/api/v1/seo/extract",
-                json={"video_text": content}
+                json={"video_text": content},
+                headers=auth_headers,
             )
             
             # Should handle gracefully (not crash)
-            assert response.status_code in [200, 400, 422, 500]
+            assert response.status_code in [200, 400, 412, 422, 429, 500, 503]
     
     @pytest.mark.asyncio
     async def test_resource_cleanup(self):
@@ -349,7 +354,7 @@ class TestSeoExtractorStress:
             seo_service = SeoExpertService(ai_service=mock_ai)
             use_case = ExtractSeoUseCase(seo_service=seo_service)
             
-            result = await use_case.execute(f"Cleanup test content {i}")
+            result = await use_case.execute(long_enough_video_text(f"Cleanup iteration {i}."))
             assert result.primary_keyword == "cleanup test"
             
             # Explicit cleanup

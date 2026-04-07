@@ -6,7 +6,6 @@ from unittest.mock import Mock, AsyncMock
 from typing import Dict, Any
 
 from app.core.entities.seo_kit import SeoKit
-from app.schemas.seo_schema import SeoExtractionResponse
 from app.services.ai_service import AIService
 
 
@@ -60,7 +59,9 @@ def sample_seo_kit():
 @pytest.fixture
 def sample_seo_response():
     """Sample SEO response for testing"""
-    return SeoExtractionResponse(
+    from tests.seo_test_helpers import make_seo_extraction_response
+
+    return make_seo_extraction_response(
         primary_keyword="digital marketing",
         viral_titles=[
             "The SHOCKING Truth About Digital Marketing Nobody Tells You",
@@ -70,7 +71,7 @@ def sample_seo_response():
         youtube_description="In this video, you'll learn:\n• How to master digital marketing fundamentals\n• Key strategies for social media success\n• Common mistakes that cost businesses money\n• Advanced techniques for exponential growth\n\nThis comprehensive digital marketing guide covers everything you need to know to succeed in today's competitive online landscape.",
         tags="digital marketing, social media marketing, content marketing, SEO optimization, online business, marketing strategies, social media, content creation, search engine optimization, business growth, marketing tips, digital advertising, marketing automation, conversion optimization, brand building",
         chapters="0:00 Introduction to Digital Marketing Mastery\n0:45 Understanding the Digital Marketing Landscape\n2:30 Social Media Marketing Strategies\n4:15 Content Creation That Converts\n6:00 SEO Optimization Techniques\n7:45 Common Marketing Mistakes to Avoid\n9:30 Advanced Growth Strategies\n11:00 Conclusion and Next Steps",
-        hashtags=["#digitalmarketing", "#marketingtips", "#onlinemarketing", "#socialmedia", "#contentmarketing", "#seotips", "#businessgrowth"]
+        hashtags=["#digitalmarketing", "#marketingtips", "#onlinemarketing", "#socialmedia", "#contentmarketing", "#seotips", "#businessgrowth"],
     )
 
 

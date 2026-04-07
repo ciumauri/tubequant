@@ -1,10 +1,9 @@
 """SEO Extractor Plus - Integration Tests"""
 
+import json
 import pytest
-from unittest.mock import patch, AsyncMock, Mock
-from fastapi.testclient import TestClient
+from unittest.mock import patch, AsyncMock, Mock, MagicMock
 
-from app.main import app
 from app.schemas.seo_schema import SeoExtractionRequest, SeoExtractionResponse
 from app.core.entities.seo_kit import SeoKit
 from app.core.use_cases.extract_seo_use_case import ExtractSeoUseCase
@@ -12,7 +11,11 @@ from app.services.seo_expert_service import SeoExpertService
 from app.services.ai_service import AIService
 from app.services.llm_ai_service import LLMService
 
-client = TestClient(app)
+from tests.seo_test_helpers import make_seo_extraction_response, long_enough_video_text
+
+SEO_TEXT_TOO_SHORT_PT = (
+    "Texto muito curto para análise SEO. Forneça pelo menos 100 caracteres."
+)
 
 
 class TestSeoExtractorIntegration:
@@ -48,7 +51,7 @@ class TestSeoExtractorIntegration:
         }
         
         mock_gateway_instance = Mock()
-        mock_gateway_instance.ask.return_value = str(mock_llm_response).replace("'", '"')
+        mock_gateway_instance.ask.return_value = json.dumps(mock_llm_response)
         mock_gateway.return_value = mock_gateway_instance
         
         # Test the pipeline
@@ -62,12 +65,12 @@ class TestSeoExtractorIntegration:
         don't know about, giving you a competitive edge in the digital marketplace.
         """
         
-        # Initialize services
-        llm_service = LLMService()
+        # Initialize services (user_id obrigatório)
+        llm_service = LLMService(user_id="00000000-0000-0000-0000-000000000001")
         seo_service = SeoExpertService(ai_service=llm_service)
         use_case = ExtractSeoUseCase(seo_service=seo_service)
         
-        # Execute extraction
+        # Execute extraction (sem user_id no execute evita gravar SeoResult com mock de DB)
         result = await use_case.execute(video_text)
         
         # Validate results
@@ -148,25 +151,31 @@ class TestSeoExtractorIntegration:
     @patch('app.api.v1.seo_extractor.LLMService')
     @patch('app.api.v1.seo_extractor.SeoExpertService')
     @patch('app.api.v1.seo_extractor.ExtractSeoUseCase')
-    def test_edge_cases_and_error_handling(self, mock_use_case, mock_seo_service, mock_llm_service):
+    def test_edge_cases_and_error_handling(
+        self, mock_use_case, mock_seo_service, mock_llm_service, client, auth_headers
+    ):
         """Test edge cases and error handling"""
         # Test with very long content
         long_content = "Digital marketing strategies " * 1000  # Very long content
         
-        mock_use_case_instance = AsyncMock()
-        mock_use_case_instance.execute.return_value = SeoExtractionResponse(
-            primary_keyword="digital marketing",
-            viral_titles=["Title 1", "Title 2", "Title 3"],
-            youtube_description="Test description",
-            tags="digital, marketing, strategies",
-            chapters="0:00 Intro\n1:00 Content",
-            hashtags=["#digital", "#marketing"]
+        mock_use_case_instance = MagicMock()
+        mock_use_case_instance.execute = AsyncMock(
+            return_value=make_seo_extraction_response(
+                primary_keyword="digital marketing",
+                viral_titles=["Title 1", "Title 2", "Title 3"],
+                youtube_description="Test description",
+                tags="digital, marketing, strategies",
+                chapters="0:00 Intro\n1:00 Content",
+                hashtags=["#digital", "#marketing"],
+            )
         )
+        mock_use_case_instance._save_result = Mock()
         mock_use_case.return_value = mock_use_case_instance
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": long_content}
+            json={"video_text": long_content},
+            headers=auth_headers,
         )
         
         # Should handle long content gracefully (either succeed or fail gracefully)
@@ -177,7 +186,8 @@ class TestSeoExtractorIntegration:
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": special_content}
+            json={"video_text": special_content},
+            headers=auth_headers,
         )
         
         # Should handle special characters
@@ -186,16 +196,17 @@ class TestSeoExtractorIntegration:
         # Test with only whitespace
         whitespace_content = "   \n\t   \n\t   "
         
-        mock_use_case_instance.execute.side_effect = ValueError("Video text is too short")
+        mock_use_case_instance.execute = AsyncMock(side_effect=ValueError(SEO_TEXT_TOO_SHORT_PT))
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": whitespace_content}
+            json={"video_text": whitespace_content},
+            headers=auth_headers,
         )
         
         assert response.status_code == 400  # Should be too short after cleaning
     
-    def test_performance_with_large_content(self):
+    def test_performance_with_large_content(self, client, auth_headers):
         """Test performance with large content"""
         import time
         
@@ -208,7 +219,8 @@ class TestSeoExtractorIntegration:
         
         response = client.post(
             "/api/v1/seo/extract",
-            json={"video_text": large_content}
+            json={"video_text": large_content},
+            headers=auth_headers,
         )
         
         end_time = time.time()
@@ -216,7 +228,8 @@ class TestSeoExtractorIntegration:
         
         # Should process within reasonable time (adjust threshold as needed)
         assert processing_time < 30.0  # 30 seconds max
-        assert response.status_code in [200, 400, 500]
+        # Sem mock: depende de LLM configurada (412/503) ou sucesso
+        assert response.status_code in [200, 400, 412, 429, 500, 503]
 
 
 class TestSeoExtractorRealWorldScenarios:

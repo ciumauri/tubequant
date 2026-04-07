@@ -1,16 +1,16 @@
 """SEO Result Model - Store extracted SEO data"""
 
 from sqlalchemy import Column, String, Text, DateTime, Boolean, JSON
-from sqlalchemy.dialects.postgresql import UUID
 from app.core.database import Base
+from app.core.db_compat import CompatUUID
 import uuid
 
 class SeoResult(Base):
     """Store SEO extraction results"""
     __tablename__ = "seo_results"
     
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(CompatUUID(), nullable=False, index=True)
     video_text = Column(Text, nullable=False)
     primary_keyword = Column(String(200), nullable=False)
     viral_titles = Column(JSON, nullable=False)  # List of strings
