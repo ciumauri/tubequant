@@ -1387,13 +1387,12 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
   return response.json();
 }
 
-/** Opções opcionais do Motor F (sobrescrevem env no servidor). */
+/** Corpo extra é ignorado pela API (compat); o guia visual usa só o roteiro. */
 export interface VisualScriptOptions {
   max_scenes?: number;
   max_workers?: number;
   parallel?: boolean;
   wpm?: number;
-  /** Frases por chamada LLM (lote). 0 = legado uma por frase. Omite = default do servidor (~8). */
   batch_chunk?: number;
 }
 
