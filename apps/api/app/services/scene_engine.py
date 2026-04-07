@@ -5,11 +5,12 @@ Evita divisão por blocos fixos de tempo ou parágrafos inteiros; sincroniza nar
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -19,9 +20,12 @@ TUBEQUANT_VISUAL_STYLE = (
 )
 
 # Defaults (sobrescrevíveis por env ou pelo body de /generate-visual-script)
-DEFAULT_MAX_SCENES = 150
+# Teto mais baixo = menos chamadas LLM, guia mais usável (vídeo típico ~30–45 cortes).
+DEFAULT_MAX_SCENES = 48
 DEFAULT_MAX_WORKERS = 5
 DEFAULT_WPM = 155.0
+# Frases por chamada LLM em modo lote (0 = legado: uma chamada por frase em paralelo).
+DEFAULT_BATCH_CHUNK = 8
 
 # Compat: imports antigos
 MAX_SCENES = DEFAULT_MAX_SCENES
@@ -72,6 +76,21 @@ def resolve_parallel(explicit: Optional[bool] = None) -> bool:
         return explicit
     env = os.getenv("VISUAL_SCENE_PARALLEL", "true").lower().strip()
     return env not in ("0", "false", "no", "off")
+
+
+def resolve_batch_chunk_size(override: Optional[int] = None) -> int:
+    """
+    VISUAL_SCENE_BATCH_CHUNK: quantas frases por chamada LLM (1–20). Default 8.
+    Use 0 para o modo legado (uma chamada por frase, pool paralelo).
+    """
+    if override is not None:
+        return max(0, min(20, int(override)))
+    raw = os.getenv("VISUAL_SCENE_BATCH_CHUNK", str(DEFAULT_BATCH_CHUNK))
+    try:
+        v = int(raw)
+    except ValueError:
+        v = DEFAULT_BATCH_CHUNK
+    return max(0, min(20, v))
 # Duração mínima/máxima por frase (segundos) — chars/15 com teto
 MIN_SENTENCE_DURATION_SEC = 2.0
 MAX_SENTENCE_DURATION_SEC = 45.0
@@ -122,8 +141,8 @@ def split_into_sentences(script_text: str) -> List[str]:
         return _split_sentences_regex(script_text)
 
 
-def merge_short_sentences(sentences: Sequence[str], min_chars: int = 20) -> List[str]:
-    """Junta frases muito curtas para não gerar cenas de < 2s com ruído."""
+def merge_short_sentences(sentences: Sequence[str], min_chars: int = 42) -> List[str]:
+    """Junta frases muito curtas para não gerar cenas de < 2s com ruído nem explodir chamadas LLM."""
     if not sentences:
         return []
     merged: List[str] = []
@@ -332,6 +351,8 @@ def build_redundancy_instruction_from_history(last_prompts: Sequence[str]) -> st
 
 _MARK_PROMPT = "<<<PROMPT_EN>>>"
 _MARK_DESC = "<<<DESC_PT>>>"
+# Marcador no user prompt para o endpoint LLM subir max_tokens (lote JSON).
+BROLL_BATCH_MARKER = "<<<BROLL_BATCH_JSON>>>"
 
 
 def parse_broll_llm_response(raw: str) -> Tuple[str, str]:
@@ -393,6 +414,130 @@ def build_broll_user_prompt(
         "The Portuguese line must describe only what is seen, aligned with the voiceover."
     )
     return "\n\n".join(parts)
+
+
+def build_broll_batch_system_prompt() -> str:
+    """Instruções para gerar N cenas em um único JSON (melhor coerência e muito menos round-trips)."""
+    return f"""ROLE: You are a B-roll director. Each line is one voiceover beat (Portuguese or English).
+
+TASK: For EVERY line, produce one object in a JSON array, IN THE SAME ORDER as the lines.
+Each object must have exactly two string fields:
+- "prompt_en": ONE English image prompt for Midjourney/DALL-E. The SUBJECT must match that line literally (who/what/where/action). End with this atmosphere (append verbatim): {TUBEQUANT_VISUAL_STYLE}
+- "desc_pt": ONE short line in Portuguese for the video director (what appears on screen), max ~140 characters.
+
+RULES:
+- Vary shot types across the array: mix wide establishing, medium, macro/detail, environment — do not repeat the same visual formula every line.
+- Do not add random clichés (binary rain, marble busts, holographic cities) unless the line mentions them.
+- Output ONLY valid JSON: a single array [...]. No markdown fences, no commentary before or after."""
+
+
+def build_broll_batch_user_chunk(lines: Sequence[str]) -> str:
+    """Lista numerada de frases + marcador para max_tokens no servidor."""
+    numbered = "\n".join(f"{i + 1}. {s.strip()}" for i, s in enumerate(lines) if (s or "").strip())
+    return f"{BROLL_BATCH_MARKER}\nVOICEOVER LINES (generate exactly {len(lines)} objects, same order):\n{numbered}"
+
+
+def parse_broll_batch_response(raw: str, expected: int) -> List[Tuple[str, str]]:
+    """Extrai lista de (prompt_en, desc_pt) do JSON; preenche vazios se o modelo truncar."""
+    text = (raw or "").strip()
+    if not text:
+        return [("", "")] * expected
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, re.IGNORECASE)
+    if fence:
+        text = fence.group(1).strip()
+    # Alguns modelos prefixam texto; tenta achar o primeiro '['
+    lb = text.find("[")
+    rb = text.rfind("]")
+    if lb != -1 and rb > lb:
+        text = text[lb : rb + 1]
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        logger.warning("B-roll batch JSON parse failed, length raw=%s", len(raw or ""))
+        return [("", "")] * expected
+    if not isinstance(data, list):
+        return [("", "")] * expected
+    out: List[Tuple[str, str]] = []
+    for item in data[:expected]:
+        if not isinstance(item, dict):
+            out.append(("", ""))
+            continue
+        pe = (
+            item.get("prompt_en")
+            or item.get("promptEn")
+            or item.get("en")
+            or ""
+        )
+        dpt = item.get("desc_pt") or item.get("descPt") or item.get("pt") or ""
+        out.append((str(pe).strip(), str(dpt).strip()))
+    while len(out) < expected:
+        out.append(("", ""))
+    return out[:expected]
+
+
+def generate_broll_prompts_batched(
+    sentences: Sequence[str],
+    generate_fn: Callable[[str], str],
+    *,
+    chunk_size: int = 8,
+    max_chunk_workers: int = 4,
+) -> List[Tuple[str, str]]:
+    """
+    Gera B-roll em lotes: poucas chamadas LLM com contexto compartilhado (mais rápido, variação explícita no prompt).
+    chunk_size: frases por chamada (1–20).
+    max_chunk_workers: paralelismo entre lotes (não entre frases do mesmo lote).
+    """
+    n = len(sentences)
+    if n == 0:
+        return []
+    sents = [(s or "").strip() for s in sentences]
+    cs = max(1, min(20, chunk_size))
+    chunks: List[List[Tuple[int, str]]] = []
+    idx = 0
+    while idx < n:
+        block_len = min(cs, n - idx)
+        block = [(idx + j, sents[idx + j]) for j in range(block_len)]
+        chunks.append(block)
+        idx += block_len
+
+    def process_chunk(block: List[Tuple[int, str]]) -> Dict[int, Tuple[str, str]]:
+        lines = [s for _, s in block]
+        sys_p = build_broll_batch_system_prompt()
+        user_p = build_broll_batch_user_chunk(lines)
+        full = f"{sys_p}\n\n{user_p}"
+        raw = (generate_fn(full) or "").strip()
+        parsed = parse_broll_batch_response(raw, len(lines))
+        out: Dict[int, Tuple[str, str]] = {}
+        for local_i, (global_i, sent) in enumerate(block):
+            pe, dpt = parsed[local_i] if local_i < len(parsed) else ("", "")
+            if not pe or pe == "—":
+                pe = _fallback_prompt_en(sent)
+            if not (dpt or "").strip():
+                dpt = sent[:140] + ("…" if len(sent) > 140 else "")
+            out[global_i] = (pe, dpt)
+        return out
+
+    merged: Dict[int, Tuple[str, str]] = {}
+    if len(chunks) == 1:
+        merged.update(process_chunk(chunks[0]))
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        workers = max(1, min(max_chunk_workers, len(chunks), 8))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = list(ex.submit(process_chunk, ch) for ch in chunks)
+            for fut in as_completed(futs):
+                merged.update(fut.result())
+    pairs: List[Tuple[str, str]] = []
+    for i in range(n):
+        sent = sents[i] or "—"
+        pairs.append(
+            merged.get(
+                i,
+                (_fallback_prompt_en(sent), (sent[:140] + ("…" if len(sent) > 140 else "")) if sent != "—" else ""),
+            )
+        )
+    return pairs
 
 
 @dataclass

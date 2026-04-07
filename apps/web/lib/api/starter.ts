@@ -1393,6 +1393,8 @@ export interface VisualScriptOptions {
   max_workers?: number;
   parallel?: boolean;
   wpm?: number;
+  /** Frases por chamada LLM (lote). 0 = legado uma por frase. Omite = default do servidor (~8). */
+  batch_chunk?: number;
 }
 
 /**

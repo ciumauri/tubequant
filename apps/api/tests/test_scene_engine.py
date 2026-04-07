@@ -6,8 +6,10 @@ from app.services.scene_engine import (
     build_redundancy_instruction_from_history,
     estimate_duration_seconds,
     format_mmss_range,
+    generate_broll_prompts_batched,
     get_visual_category,
     merge_short_sentences,
+    parse_broll_batch_response,
     parse_broll_llm_response,
     resolve_max_scenes,
     resolve_wpm,
@@ -40,6 +42,29 @@ def test_redundancy_instruction():
 def test_merge_short_sentences():
     s = merge_short_sentences(["A.", "B short.", "This is a longer chunk that stands alone."])
     assert len(s) >= 1
+
+
+def test_parse_broll_batch_response():
+    raw = """```json
+[
+  {"prompt_en": "Wide shot of a desk with charts, 8k cinematic.", "desc_pt": "Mesa com gráficos."},
+  {"prompt_en": "Macro coin spinning, dramatic light.", "desc_pt": "Moeda em close."}
+]
+```"""
+    pairs = parse_broll_batch_response(raw, 2)
+    assert len(pairs) == 2
+    assert "desk" in pairs[0][0].lower()
+    assert "Moeda" in pairs[1][1]
+
+
+def test_generate_broll_prompts_batched_mock():
+    def fake_fn(prompt: str) -> str:
+        assert "VOICEOVER LINES" in prompt
+        return """[{"prompt_en": "Test A photorealistic.", "desc_pt": "Cena A."}]"""
+
+    pairs = generate_broll_prompts_batched(["One line only."], fake_fn, chunk_size=8, max_chunk_workers=2)
+    assert len(pairs) == 1
+    assert "Test A" in pairs[0][0]
 
 
 def test_parse_broll_llm_response():

@@ -1421,7 +1421,7 @@ export function KitViralDashboard() {
       kit;
     if (!shouldGenerateVisual) return;
     setGeneratingVisualScriptAuto(true);
-    generateVisualScript(scriptForMotor)
+    generateVisualScript(scriptForMotor, { max_scenes: 48 })
       .then((res) => {
         const updated: KitViralPayload = {
           ...kit,
@@ -1935,7 +1935,7 @@ export function KitViralDashboard() {
     if (!scriptToUse || scriptToUse.length < 50) return;
     setGeneratingVisualScript(true);
     try {
-      const res = await generateVisualScript(scriptToUse);
+      const res = await generateVisualScript(scriptToUse, { max_scenes: 48 });
       const scriptIdVs = scriptToUse.slice(0, 400);
       const updated: KitViralPayload = {
         ...kit!,

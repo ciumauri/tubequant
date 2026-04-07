@@ -10,8 +10,10 @@ from typing import Any, Callable, Dict, List, Optional
 from app.services.scene_engine import (
     build_dynamic_scenes_from_sentences,
     format_mmss_range,
+    generate_broll_prompts_batched,
     generate_broll_prompts_parallel,
     merge_short_sentences,
+    resolve_batch_chunk_size,
     resolve_max_scenes,
     resolve_max_workers,
     resolve_parallel,
@@ -74,23 +76,37 @@ def generate_visual_scenes_payload(
     *,
     parallel: bool = True,
     max_workers: int = 5,
+    batch_chunk_size: Optional[int] = None,
 ) -> List[Dict[str, str]]:
     """
     Gera scene_prompt_en por frase e alinha com timeline (mesma ordem).
+
+    Modo default: lotes (várias frases por chamada LLM) — muito mais rápido.
+    batch_chunk_size=0 ou env VISUAL_SCENE_BATCH_CHUNK=0: legado, uma chamada por frase.
 
     Returns:
         Lista de dicts: timestamp_estimated, audio_segment (narração literal), scene_description_pt, scene_prompt_en
     """
     if not sentences:
         return []
-    if parallel:
-        pairs = generate_broll_prompts_parallel(
-            sentences, generate_fn, max_workers=max_workers
-        )
-    else:
-        from app.services.scene_engine import generate_broll_prompts_sequential
+    bc = resolve_batch_chunk_size(batch_chunk_size)
+    if bc <= 0:
+        if parallel:
+            pairs = generate_broll_prompts_parallel(
+                sentences, generate_fn, max_workers=max_workers
+            )
+        else:
+            from app.services.scene_engine import generate_broll_prompts_sequential
 
-        pairs = generate_broll_prompts_sequential(sentences, generate_fn)
+            pairs = generate_broll_prompts_sequential(sentences, generate_fn)
+    else:
+        chunk_workers = max(1, min(max_workers, 6))
+        pairs = generate_broll_prompts_batched(
+            sentences,
+            generate_fn,
+            chunk_size=bc,
+            max_chunk_workers=chunk_workers,
+        )
 
     rows: List[Dict[str, str]] = []
     for i, sent in enumerate(sentences):
@@ -115,10 +131,11 @@ def run_sentence_level_visual_pipeline(
     parallel: Optional[bool] = None,
     max_workers: Optional[int] = None,
     max_scenes: Optional[int] = None,
+    batch_chunk: Optional[int] = None,
 ) -> List[Dict[str, str]]:
     """
-    Pipeline completo: frases → timeline → prompts B-Roll (paralelo ou sequencial).
-    Valores None usam env: VISUAL_SCENE_WPM, VISUAL_SCENE_PARALLEL, VISUAL_SCENE_MAX_WORKERS, VISUAL_SCENE_MAX_SCENES.
+    Pipeline completo: frases → timeline → prompts B-Roll.
+    Valores None usam env (WPM, paralelismo, workers, teto de cenas, tamanho do lote LLM).
     """
     wpm_f = resolve_wpm(wpm)
     parallel_f = resolve_parallel(parallel)
@@ -134,4 +151,5 @@ def run_sentence_level_visual_pipeline(
         generate_fn,
         parallel=parallel_f,
         max_workers=workers_f,
+        batch_chunk_size=batch_chunk,
     )
