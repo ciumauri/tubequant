@@ -36,6 +36,8 @@ class UserLLMConfig(Base):
     provider_id = Column(String(50), nullable=False)  # openai, gemini, groq, anthropic
     # Nome amigável (ex.: "Gemini trabalho", "OpenAI backup") — várias chaves do mesmo provedor.
     config_name = Column(String(100), nullable=True)
+    # Ordem de tentativa nas chamadas BYOK (0 = primeiro). Igual conceito à prioridade em dados híbridos.
+    sort_order = Column(Integer, nullable=False, default=0)
     api_key = Column(Text, nullable=False)  # Criptografado
     model_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True)

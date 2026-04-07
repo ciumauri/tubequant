@@ -211,6 +211,10 @@ class LLMConfigResponse(BaseModel):
     available_models: List[str]
     custom_settings: Optional[Dict[str, Any]]
     config_name: Optional[str] = None
+    sort_order: int = Field(
+        0,
+        description="Ordem de tentativa nas chamadas BYOK (0 = primeiro). Atualize com PUT /configs/order.",
+    )
     last_used_at: Optional[datetime]
     created_at: datetime
     is_enabled: bool = True
@@ -237,6 +241,7 @@ def _user_llm_to_response(config: UserLLMConfig, llm_service: HybridLLMService) 
         created_at=config.created_at,
         is_enabled=bool(settings.get("_enabled", True)),
         is_primary=bool(settings.get("_primary", False)),
+        sort_order=int(getattr(config, "sort_order", 0) or 0),
     )
 
 
@@ -944,6 +949,37 @@ def get_user_llm_configs(
         )
 
 
+class LLMConfigOrderBody(BaseModel):
+    ordered_ids: List[str] = Field(
+        ...,
+        min_length=1,
+        description="UUIDs de todas as configs ativas do usuário, na ordem de tentativa (primeiro = maior prioridade).",
+    )
+
+
+@router.put("/configs/order")
+def reorder_llm_configs(
+    body: LLMConfigOrderBody,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Define a ordem em que o sistema tenta cada chave BYOK ao gerar conteúdo (fallback automático).
+    Deve incluir todos os ids retornados em GET /configs, sem duplicatas.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        llm_service.reorder_user_llm_configs(str(current_user.id), body.ordered_ids)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error reordering LLM configs: {str(e)}",
+        )
+
+
 @router.get("/configs/{config_id}/key", response_model=LLMConfigWithKeyResponse)
 def get_llm_config_key(
     config_id: str,
@@ -982,6 +1018,7 @@ def get_llm_config_key(
             created_at=config["created_at"],
             is_enabled=config.get("is_enabled", True),
             is_primary=config.get("is_primary", False),
+            sort_order=int(config.get("sort_order", 0) or 0),
             api_key=api_key,
         )
         
@@ -1053,8 +1090,8 @@ def set_primary_llm_config(
     db: Session = Depends(get_db),
 ):
     """
-    Define um provider LLM como padrão para geração de conteúdo.
-    Remove a flag de padrão dos demais providers do usuário.
+    Marca como padrão (badge) e move a config para o topo da fila de tentativa (mesma ideia que arrastar para 1º).
+    Remove a flag de padrão dos demais.
     Retorna {"id": str, "is_primary": bool}.
     """
     try:

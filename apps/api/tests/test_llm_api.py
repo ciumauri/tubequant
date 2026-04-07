@@ -102,6 +102,7 @@ class TestLLMConfigs:
         mock_config.model_name = "gpt-4o"
         mock_config.custom_settings = None
         mock_config.config_name = "Minha OpenAI"
+        mock_config.sort_order = 0
         mock_config.last_used_at = None
         mock_config.created_at = datetime.utcnow()
         
@@ -164,6 +165,7 @@ class TestLLMConfigs:
                 "created_at": datetime.utcnow().isoformat(),
                 "is_enabled": True,
                 "is_primary": False,
+                "sort_order": 0,
             }
         ]
         mock_get_service.return_value = mock_service
@@ -195,6 +197,7 @@ class TestLLMConfigs:
                 "created_at": datetime.utcnow().isoformat(),
                 "is_enabled": True,
                 "is_primary": False,
+                "sort_order": 0,
             }
         ]
         mock_service.get_user_api_key.return_value = "sk-test1234567890"
@@ -243,6 +246,29 @@ class TestLLMConfigs:
         response = client.delete(f"/api/llm/configs/{config_id}")
         
         assert response.status_code == 404
+
+    @patch('app.api.llm.get_llm_service')
+    def test_reorder_llm_configs_success(self, mock_get_service, client):
+        """Testa PUT /configs/order para persistir prioridade BYOK."""
+        mock_service = MagicMock()
+        mock_get_service.return_value = mock_service
+        ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        response = client.put("/api/llm/configs/order", json={"ordered_ids": ids})
+        assert response.status_code == 200
+        assert response.json() == {"ok": True}
+        mock_service.reorder_user_llm_configs.assert_called_once()
+        assert mock_service.reorder_user_llm_configs.call_args[0][1] == ids
+
+    @patch('app.api.llm.get_llm_service')
+    def test_reorder_llm_configs_bad_request(self, mock_get_service, client):
+        mock_service = MagicMock()
+        mock_service.reorder_user_llm_configs.side_effect = ValueError("ordered_ids inválidos")
+        mock_get_service.return_value = mock_service
+        response = client.put(
+            "/api/llm/configs/order",
+            json={"ordered_ids": [str(uuid.uuid4())]},
+        )
+        assert response.status_code == 400
 
 
 class TestLLMGeneration:

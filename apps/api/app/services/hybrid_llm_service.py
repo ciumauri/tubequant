@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet
 import re
 from datetime import datetime, timezone, timedelta
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
 from app.models.user import User
@@ -313,12 +314,22 @@ class HybridLLMService:
         """Cria uma nova configuração BYOK (várias por provedor)."""
         try:
             encrypted_key = self.encrypt_api_key(api_key)
+            max_ord = (
+                self.db.query(func.max(UserLLMConfig.sort_order))
+                .filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,
+                )
+                .scalar()
+            )
+            next_order = (int(max_ord) if max_ord is not None else -1) + 1
             config = UserLLMConfig(
                 user_id=user_id,
                 provider_id=provider,
                 config_name=self._normalize_config_name(config_name),
                 api_key=encrypted_key,
                 model_name=model,
+                sort_order=next_order,
                 custom_settings=custom_settings,
             )
             self.db.add(config)
@@ -386,6 +397,10 @@ class HybridLLMService:
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True  # is_active=False = excluído
             ).all()
+            configs = sorted(
+                configs,
+                key=lambda c: (getattr(c, "sort_order", 0), str(c.id)),
+            )
 
             result = []
             for config in configs:
@@ -406,6 +421,7 @@ class HybridLLMService:
                     "created_at": config.created_at,
                     "is_enabled": is_enabled,
                     "is_primary": is_primary,
+                    "sort_order": int(getattr(config, "sort_order", 0) or 0),
                 })
 
             return result
@@ -489,15 +505,55 @@ class HybridLLMService:
         settings = config.custom_settings or {}
         return bool(settings.get("_primary", False))
 
-    def set_primary_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
-        """Define um provider como padrão, removendo a flag dos demais."""
+    def _reassign_sort_orders(
+        self, user_id: str, ordered_ids: List[str]
+    ) -> List[UserLLMConfig]:
+        """Atribui sort_order 0..n-1 conforme ordered_ids (sem commit)."""
+        all_cfgs = self.db.query(UserLLMConfig).filter(
+            UserLLMConfig.user_id == user_id,
+            UserLLMConfig.is_active == True,
+        ).all()
+        id_set = {str(c.id) for c in all_cfgs}
+        if not id_set:
+            raise ValueError("Nenhuma configuração ativa")
+        if len(ordered_ids) != len(id_set) or set(ordered_ids) != id_set:
+            raise ValueError(
+                "ordered_ids deve conter exatamente os ids de todas as configurações ativas, sem duplicatas"
+            )
+        order_map = {oid: idx for idx, oid in enumerate(ordered_ids)}
+        for c in all_cfgs:
+            c.sort_order = order_map[str(c.id)]
+        return all_cfgs
+
+    def reorder_user_llm_configs(self, user_id: str, ordered_ids: List[str]) -> None:
+        """Persiste a ordem de tentativa BYOK. `ordered_ids` deve listar cada config ativa uma vez."""
         try:
-            all_configs = self.db.query(UserLLMConfig).filter(
-                UserLLMConfig.user_id == user_id,
-                UserLLMConfig.is_active == True,
-            ).all()
+            self._reassign_sort_orders(user_id, ordered_ids)
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error reordering LLM configs: {e}")
+            raise
+
+    def set_primary_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
+        """Marca como padrão (badge) e coloca a config no topo da fila de uso (sort_order)."""
+        try:
+            all_configs = list(
+                self.db.query(UserLLMConfig)
+                .filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,
+                )
+                .order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc())
+                .all()
+            )
+            ids = [str(c.id) for c in all_configs]
+            if config_id not in ids:
+                raise ValueError("Config not found")
+            new_order = [config_id] + [i for i in ids if i != config_id]
+            all_cfgs = self._reassign_sort_orders(user_id, new_order)
             target = None
-            for c in all_configs:
+            for c in all_cfgs:
                 settings = dict(c.custom_settings or {})
                 if str(c.id) == config_id:
                     settings["_primary"] = True
@@ -516,22 +572,15 @@ class HybridLLMService:
             raise
 
     def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
-        """Retorna configuração LLM primária do usuário.
-        Prioridade: 1) _primary=True habilitado  2) mais recentemente usado habilitado.
-        """
+        """Primeira configuração habilitada na ordem definida pelo usuário (sort_order)."""
         try:
             candidates = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
-            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+            ).order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc()).all()
 
             enabled = [c for c in candidates if self._config_is_enabled(c)]
-
-            # Preferência explícita do usuário
-            config = next((c for c in enabled if self._config_is_primary(c)), None)
-            # Fallback: mais recentemente usado
-            if not config:
-                config = enabled[0] if enabled else None
+            config = enabled[0] if enabled else None
             if not config:
                 return None
 
@@ -569,8 +618,8 @@ class HybridLLMService:
         """
         Gera conteúdo usando as LLMs BYOK do usuário.
 
-        Percorre **todas** as configs ativas/habilitadas: a marcada como padrão (_primary) vai primeiro;
-        se falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
+        Percorre as configs BYOK **na ordem definida pelo usuário** (sort_order); configs desativadas são ignoradas.
+        Se uma falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
         Para rate limits, implementa retry com backoff exponencial antes de tentar o próximo provider.
 
         Args:
@@ -653,7 +702,7 @@ class HybridLLMService:
             raise Exception(f"All retry attempts failed for {cfg.get('provider')} / {cfg.get('model')}")
 
         try:
-            # Fila: todas as BYOK ativas; _primary só define prioridade (quem tenta primeiro).
+            # Fila: BYOK habilitadas na ordem persistida (sort_order).
             queue: List[Dict[str, Any]] = self._get_ordered_full_configs_for_generation(user_id)
             if provider and model:
                 specific = self._get_specific_config(user_id, provider, model)
@@ -668,7 +717,7 @@ class HybridLLMService:
             if not queue:
                 raise ValueError(
                     "Nenhuma LLM configurada: cadastre pelo menos um provedor em Configurações (BYOK) "
-                    "e mantenha-o ativado. O marcado como padrão só define a ordem de tentativa."
+                    "e mantenha-o ativado. A ordem de tentativa segue a lista de prioridade das chaves."
                 )
 
             last_exc: Optional[Exception] = None
@@ -1180,7 +1229,7 @@ class HybridLLMService:
             configs = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
-            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+            ).order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc()).all()
             result = []
             for c in configs:
                 if not self._config_is_enabled(c):
@@ -1210,42 +1259,18 @@ class HybridLLMService:
             logger.error(f"Error listing full configs: {e}")
             return []
 
-    @staticmethod
-    def _config_dict_is_primary(cfg: Dict[str, Any]) -> bool:
-        return bool((cfg.get("custom_settings") or {}).get("_primary"))
-
     def _get_ordered_full_configs_for_generation(self, user_id: str) -> List[Dict[str, Any]]:
         """
-        Fila de BYOK para generate_content: marcação **padrão** (_primary) primeiro,
-        depois as demais configs habilitadas (ordem auxiliar: last_used_at da query).
+        Fila de BYOK para generate_content: mesma ordem que o usuário definiu (sort_order).
         Sem duplicar config_id; ignora chave vazia.
         """
         all_cfgs = self._get_all_full_configs(user_id)
         if not all_cfgs:
             return []
-        
-        # DEBUG: Log para ver ordem
-        logger.info(f"Total configs encontradas: {len(all_cfgs)}")
-        for cfg in all_cfgs:
-            is_primary = self._config_dict_is_primary(cfg)
-            label = cfg.get("config_name") or cfg.get("provider")
-            logger.info(
-                "Config: %s / %s (%s) - Primary: %s",
-                cfg.get("provider"),
-                cfg.get("model"),
-                label,
-                is_primary,
-            )
-        
-        primary_first = [c for c in all_cfgs if self._config_dict_is_primary(c)]
-        others = [c for c in all_cfgs if not self._config_dict_is_primary(c)]
-        
-        logger.info(f"Primary configs: {len(primary_first)}, Other configs: {len(others)}")
-        
-        merged = primary_first + others
+
         seen = set()
         out: List[Dict[str, Any]] = []
-        for c in merged:
+        for c in all_cfgs:
             cid = c.get("config_id")
             if not cid or cid in seen:
                 continue
