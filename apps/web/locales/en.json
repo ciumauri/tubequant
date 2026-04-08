@@ -1674,7 +1674,7 @@
     "finalVideoTimeout": "Video render timed out. Try again.",
     "finalVideoNoAssets": "Generate scene previews (images) before rendering the final video.",
     "finalVideoNoGuide": "Production guide is empty. Generate the script and scenes first.",
-    "finalVideoQueue": "Your video (up to 10 min) is being processed on our render farm. You will receive an email when it is ready.",
+    "finalVideoQueue": "Your video (up to 20 min) is being processed on our render farm. You will receive an email when it is ready.",
     "seoExtractorTitle": "SEO Extractor Plus",
     "seoExtractorDesc": "Extract viral titles, Wealth-Building description, tags and hashtags from your script to maximize YouTube reach.",
     "seoExtractedSuccess": "SEO extracted successfully!",

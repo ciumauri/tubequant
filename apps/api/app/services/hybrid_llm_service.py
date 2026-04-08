@@ -182,14 +182,18 @@ class HybridLLMService:
     def _categorize_error(self, error: Exception) -> ErrorType:
         """Categoriza o tipo de erro para tratamento diferenciado."""
         error_str = str(error).lower()
-        
-        # Rate limit errors
-        if any(keyword in error_str for keyword in [
-            "rate limit", "rate_limit_exceeded", "too many requests", 
-            "429", "quota exceeded", "request limit"
-        ]):
-            return ErrorType.RATE_LIMIT
-        
+
+        # Gemini free tier / cota diária por modelo (RPD) — retry em segundos não adianta; não misturar com RPM.
+        if any(
+            marker in error_str
+            for marker in (
+                "generate_requests_per_day",
+                "perdayperprojectpermodel",
+                "generate_content_free_tier_requests",
+            )
+        ):
+            return ErrorType.QUOTA_EXCEEDED
+
         # Authentication errors
         if any(keyword in error_str for keyword in [
             "unauthorized", "authentication", "invalid api key", 
@@ -197,10 +201,22 @@ class HybridLLMService:
         ]):
             return ErrorType.AUTHENTICATION
         
-        # Quota/billing errors
+        # Quota/billing explícito (antes do 429 genérico)
         if any(keyword in error_str for keyword in [
-            "quota", "billing", "payment required", "insufficient quota",
-            "402", "usage limit"
+            "payment required", "insufficient quota", "402", "usage limit",
+        ]):
+            return ErrorType.QUOTA_EXCEEDED
+
+        # Rate limit (RPM / burst): retry pode ajudar. Não usar "quota exceeded" aqui — conflita com RPD acima.
+        if any(keyword in error_str for keyword in [
+            "rate limit", "rate_limit_exceeded", "too many requests",
+            "429", "resource_exhausted", "request limit",
+        ]):
+            return ErrorType.RATE_LIMIT
+
+        # Billing / quota genérico (mensagens sem 429)
+        if any(keyword in error_str for keyword in [
+            "quota", "billing",
         ]):
             return ErrorType.QUOTA_EXCEEDED
         
@@ -235,6 +251,13 @@ class HybridLLMService:
         retry_match = re.search(r'retry after (\d+)', error_str, re.IGNORECASE)
         if retry_match:
             return int(retry_match.group(1))
+
+        # Gemini: "Please retry in 26.34297392s"
+        gem_retry = re.search(
+            r"please retry in (\d+(?:\.\d+)?)s", error_str, re.IGNORECASE
+        )
+        if gem_retry:
+            return max(1, int(float(gem_retry.group(1))))
         
         return None
     
@@ -763,8 +786,10 @@ class HybridLLMService:
                 assert last_exc is not None
                 msg = (
                     f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam. "
-                    "Se usa só Groq: o limite diário (RPD) pode ter sido atingido — "
-                    "adicione OpenAI ou Gemini em Configurações ou aguarde o reset."
+                    "Se usa só Groq: o limite diário (RPD) pode ter sido atingido. "
+                    "Se usa só Gemini no free tier: há limite diário de pedidos por modelo — "
+                    "adicione outro provedor, outra chave/projeto ou faturamento no Google AI. "
+                    "Detalhes no corpo JSON da resposta (campo detail)."
                 )
                 raise AllLLMProvidersFailedError(
                     msg,
@@ -867,6 +892,35 @@ class HybridLLMService:
         "gemini-pro-vision":    "gemini-2.5-flash",
     }
 
+    @staticmethod
+    def _gemini_response_text(response: object) -> str:
+        """
+        Texto visível da resposta Gemini. Em modelos 2.5+ com thinking, `.text` pode vir vazio
+        mesmo com candidatos válidos — junta partes de texto do primeiro candidato.
+        """
+        text = getattr(response, "text", None)
+        if isinstance(text, str) and text.strip():
+            return text
+        chunks: list[str] = []
+        try:
+            candidates = getattr(response, "candidates", None) or []
+            if not candidates:
+                return ""
+            cand = candidates[0]
+            content = getattr(cand, "content", None)
+            parts = getattr(content, "parts", None) if content else None
+            if not parts:
+                return ""
+            for part in parts:
+                if getattr(part, "thought", False):
+                    continue
+                pt = getattr(part, "text", None)
+                if isinstance(pt, str) and pt.strip():
+                    chunks.append(pt.strip())
+        except (TypeError, AttributeError, IndexError):
+            return ""
+        return "\n".join(chunks) if chunks else ""
+
     def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                                temperature: float) -> Dict[str, Any]:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
@@ -894,7 +948,7 @@ class HybridLLMService:
                 )
             )
 
-            content = response.text or ""
+            content = self._gemini_response_text(response) or ""
             tokens_used = (response.usage_metadata.total_token_count
                            if hasattr(response, 'usage_metadata') and response.usage_metadata 
                            else int(len(content.split()) * 1.3))

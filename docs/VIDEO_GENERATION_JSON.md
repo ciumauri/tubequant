@@ -87,10 +87,10 @@ O payload é um **array de grupos**. Cada grupo define resolução e cenas; cada
 
 | Limite | Valor | Observação |
 |--------|--------|------------|
-| Duração total (todas as cenas/elementos) | 300 s | Somatório de `duration` de todos os elementos |
+| Duração total (todas as cenas/elementos) | 1200 s | Somatório de `duration` de todos os elementos |
 | Cenas por grupo | 10 | `len(scenes)` por grupo |
 
-Validação deve falhar com mensagem clara (ex.: "Duração total excede 300 segundos", "Grupo X está faltando 'resolution' ou 'scenes'").
+Validação deve falhar com mensagem clara (ex.: "Duração total excede 1200 segundos", "Grupo X está faltando 'resolution' ou 'scenes'").
 
 ---
 
@@ -221,7 +221,7 @@ Algoritmo a ser implementado no `moviepy_video_builder` (ou equivalente):
 | Item | Onde (implementação no TubeQuant) |
 |------|-----------------------------------|
 | Contrato JSON | §2 deste doc; validação no use case ou em `video_spec` |
-| Limites | Duração total 300 s, 50 cenas por grupo (roteiros longos) |
+| Limites | Duração total 1200 s, 260 cenas por grupo (roteiros dark longform) |
 | Endpoints | POST generate-from-json, GET generation-status (API só valida, enfileira e lê status) |
 | Fila | Redis, SQS ou DB; API publica job; worker consome (independente do host) |
 | Geração | Worker: moviepy, ffmpeg; resultado em DB + opcional S3/R2 |
@@ -249,11 +249,11 @@ Garante que nenhum payload inválido entre na fila: validação no domínio + pe
 
 - **Modelo SQLAlchemy** `VideoGenerationTask` (seguir padrão de `ImageGenerationTask`): tabela `video_generation_tasks` com `id`, `user_id`, `status`, `progress`, `current_step`, `output_files` (JSON), `error_message`, `created_at`, `updated_at`.
 - **Migration** Alembic para `video_generation_tasks` (ex.: `041_video_generation_tasks.py`).
-- **Schemas Pydantic** em `video_spec.py` (domain): Group, Scene, Element (image), com validações de limite: **duração total 300 s** e **máximo 50 cenas por grupo**. Resolução como Literal `full-hd` | `hd` | `sd`; position como Literal dos valores permitidos.
+- **Schemas Pydantic** em `video_spec.py` (domain): Group, Scene, Element (image), com validações de limite: **duração total 1200 s** e **máximo 260 cenas por grupo**. Resolução como Literal `full-hd` | `hd` | `sd`; position como Literal dos valores permitidos.
 
 **Prompt para o Cursor:**
 
-> Cursor, crie o modelo VideoGenerationTask no SQLAlchemy (seguindo o padrão das tarefas de imagem em `app/models/image_generation_task.py` e na migration `039_image_generation_tasks`) e os schemas Pydantic em `video_spec.py` (em `apps/api/app/video/domain/`) baseados na especificação de grupos, cenas e elementos do docs/VIDEO_GENERATION_JSON.md. Implemente as validações de limite: duração total de 300s e no máximo 50 cenas por grupo. Inclua a migration Alembic (041) para a tabela `video_generation_tasks`.
+> Cursor, crie o modelo VideoGenerationTask no SQLAlchemy (seguindo o padrão das tarefas de imagem em `app/models/image_generation_task.py` e na migration `039_image_generation_tasks`) e os schemas Pydantic em `video_spec.py` (em `apps/api/app/video/domain/`) baseados na especificação de grupos, cenas e elementos do docs/VIDEO_GENERATION_JSON.md. Implemente as validações de limite: duração total de 1200s e no máximo 260 cenas por grupo. Inclua a migration Alembic (041) para a tabela `video_generation_tasks`.
 
 ---
 

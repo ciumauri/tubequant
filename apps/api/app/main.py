@@ -76,26 +76,59 @@ def _all_llm_providers_failed_handler(request, exc: AllLLMProvidersFailedError) 
     """Evita 500 quando só há Groq e o RPD estourou, ou todos os BYOK falharam."""
     orig = exc.original
     err_s = str(orig).lower()
+
+    # Cota diária free tier Gemini (RPD por modelo) — não é "tente de novo em 30s"
+    is_gemini_free_tier_daily = any(
+        m in err_s
+        for m in (
+            "generate_requests_per_day",
+            "perdayperprojectpermodel",
+            "generate_content_free_tier_requests",
+        )
+    )
     is_rate_limit = (
-        "429" in err_s
-        or "rate_limit" in err_s
-        or "rate limit" in err_s
-        or "too many requests" in err_s
+        not is_gemini_free_tier_daily
+        and (
+            "429" in err_s
+            or "rate_limit" in err_s
+            or "rate limit" in err_s
+            or "too many requests" in err_s
+        )
     )
     try:
         from openai import RateLimitError
 
-        if isinstance(orig, RateLimitError):
+        if isinstance(orig, RateLimitError) and not is_gemini_free_tier_daily:
             is_rate_limit = True
     except ImportError:
         pass
 
-    status_code = 429 if is_rate_limit else 503
+    if is_gemini_free_tier_daily:
+        status_code = 503
+        detail = (
+            "A cota gratuita diária da API Google Gemini para este modelo foi atingida "
+            "(ex.: limite de pedidos por dia no free tier do gemini-2.5-flash). "
+            "Ative faturamento no projeto Google AI, use outra chave/projeto ou adicione um segundo "
+            "provedor LLM (OpenAI, Groq, etc.) em Configurações. "
+            "Documentação: https://ai.google.dev/gemini-api/docs/rate-limits — "
+            "painel de uso: https://ai.dev/rate-limit"
+        )
+    elif is_rate_limit:
+        status_code = 429
+        detail = str(exc)
+    else:
+        status_code = 503
+        detail = str(exc)
+
     return JSONResponse(
         status_code=status_code,
         content={
-            "detail": str(exc),
-            "code": "llm_all_providers_failed",
+            "detail": detail,
+            "code": (
+                "llm_gemini_free_tier_daily"
+                if is_gemini_free_tier_daily
+                else "llm_all_providers_failed"
+            ),
             "configs_tried": exc.configs_tried,
         },
     )

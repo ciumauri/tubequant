@@ -1,5 +1,6 @@
 """API endpoints para gerenciamento de LLMs com BYOK."""
 import json
+import math
 import re
 import uuid
 from datetime import datetime, timezone
@@ -1279,40 +1280,42 @@ def generate_video_script(
         )
 
 
-# Motor F: Scene Visualizer — guia de cenas para retenção (canal dark: estímulo visual frequente)
-VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube (monetization-focused).
-Goal: maximize retention — change visual stimulus before the viewer habituates (~10–15 visual beats per minute on average).
+# Motor F: Scene Visualizer — canal dark (retenção + monetização)
+VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
 
-You will be given TARGET_SCENE_COUNT and ESTIMATED_MINUTES. Output EXACTLY that many scenes (±8% is acceptable), covering the full script from start to end in order.
+OBJECTIVE: retention + RPM — the edit must sustain ~40–50%+ retention on longform; constant visual rhythm beats aesthetics alone.
 
-PACING (timestamp_estimated must reflect segment length; contiguous, no gaps, no overlap):
-- 0:00–0:30 (hook): faster cuts — each scene ~2–3 seconds.
-- From 0:30 until ~80% of total runtime: main pace — each scene ~4–6 seconds (this is the default).
-- Last ~20% of runtime (climax/close): slightly slower — each scene ~5–7 seconds.
+TARGET BEAT DENSITY (voice ~155 wpm on the AUDIO SCRIPT you receive):
+- ~10–15 visual stimuli per minute (image swap, zoom, cut, motion graphic, chart, text-on-screen, transition — not only new images).
+- Reference total scene counts (optimize for retention, not minimal cuts):
+  • ~5 min spoken → about 50–75 scenes (main body ~4–6 s per beat)
+  • ~8 min → about 80–110
+  • ~10 min → about 100–140
+  • ~15 min → about 130–180 (slightly longer beats ~5–7 s on average)
+  • ~20 min → about 150–220 (~5–8 s on longer beats)
+You will be given TARGET_SCENE_COUNT derived from this; output that many scenes (±8% OK), full script in order.
 
-Stimulus can be: new image, zoom, cut, motion graphic, chart, short b-roll, text-on-screen, transition — describe clearly in scene_prompt_en.
+PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
+- 0:00–0:30 HOOK: fastest — ~2–3 s per scene, strong visuals.
+- ~0:30 to ~80% runtime: MAIN — ~4–6 s per scene (default).
+- Last ~20%: CLOSE — ~5–7 s per scene, slightly slower.
 
 Rules:
-- timestamp_estimated: format "M:SS-M:SS" or "MM:SS-MM:SS" (e.g. "0:00-0:03", "1:05-1:11"). Sequential timeline.
-- audio_segment: max one short phrase (≤12 words) — what the voice says in that beat (not full paragraphs).
-- scene_prompt_en: ONE English image/video-style prompt (Midjourney/DALL-E). Must match what is being said.
-Style for scene_prompt_en: always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic"; dark tech mood:
-  - chaos/errors: corrupted UI, red data, tension, dark desk
-  - success: clean dashboards, neon blue/green, futuristic calm
-  - use "dark tech aesthetic" or "unreal engine 5 render" when it fits
+- timestamp_estimated: "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
+- scene_prompt_en: ONE compact English B-roll line (Midjourney/DALL-E); must match the beat. Include: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood when it fits.
 
-Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en.
-No markdown fences, no commentary."""
+Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no preamble or meta commentary.
 
+CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT TO EXPAND"). Only the narrator's words in audio_segment."""
 
-def _visual_script_word_count(script: str) -> int:
-    return len((script or "").split())
+# Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
+_VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
-    Meta de cenas para canal dark: ~1 cena a cada ~5s de fala (~12/min), alinhado a retenção.
-    Duração estimada: 155 palavras/min (mesma heurística do guia no front/PDF).
+    Meta de cenas alinhada a canal dark (retenção + monetização): tabela por duração estimada (~155 wpm).
     Retorna (target_scenes, duration_minutes, duration_seconds).
     """
     wpm = 155.0
@@ -1320,16 +1323,32 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
         return 20, 0.0, 0.0
     duration_min = word_count / wpm
     duration_sec = duration_min * 60.0
-    # ~5s por estímulo em média (faixa 10–15/min)
-    target = int(round(duration_sec / 5.0))
-    target = max(16, min(200, target))
+
+    if duration_min < 5.0:
+        target = int(round(duration_sec / 5.0))
+        target = max(16, min(75, target))
+    elif duration_min <= 5.5:
+        target = int(round(duration_sec / 5.0))
+        target = max(50, min(75, target))
+    elif duration_min <= 8.0:
+        target = int(round(duration_sec / 5.0))
+        target = max(80, min(110, target))
+    elif duration_min <= 10.0:
+        target = int(round(duration_sec / 5.0))
+        target = max(100, min(140, target))
+    elif duration_min <= 15.0:
+        target = int(round(duration_sec / 5.5))
+        target = max(130, min(180, target))
+    else:
+        target = int(round(duration_sec / 6.0))
+        target = max(150, min(220, target))
+
     return target, duration_min, duration_sec
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: cenas longas em JSON precisam de mais tokens."""
-    # ~80–120 tokens/cena típico em JSON; margem para thinking models
-    return min(32768, max(6144, target_scenes * 110))
+    """Orçamento de saída: prompts compactos (~85 tok/cena) para caber mais cenas por resposta."""
+    return min(32768, max(6144, target_scenes * 85))
 
 
 def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
@@ -1340,22 +1359,176 @@ def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
     return f"{sm}:{ss:02d}-{em}:{es:02d}"
 
 
+def _unwrap_visual_script_markdown(text: str) -> str:
+    """Remove cercas ```json ... ``` (ou só abertura se a resposta foi truncada antes do fecho)."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    t = re.sub(r"^```(?:json)?\s*", "", t, count=1, flags=re.IGNORECASE | re.MULTILINE)
+    t = re.sub(r"\s*```\s*$", "", t, count=1)
+    return t.strip()
+
+
+def _parse_visual_scenes_scan_objects(raw: str) -> List[dict]:
+    """
+    Recupera objetos de cena completos quando o array JSON foi truncado (sem ']' final).
+    Percorre o texto com JSONDecoder.raw_decode a partir de cada '{'.
+    """
+    decoder = json.JSONDecoder()
+    scenes: List[dict] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        c = raw[i]
+        if c in " \t\n\r,":
+            i += 1
+            continue
+        if c != "{":
+            i += 1
+            continue
+        try:
+            obj, end = decoder.raw_decode(raw, i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if isinstance(obj, dict) and (
+            obj.get("scene_prompt_en") is not None
+            or obj.get("timestamp_estimated") is not None
+            or obj.get("prompt") is not None
+        ):
+            scenes.append(obj)
+        i = max(end, i + 1)
+    return scenes
+
+
 def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
-    """Extrai lista de cenas do retorno da LLM (JSON array ou bloco ```json)."""
-    raw = (content or "").strip()
-    if "```" in raw:
-        raw = re.sub(r"^```(?:json)?\s*", "", raw)
-        raw = re.sub(r"\s*```\s*$", "", raw)
-    raw = raw.strip()
-    try:
-        data = json.loads(raw)
+    """Extrai lista de cenas do retorno da LLM (JSON array, objeto com scenes, ou JSON embutido em texto)."""
+    raw = _unwrap_visual_script_markdown((content or "").strip())
+    if not raw:
+        return []
+
+    def _coerce_scenes(data: Any) -> List[dict]:
         if isinstance(data, list):
-            return data
-        if isinstance(data, dict) and "scenes" in data:
-            return data["scenes"]
+            return [x for x in data if isinstance(x, dict)]
+        if isinstance(data, dict):
+            sc = data.get("scenes")
+            if isinstance(sc, list):
+                return [x for x in sc if isinstance(x, dict)]
         return []
+
+    try:
+        got = _coerce_scenes(json.loads(raw))
+        if got:
+            return got
     except json.JSONDecodeError:
-        return []
+        pass
+
+    decoder = json.JSONDecoder()
+    for opener in "[{":
+        idx = 0
+        while True:
+            i = raw.find(opener, idx)
+            if i < 0:
+                break
+            try:
+                data, _end = decoder.raw_decode(raw, i)
+                got = _coerce_scenes(data)
+                if got:
+                    return got
+            except json.JSONDecodeError:
+                pass
+            idx = i + 1
+
+    scanned = _parse_visual_scenes_scan_objects(raw)
+    return scanned
+
+
+def _normalize_visual_scene_dict(item: dict) -> dict:
+    """Aceita aliases comuns de modelo (prompt, scene_prompt) para scene_prompt_en."""
+    if not isinstance(item, dict):
+        return item
+    out = dict(item)
+    raw_en = out.get("scene_prompt_en") or out.get("prompt") or out.get("scene_prompt") or out.get("b_roll")
+    en = (str(raw_en).strip() if raw_en is not None else "")
+    if en:
+        out["scene_prompt_en"] = en
+    return out
+
+
+def _build_visual_scene_items_from_parsed(
+    parsed: List[dict],
+    scene_index_offset: int = 0,
+) -> List[VisualSceneItem]:
+    parsed = [_normalize_visual_scene_dict(x) for x in parsed if isinstance(x, dict)]
+    scenes: List[VisualSceneItem] = []
+    for i, item in enumerate(parsed):
+        if not isinstance(item, dict):
+            continue
+        idx = scene_index_offset + i
+        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx, 5)
+        audio = (item.get("audio_segment") or "").strip() or "—"
+        prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
+        if prompt_en and prompt_en != "—":
+            scenes.append(
+                VisualSceneItem(
+                    timestamp_estimated=ts,
+                    audio_segment=audio,
+                    scene_prompt_en=prompt_en,
+                )
+            )
+    if not scenes and parsed:
+        for i, item in enumerate(parsed):
+            if isinstance(item, dict):
+                idx = scene_index_offset + i
+                scenes.append(
+                    VisualSceneItem(
+                        timestamp_estimated=item.get(
+                            "timestamp_estimated", _fallback_timestamp_estimated(idx, 5)
+                        ),
+                        audio_segment=item.get("audio_segment", "—"),
+                        scene_prompt_en=item.get("scene_prompt_en", "—"),
+                    )
+                )
+    return scenes
+
+
+def _run_visual_script_llm_chunk(
+    llm_service: HybridLLMService,
+    user_id: str,
+    script_chunk: str,
+    target_scenes: int,
+    wc_chunk: int,
+    est_min_c: float,
+    est_sec_c: float,
+    scene_index_offset: int,
+) -> tuple[List[VisualSceneItem], str]:
+    max_out = _visual_script_max_tokens(target_scenes)
+    prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+
+SCRIPT_METRICS (use these numbers; do not invent a different scene count):
+- Word count (approx): {wc_chunk}
+- Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
+- TARGET_SCENE_COUNT: {target_scenes} scenes (stay within ±8% if needed for clean word boundaries)
+
+AUDIO SCRIPT (this segment only — cover it fully in order):
+---
+{script_chunk}
+---
+
+Output valid JSON now (array or object with "scenes"), about {target_scenes} scenes:"""
+
+    result = llm_service.generate_content(
+        user_id=user_id,
+        prompt=prompt,
+        request_type="script_generation",
+        max_tokens=max_out,
+        temperature=0.35,
+    )
+    raw = result.get("content") or ""
+    parsed = _parse_visual_scenes_from_llm(raw)
+    items = [x for x in parsed if isinstance(x, dict)]
+    scenes = _build_visual_scene_items_from_parsed(items, scene_index_offset)
+    return scenes, raw
 
 
 @router.post("/generate-visual-script", response_model=VisualScriptResponse)
@@ -1371,61 +1544,66 @@ def generate_visual_script(
     """
     try:
         llm_service = get_llm_service(db)
-        script_body = request_data.script[:12000]
-        wc = _visual_script_word_count(script_body)
+        script_body = (request_data.script or "")[:12000].strip()
+        words = script_body.split()
+        wc = len(words)
+        if wc == 0:
+            return VisualScriptResponse(scenes=[])
+
         target_scenes, est_min, est_sec = _visual_script_targets(wc)
-        max_out = _visual_script_max_tokens(target_scenes)
-
-        prompt = f"""{VISUAL_SCRIPT_SYSTEM}
-
-SCRIPT_METRICS (use these numbers; do not invent a different scene count):
-- Word count (approx): {wc}
-- Estimated voice duration at ~155 wpm: {est_min:.2f} minutes ({est_sec:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes (stay within ±8% if needed for clean sentence boundaries)
-
-AUDIO SCRIPT:
----
-{script_body}
----
-
-Output the JSON array of exactly about {target_scenes} scenes now, covering the full script in order:"""
-
-        result = llm_service.generate_content(
-            user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="script_generation",
-            max_tokens=max_out,
-            temperature=0.35,
-        )
-        raw = result.get("content") or ""
-        parsed = _parse_visual_scenes_from_llm(raw)
         scenes: List[VisualSceneItem] = []
-        for i, item in enumerate(parsed):
-            if not isinstance(item, dict):
-                continue
-            ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(i, 5)
-            audio = (item.get("audio_segment") or "").strip() or "—"
-            prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
-            if prompt_en and prompt_en != "—":
-                scenes.append(
-                    VisualSceneItem(
-                        timestamp_estimated=ts,
-                        audio_segment=audio,
-                        scene_prompt_en=prompt_en,
-                    )
+        last_raw = ""
+        base_idx = 0
+
+        if target_scenes <= _VISUAL_SCRIPT_CHUNK_TARGET_MAX:
+            part, last_raw = _run_visual_script_llm_chunk(
+                llm_service,
+                str(current_user.id),
+                script_body,
+                target_scenes,
+                wc,
+                est_min,
+                est_sec,
+                base_idx,
+            )
+            scenes.extend(part)
+        else:
+            n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
+            for ci in range(n_chunks):
+                w_start = (ci * wc) // n_chunks
+                w_end = wc if ci == n_chunks - 1 else ((ci + 1) * wc) // n_chunks
+                chunk_text = " ".join(words[w_start:w_end])
+                wc_c = w_end - w_start
+                if wc_c < 1:
+                    continue
+                est_min_c = wc_c / 155.0
+                est_sec_c = est_min_c * 60.0
+                base_t = target_scenes // n_chunks
+                rem = target_scenes % n_chunks
+                t_c = base_t + (1 if ci < rem else 0)
+                t_c = max(12, min(_VISUAL_SCRIPT_CHUNK_TARGET_MAX, t_c))
+                part, last_raw = _run_visual_script_llm_chunk(
+                    llm_service,
+                    str(current_user.id),
+                    chunk_text,
+                    t_c,
+                    wc_c,
+                    est_min_c,
+                    est_sec_c,
+                    base_idx,
                 )
-        if not scenes and parsed:
-            for i, item in enumerate(parsed):
-                if isinstance(item, dict):
-                    scenes.append(
-                        VisualSceneItem(
-                            timestamp_estimated=item.get(
-                                "timestamp_estimated", _fallback_timestamp_estimated(i, 5)
-                            ),
-                            audio_segment=item.get("audio_segment", "—"),
-                            scene_prompt_en=item.get("scene_prompt_en", "—"),
-                        )
-                    )
+                scenes.extend(part)
+                base_idx += len(part)
+
+        if not scenes and last_raw.strip():
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "generate_visual_script: parse devolveu 0 cenas (len_raw=%d target_scenes=%d). Início da resposta: %r",
+                len(last_raw),
+                target_scenes,
+                last_raw[:500],
+            )
         return VisualScriptResponse(scenes=scenes)
     except AllLLMProvidersFailedError:
         raise

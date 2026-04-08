@@ -1702,7 +1702,7 @@
     "finalVideoTimeout": "Tiempo de espera agotado al renderizar. Inténtalo de nuevo.",
     "finalVideoNoAssets": "Genera vistas previas de escenas (imágenes) antes de renderizar el vídeo final.",
     "finalVideoNoGuide": "La guía de producción está vacía. Genera primero el guion y las escenas.",
-    "finalVideoQueue": "Tu vídeo (hasta 10 min) se está procesando en nuestra granja de renderizado. Recibirás un correo cuando esté listo.",
+    "finalVideoQueue": "Tu vídeo (hasta 20 min) se está procesando en nuestra granja de renderizado. Recibirás un correo cuando esté listo.",
     "seoExtractorTitle": "SEO Extractor Plus",
     "seoExtractorDesc": "Extrae títulos virales, descripción tipo Wealth-Building, etiquetas y hashtags de tu guion para maximizar el alcance en YouTube.",
     "seoExtractedSuccess": "¡SEO extraído correctamente!",

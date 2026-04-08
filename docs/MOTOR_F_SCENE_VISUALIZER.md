@@ -1,10 +1,10 @@
 # Motor F: Scene Visualizer (Engenharia de Roteiro Visual)
 
-O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (canal dark): **uma chamada LLM** devolve um **array JSON** com **muitas cenas curtas** (~4–6s no corpo do vídeo; hook 0:00–0:30 mais rápido; últimos ~20% um pouco mais lentos), alinhado a **~10–15 estímulos visuais por minuto**. Não gera imagens; entrega **prompts** para Midjourney, Leonardo.ai ou DALL·E.
+O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (canal dark): **uma ou mais chamadas LLM** devolvem um **array JSON** com **muitas cenas curtas** (~4–6s no corpo; hook 0:00–0:30 ~2–3s; últimos ~20% ~5–7s), alinhado a **~10–15 estímulos visuais por minuto**. Não gera imagens; entrega **prompts** para Midjourney, Leonardo.ai ou DALL·E.
 
-**Meta de quantidade:** a API estima a duração da fala (~**155 palavras/min**) e calcula `TARGET_SCENE_COUNT ≈ duração_seg / 5` (teto **200** cenas), passando isso no prompt. **`max_tokens`** de saída escala com a meta (~110 tokens/cena, máx. 32k).
+**Meta de quantidade (tabela canal dark, ~155 wpm):** ~5 min → 50–75 cenas; ~8 min → 80–110; ~10 min → 100–140; ~15 min → 130–180; ~20 min → 150–220. Roteiros longos: o endpoint **parte o texto em chunks** (~95 cenas por chamada) para evitar JSON truncado. **`max_tokens`** escala com a meta (~85 tokens/cena por chunk).
 
-No **Kit Viral**, a coluna **Narração** continua vinda do **roteiro fatiado em N blocos de palavras** (`calculateSyncGuide` no front), com **N = número de cenas** devolvidas — igual ao PDF (`calculate_sync_guide`).
+No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**5 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
 
 ---
 
@@ -13,7 +13,7 @@ No **Kit Viral**, a coluna **Narração** continua vinda do **roteiro fatiado em
 Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta — é preciso **ritmo visual constante** (trocar estímulo antes do cérebro cansar).
 
 - **Pacing:** pedido explícito no system prompt (hook 2–3s; meio 4–6s; clímax 5–7s).
-- **LLM:** devolve `timestamp_estimated`, `audio_segment` curto (≤12 palavras) e `scene_prompt_en`.
+- **LLM:** devolve `timestamp_estimated`, `audio_segment` micro-frase (≤~8 palavras, só texto do roteiro) e `scene_prompt_en` compacto.
 - **Estilo:** 8k, cinematic, dark tech; caos → vermelho/digital; sucesso → neon azul/verde.
 - **Curadoria:** prompts na ordem do roteiro; o editor aplica zoom/corte/texto/gráfico além de imagem nova.
 
@@ -40,7 +40,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta —
 
 ### Pipeline (LLM)
 
-- **`apps/api/app/api/llm.py`**: **`VISUAL_SCRIPT_SYSTEM`**, métricas (`_visual_script_targets`, `_visual_script_max_tokens`), roteiro até ~12k caracteres, **`generate_content`** (`request_type="script_generation"`, `max_tokens` dinâmico, `temperature≈0.35`).
+- **`apps/api/app/api/llm.py`**: **`VISUAL_SCRIPT_SYSTEM`**, `_visual_script_targets` (faixas por duração), chunking (`_VISUAL_SCRIPT_CHUNK_TARGET_MAX`), roteiro até ~12k caracteres, **`generate_content`** (`request_type="script_generation"`, `max_tokens` dinâmico, `temperature≈0.35`).
 - **`_parse_visual_scenes_from_llm`**: aceita JSON array puro ou objeto com chave `scenes`; tolera bloco markdown \`\`\`json.
 
 ### PDF / SyncEngine
@@ -55,7 +55,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta —
 
 ### Custo / tuning
 
-A **quantidade alvo** de cenas é derivada do **número de palavras** (e heurística 155 wpm + ~5s/cena); timestamps e `audio_segment` vêm **do LLM** dentro desse briefing. Comentários `VISUAL_SCENE_*` no `.env.example` são **legado** e não governam este endpoint. Ajustes: `VISUAL_SCRIPT_SYSTEM`, fatores em `_visual_script_targets` / `_visual_script_max_tokens`, ou provedores no **hybrid LLM**.
+A **quantidade alvo** segue a **tabela por duração estimada** (155 wpm + segundos por batida conforme faixa de minutos); timestamps e `audio_segment` vêm **do LLM**. Ajustes: `VISUAL_SCRIPT_SYSTEM`, `_visual_script_targets`, `_VISUAL_SCRIPT_CHUNK_TARGET_MAX`, `_visual_script_max_tokens`, ou provedores no **hybrid LLM**.
 
 ---
 

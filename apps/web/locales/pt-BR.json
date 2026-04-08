@@ -1659,7 +1659,7 @@
     "finalVideoTimeout": "Tempo excedido ao renderizar vídeo. Tente novamente.",
     "finalVideoNoAssets": "Gere previews das cenas (imagens) antes de renderizar o vídeo final.",
     "finalVideoNoGuide": "Guia de produção vazio. Gere o roteiro e as cenas primeiro.",
-    "finalVideoQueue": "Seu vídeo de até 10 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.",
+    "finalVideoQueue": "Seu vídeo de até 20 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.",
     "seoExtractorTitle": "SEO Extractor Plus",
     "seoExtractorDesc": "Extraia títulos virais, descrição Wealth-Building, tags e hashtags do seu roteiro para maximizar o alcance no YouTube.",
     "seoExtractedSuccess": "SEO extraído com sucesso!",

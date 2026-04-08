@@ -577,16 +577,40 @@ function getCleanNarrationText(script: string): string {
 }
 
 /**
- * Texto para o Motor F (guia visual): mesma base da narração TTS e da coluna "Narração".
- * Prioriza `narration_ready_text` (ex.: roteiro em inglês do espelho); evita usar só `script` em PT.
+ * Texto base para Guia de Produção, PDF e Motor F (fatiamento por palavras / N cenas).
+ * Prioriza `script` / `formatted_script` (roteiro do card) para a coluna "Narração" bater com o original;
+ * usa `narration_ready_text` só se o roteiro estiver vazio ou muito curto.
  */
+function getScriptTextForKitGuide(kit: KitViralPayload | null | undefined): string {
+  if (!kit) return '';
+  const fromScript = getCleanNarrationText(kit.script || kit.formatted_script || '').trim();
+  if (fromScript.length >= 50) return fromScript;
+  const ready = getCleanNarrationText(kit.narration_ready_text || '').trim();
+  return ready || fromScript;
+}
+
 function getScriptTextForVisualMotor(kit: KitViralPayload | null | undefined): string {
+  return getScriptTextForKitGuide(kit);
+}
+
+/**
+ * Texto para legendas do vídeo final: evita meta-respostas da LLM em `narration_ready_text`
+ * (ex.: "I'm ready to craft…", "TEXT TO EXPAND") quando existe roteiro do card.
+ */
+function pickSubtitlesScriptForVideo(kit: KitViralPayload | null | undefined): string {
   if (!kit) return '';
   const ready = (kit.narration_ready_text || '').trim();
-  if (ready.length >= 50) {
-    return getCleanNarrationText(ready).trim();
+  const head = ready.slice(0, 2500);
+  const looksLikeLlmMeta =
+    /\bI'?m ready to craft\b/i.test(head) ||
+    /\bsource material you want mirrored\b/i.test(head) ||
+    /\bTEXT\s+TO\s+EXPAND\b/i.test(head) ||
+    /\bhigh[\s-]impact retention script\b/i.test(head);
+  const fromCard = (kit.script || kit.formatted_script || '').trim();
+  if (looksLikeLlmMeta && fromCard.length >= 20) {
+    return getCleanNarrationText(kit.script || kit.formatted_script || '');
   }
-  return getCleanNarrationText(kit.script || kit.formatted_script || '').trim();
+  return getCleanNarrationText(ready || kit.script || '');
 }
 
 /**
@@ -651,51 +675,38 @@ function getSubtitlesParagraphs(script: string): string[] {
   );
   const textWithParagraphs = noMarkdown.join('\n').trim();
 
-  // Separa por 2+ quebras de linha
   let paragraphs = textWithParagraphs
     .split(/\n{2,}/g)
     .map((p) => p.trim())
     .filter(Boolean);
 
-  // Se sobrou um único bloco que contém lista numerada (1. ... 2. ...), separar preservando "1.", "2."
-  if (paragraphs.length === 1) {
-    const parts = textWithParagraphs
-      .split(/(?=\d+\.\s+)/g)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    if (parts.length > 1) {
-      // Cada part é "1. texto" ou "2. texto"; a primeira pode ser intro sem número
-      const first = parts[0]!;
-      const startsWithNumber = /^\d+\.\s+/.test(first);
-      if (startsWithNumber) {
-        paragraphs = parts;
-      } else {
-        // Primeiro bloco é intro (ex.: "[CONTEÚDO PRINCIPAL]" já removido); resto é "1. ...", "2. ..."
-        paragraphs = first ? [first] : [];
-        for (let i = 1; i < parts.length; i++) {
-          paragraphs.push(parts[i]!);
-        }
-      }
-    } else {
-      // Último recurso: quebras de linha longas
-      const byLine = textWithParagraphs
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      if (byLine.length > 3) {
-        paragraphs = byLine.reduce((acc: string[], line) => {
-          if (line.length < 50 && acc.length > 0) {
-            acc[acc.length - 1] += ' ' + line;
-          } else {
-            acc.push(line);
-          }
-          return acc;
-        }, []);
-      }
+  if (paragraphs.length === 1 && paragraphs[0]!.length > 600) {
+    const chunks = paragraphs[0]!.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÿ"“])/);
+    if (chunks.length > 1) {
+      paragraphs = chunks.map((c) => c.trim()).filter((c) => c.length >= 20);
     }
   }
 
-  return paragraphs;
+  if (paragraphs.length === 1) {
+    const byLine = textWithParagraphs
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (byLine.length > 3) {
+      paragraphs = byLine.reduce((acc: string[], line) => {
+        if (line.length < 50 && acc.length > 0) {
+          acc[acc.length - 1] += ' ' + line;
+        } else {
+          acc.push(line);
+        }
+        return acc;
+      }, []);
+    }
+  }
+
+  return paragraphs.filter(
+    (p) => p.length >= 3 && !/^\d{1,3}$/.test(p) && !/^[\d.,\s]+$/.test(p)
+  );
 }
 
 /** Uma linha do Guia Viral de Produção: tempo, narração literal, descrição da cena (PT), prompt B-roll (EN). */
@@ -710,6 +721,12 @@ export interface ViralProductionGuideRow {
 
 const WPM = 155;
 const WORDS_PER_SEC = WPM / 60;
+/**
+ * Batida visual ~4–6 s no corpo (~10–15 estímulos/min a 155 wpm). Alinha tabela ao ritmo canal dark.
+ */
+const GUIDE_SECONDS_PER_BEAT = 5;
+const GUIDE_MAX_WORDS_PER_ROW = Math.max(10, Math.round((WPM * GUIDE_SECONDS_PER_BEAT) / 60));
+const GUIDE_MAX_ROWS = 260;
 
 /** Proporções para thumbnail e imagens de cenas (vídeo, Shorts, quadrado). Labels via `t('kitViral.aspectRatio*')`. */
 const ASPECT_RATIO_IDS = ['16:9', '9:16', '1:1'] as const;
@@ -747,10 +764,8 @@ function parseDurationFromTimeLabel(timeLabel: string): number {
 }
 
 /**
- * Igual à produção (main) + backend `calculate_sync_guide`:
- * divide o roteiro limpo em N blocos de palavras (N = número de cenas retornadas pelo LLM),
- * tempo ~155 wpm; a LLM só fornece prompts (`scene_prompt_en`) e opcionalmente `scene_description_pt`.
- * A narração na tabela vem do roteiro, não de `audio_segment` da API.
+ * Divide o roteiro em batidas ~GUIDE_SECONDS_PER_BEAT s (~GUIDE_MAX_WORDS_PER_ROW palavras a 155 wpm).
+ * Poucas cenas da API → mais linhas e o mesmo B-roll estende-se por vários trechos; muitas cenas → 1:1.
  */
 function calculateSyncGuide(
   cleanScript: string,
@@ -763,26 +778,38 @@ function calculateSyncGuide(
   if (totalWords === 0) return [];
 
   const numScenes = visualScenes.length;
+  const minRowsForPacing = Math.max(1, Math.ceil(totalWords / GUIDE_MAX_WORDS_PER_ROW));
+  const numRows = Math.min(GUIDE_MAX_ROWS, Math.max(minRowsForPacing, numScenes));
+
   const wordsPerSec = wpm / 60;
   const guide: ViralProductionGuideRow[] = [];
   let currentTime = 0;
   let wordIdx = 0;
 
-  for (let i = 0; i < numScenes; i++) {
+  const sceneSlotForRow = (rowIndex: number) => {
+    if (numScenes <= 1) return 0;
+    return Math.min(numScenes - 1, Math.floor((rowIndex * numScenes) / numRows));
+  };
+
+  const baseWordsPerRow = Math.floor(totalWords / numRows);
+  const extraWordSlots = totalWords % numRows;
+
+  for (let i = 0; i < numRows; i++) {
     const startIdx = wordIdx;
-    const isLast = i === numScenes - 1;
-    const endIdx = isLast ? totalWords : startIdx + Math.floor(totalWords / numScenes);
+    const wordsThisRow = baseWordsPerRow + (i < extraWordSlots ? 1 : 0);
+    const endIdx = startIdx + wordsThisRow;
     wordIdx = endIdx;
     const sceneWords = words.slice(startIdx, endIdx);
     const sceneText = sceneWords.join(' ');
     const wordCount = sceneWords.length;
     const durationSec = wordCount / wordsPerSec;
     const endTime = currentTime + durationSec;
+    const slot = sceneSlotForRow(i);
     guide.push({
       timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
       narrationText: sceneText,
-      sceneDescriptionPt: (visualScenes[i]?.scene_description_pt || '').trim(),
-      suggestedVisual: visualScenes[i]?.scene_prompt_en ?? '',
+      sceneDescriptionPt: (visualScenes[slot]?.scene_description_pt || '').trim(),
+      suggestedVisual: visualScenes[slot]?.scene_prompt_en ?? '',
     });
     currentTime = endTime;
   }
@@ -2007,6 +2034,8 @@ export function KitViralDashboard() {
 
   /** Texto limpo para ElevenLabs/Play.ht: sem [GANCHO], direções de cena ou markdown. */
   const narrationText = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '');
+  /** Mesma base do Motor F e da tabela Guia Viral: roteiro original primeiro (não só o espelho TTS). */
+  const guideNarrationText = getScriptTextForKitGuide(kit);
   const scriptDisplay = kit?.script || kit?.formatted_script || '';
 
   const thumbPrompt = buildThumbPrompt(
@@ -2017,9 +2046,10 @@ export function KitViralDashboard() {
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt;
   /** Guia Viral de Produção: como na main — sync por N cenas (palavras do roteiro + prompts da API) ou fallback por frase. */
   const viralProductionGuide = useMemo(() => {
-    if (kit?.visual_scenes?.length) return calculateSyncGuide(narrationText, kit.visual_scenes, WPM);
-    return getEditingGuideFallback(narrationText, WPM);
-  }, [narrationText, kit?.visual_scenes]);
+    if (kit?.visual_scenes?.length)
+      return calculateSyncGuide(guideNarrationText, kit.visual_scenes, WPM);
+    return getEditingGuideFallback(guideNarrationText, WPM);
+  }, [guideNarrationText, kit?.visual_scenes]);
 
   /** Cenas no formato da API: visual_scenes do kit ou montadas a partir do guia (fallback). */
   const scenesForExport = useMemo((): VisualSceneItem[] => {
@@ -2035,14 +2065,14 @@ export function KitViralDashboard() {
   /** Paleta do nicho para identidade visual (legendas / borda da thumb). */
 
   const handleExportPdf = async () => {
-    if (!narrationText?.trim()) {
+    if (!guideNarrationText?.trim()) {
       toast.error(t('kitViral.exportPdfErrorNoData', 'Roteiro vazio. Gere o roteiro primeiro.'));
       return;
     }
     setExportingPdf(true);
     try {
       const blob = await exportProductionGuide({
-        script: narrationText,
+        script: guideNarrationText,
         scenes: scenesForExport,
         thumbnail_concept: kit?.thumbnail_concept ?? '',
         thumbnail_text: currentOverlayText ?? kit?.thumbnail_text ?? '',
@@ -2103,7 +2133,7 @@ export function KitViralDashboard() {
       progress: 1,
       current_step: t(
         'kitViral.finalVideoQueue',
-        'Seu vídeo de até 10 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
+        'Seu vídeo de até 20 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
       ),
     });
     try {
@@ -2130,9 +2160,7 @@ export function KitViralDashboard() {
       const narration_path =
         downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined;
 
-      const subtitles_paragraphs = getSubtitlesParagraphs(
-        kit?.narration_ready_text || kit?.script || ''
-      );
+      const subtitles_paragraphs = getSubtitlesParagraphs(pickSubtitlesScriptForVideo(kit));
 
       const start = await generateFinalVideoFromJson({
         config,
@@ -2160,7 +2188,7 @@ export function KitViralDashboard() {
             st.current_step ??
             t(
               'kitViral.finalVideoQueue',
-              'Seu vídeo de até 10 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
+              'Seu vídeo de até 20 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
             ),
         });
         if (st.status === 'completed') {
@@ -3019,7 +3047,7 @@ export function KitViralDashboard() {
         </div>
       </div>
 
-      {/* Guia Viral de Produção: tabela unificada Tempo | Narração | B-Roll | Ação */}
+      {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
       {viralProductionGuide.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
@@ -3137,7 +3165,7 @@ export function KitViralDashboard() {
               </div>
             ) : null}
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[880px] text-left text-sm sm:min-w-[960px]">
+              <table className="w-full min-w-[720px] text-left text-sm sm:min-w-[800px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
                     <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
@@ -3145,9 +3173,6 @@ export function KitViralDashboard() {
                     </th>
                     <th className="min-w-[160px] px-2 py-2 font-medium text-foreground sm:min-w-[200px] sm:px-3">
                       {t('kitViral.viralProductionNarration', 'Narração (roteiro)')}
-                    </th>
-                    <th className="min-w-[140px] px-2 py-2 font-medium text-foreground sm:min-w-[180px] sm:px-3">
-                      {t('kitViral.viralProductionSceneDesc', 'Descrição da cena (PT)')}
                     </th>
                     <th className="min-w-[180px] px-2 py-2 font-medium text-foreground sm:min-w-[240px] sm:px-3">
                       {t('kitViral.viralProductionBroll', 'Prompt B-Roll (EN)')}
@@ -3168,9 +3193,6 @@ export function KitViralDashboard() {
                       </td>
                       <td className="max-w-[280px] px-3 py-2 text-foreground">
                         {row.narrationText}
-                      </td>
-                      <td className="max-w-[220px] px-3 py-2 text-foreground/90">
-                        {row.sceneDescriptionPt || '—'}
                       </td>
                       <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
                         {row.suggestedVisual || '—'}
