@@ -12,9 +12,8 @@ from typing import List, Optional, Dict, Any
 from .whisper_subtitle_service import WhisperConfig, get_whisper_info
 from .subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
-    build_word_segments_from_subtitle_segments,
-    write_ass_word_highlight,
-    split_paragraphs_into_cues
+    split_paragraphs_into_cues,
+    write_ass_simple_segments,
 )
 
 logger = logging.getLogger(__name__)
@@ -201,14 +200,12 @@ class UnifiedSubtitleService:
         logger.info("Legendas: fonte da verdade = áudio (.mp3); transcrevendo com Whisper...")
         logger.info("Áudio: %s", audio_path)
 
-        from app.video.infrastructure.whisper_subtitle_service import generate_ass_word_by_word_from_audio
+        from app.video.infrastructure.whisper_subtitle_service import generate_ass_from_audio
 
-        window_words = int(max_words or 6)
-        ass_path = generate_ass_word_by_word_from_audio(
+        ass_path = generate_ass_from_audio(
             audio_path=audio_path,
             output_path=output_path,
             config=self.whisper_config,
-            window_words=window_words,
         )
 
         with open(ass_path, "r", encoding="utf-8") as f:
@@ -259,18 +256,12 @@ class UnifiedSubtitleService:
             max_segment_duration=7.0
         )
 
-        # Word-by-word highlight em ASS (aproximando timing uniformemente por palavra)
-        word_segments = build_word_segments_from_subtitle_segments(segments, min_word_duration=0.04)
-        ass_path = write_ass_word_highlight(
-            word_segments,
-            str(output_path),
-            window_words=int(max_words or 6),
-        )
-        
+        ass_path = write_ass_simple_segments(segments, str(output_path))
+
         return {
             "method": SubtitleMethod.HEURISTIC,
             "output_path": str(ass_path),
-            "subtitle_count": len(word_segments),
+            "subtitle_count": len(segments),
             "total_paragraphs": len(paragraphs),
             "total_cues": len(cues),
             "max_chars_per_subtitle": max_chars,

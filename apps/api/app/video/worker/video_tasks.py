@@ -21,9 +21,8 @@ from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_renderer import get_video_renderer
 from app.video.infrastructure.subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
-    build_word_segments_from_subtitle_segments,
     split_paragraphs_into_cues,
-    write_ass_word_highlight,
+    write_ass_simple_segments,
 )
 
 logger = logging.getLogger(__name__)
@@ -214,8 +213,7 @@ def generate_video_from_json_task(
                         )
                         if segments:
                             subtitles_path = os.path.join(tmpdir, "subtitles.ass")
-                            word_segments = build_word_segments_from_subtitle_segments(segments)
-                            write_ass_word_highlight(word_segments, subtitles_path, window_words=8)
+                            write_ass_simple_segments(segments, subtitles_path)
                             logger.info("Legendas geradas com fallback: %s segmentos", len(segments))
                     else:
                         logger.warning("Sem roteiro/duração para fallback; legendas não geradas")

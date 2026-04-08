@@ -278,6 +278,57 @@ def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str)
     return path
 
 
+def write_ass_simple_segments(
+    segments: Sequence[SubtitleSegment],
+    path: str,
+    *,
+    font_size: int = 52,
+    primary_color_ass: str = "&H0000FFFF",
+    margin_v: int = 88,
+    outline: int = 5,
+    max_line_chars: int = 36,
+) -> str:
+    """
+    Uma linha de legenda por segmento (texto completo no intervalo start–end).
+    Sem highlight palavra-a-palavra — leitura contínua, estilo canal dark.
+    """
+    seg_list = [s for s in segments if (s.text or "").strip() and s.end > s.start]
+    header = (
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1920\n"
+        "PlayResY: 1080\n"
+        "ScaledBorderAndShadow: yes\n"
+        "WrapStyle: 2\n"
+        "\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Base,Montserrat ExtraBold,{font_size},{primary_color_ass},{primary_color_ass},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{outline},0,2,0,0,{margin_v},1\n"
+        "\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    if not seg_list:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(header)
+        return path
+
+    lines: List[str] = []
+    for seg in seg_list:
+        start_ts = _format_ass_time(seg.start)
+        end_ts = _format_ass_time(max(seg.end, seg.start + 0.08))
+        text = _ass_escape(_two_line_wrap((seg.text or "").strip(), max_line_chars=max_line_chars))
+        if not text:
+            continue
+        lines.append(f"Dialogue: 0,{start_ts},{end_ts},Base,,0,0,0,,{text}")
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header)
+        f.write("\n".join(lines))
+        f.write("\n")
+    return path
+
+
 def _format_ass_time(seconds: float) -> str:
     """
     Formato ASS: H:MM:SS.CC (centiseconds).
