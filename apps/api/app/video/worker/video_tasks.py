@@ -40,6 +40,9 @@ celery_app.conf.update(
     task_track_started=True,
     task_time_limit=60 * 120,  # 120 min (hard limit)
     task_soft_time_limit=60 * 115,  # 115 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
+    # Um job de vídeo por vez por processo; evita N workers carregando Whisper + MoviePy (OOM / SIGTERM).
+    worker_prefetch_multiplier=1,
+    task_acks_late=True,
 )
 
 
@@ -107,7 +110,8 @@ def generate_video_from_json_task(
                 except Exception:
                     pass
 
-            # Geração de legendas: com áudio usa Whisper (transcreve o .mp3 = fonte da verdade); senão heurística com roteiro.
+            # Legendas: se o cliente manda parágrafos + duração, heurística (rápida, alinhada ao roteiro).
+            # Whisper só quando não há parágrafos ou quando VIDEO_SUBTITLES_USE_WHISPER=1 (sincronia com o áudio falado).
             logger.info("=== INICIANDO GERAÇÃO DE LEGENDAS ===")
             logger.info("audio_path=%s, subtitles_paragraphs=%s", bool(audio_path), bool(subtitles_paragraphs))
 
@@ -131,6 +135,16 @@ def generate_video_from_json_task(
                             for el in s.elements:
                                 total_duration += float(el.duration)
 
+                paras_ok = bool(
+                    subtitles_paragraphs
+                    and any(str(p).strip() for p in subtitles_paragraphs)
+                )
+                force_whisper = os.environ.get("VIDEO_SUBTITLES_USE_WHISPER", "").lower() in (
+                    "1",
+                    "true",
+                    "yes",
+                )
+
                 # Usa serviço unificado de legendas (Whisper se disponível, senão heurística)
                 try:
                     # Import lazy para evitar erro na API
@@ -139,13 +153,29 @@ def generate_video_from_json_task(
                         SubtitleMethod,
                     )
                     subtitle_service = get_subtitle_service()
-                    
-                    logger.info(f"Serviço de legendas disponível: {subtitle_service.whisper_available}")
-                    logger.info(f"Preferência por Whisper: {subtitle_service.prefer_whisper}")
-                    
-                    # Fonte da verdade = áudio: model.transcribe(audio_path) → .srt com segment.text/start/end. Roteiro ignorado.
-                    if audio_path:
-                        logger.info("Legendas: transcrevendo .mp3 (o que a IA ouve); roteiro não usado")
+
+                    logger.info("Serviço de legendas disponível: %s", subtitle_service.whisper_available)
+                    logger.info("Preferência por Whisper: %s", subtitle_service.prefer_whisper)
+
+                    if paras_ok and total_duration > 0 and not force_whisper:
+                        logger.info(
+                            "Legendas: heurística com parágrafos do cliente (rápido). "
+                            "Para transcrever o .mp3 com Whisper, defina VIDEO_SUBTITLES_USE_WHISPER=1."
+                        )
+                        result = subtitle_service.generate_subtitles(
+                            paragraphs=subtitles_paragraphs,
+                            total_duration=total_duration,
+                            output_path=os.path.join(tmpdir, "subtitles.ass"),
+                            method=SubtitleMethod.HEURISTIC,
+                            max_chars=32,
+                            max_words=8,
+                        )
+                        subtitles_path = result["output_path"]
+                        logger.info("Legendas geradas com heurística: %s", result)
+                    elif audio_path:
+                        logger.info(
+                            "Legendas: transcrevendo .mp3 com Whisper (roteiro ignorado neste modo)"
+                        )
                         result = subtitle_service.generate_subtitles(
                             audio_path=audio_path,
                             output_path=os.path.join(tmpdir, "subtitles.ass"),
@@ -155,8 +185,8 @@ def generate_video_from_json_task(
                         )
                         subtitles_path = result["output_path"]
                         logger.info("Legendas geradas a partir do áudio: %s", result)
-                    elif subtitles_paragraphs and total_duration > 0:
-                        logger.info("Sem áudio: usando heurística com roteiro e duração")
+                    elif paras_ok and total_duration > 0:
+                        logger.info("Sem áudio: heurística com roteiro e duração")
                         result = subtitle_service.generate_subtitles(
                             paragraphs=subtitles_paragraphs,
                             total_duration=total_duration,

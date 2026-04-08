@@ -9,11 +9,7 @@ import logging
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 
-from .whisper_subtitle_service import (
-    WhisperConfig,
-    get_whisper_info,
-    preload_whisper_model,
-)
+from .whisper_subtitle_service import WhisperConfig, get_whisper_info
 from .subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
     build_word_segments_from_subtitle_segments,
@@ -58,17 +54,9 @@ class UnifiedSubtitleService:
             language="auto"  # Detecção automática por padrão
         )
         self.whisper_available = self._check_whisper_availability()
-        
-        # Pré-carrega modelo se disponível
-        if self.whisper_available and self.prefer_whisper:
-            try:
-                from .whisper_subtitle_service import preload_whisper_model
-                preload_whisper_model(self.whisper_config)
-                logger.info("Modelo Whisper pré-carregado com sucesso")
-            except Exception as e:
-                logger.warning(f"Falha ao pré-carregar Whisper: {e}")
-                self.whisper_available = False
-    
+        # Whisper carrega sob demanda em get_whisper_model() — evita ~72MB+ RAM e download
+        # na inicialização quando o worker só usa heurística (caso típico com parágrafos no API).
+
     def _check_whisper_availability(self) -> bool:
         """
         Verifica se Whisper está disponível no ambiente.

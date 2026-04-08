@@ -335,10 +335,15 @@ class HybridLLMService:
     def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
         """Retorna todas as configurações LLM do usuário (ativas e desativadas)."""
         try:
-            configs = self.db.query(UserLLMConfig).filter(
-                UserLLMConfig.user_id == user_id,
-                UserLLMConfig.is_active == True  # is_active=False = excluído
-            ).all()
+            configs = (
+                self.db.query(UserLLMConfig)
+                .filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,  # is_active=False = excluído
+                )
+                .order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.created_at.asc())
+                .all()
+            )
 
             result = []
             for config in configs:
@@ -350,6 +355,7 @@ class HybridLLMService:
                 result.append({
                     "id": str(config.id),
                     "provider": config.provider_id,
+                    "sort_order": int(config.sort_order),
                     "display_name": provider_info.get("display_name", config.provider_id),
                     "model": config.model_name,
                     "available_models": [model["name"] for model in provider_info.get("models", [])],

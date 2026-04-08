@@ -54,12 +54,14 @@ services:
     volumes:
       - tubequant_generated_images:/app/generated_images
       - tubequant_generated_videos:/app/generated_videos
+      # Narrações em disco: API grava em storage/audio; video_worker precisa do mesmo volume.
+      - tubequant_storage_audio:/app/storage/audio
     expose:
       - "8000"
     depends_on:
       postgres:
         condition: service_healthy
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
+    command: sh -c "python scripts/fix_alembic_version.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
     healthcheck:
@@ -121,7 +123,7 @@ services:
     networks:
       - tubequant-network
 
-  # Renderização: MoviePy + FFmpeg (CPU). Sem CUDA / modelo SVD.
+  # Renderização: MoviePy + FFmpeg (CPU). --concurrency=1 evita OOM (Whisper + vários renders).
   video_worker:
     build:
       context: ./apps/api
@@ -142,12 +144,14 @@ services:
     volumes:
       - tubequant_generated_images:/app/generated_images
       - tubequant_generated_videos:/app/generated_videos
+      - tubequant_storage_audio:/app/storage/audio
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_started
-    command: celery -A app.video.worker.video_tasks.celery_app worker -l info
+    stop_grace_period: 600s
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1
     networks:
       - tubequant-network
 
@@ -181,6 +185,8 @@ volumes:
   tubequant_generated_images:
     driver: local
   tubequant_generated_videos:
+    driver: local
+  tubequant_storage_audio:
     driver: local
 
 networks:

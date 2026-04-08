@@ -1,7 +1,7 @@
 """Add thumbnail_history table for Motor E hybrid (Nano Banana 2 / Pro).
 
 Revision ID: 032_thumbnail_history
-Revises: 031_br_global
+Revises: 032_add_outlier_patterns_table
 Create Date: 2026-03-05
 
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 revision = "032_thumbnail_history"
-down_revision = "031_br_global"
+down_revision = "032_add_outlier_patterns_table"
 branch_labels = None
 depends_on = None
 

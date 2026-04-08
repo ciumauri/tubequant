@@ -1,10 +1,11 @@
 """DTOs e validações Pydantic para geração de vídeo a partir de JSON.
 
-Contrato: grupos → cenas → elementos (imagem). Limites: 300s total, 50 cenas por grupo (vídeos longos).
+Contrato: grupos → cenas → elementos (imagem). Limites alinhados a vídeo longform / canal dark.
 Ref.: docs/VIDEO_GENERATION_JSON.md
 """
 
-MAX_SCENES_PER_GROUP = 50
+MAX_SCENES_PER_GROUP = 260
+MAX_TOTAL_VIDEO_SECONDS = 1200
 
 from typing import Literal
 
@@ -31,7 +32,9 @@ class ImageElement(BaseModel):
     type: Literal["image"] = "image"
     src: str = Field(..., description="URL da imagem (GET público)")
     position: PositionKind = Field(..., description="Posição no frame")
-    duration: float = Field(default=10.0, ge=0.1, le=300, description="Segundos por imagem")
+    duration: float = Field(
+        default=10.0, ge=0.1, le=MAX_TOTAL_VIDEO_SECONDS, description="Segundos por imagem"
+    )
     zoom: float = Field(default=2.0, ge=1.0, le=5.0, description="Fator de zoom progressivo")
 
 
@@ -42,7 +45,7 @@ class Scene(BaseModel):
 
 
 class Group(BaseModel):
-    """Um grupo: resolução + lista de cenas (máx. 50 cenas por grupo para roteiros longos)."""
+    """Um grupo: resolução + lista de cenas (máx. 260 cenas por grupo)."""
 
     resolution: ResolutionKind = Field(..., description="full-hd | hd | sd")
     scenes: list[Scene] = Field(..., min_length=1, description="Cenas do grupo")
@@ -56,7 +59,7 @@ class Group(BaseModel):
 
 
 class VideoGenerationConfig(RootModel[list[Group]]):
-    """Payload completo: lista de grupos. Valida duração total <= 300s."""
+    """Payload completo: lista de grupos. Valida duração total <= MAX_TOTAL_VIDEO_SECONDS."""
 
     @model_validator(mode="after")
     def validate_total_duration(self) -> "VideoGenerationConfig":
@@ -65,9 +68,10 @@ class VideoGenerationConfig(RootModel[list[Group]]):
             for scene in group.scenes:
                 for el in scene.elements:
                     total += el.duration
-        if total > 300:
+        if total > MAX_TOTAL_VIDEO_SECONDS:
             raise ValueError(
-                f"Duração total dos vídeos ({total:.1f}s) excede o limite permitido de 300 segundos."
+                f"Duração total dos vídeos ({total:.1f}s) excede o limite permitido de "
+                f"{MAX_TOTAL_VIDEO_SECONDS} segundos."
             )
         return self
 

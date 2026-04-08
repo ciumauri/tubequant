@@ -52,7 +52,7 @@ services:
       - ./apps/api:/app
       # Igual video_editing_api: pasta no root do projeto, bind mount explícito (acesso fora do container)
       - ./generated_videos:/app/generated_videos
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
+    command: sh -c "python scripts/fix_alembic_version.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
     healthcheck:
@@ -192,6 +192,8 @@ services:
     restart: unless-stopped
 
   # Worker de renderização de vídeo (MoviePy + FFmpeg na CPU, Celery). Sem GPU/SVD.
+  # --concurrency=1: um processo só — vários workers multiplicam RAM (Whisper + MoviePy) e causam OOM/SIGTERM.
+  # VIDEO_SUBTITLES_USE_WHISPER=1: força transcrição; sem isso, parágrafos do API usam heurística (muito mais rápido).
   video_worker:
     build:
       context: ./apps/api
@@ -217,7 +219,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-    command: celery -A app.video.worker.video_tasks.celery_app worker -l info
+    stop_grace_period: 600s
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1
     networks:
       - tubequant-network
 
