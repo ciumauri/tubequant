@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { MusicStudioDashboard } from '@/components/dashboard/music-studio-dashboard'
 import * as musicApi from '@/lib/api/music'
+import { toast } from '@/lib/utils/toast'
 
 jest.mock('@/lib/api/music')
 jest.mock('@/lib/contexts/locale-context', () => ({
@@ -48,6 +49,21 @@ describe('MusicStudioDashboard', () => {
     render(<MusicStudioDashboard />)
     await waitFor(() => expect(screen.getByText('Lofi Mix')).toBeInTheDocument())
     expect(screen.getByText('Álbuns gerados')).toBeInTheDocument()
+  })
+
+  it('seleciona álbum com Enter no item da lista', async () => {
+    const kits = [
+      { id: 'k1', album_title: 'Primeiro', tracks: [], youtube_ready_txt: '', seo_txt: '', created_at: null },
+      { id: 'k2', album_title: 'Segundo', tracks: [], youtube_ready_txt: '', seo_txt: '', created_at: null },
+    ]
+    mockGetMusicKits.mockResolvedValue({ kits })
+    render(<MusicStudioDashboard />)
+    await waitFor(() => expect(screen.getByText('Primeiro')).toBeInTheDocument())
+    const btn = screen.getByText('Segundo').closest('[role="button"]')
+    expect(btn).toBeTruthy()
+    const row2 = screen.getByText('Segundo').closest('li')
+    fireEvent.keyDown(btn!, { key: 'Enter' })
+    expect(row2?.className).toMatch(/border-primary/)
   })
 
   it('selects first kit by default', async () => {
@@ -99,5 +115,61 @@ describe('MusicStudioDashboard', () => {
     const removeBtn = screen.getByRole('button', { name: /Remover álbum/i })
     fireEvent.click(removeBtn)
     await waitFor(() => expect(mockDeleteMusicKit).toHaveBeenCalledWith('kit-real'))
+  })
+
+  it('mostra toast quando getMusicKits falha', async () => {
+    mockGetMusicKits.mockRejectedValue(new Error('network'))
+    render(<MusicStudioDashboard />)
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  })
+
+  it('mostra toast quando deleteMusicKit falha', async () => {
+    mockDeleteMusicKit.mockRejectedValue(new Error('no'))
+    const kits = [
+      {
+        id: 'kit-x',
+        album_title: 'X',
+        tracks: [{ title: 'T', audio_url: 'https://a.com/x.mp3', duration: 10 }],
+        youtube_ready_txt: '',
+        seo_txt: '',
+        created_at: '2026-01-01',
+      },
+    ]
+    mockGetMusicKits.mockResolvedValue({ kits })
+    render(<MusicStudioDashboard />)
+    await waitFor(() => expect(screen.getByText('X')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Remover álbum/i }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+  })
+
+  it('Remix This dispara toast e scrollIntoView', async () => {
+    const scrollIntoView = jest.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    const kits = [
+      {
+        id: 'k1',
+        album_title: 'Alb',
+        tracks: [{ title: 'T', audio_url: 'https://a.com/1.mp3', duration: 10 }],
+        youtube_ready_txt: '',
+        seo_txt: '',
+        created_at: '2026-01-01',
+      },
+    ]
+    mockGetMusicKits.mockResolvedValue({ kits })
+    global.Audio = jest.fn().mockImplementation(() => ({
+      pause: jest.fn(),
+      play: jest.fn().mockResolvedValue(undefined),
+      addEventListener: jest.fn(),
+      onended: null,
+      currentTime: 0,
+      duration: 10,
+      paused: false,
+    })) as unknown as typeof Audio
+    render(<MusicStudioDashboard />)
+    await waitFor(() => expect(screen.getByText('Alb')).toBeInTheDocument())
+    const remixBtn = screen.getByRole('button', { name: /Remix This|Remix/i })
+    fireEvent.click(remixBtn)
+    expect(toast.info).toHaveBeenCalled()
+    expect(scrollIntoView).toHaveBeenCalled()
   })
 })

@@ -1,6 +1,7 @@
 import {
   extractSeoElements,
   checkSeoExtractorHealth,
+  getSeoResults,
   formatTags,
   formatChapters,
   validateSeoContent,
@@ -125,6 +126,53 @@ describe('SEO Extractor API', () => {
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/conexão com o serviço de SEO/i);
     });
+
+    it('412 retorna payload de fallback de configuração', async () => {
+      (global.fetch as jest.MockedFunction<typeof fetch>).mockResolvedValue({
+        ok: false,
+        status: 412,
+        statusText: 'Precondition Failed',
+        json: async () => ({ detail: 'Configure o LLM' }),
+      } as Response)
+      const r = await extractSeoElements({ video_text: 'x'.repeat(120) })
+      expect(r.success).toBe(false)
+      expect(r.error).toMatch(/Configure o LLM|configuração/i)
+    })
+
+    it('trata resposta ok inválida como fallback de conexão (catch externo)', async () => {
+      (global.fetch as jest.MockedFunction<typeof fetch>).mockResolvedValue({
+        ok: true,
+        json: async () => ({ foo: 1 }),
+      } as Response);
+      const result = await extractSeoElements({ video_text: 'x'.repeat(120) });
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/conexão com o serviço de SEO/i);
+    });
+  });
+
+  describe('getSeoResults', () => {
+    it('retorna lista quando ok', async () => {
+      const payload = { results: [], total: 0 };
+      (global.fetch as jest.Mock).mockResolvedValue({
+        ok: true,
+        json: async () => payload,
+        text: async () => '',
+      });
+      await expect(getSeoResults(5)).resolves.toEqual(payload);
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/seo/results?limit=5'),
+        expect.any(Object)
+      );
+    });
+
+    it('lança quando resposta não ok', async () => {
+      (global.fetch as jest.Mock).mockResolvedValue({
+        ok: false,
+        statusText: 'Bad',
+        text: async () => 'err body',
+      });
+      await expect(getSeoResults()).rejects.toThrow(/Failed to fetch SEO results/i);
+    });
   });
 
   describe('checkSeoExtractorHealth', () => {
@@ -164,6 +212,16 @@ describe('SEO Extractor API', () => {
       } as Response);
 
       await expect(checkSeoExtractorHealth()).rejects.toThrow('HTTP 503: Service Unavailable');
+    });
+
+    it('usa statusText quando JSON de erro falha', async () => {
+      (global.fetch as jest.MockedFunction<typeof fetch>).mockResolvedValue({
+        ok: false,
+        status: 418,
+        statusText: "I'm a teapot",
+        json: () => Promise.reject(new Error('bad json')),
+      } as Response);
+      await expect(checkSeoExtractorHealth()).rejects.toThrow('HTTP 418: I\'m a teapot');
     });
   });
 

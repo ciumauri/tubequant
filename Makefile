@@ -1,8 +1,9 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-build prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations install-deterministic
+.PHONY: help dev dev-up dev-down dev-logs dev-build dev-fresh prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations install-deterministic
 
-# Variáveis
-COMPOSE_DEV = docker-compose -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = docker-compose -f docker-compose.tubequant.yml
+# Variáveis (use `docker compose` v2; override: make DC="docker-compose" dev)
+DC ?= docker compose
+COMPOSE_DEV = $(DC) -f docker-compose.yml -f docker-compose.dev.yml
+COMPOSE_PROD = $(DC) -f docker-compose.tubequant.yml
 
 # Ajuda
 help:
@@ -14,6 +15,7 @@ help:
 	@echo "  make dev-down     - Para os containers em modo desenvolvimento"
 	@echo "  make dev-logs     - Mostra logs dos containers em desenvolvimento"
 	@echo "  make dev-build    - Faz build das imagens em modo desenvolvimento"
+	@echo "  make dev-fresh    - down + build sem cache + sobe com recriação (útil após mudar .env / deps)"
 	@echo ""
 	@echo "Produção:"
 	@echo "  make prod         - Inicia todos os serviços em modo produção"
@@ -40,14 +42,21 @@ dev: dev-build dev-up
 
 dev-up:
 	@mkdir -p generated_videos
-	$(COMPOSE_DEV) up -d api web redis video_worker
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
 	@$(COMPOSE_DEV) ps
 
 dev-down:
-	$(COMPOSE_DEV) down
+	@$(COMPOSE_DEV) down --remove-orphans
 	@echo "✅ Serviços parados"
+
+# Recria imagens e containers (útil quando .env ou dependências não refletem com dev-up sozinho)
+dev-fresh: dev-down
+	@$(COMPOSE_DEV) build --no-cache api web
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker
+	@echo "✅ Stack dev recriada (build --no-cache + up --force-recreate)"
+	@$(COMPOSE_DEV) ps
 
 dev-logs:
 	$(COMPOSE_DEV) logs -f

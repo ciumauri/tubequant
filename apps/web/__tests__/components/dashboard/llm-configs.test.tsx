@@ -302,6 +302,31 @@ describe('LLMConfigs', () => {
     })
   })
 
+  it('mostra estatísticas de uso e breakdown por provedor', async () => {
+    const stats = {
+      period_days: 30,
+      total_requests: 10,
+      success_rate: 95.5,
+      successful_requests: 9,
+      total_tokens: 1000,
+      total_cost_usd: '0.05',
+      avg_response_time_ms: 200,
+      provider_breakdown: {
+        openai: { requests: 10, tokens: 1000, cost: 0.05 },
+      },
+    }
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ configs: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats }) })
+    render(<LLMConfigs />)
+    await waitFor(() => {
+      expect(screen.getByText(/Uso por provedor/i)).toBeInTheDocument()
+    })
+    expect(screen.getByText('openai')).toBeInTheDocument()
+    expect(screen.getByText(/10.*requisições/i)).toBeInTheDocument()
+  })
+
   it('shows error when save config fails', async () => {
     mockFetch
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })

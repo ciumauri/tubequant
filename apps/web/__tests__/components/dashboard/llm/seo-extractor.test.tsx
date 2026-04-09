@@ -243,4 +243,78 @@ describe('SeoExtractor', () => {
     const textarea = screen.getByPlaceholderText('Cole aqui o roteiro completo ou transcrição do vídeo...');
     expect(textarea).toHaveValue(initialContent);
   });
+
+  it('modo compact: extrai e mostra sucesso', async () => {
+    const mockSeoResponse = {
+      success: true,
+      topic: 't',
+      primary_keyword: 'kw',
+      viral_titles: ['T1'],
+      youtube_description: 'Desc',
+      tags: 'a,b',
+      chapters: '0:00 A',
+      hashtags: ['#a'],
+      metadata: {
+        word_count: 10,
+        target_words: 100,
+        generation_method: 'outlier_expert_system',
+        validation: {
+          word_count_ok: true,
+          outlier_position_ok: true,
+          overall_valid: true,
+        },
+      },
+    };
+    mockExtractSeoElements.mockResolvedValue(mockSeoResponse);
+    render(<SeoExtractor compact />);
+    const ta = screen.getByPlaceholderText(/Cole aqui o roteiro/i);
+    fireEvent.change(ta, {
+      target: {
+        value:
+          'This is a valid video content about digital marketing strategies and techniques that can help businesses grow their online presence effectively through various channels and methods.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Extrair SEO/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/SEO extraído com sucesso/i)).toBeInTheDocument();
+      expect(screen.getByText('kw')).toBeInTheDocument();
+    });
+  });
+
+  it('mostra título de erro quando success false na resposta', async () => {
+    mockExtractSeoElements.mockResolvedValue({
+      success: false,
+      topic: 'e',
+      primary_keyword: 'e',
+      viral_titles: [],
+      youtube_description: '',
+      tags: '',
+      chapters: '',
+      hashtags: [],
+      metadata: {
+        word_count: 0,
+        target_words: 1000,
+        generation_method: 'fallback',
+        validation: {
+          word_count_ok: false,
+          outlier_position_ok: false,
+          overall_valid: false,
+        },
+      },
+      error: 'Falhou',
+    });
+    render(<SeoExtractor />);
+    const ta = screen.getByPlaceholderText(/Cole aqui o roteiro/i);
+    fireEvent.change(ta, {
+      target: {
+        value:
+          'This is a valid video content about digital marketing strategies and techniques that can help businesses grow their online presence effectively through various channels and methods.',
+      },
+    });
+    fireEvent.click(screen.getByText('Extrair SEO Viral'));
+    await waitFor(() => {
+      expect(screen.getByText(/SEO Extraído com Erro/i)).toBeInTheDocument();
+      expect(screen.getByText('Falhou')).toBeInTheDocument();
+    });
+  });
 });

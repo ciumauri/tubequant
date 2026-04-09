@@ -107,3 +107,11 @@ export function invalidateImageCache(cacheKey: string): void {
     }
   }
 }
+
+/** Esvazia o cache (testes ou logout). */
+export function clearImageCache(): void {
+  const keys = [...cache.keys()]
+  for (const k of keys) {
+    invalidateImageCache(k)
+  }
+}

@@ -24,6 +24,18 @@ export default {
       return json({ error: 'Not allowed' }, 405)
     }
 
+    // Sem binding [ai] binding = "AI" no wrangler.toml + redeploy, env.AI fica undefined.
+    if (!env.AI || typeof env.AI.run !== 'function') {
+      return json(
+        {
+          error: 'Workers AI not bound',
+          details:
+            'env.AI is missing. In wrangler.toml add [ai] with binding = "AI", enable Workers AI in the Cloudflare dashboard (Workers & Pages → AI), then run npm run deploy again.',
+        },
+        503
+      )
+    }
+
     try {
       const payload = await request.json()
       const { prompt, model: modelId, width: w, height: h, aspect_ratio: aspectRatio } = payload || {}

@@ -7,7 +7,10 @@ import {
   SCRIPT_BLOCK_MARKERS,
   SCRIPT_BLOCK_CONFIG,
   parseScriptBlocks,
-  type HookStyle,
+  normalizeMarkdownMarkers,
+  hasAllStructuredMarkers,
+  ensureScriptMarkersForDisplay,
+  scriptForStructuredDisplay,
 } from '@/lib/hook-templates'
 
 describe('hook-templates', () => {
@@ -85,6 +88,94 @@ describe('hook-templates', () => {
       const result = parseScriptBlocks(script)
       expect(result['[FECHAMENTO]']).toContain('Fechamento linha1')
       expect(result['[FECHAMENTO]']).toContain('Fechamento linha2')
+    })
+
+    it('normaliza [CONTEUDO PRINCIPAL] sem acento', () => {
+      const s = '[GANCHO]\na\n[CONTEUDO PRINCIPAL]\nb\n[FECHAMENTO]\nc'
+      expect(normalizeMarkdownMarkers(s)).toContain('[CONTEÚDO PRINCIPAL]')
+    })
+  })
+
+  describe('hasAllStructuredMarkers', () => {
+    it('retorna true quando os 4 blocos existem (com ou sem acento no meio)', () => {
+      const full = '[GANCHO]\nx\n[DESENVOLVIMENTO]\ny\n[CONTEUDO PRINCIPAL]\nz\n[FECHAMENTO]\nw'
+      expect(hasAllStructuredMarkers(full)).toBe(true)
+    })
+
+    it('retorna false se faltar bloco', () => {
+      expect(hasAllStructuredMarkers('[GANCHO]\nonly')).toBe(false)
+    })
+  })
+
+  describe('ensureScriptMarkersForDisplay', () => {
+    it('retorna vazio sem texto e sem hook', () => {
+      expect(ensureScriptMarkersForDisplay('', '')).toBe('')
+    })
+
+    it('monta só gancho quando há hookHint e texto vazio', () => {
+      const out = ensureScriptMarkersForDisplay('', 'Gancho curto forte aqui')
+      expect(out).toContain('[GANCHO]')
+      expect(out).toContain('Gancho curto forte aqui')
+    })
+
+    it('retorna texto inalterado se já tem os 4 marcadores', () => {
+      const s =
+        '[GANCHO]\na\n[DESENVOLVIMENTO]\nb\n[CONTEÚDO PRINCIPAL]\nc\n[FECHAMENTO]\nd'
+      expect(ensureScriptMarkersForDisplay(s)).toBe(normalizeMarkdownMarkers(s))
+    })
+
+    it('distribui parágrafos em blocos (1 parágrafo restante = só principal)', () => {
+      const out = ensureScriptMarkersForDisplay('Só um bloco de corpo longo sem marcadores.')
+      expect(out).toContain('[GANCHO]')
+      expect(out).toContain('[CONTEÚDO PRINCIPAL]')
+    })
+
+    it('distribui 2 parágrafos em dev + principal', () => {
+      const body = 'P1 intro\n\nP2 core content here'
+      const out = ensureScriptMarkersForDisplay(body, '')
+      expect(out).toContain('[DESENVOLVIMENTO]')
+      expect(out).toContain('P1 intro')
+      expect(out).toContain('P2 core')
+    })
+
+    it('distribui 3 parágrafos (gancho + dois blocos seguintes)', () => {
+      const body = 'A\n\nB\n\nC'
+      const out = ensureScriptMarkersForDisplay(body, '')
+      expect(out).toMatch(/\[GANCHO\][\s\S]*A/)
+      expect(out).toMatch(/\[DESENVOLVIMENTO\][\s\S]*B/)
+      expect(out).toMatch(/\[CONTEÚDO PRINCIPAL\][\s\S]*C/)
+    })
+
+    it('distribui 4+ parágrafos em fatias', () => {
+      const body = 'P1\n\nP2\n\nP3\n\nP4\n\nP5'
+      const out = ensureScriptMarkersForDisplay(body, '')
+      expect(out).toContain('[FECHAMENTO]')
+      expect(out).toContain('P5')
+    })
+
+    it('remove primeiro parágrafo duplicado do hook quando hookHint longo casa', () => {
+      const hook =
+        'Este é um gancho bem longo para teste de prefixo e remoção do primeiro bloco'
+      const text = `${hook}\n\nResto um\n\nResto dois\n\nResto três`
+      const out = ensureScriptMarkersForDisplay(text, hook)
+      expect(out).toContain('[GANCHO]')
+      expect(out).toContain('Resto um')
+    })
+  })
+
+  describe('scriptForStructuredDisplay', () => {
+    it('retorna vazio para entrada vazia', () => {
+      expect(scriptForStructuredDisplay('')).toBe('')
+    })
+
+    it('delega para ensure quando sem marcadores', () => {
+      const r = scriptForStructuredDisplay('Linha única de roteiro.')
+      expect(r).toContain('[GANCHO]')
+    })
+
+    it('passa hookHint', () => {
+      const r = scriptForStructuredDisplay('corpo', 'meu gancho')
+      expect(r).toContain('meu gancho')
     })
   })
 })

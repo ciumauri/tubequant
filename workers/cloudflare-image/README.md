@@ -19,10 +19,18 @@ O worker **é criado na Cloudflare** quando você roda `npm run deploy` (não pr
 2. Use o template **“Edit Cloudflare Workers”** (permite criar e publicar workers).
 3. Nome sugerido: **TubeQuant-AI**.
 4. **Não preencha** Client IP Address Filtering nem TTL (para a chave não expirar e funcionar em qualquer servidor).
-5. Clique em **Continue to summary** → revise **Workers AI: Edit** → **Create Token**.
-6. **CUIDADO:** o token (string longa) aparece **só uma vez**. Copie na hora e salve no `.env` como **`CLOUDFLARE_API_TOKEN`** ou **`CLOUDFLARE_API_KEY`** (em `apps/api/.env` ou na raiz).
+5. Clique em **Continue to summary** e confira que aparece pelo menos:
+   - **Workers Scripts** → **Edit** (obrigatório para `deploy` e `secret put`; sem isto → **erro 10000** em `/workers/services/...`)
+   - **Workers AI** → **Edit** (geração de imagem no worker)
+   - **Account** → **Workers Scripts** ou equivalente na conta certa (`4f126eda…` ou a tua)
+6. **Create Token**.
+7. **CUIDADO:** o token aparece **só uma vez**. Guarde no `.env` como **`CLOUDFLARE_API_TOKEN`** ou **`CLOUDFLARE_API_KEY`**.
 
-**Importante:** use **My Profile → API tokens** (https://dash.cloudflare.com/profile/api-tokens). O template **"Edit Cloudflare Workers"** inclui **Workers Scripts: Edit** (obrigatório para deploy). Token só com "Workers AI" dá 9106 em `.../workers/services/...`. Se 9106 continuar, use `npx wrangler login` e depois `npm run deploy:raw` (não precisa de token no .env).
+**Erro `10000` em `.../workers/services/tubequant`:** o token **não** tem permissão de escrita em Workers. Tokens só com **Workers AI** ou só leitura **não** chegam — crie um token novo com **Workers Scripts: Edit** (use o template **Edit Cloudflare Workers** e não remova essa permissão).
+
+**Erro `9106` em `/memberships`:** defina `account_id` no `wrangler.toml` (já vem preenchido no repo para uma conta; ajuste ao teu ID se precisares).
+
+**Alternativa sem API token:** `npx wrangler login` (OAuth no browser) e depois `npm run deploy:raw` e `npx wrangler secret put CLOUDFLARE_IMAGE_WORKER_API_KEY` (não uses `CLOUDFLARE_API_TOKEN` no ambiente nessa sessão, ou o Wrangler prefere o token e ignora o login).
 
 Sem esse token no `.env`, o `npm run deploy` não consegue **criar o worker** na Cloudflare.
 
@@ -67,6 +75,15 @@ Depois disso, chamadas em HTTPS com `Authorization: Bearer CLOUDFLARE_IMAGE_WORK
 ## Habilitar Workers AI
 
 No dashboard da Cloudflare: **Workers & Pages** → **AI** → ativar Workers AI (free tier).
+
+O `wrangler.toml` deste repo já inclui:
+
+```toml
+[ai]
+binding = "AI"
+```
+
+**Obrigatório:** depois de qualquer alteração no `wrangler.toml`, rode `npm run deploy` de novo. Se o worker foi publicado **antes** de existir o bloco `[ai]`, o deploy antigo **não** tem `env.AI` — sintoma típico no log da API: `Cannot read properties of undefined (reading 'run')` (erro 500 vindo do worker).
 
 Sem o binding de AI e sem ativar o Workers AI, o worker retornará erro ao gerar imagens.
 
