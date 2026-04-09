@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Mic,
   Image as ImageIcon,
+  Images,
   FileText,
   CheckCircle2,
   Square,
@@ -653,6 +654,9 @@ export function KitViralDashboard() {
   const lastPivotDataUrlRef = useRef<{ dataUrl: string; pathUrl: string } | null>(null)
   /** Índices das linhas em que a geração de imagem está a decorrer (permite várias em paralelo). */
   const [generatingSceneImageIndices, setGeneratingSceneImageIndices] = useState<Set<number>>(new Set())
+  /** Geração sequencial de todas as cenas com prompt (evita clique duplo). */
+  const [generatingAllSceneImages, setGeneratingAllSceneImages] = useState(false)
+  const batchSceneImagesLockRef = useRef(false)
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id)
   const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('16:9')
   const sceneModelsByTier = thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS
@@ -956,6 +960,51 @@ export function KitViralDashboard() {
       ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
       : `draft_${planContext.draftId}`
     : 'kit_viral_standalone'
+
+  /** Gera preview de uma cena; reutilizado pelo botão por linha e pelo lote (sem toast). */
+  const runGenerateSceneImage = useCallback(
+    async (prompt: string, rowIndex: number): Promise<void> => {
+      const trimmed = prompt?.trim()
+      if (!trimmed) return
+
+      setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
+      const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
+        ? sceneImageModel
+        : CLOUDFLARE_SCENE_MODELS[0].id
+      try {
+        const res = await generateImage({
+          prompt: trimmed,
+          model: sceneModelForApi,
+          aspect_ratio: sceneImageAspectRatio,
+          project_id: thumbnailProjectId,
+        })
+        const preview = res.download_url
+          ? { download_url: res.download_url }
+          : { image_url: res.image_url }
+        setKit((prev) => {
+          if (!prev) return prev
+          const prevPreviews = prev.scene_previews ?? []
+          const nextPreviews = [...prevPreviews]
+          while (nextPreviews.length <= rowIndex) nextPreviews.push(null)
+          nextPreviews[rowIndex] = preview
+          const updated: KitViralPayload = {
+            ...prev,
+            scene_previews: nextPreviews,
+            updated_at: new Date().toISOString(),
+          }
+          persistKitToPlan(updated, planContext, contentPlanIdRef)
+          return updated
+        })
+      } finally {
+        setGeneratingSceneImageIndices((prev) => {
+          const next = new Set(prev)
+          next.delete(rowIndex)
+          return next
+        })
+      }
+    },
+    [sceneImageModel, sceneImageAspectRatio, thumbnailProjectId, planContext]
+  )
 
   useEffect(() => {
     if (!kit?.script && !kit?.formatted_script) return
@@ -1393,45 +1442,12 @@ export function KitViralDashboard() {
   }
 
   const handleGenerateSceneImage = async (prompt: string, rowIndex: number) => {
-    if (!prompt?.trim() || !kit) return
-    setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
-    const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
-      ? sceneImageModel
-      : CLOUDFLARE_SCENE_MODELS[0].id
+    if (!prompt?.trim() || !kit || generatingAllSceneImages) return
     try {
-      const res = await generateImage({
-        prompt: prompt.trim(),
-        model: sceneModelForApi,
-        aspect_ratio: sceneImageAspectRatio,
-        project_id: thumbnailProjectId,
-      })
-      // Só usar download_url para display (hidratação busca do servidor). Nunca guardar data URL.
-      const preview = res.download_url
-        ? { download_url: res.download_url }
-        : { image_url: res.image_url }
-      setKit((prev) => {
-        if (!prev) return prev
-        const prevPreviews = prev.scene_previews ?? []
-        const nextPreviews = [...prevPreviews]
-        while (nextPreviews.length <= rowIndex) nextPreviews.push(null)
-        nextPreviews[rowIndex] = preview
-        const updated: KitViralPayload = {
-          ...prev,
-          scene_previews: nextPreviews,
-          updated_at: new Date().toISOString(),
-        }
-        persistKitToPlan(updated, planContext, contentPlanIdRef)
-        return updated
-      })
+      await runGenerateSceneImage(prompt, rowIndex)
       toast.success(t('kitViral.sceneImageGenerated', 'Imagem gerada!'))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t('kitViral.sceneImageError', 'Falha ao gerar imagem.'))
-    } finally {
-      setGeneratingSceneImageIndices((prev) => {
-        const next = new Set(prev)
-        next.delete(rowIndex)
-        return next
-      })
     }
   }
 
@@ -1533,6 +1549,51 @@ export function KitViralDashboard() {
       return calculateSyncGuideFromSentenceScenes(kit.visual_scenes, narrationText)
     return getEditingGuideFallback(narrationText, WPM)
   }, [narrationText, kit?.visual_scenes])
+
+  const sceneImageBatchTaskCount = useMemo(
+    () => viralProductionGuide.filter((row) => row.suggestedVisual?.trim()).length,
+    [viralProductionGuide]
+  )
+
+  const handleGenerateAllSceneImages = useCallback(async () => {
+    if (!kit || batchSceneImagesLockRef.current) return
+    const tasks = viralProductionGuide
+      .map((row, idx) => ({ prompt: row.suggestedVisual?.trim(), idx }))
+      .filter((x): x is { prompt: string; idx: number } => Boolean(x.prompt))
+    if (tasks.length === 0) {
+      toast.error(t('kitViral.batchSceneImagesNoPrompts', 'Nenhuma cena com prompt B-Roll para gerar.'))
+      return
+    }
+    batchSceneImagesLockRef.current = true
+    setGeneratingAllSceneImages(true)
+    let ok = 0
+    let fail = 0
+    try {
+      for (const { prompt, idx } of tasks) {
+        try {
+          await runGenerateSceneImage(prompt, idx)
+          ok += 1
+        } catch {
+          fail += 1
+        }
+      }
+      const total = tasks.length
+      if (fail === 0) {
+        toast.success(
+          `${t('kitViral.batchSceneImagesSuccessLabel', 'Imagens geradas')}: ${ok}/${total}.`
+        )
+      } else if (ok === 0) {
+        toast.error(t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.'))
+      } else {
+        toast.warning(
+          `${t('kitViral.batchSceneImagesPartialLabel', 'Resumo')}: ${ok}/${total} ${t('kitViral.batchSceneImagesOk', 'ok')}, ${fail} ${t('kitViral.batchSceneImagesFailed', 'falharam')}.`
+        )
+      }
+    } finally {
+      batchSceneImagesLockRef.current = false
+      setGeneratingAllSceneImages(false)
+    }
+  }, [kit, viralProductionGuide, runGenerateSceneImage, t])
 
   /** Cenas no formato da API: visual_scenes do kit ou montadas a partir do guia (fallback). */
   const scenesForExport = useMemo((): VisualSceneItem[] => {
@@ -2420,6 +2481,33 @@ export function KitViralDashboard() {
                   variant="outline"
                   size="sm"
                   className="gap-2"
+                  disabled={
+                    !kit ||
+                    sceneImageBatchTaskCount === 0 ||
+                    generatingAllSceneImages ||
+                    generatingVisualScript ||
+                    exportingPdf ||
+                    generatingFinalVideo ||
+                    generatingSceneImageIndices.size > 0
+                  }
+                  onClick={() => void handleGenerateAllSceneImages()}
+                >
+                  {generatingAllSceneImages ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
+                    </>
+                  ) : (
+                    <>
+                      <Images className="h-4 w-4" />
+                      {t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
                   disabled={exportingPdf}
                   onClick={handleExportPdf}
                 >
@@ -2559,7 +2647,7 @@ export function KitViralDashboard() {
                               variant="outline"
                               size="sm"
                               className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              disabled={generatingSceneImageIndices.has(idx)}
+                              disabled={generatingAllSceneImages || generatingSceneImageIndices.has(idx)}
                               onClick={() => handleGenerateSceneImage(row.suggestedVisual!, idx)}
                             >
                               {generatingSceneImageIndices.has(idx) ? (
