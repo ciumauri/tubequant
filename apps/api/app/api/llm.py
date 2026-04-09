@@ -24,7 +24,10 @@ from app.services.image_service import (
     generate_thumbnail_image,
     ImageGenerationError,
 )
-from app.services.cloudflare_image_service import generate_image_cloudflare_worker
+from app.services.cloudflare_image_service import (
+    CloudflareWorkerError,
+    generate_image_cloudflare_worker,
+)
 from app.services.generated_image_storage import (
     data_url_to_bytes,
     get_generated_image_content,
@@ -1772,11 +1775,17 @@ def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) ->
                 "Veja workers/cloudflare-image/README.md para deploy do worker."
             ),
         )
-    data_url = generate_image_cloudflare_worker(
-        request_data.prompt.strip(),
-        model=request_data.model,
-        aspect_ratio=request_data.aspect_ratio or "16:9",
-    )
+    try:
+        data_url = generate_image_cloudflare_worker(
+            request_data.prompt.strip(),
+            model=request_data.model,
+            aspect_ratio=request_data.aspect_ratio or "16:9",
+        )
+    except CloudflareWorkerError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=e.detail[:2000],
+        ) from e
     if not data_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1868,13 +1877,22 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             )
         # Gera cena SEM texto no prompt; o texto é carimbado depois com PIL (evita duplicar/sobrepor)
         prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
-        data_url = generate_image_cloudflare_worker(
-            prompt_no_text,
-            model=request_data.model,
-            aspect_ratio=request_data.aspect_ratio or "16:9",
-        )
+        try:
+            data_url = generate_image_cloudflare_worker(
+                prompt_no_text,
+                model=request_data.model,
+                aspect_ratio=request_data.aspect_ratio or "16:9",
+            )
+        except CloudflareWorkerError as e:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=e.detail[:2000],
+            ) from e
         if not data_url:
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Falha ao gerar imagem no Cloudflare Worker.")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Falha ao gerar imagem no Cloudflare Worker.",
+            )
         groq_key = llm_service.get_user_groq_api_key(user_id_str)
         quality_guard = ThumbnailQualityGuardService(groq_key)
         try:

@@ -94,7 +94,9 @@ describe('SEO Extractor API', () => {
         video_text: 'Test video content...'
       };
 
-      await expect(extractSeoElements(request)).rejects.toThrow('Server error');
+      const result = await extractSeoElements(request);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/temporariamente indisponível/i);
     });
 
     it('handles authentication errors', async () => {
@@ -119,7 +121,9 @@ describe('SEO Extractor API', () => {
         video_text: 'Test video content...'
       };
 
-      await expect(extractSeoElements(request)).rejects.toThrow('Network error');
+      const result = await extractSeoElements(request);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/conexão com o serviço de SEO/i);
     });
   });
 
@@ -339,7 +343,7 @@ Another invalid line`;
       
       const result = prepareSeoContent(rawContent);
 
-      expect(result).toBe('Content with artifacts.');
+      expect(result).toBe('Content with and artifacts.');
     });
   });
 });

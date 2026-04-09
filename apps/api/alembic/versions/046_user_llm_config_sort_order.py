@@ -9,7 +9,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 revision: str = "046_user_llm_config_sort_order"
 down_revision: Union[str, None] = "045_user_llm_config_name"
@@ -18,10 +18,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "user_llm_configs",
-        sa.Column("sort_order", sa.Integer(), nullable=False, server_default="0"),
-    )
+    bind = op.get_bind()
+    cols = {c["name"] for c in inspect(bind).get_columns("user_llm_configs")}
+    if "sort_order" not in cols:
+        op.add_column(
+            "user_llm_configs",
+            sa.Column("sort_order", sa.Integer(), nullable=False, server_default="0"),
+        )
     conn = op.get_bind()
     rows = conn.execute(
         text(

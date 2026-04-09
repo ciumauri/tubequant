@@ -84,8 +84,9 @@ jest.mock('@/components/dashboard/admin-users-page', () => ({
   AdminUsersPage: () => <div data-testid="admin-users">Admin Users</div>,
 }));
 
-// Mock da API
+// Mock da API (mantém isApiAuthError etc. usados por hooks importados indiretamente)
 jest.mock('@/lib/api/dashboard', () => ({
+  ...jest.requireActual('@/lib/api/dashboard'),
   refreshDashboard: jest.fn(),
 }));
 

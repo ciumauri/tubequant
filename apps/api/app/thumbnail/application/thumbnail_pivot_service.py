@@ -12,7 +12,10 @@ import time
 from typing import Any
 
 from app.services.image_service import build_thumbnail_prompt_free
-from app.services.cloudflare_image_service import generate_image_cloudflare_worker
+from app.services.cloudflare_image_service import (
+    CloudflareWorkerError,
+    generate_image_cloudflare_worker,
+)
 from app.thumbnail.infra.groq_vision_adapter import GroqVisionAdapter
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 
@@ -132,6 +135,8 @@ class ThumbnailPivotService:
                 model=model,
                 aspect_ratio=aspect_ratio or "16:9",
             )
+        except CloudflareWorkerError as e:
+            raise RuntimeError(e.detail) from e
         except Exception as e:
             logger.exception("Cloudflare generate_image failed: %s", e)
             raise RuntimeError(f"Cloudflare Worker: {e}") from e

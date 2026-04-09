@@ -9,6 +9,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy import inspect
 
 revision: str = "045_user_llm_config_name"
 down_revision: Union[str, None] = "044_add_seo_results_table"
@@ -17,6 +18,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    cols = {c["name"] for c in inspect(bind).get_columns("user_llm_configs")}
+    if "config_name" in cols:
+        return
     op.add_column(
         "user_llm_configs",
         sa.Column("config_name", sa.String(length=100), nullable=True),
@@ -24,4 +29,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("user_llm_configs", "config_name")
+    bind = op.get_bind()
+    cols = {c["name"] for c in inspect(bind).get_columns("user_llm_configs")}
+    if "config_name" in cols:
+        op.drop_column("user_llm_configs", "config_name")
