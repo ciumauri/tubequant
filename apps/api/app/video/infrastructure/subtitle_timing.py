@@ -1,8 +1,25 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 import re
 from typing import Iterable, List
+
+
+def get_subtitle_timing_delay_sec() -> float:
+    """
+    Deslocamento somado a start/end de cada cue no SRT (empurra a legenda para a direita no tempo).
+    Ajuda quando a legenda parece levemente adiantada em relação ao áudio (timestamps Whisper / encode).
+
+    Desativar: VIDEO_SUBTITLE_DELAY_SEC=0
+    """
+    raw = os.environ.get("VIDEO_SUBTITLE_DELAY_SEC", "0.12").strip()
+    if not raw:
+        return 0.0
+    try:
+        return max(0.0, min(2.0, float(raw)))
+    except ValueError:
+        return 0.12
 
 
 @dataclass
@@ -247,6 +264,24 @@ def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str)
     seg_list = list(segments)
     if not seg_list:
         return path
+
+    delay = get_subtitle_timing_delay_sec()
+    if delay > 0:
+        adjusted: List[SubtitleSegment] = []
+        for i, s in enumerate(seg_list, start=1):
+            ns = float(s.start) + delay
+            ne = float(s.end) + delay
+            if ne <= ns:
+                ne = ns + 0.08
+            adjusted.append(
+                SubtitleSegment(
+                    index=i,
+                    start=round(ns, 3),
+                    end=round(ne, 3),
+                    text=s.text,
+                )
+            )
+        seg_list = adjusted
 
     errors = validate_srt_segments(seg_list)
     if errors:
