@@ -347,12 +347,13 @@ export function validateSeoContent(videoText: string): { valid: boolean; error?:
  * Prepara conteúdo para extração (limpeza básica)
  */
 export function prepareSeoContent(rawText: string): string {
-  return rawText
-    .replace(/\s+/g, ' ') // Remove espaços extras
-    .replace(/\[MUSIC\]/gi, '') // Remove tags de música
-    .replace(/\[APPLAUSE\]/gi, '') // Remove tags de aplausos
-    .replace(/\[LAUGHTER\]/gi, '') // Remove tags de risada
-    .replace(/\(inaudible\)/gi, '') // Remove partes inaudíveis
-    .replace(/\(unclear\)/gi, '') // Remove partes incertas
-    .trim();
+  let s = rawText
+    .replace(/\[MUSIC\]/gi, ' ')
+    .replace(/\[APPLAUSE\]/gi, ' ')
+    .replace(/\[LAUGHTER\]/gi, ' ')
+    .replace(/\(inaudible\)/gi, ' ')
+    .replace(/\(unclear\)/gi, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s+([.,!?;:])/g, '$1').trim();
+  return s;
 }

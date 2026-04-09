@@ -8,6 +8,7 @@ const mockAddNotification = jest.fn();
 const mockUpdateLastChecked = jest.fn();
 
 jest.mock('@/lib/api/dashboard', () => ({
+  ...jest.requireActual('@/lib/api/dashboard'),
   getOutliers: (...args: unknown[]) => mockGetOutliers(...args),
 }));
 

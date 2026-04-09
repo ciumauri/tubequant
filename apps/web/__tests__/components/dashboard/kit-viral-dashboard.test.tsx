@@ -412,8 +412,9 @@ describe('KitViralDashboard', () => {
     it('renders scene guide table and copy scene prompt', async () => {
       render(<KitViralDashboard />)
       await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument(), { timeout: 3000 })
-      // Cenas do kit ou do mock: A person / A landscape (kit) ou Scene 1 (mock)
-      const brollCell = await screen.findByText(/A person|A landscape|Scene 1/, { timeout: 2000 })
+      // Pode haver várias linhas “Scene 1” (tabela duplicada no layout) — pegar a primeira célula B-roll
+      const brollCells = await screen.findAllByText(/A person|A landscape|Scene 1/, { timeout: 2000 })
+      const brollCell = brollCells[0]
       expect(brollCell).toBeInTheDocument()
       const row = brollCell.closest('tr')
       expect(row).toBeInTheDocument()

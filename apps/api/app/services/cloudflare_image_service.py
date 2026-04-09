@@ -4,6 +4,7 @@ Ref: https://github.com/syednomishah/cloudflare-image-worker
 API: POST com body { "prompt": "..." }, Authorization: Bearer <API_KEY>, resposta = imagem JPEG.
 """
 import base64
+import json
 import logging
 from typing import Optional
 
@@ -14,6 +15,34 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 MIN_IMAGE_BODY_BYTES = 10_000
+
+
+class CloudflareWorkerError(Exception):
+    """Erro do worker (HTTP, quota Workers AI, corpo inválido). Use `.detail` para mensagem ao utilizador."""
+
+    def __init__(self, detail: str):
+        self.detail = (detail or "").strip() or "Erro desconhecido do Cloudflare Worker."
+        super().__init__(self.detail)
+
+
+def _worker_http_error_message(status_code: int, content: bytes) -> str:
+    """Extrai mensagem legível do JSON do worker (ex.: details / error) ou do corpo em texto."""
+    raw = (content or b"")[:4000]
+    text = raw.decode("utf-8", errors="replace").strip()
+    if not text:
+        return f"Cloudflare Worker respondeu com HTTP {status_code}."
+    try:
+        data = json.loads(text)
+        if isinstance(data, dict):
+            for key in ("details", "detail", "message", "error"):
+                val = data.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()[:2000]
+    except json.JSONDecodeError:
+        pass
+    if len(text) <= 1500:
+        return text
+    return text[:1500] + "…"
 
 
 # Proporções comuns para vídeo/thumbnail (width, height). Default 16:9.
@@ -34,8 +63,11 @@ def generate_image_cloudflare_worker(
     proxy_url: Optional[str] = None,
 ) -> Optional[str]:
     """
-    Gera imagem via Cloudflare Image Worker. Retorna data URL (data:image/jpeg;base64,...)
-    ou None em caso de falha. aspect_ratio = "16:9" | "9:16" | "1:1" (default 16:9).
+    Gera imagem via Cloudflare Image Worker. Retorna data URL (data:image/jpeg;base64,...).
+
+    Em falha de configuração (URL/key vazios) retorna None.
+    Em erro HTTP, quota Workers AI ou resposta inválida, levanta CloudflareWorkerError.
+    aspect_ratio = "16:9" | "9:16" | "1:1" (default 16:9).
     """
     url = (settings.cloudflare_image_worker_url or "").strip().rstrip("/")
     api_key = (settings.cloudflare_image_worker_api_key or "").strip()
@@ -75,20 +107,20 @@ def generate_image_cloudflare_worker(
             r.raise_for_status()
             body = r.content
     except httpx.HTTPStatusError as e:
-        body_snippet = (e.response.content or b"")[:500]
-        try:
-            body_snippet = body_snippet.decode("utf-8", errors="replace")
-        except Exception:
-            body_snippet = "<binary>"
+        msg = _worker_http_error_message(e.response.status_code, e.response.content or b"")
         logger.warning(
             "Cloudflare worker HTTP error %s: %s",
             e.response.status_code,
-            body_snippet,
+            msg[:500],
         )
-        return None
+        raise CloudflareWorkerError(msg) from e
+    except CloudflareWorkerError:
+        raise
     except Exception as e:
         logger.warning("Cloudflare worker request failed: %s", e)
-        return None
+        raise CloudflareWorkerError(
+            f"Falha ao contactar o Cloudflare Worker ({e}). Verifique rede, URL e timeout."
+        ) from e
 
     if not body or len(body) < MIN_IMAGE_BODY_BYTES:
         body_preview = ""
@@ -103,6 +135,9 @@ def generate_image_cloudflare_worker(
             MIN_IMAGE_BODY_BYTES,
             body_preview or "(empty)",
         )
-        return None
+        raise CloudflareWorkerError(
+            "Resposta do Cloudflare Worker inválida ou muito pequena (não parece uma imagem JPEG). "
+            "Se o worker devolveu JSON de erro, verifique os logs do servidor."
+        )
     b64 = base64.b64encode(body).decode("ascii")
     return f"data:image/jpeg;base64,{b64}"

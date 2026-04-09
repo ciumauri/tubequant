@@ -101,12 +101,14 @@ describe('SeoExtractor', () => {
     // Loading state
     expect(screen.getByText('Extraindo elementos SEO...')).toBeInTheDocument();
     
-    // Success state
+    // Success state (valor da descrição fica no textarea — usar getByDisplayValue)
     await waitFor(() => {
       expect(screen.getByText('SEO Extraído com Sucesso')).toBeInTheDocument();
       expect(screen.getByText('digital marketing')).toBeInTheDocument();
       expect(screen.getByText('The SHOCKING Truth About Digital Marketing')).toBeInTheDocument();
-      expect(screen.getByText('In this video, you\'ll learn:')).toBeInTheDocument();
+      expect(
+        screen.getByDisplayValue(/In this video, you'll learn:/)
+      ).toBeInTheDocument();
     });
   });
 

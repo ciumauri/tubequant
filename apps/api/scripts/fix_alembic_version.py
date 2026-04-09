@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """
-Roda antes de `alembic upgrade head` no Docker.
+Ajustes pontuais em alembic_version antes de `alembic upgrade head` (ex.: Docker).
 
-A revisão 046_user_llm_config_sort_order foi unificada em 043_user_llm_config_sort_order.
-Bases antigas ainda tinham version_num = 046 → Alembic falhava ao carregar o grafo.
+Revisões antigas removidas do repositório podem ficar gravadas no DB; aqui só
+corrigimos casos conhecidos. A cadeia atual inclui 043_user_llm e 046 (046 é
+idempotente se sort_order já existir).
 """
 from __future__ import annotations
 
 import os
 import sys
 
-# revision órfã no DB → revision atual no repositório
+# revision antiga no DB → revision equivalente no repositório atual
 RENAMES: dict[str, str] = {
-    "046_user_llm_config_sort_order": "043_user_llm_config_sort_order",
+    # Migração 032_add_outlier_patterns_table foi removida; outlier_patterns fica em 043_outlier_patterns.
+    # Se o DB só tinha esta revisão aplicada (tabela outlier_patterns já existe), avançar para a próxima
+    # revisão linear que ainda existe no código.
+    "032_add_outlier_patterns_table": "032_thumbnail_history",
 }
 
 

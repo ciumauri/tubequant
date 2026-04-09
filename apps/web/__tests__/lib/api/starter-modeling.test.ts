@@ -37,7 +37,7 @@ describe('starter modeling API', () => {
       await generatePlanDayIdeas('plan-1', 9)
       const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
       expect(url).toBe(`${BASE}/api/starter/content-plan/plan-1/days/9/generate-ideas`)
-      expect(init.body).toBeUndefined()
+      expect(init.body).toBe(JSON.stringify({}))
     })
 
     it('envia o contexto de modelagem no body quando fornecido', async () => {
@@ -76,7 +76,7 @@ describe('starter modeling API', () => {
       })
       await generatePlanDayScripts('plan-1', 9)
       const [, init] = (global.fetch as jest.Mock).mock.calls[0]
-      expect(init.body).toBeUndefined()
+      expect(init.body).toBe(JSON.stringify({}))
     })
 
     it('envia o contexto de modelagem no body quando fornecido', async () => {
