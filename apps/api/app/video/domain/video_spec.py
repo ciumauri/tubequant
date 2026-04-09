@@ -1,6 +1,6 @@
 """DTOs e validações Pydantic para geração de vídeo a partir de JSON.
 
-Contrato: grupos → cenas → elementos (imagem). Limites alinhados a vídeo longform / canal dark.
+Contrato: grupos → cenas → elementos (imagem). Limites alinhados a roteiros dark longos / vídeo longform (GUIA até 260 linhas).
 Ref.: docs/VIDEO_GENERATION_JSON.md
 """
 
@@ -45,7 +45,7 @@ class Scene(BaseModel):
 
 
 class Group(BaseModel):
-    """Um grupo: resolução + lista de cenas (máx. 260 cenas por grupo)."""
+    """Um grupo: resolução + lista de cenas (máx. 260 cenas por grupo, canal dark longform)."""
 
     resolution: ResolutionKind = Field(..., description="full-hd | hd | sd")
     scenes: list[Scene] = Field(..., min_length=1, description="Cenas do grupo")

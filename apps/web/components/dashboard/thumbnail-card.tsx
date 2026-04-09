@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { ImageIcon, Wand2, RefreshCw, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { t } from '@/lib/i18n/translate'
 import { getStoredToken } from '@/lib/api/auth'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getOrFetchImageBlobUrl } from '@/lib/image-cache'
@@ -138,13 +139,15 @@ export function ThumbnailCard({
         <div className="flex items-center gap-2">
           <ImageIcon className="h-4 w-4 text-brand" />
           <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
-            Visual Preview
+            {t('kitViral.thumbnailVisualPreview', 'Visual Preview')}
           </span>
         </div>
         {showGenerating && (
           <div className="flex items-center gap-2 text-brand animate-pulse">
             <Wand2 className="h-4 w-4" />
-            <span className="text-xs font-bold uppercase">IA Desenhando...</span>
+            <span className="text-xs font-bold uppercase">
+              {t('kitViral.thumbnailAiDrawing', 'IA Desenhando...')}
+            </span>
           </div>
         )}
       </div>
@@ -162,7 +165,7 @@ export function ThumbnailCard({
             </div>
             <RefreshCw className="h-12 w-12 text-brand animate-spin mb-4" />
             <p className="text-sm font-medium text-muted-foreground">
-              Aplicando regras &quot;The Game&quot;...
+              {t('kitViral.thumbnailApplyingGameRules', 'Aplicando regras "The Game"...')}
             </p>
           </div>
         ) : showLoadingPath ? (
@@ -173,7 +176,7 @@ export function ThumbnailCard({
           <>
             <img
               src={displaySrc}
-              alt="Thumbnail gerada"
+              alt={t('kitViral.thumbnailGeneratedAlt', 'Thumbnail gerada')}
               className="absolute inset-0 h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
               loading="eager"
               decoding="async"
@@ -188,7 +191,10 @@ export function ThumbnailCard({
               <ImageIcon className="h-8 w-8 text-muted-foreground" />
             </div>
             <p className="text-sm italic text-muted-foreground">
-              O roteiro está pronto. Clique em &quot;Gerar Viral&quot; para criar a Thumbnail.
+              {t(
+                'kitViral.thumbnailScriptReadyHint',
+                'O roteiro está pronto. Clique em "Gerar Viral" para criar a Thumbnail.'
+              )}
             </p>
           </div>
         ) : null}
@@ -198,7 +204,7 @@ export function ThumbnailCard({
       <div className="flex flex-wrap items-center justify-between gap-2 p-4 bg-muted/20 min-w-0">
         <div className="flex shrink-0 flex-col min-w-0">
           <span className="text-[10px] font-bold uppercase tracking-tighter text-muted-foreground">
-            Motor de geração
+            {t('kitViral.thumbnailGenerationEngine', 'Motor de geração')}
           </span>
           <span className="truncate text-xs font-mono text-foreground">{modelLabel}</span>
         </div>
@@ -212,13 +218,15 @@ export function ThumbnailCard({
               onClick={handleDownload}
             >
               <Download className="h-4 w-4" />
-              {downloadUrl ? 'Baixar imagem' : 'Baixar PNG'}
+              {downloadUrl
+                ? t('kitViral.downloadThumbnailImage', 'Baixar imagem')
+                : t('kitViral.downloadThumbnailPng', 'Baixar PNG')}
             </Button>
           )}
           <Button
             type="button"
             size="sm"
-            className="gap-2 bg-brand text-brand-foreground hover:opacity-90"
+            className="gap-2 bg-brand text-brand-foreground uppercase font-bold hover:opacity-90"
             onClick={onRegenerate}
             disabled={isGenerating}
           >
@@ -227,7 +235,9 @@ export function ThumbnailCard({
             ) : (
               <ImageIcon className="h-4 w-4" />
             )}
-            {showImage ? 'REGENERAR VIRAL' : 'GERAR VIRAL'}
+            {showImage
+              ? t('kitViral.regenerateViralButton', 'Regenerar viral')
+              : t('kitViral.generateViralButton', 'Gerar viral')}
           </Button>
         </div>
       </div>

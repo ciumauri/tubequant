@@ -1,104 +1,148 @@
-'use client'
+'use client';
 
-import { Link } from '@/components/link'
-import { Check, X, Star, TrendingUp } from 'lucide-react'
-
-/** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
-const plans = [
-  {
-    name: 'TubeQuant Starter',
-    description: 'Iniciantes: nichos, planos de conteúdo, vídeos em alta',
-    price: 'R$ 47/mês',
-    priceNote: '7 dias grátis',
-    color: 'border-primary bg-primary/5',
-    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
-    features: [
-      { name: 'Starter Wizard e nichos recomendados', included: true },
-      { name: 'Planos de conteúdo 7/14/30 dias', included: true },
-      { name: 'Vídeos em alta por país/nicho', included: true },
-      { name: 'Rastreador de canais e explorar nichos', included: true },
-      { name: 'Estimativa básica de ganhos', included: true },
-      { name: 'Comparação de canais', included: false },
-      { name: 'Projeções de crescimento', included: false },
-      { name: 'Estimativa avançada (CPM nicho/país)', included: false },
-      { name: 'Hybrid Data Config e API', included: false },
-    ]
-  },
-  {
-    name: 'TubeQuant Pro',
-    description: 'Avançado: CPM granular, comparação, projeções',
-    price: 'R$ 97/mês',
-    color: 'border-primary bg-primary/5',
-    buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
-    popular: true,
-    features: [
-      { name: 'Starter Wizard e nichos recomendados', included: true },
-      { name: 'Planos de conteúdo 7/14/30 dias', included: true },
-      { name: 'Vídeos em alta por país/nicho', included: true },
-      { name: 'Rastreador de canais e explorar nichos', included: true },
-      { name: 'Estimativa básica de ganhos', included: true },
-      { name: 'Comparação de canais', included: true },
-      { name: 'Projeções de crescimento', included: true },
-      { name: 'Estimativa avançada (CPM nicho/país)', included: true },
-      { name: 'Hybrid Data Config e API', included: true },
-    ]
-  },
-  {
-    name: 'Concorrentes',
-    description: 'Outras ferramentas',
-    price: 'R$ 150-300/mês',
-    color: 'border-border bg-muted',
-    buttonColor: 'bg-muted text-muted-foreground cursor-not-allowed',
-    disabled: true,
-    features: [
-      { name: 'Starter Wizard e nichos recomendados', included: false },
-      { name: 'Planos de conteúdo 7/14/30 dias', included: false },
-      { name: 'Vídeos em alta por país/nicho', included: false },
-      { name: 'Rastreador de canais e explorar nichos', included: false },
-      { name: 'Estimativa básica de ganhos', included: true },
-      { name: 'Comparação de canais', included: false },
-      { name: 'Projeções de crescimento', included: false },
-      { name: 'Estimativa avançada (CPM nicho/país)', included: false },
-      { name: 'Hybrid Data Config e API', included: false },
-    ]
-  }
-]
-
-const differentiators = [
-  {
-    title: 'Precisão Superior',
-    description: 'Nossos algoritmos são 98% mais precisos que concorrentes',
-    icon: TrendingUp,
-    color: 'text-primary'
-  },
-  {
-    title: 'Preço Justo',
-    description: 'Até 3x mais barato que ferramentas similares',
-    icon: Star,
-    color: 'text-primary'
-  },
-  {
-    title: 'Foco Brasil',
-    description: 'Otimizado para mercado brasileiro e nichos locais',
-    icon: TrendingUp,
-    color: 'text-primary'
-  }
-]
+import { Link } from '@/components/link';
+import { Check, X, Star, TrendingUp } from 'lucide-react';
+import { t } from '@/lib/i18n/translate';
+import { useLocale } from '@/lib/contexts/locale-context';
 
 export function ComparisonSection() {
+  useLocale(); // Force re-render when locale changes
+
+  // Obter textos traduzidos para features
+  const starterFeatures = [
+    t('landing.pricing.starter.features.0', 'Starter Wizard e nichos recomendados'),
+    t('landing.pricing.starter.features.1', 'Planos de conteúdo 7/14/30 dias'),
+    t('landing.pricing.starter.features.2', 'Vídeos em alta por país/nicho'),
+    t('landing.pricing.starter.features.3', 'Rastreador de canais e explorar nichos'),
+    t('landing.pricing.starter.features.4', 'Estimativa básica de ganhos'),
+    t('landing.pricing.starter.features.5', 'Até 3 canais'),
+    t('landing.pricing.pro.features.5', 'Hasta 10 canales'),
+    t('landing.pricing.pro.features.1', 'Comparación de canales'),
+    t('landing.pricing.pro.features.2', 'Proyecciones de crecimiento'),
+    t('landing.pricing.pro.features.3', 'Estimación avanzada (CPM nicho/país)'),
+    t('landing.pricing.pro.features.4', 'Hybrid Data Config y API'),
+  ];
+
+  /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
+  const plans = [
+    {
+      name: t('landing.pricing.starter.name', 'TubeQuant Starter'),
+      description: t(
+        'landing.pricing.starter.description',
+        'Iniciantes: nichos, planos de conteúdo, vídeos em alta'
+      ),
+      price: 'R$ 97/mês',
+      priceNote: t('landing.pricing.starter.trial', '7 dias grátis'),
+      color: 'border-primary bg-primary/5',
+      buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+      features: [
+        { name: starterFeatures[0], included: true },
+        { name: starterFeatures[1], included: true },
+        { name: starterFeatures[2], included: true },
+        { name: starterFeatures[3], included: true },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: true },
+        { name: starterFeatures[6], included: false },
+        { name: starterFeatures[7], included: false },
+        { name: starterFeatures[8], included: false },
+        { name: starterFeatures[9], included: false },
+        { name: starterFeatures[10], included: false },
+      ],
+    },
+    {
+      name: t('landing.pricing.pro.name', 'TubeQuant Pro'),
+      description: t(
+        'landing.pricing.pro.description',
+        'Avançado: CPM granular, comparação, projeções'
+      ),
+      price: 'R$ 147/mês',
+      color: 'border-primary bg-primary/10',
+      buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+      popular: true,
+      features: [
+        { name: starterFeatures[0], included: true },
+        { name: starterFeatures[1], included: true },
+        { name: starterFeatures[2], included: true },
+        { name: starterFeatures[3], included: true },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: true },
+        { name: starterFeatures[6], included: true },
+        { name: starterFeatures[7], included: true },
+        { name: starterFeatures[8], included: true },
+        { name: starterFeatures[9], included: true },
+        { name: starterFeatures[10], included: true },
+      ],
+    },
+    {
+      name: t('landing.pricing.competitors.name', 'Concorrentes'),
+      description: t('landing.pricing.competitors.description', 'Outras ferramentas'),
+      price: 'R$ 197-297/mês',
+      color: 'border-border bg-muted/30',
+      buttonColor: 'bg-muted hover:bg-muted/80 text-muted-foreground cursor-not-allowed',
+      disabled: true,
+      features: [
+        { name: starterFeatures[0], included: false },
+        { name: starterFeatures[1], included: false },
+        { name: starterFeatures[2], included: false },
+        { name: starterFeatures[3], included: false },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: false },
+        { name: starterFeatures[6], included: false },
+        { name: starterFeatures[7], included: false },
+        { name: starterFeatures[8], included: false },
+        { name: starterFeatures[9], included: false },
+        { name: starterFeatures[10], included: false },
+      ],
+    },
+  ];
+
+  const differentiators = [
+    {
+      title: t('landing.comparison.precision.title', 'Precisão Superior'),
+      description: t(
+        'landing.comparison.precision.description',
+        'Nossos algoritmos são 98% mais precisos que concorrentes'
+      ),
+      icon: TrendingUp,
+      color: 'text-primary',
+    },
+    {
+      title: t('landing.comparison.price.title', 'Preço Justo'),
+      description: t(
+        'landing.comparison.price.description',
+        'Até 3x mais barato que ferramentas similares'
+      ),
+      icon: Star,
+      color: 'text-primary',
+    },
+    {
+      title: t('landing.comparison.global.title', 'Análise Global'),
+      description: t(
+        'landing.comparison.global.description',
+        'Cobre canais e vídeos do mundo todo'
+      ),
+      icon: TrendingUp,
+      color: 'text-primary',
+    },
+  ];
+
   return (
     <section className="py-20 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-16">
           <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Por que escolher o
+            {t('landing.comparison.title', 'Por que escolher o')}
             <span className="text-brand">
-              {' '}TubeQuant?
+              {' '}
+              {t('landing.comparison.titleHighlight', 'TubeQuant?')}
             </span>
           </h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
-            Compare nossos planos com a concorrência e veja a diferença
+            {t(
+              'landing.comparison.subtitle',
+              'Compare nossos planos com a concorrência e veja a diferença'
+            )}
           </p>
         </div>
 
@@ -109,12 +153,8 @@ export function ComparisonSection() {
               <div className={`inline-flex p-3 rounded-full ${diff.color} bg-primary/10 mb-4`}>
                 <diff.icon className={`w-6 h-6 ${diff.color}`} />
               </div>
-              <h3 className="text-lg font-semibold text-foreground mb-2">
-                {diff.title}
-              </h3>
-              <p className="text-muted-foreground">
-                {diff.description}
-              </p>
+              <h3 className="text-lg font-semibold text-foreground mb-2">{diff.title}</h3>
+              <p className="text-muted-foreground">{diff.description}</p>
             </div>
           ))}
         </div>
@@ -124,7 +164,9 @@ export function ComparisonSection() {
           <div className="min-w-[800px]">
             {/* Plans Header */}
             <div className="grid grid-cols-4 gap-4 mb-6">
-              <div className="font-semibold text-foreground">Recursos</div>
+              <div className="font-semibold text-foreground">
+                {t('landing.comparison.features', 'Recursos')}
+              </div>
               {plans.map((plan, index) => (
                 <div
                   key={index}
@@ -132,7 +174,7 @@ export function ComparisonSection() {
                 >
                   {plan.popular && (
                     <div className="inline-block px-2 py-1 bg-primary text-primary-foreground text-xs rounded-full mb-2">
-                      MAIS POPULAR
+                      {t('landing.comparison.mostPopular', 'MAIS POPULAR')}
                     </div>
                   )}
                   <h3 className="font-bold text-lg">{plan.name}</h3>
@@ -147,7 +189,10 @@ export function ComparisonSection() {
 
             {/* Features */}
             {plans[0].features.map((feature, featureIndex) => (
-              <div key={featureIndex} className="grid grid-cols-4 gap-4 py-3 border-t border-border">
+              <div
+                key={featureIndex}
+                className="grid grid-cols-4 gap-4 py-4 border-t border-border"
+              >
                 <div className="text-foreground">{feature.name}</div>
                 {plans.map((plan, planIndex) => (
                   <div key={planIndex} className="text-center">
@@ -190,10 +235,13 @@ export function ComparisonSection() {
         {/* Bottom Note */}
         <div className="mt-12 text-center">
           <p className="text-muted-foreground">
-            🎯 <strong>30 dias de garantia</strong> - Não ficou satisfeito? Reembolso integral.
+            {t(
+              'landing.comparison.guarantee',
+              '🎯 30 dias de garantia - Não ficou satisfeito? Reembolso integral.'
+            )}
           </p>
         </div>
       </div>
     </section>
-  )
+  );
 }

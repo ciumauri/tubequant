@@ -14,7 +14,16 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Play, FileText, Loader2, CheckCircle, XCircle, Clock, Copy } from 'lucide-react';
+import {
+  Play,
+  FileText,
+  Loader2,
+  CheckCircle,
+  XCircle,
+  Clock,
+  Copy,
+  TrendingUp,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n/translate';
 import {
@@ -28,6 +37,7 @@ import {
   type SubnicheWithScore,
 } from '@/lib/api/starter';
 import { HOOK_LABELS, type HookStyle } from '@/lib/hook-templates';
+import { SeoExtractor } from './seo-extractor';
 
 const SCRIPT_STORAGE_KEY = 'tubequant_gerador_script_state';
 
@@ -295,373 +305,403 @@ export function ScriptGenerator({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <FileText className="h-4 w-4" />
-          Gerar Script de Vídeo
-        </CardTitle>
-        <CardDescription className="text-xs">
-          Crie um script detalhado para seu vídeo
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div>
-          <Label htmlFor="script-topic" className="text-xs font-medium">
-            {t('llmGen.scriptTopicLabel', 'Título / Tópico do vídeo')}
-          </Label>
-          <Input
-            id="script-topic"
-            value={scriptRequest.topic ?? ''}
-            onChange={(e) =>
-              setScriptRequest((prev) => ({
-                ...prev,
-                topic: e.target.value,
-                reference_video_title: e.target.value || undefined,
-              }))
-            }
-            placeholder={t(
-              'llmGen.scriptTopicPlaceholder',
-              'Ex: Como usar Opentelemetry na prática'
-            )}
-            className="mt-1 h-9 text-xs"
-          />
-          {initialChannel && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              {t('llmGen.scriptTopicChannelHint', 'Contexto: canal')} {initialChannel}
-            </p>
-          )}
-        </div>
-
-        <div>
-          <Label className="text-xs font-medium">
-            {t('llmGen.hookStyleLabel', 'Estilo de Gancho')}
-          </Label>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {(Object.entries(HOOK_LABELS) as [HookStyle, (typeof HOOK_LABELS)[HookStyle]][]).map(
-              ([key, val]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setScriptRequest((prev) => ({ ...prev, hook_style: key }))}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
-                    scriptRequest.hook_style === key
-                      ? 'border-brand bg-brand/15 text-foreground'
-                      : 'border-border bg-surface hover:border-brand/50 hover:bg-muted/50 text-foreground-subtle'
-                  )}
-                >
-                  <span aria-hidden>{val.emoji}</span>
-                  {val.label}
-                </button>
-              )
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
+    <>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <FileText className="h-4 w-4" />
+            Gerar Script de Vídeo
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Crie um script detalhado para seu vídeo
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
           <div>
-            <Label htmlFor="script-niche" className="text-xs font-medium">
-              Niche
-            </Label>
-            <Select
-              value={selectedNicheId}
-              onValueChange={(id) => {
-                setSelectedNicheId(id);
-                const n = nichesList.find((x) => String(x.id) === id);
-                setScriptRequest((prev) => ({ ...prev, niche: n?.name ?? '' }));
-              }}
-              disabled={loadingNiches}
-            >
-              <SelectTrigger id="script-niche" className="h-8 text-xs">
-                <SelectValue
-                  placeholder={
-                    loadingNiches
-                      ? t('common.loading', 'Carregando...')
-                      : t('llmGen.selectNiche', 'Selecione o nicho')
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {nichesList.map((n) => (
-                  <SelectItem key={n.id} value={String(n.id)} className="text-xs">
-                    {n.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="script-subniche" className="text-xs font-medium">
-              Subniche
-            </Label>
-            <Select
-              value={selectedSubnicheId}
-              onValueChange={(id) => {
-                setSelectedSubnicheId(id);
-                const s = subnichesList.find((x) => String(x.id) === id);
-                setScriptRequest((prev) => ({ ...prev, subniche: s?.name ?? '' }));
-              }}
-              disabled={!selectedNicheId || subnichesList.length === 0}
-            >
-              <SelectTrigger id="script-subniche" className="h-8 text-xs">
-                <SelectValue
-                  placeholder={
-                    !selectedNicheId
-                      ? t('llmGen.selectNicheFirst', 'Selecione o nicho antes')
-                      : t('llmGen.selectSubniche', 'Selecione o subnicho')
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {subnichesList.map((s) => (
-                  <SelectItem key={s.id} value={String(s.id)} className="text-xs">
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <Label htmlFor="script-duration" className="text-xs font-medium">
-              {t('llmGen.durationMin', 'Duração (min)')}
+            <Label htmlFor="script-topic" className="text-xs font-medium">
+              {t('llmGen.scriptTopicLabel', 'Título / Tópico do vídeo')}
             </Label>
             <Input
-              id="script-duration"
-              type="number"
-              value={scriptRequest.duration_minutes || ''}
+              id="script-topic"
+              value={scriptRequest.topic ?? ''}
               onChange={(e) =>
                 setScriptRequest((prev) => ({
                   ...prev,
-                  duration_minutes: parseInt(e.target.value),
+                  topic: e.target.value,
+                  reference_video_title: e.target.value || undefined,
                 }))
               }
-              placeholder="10"
-              className="h-8 text-xs"
-            />
-          </div>
-          <div>
-            <Label htmlFor="script-language" className="text-xs font-medium">
-              Idioma
-            </Label>
-            <Select
-              value={scriptRequest.language || 'pt-br'}
-              onValueChange={(value) => setScriptRequest((prev) => ({ ...prev, language: value }))}
-            >
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
-                <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
-                <SelectItem value="en">English</SelectItem>
-                <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="script-max-words" className="text-xs font-medium">
-              Limite de Palavras
-            </Label>
-            <Input
-              id="script-max-words"
-              type="number"
-              value={scriptRequest.max_words || ''}
-              onChange={(e) =>
-                setScriptRequest((prev) => ({
-                  ...prev,
-                  max_words: e.target.value ? parseInt(e.target.value) : undefined,
-                }))
-              }
-              placeholder="Opcional"
-              className="h-8 text-xs"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label htmlFor="script-style" className="text-xs font-medium">
-              Estilo
-            </Label>
-            <Select
-              value={scriptRequest.style}
-              onValueChange={(value) => setScriptRequest((prev) => ({ ...prev, style: value }))}
-            >
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder={t('llmGen.style', 'Estilo')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="educational">
-                  {t('llmGen.styleEducational', 'Educacional')}
-                </SelectItem>
-                <SelectItem value="entertainment">
-                  {t('llmGen.styleEntertainment', 'Entretenimento')}
-                </SelectItem>
-                <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
-                <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
-                <SelectItem value="vlog">{t('llmGen.styleVlog', 'Vlog')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="llm-config" className="text-xs font-medium">
-              {t('llmGen.llmProviderLabel', 'Provedor LLM')}
-            </Label>
-            <Select value={selectedConfig} onValueChange={setSelectedConfig}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder={t('llmGen.select', 'Selecione')} />
-              </SelectTrigger>
-              <SelectContent>
-                {configs.map((config) => (
-                  <SelectItem key={config.id} value={config.id} className="text-xs">
-                    {config.display_name} - {config.model}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="col-span-2">
-            <Label htmlFor="retention-level" className="text-xs font-medium">
-              {t('llmGen.retentionLevel', 'Nível de retenção')}
-            </Label>
-            <Select
-              value={scriptRequest.retention_level || 'default'}
-              onValueChange={(v: 'default' | 'hardcore') =>
-                setScriptRequest((prev) => ({ ...prev, retention_level: v }))
-              }
-            >
-              <SelectTrigger id="retention-level" className="h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default" className="text-xs">
-                  {t('llmGen.retentionDefault', 'Padrão (Copywriter de Retenção)')}
-                </SelectItem>
-                <SelectItem value="hardcore" className="text-xs">
-                  {t('llmGen.retentionHardcore', 'Hardcore (gancho ultra-curto, zero enrolação)')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <Button onClick={handleGenerateScript} disabled={loading} className="w-full h-8 text-xs">
-          {loading ? (
-            <>
-              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-              Gerando...
-            </>
-          ) : (
-            <>
-              <Play className="mr-1 h-3 w-3" />
-              Gerar Script
-            </>
-          )}
-        </Button>
-
-        {message && (
-          <Alert variant={message.type === 'success' ? 'default' : 'destructive'} className="py-2">
-            <div className="flex items-center gap-2">
-              {message.type === 'success' ? (
-                <CheckCircle className="h-3 w-3 text-green-600" />
-              ) : (
-                <XCircle className="h-3 w-3" />
+              placeholder={t(
+                'llmGen.scriptTopicPlaceholder',
+                'Ex: Como usar Opentelemetry na prática'
               )}
-              <AlertDescription className="text-xs">{message.text}</AlertDescription>
-            </div>
-          </Alert>
-        )}
+              className="mt-1 h-9 text-xs"
+            />
+            {initialChannel && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('llmGen.scriptTopicChannelHint', 'Contexto: canal')} {initialChannel}
+              </p>
+            )}
+          </div>
 
-        {displayResult && (
-          <div className="space-y-3 border-t border-border pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">
-                {t(
-                  'llmGen.resultKeptHint',
-                  'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.'
-                )}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  className="h-7 text-xs gap-1"
-                  onClick={async () => {
-                    const { draft_id } = await createKitDraft({
-                      script: displayResult.script,
-                      formatted_script:
-                        (displayResult as { formatted_script?: string }).formatted_script ??
-                        displayResult.script,
-                      narration_ready_text:
-                        (displayResult as { narration_ready_text?: string }).narration_ready_text ??
-                        displayResult.script,
-                      niche: scriptRequest.niche ?? displayResult.metadata?.niche,
-                      subniche: scriptRequest.subniche ?? displayResult.metadata?.subniche,
-                      language:
-                        scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-br',
-                      topic: scriptRequest.topic ?? undefined,
-                    });
-                    router.push(`/dashboard/kit-viral?draft_id=${draft_id}`);
-                  }}
-                >
-                  {t('kitViral.openKit', 'Abrir Central do Kit')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 text-xs gap-1"
-                  onClick={async () => {
-                    const text =
-                      (displayResult as { narration_ready_text?: string })?.narration_ready_text ||
-                      displayResult.script;
-                    await navigator.clipboard.writeText(text);
-                    setMessage({
-                      type: 'success',
-                      text: t(
-                        'llmGen.copiedNarration',
-                        'Texto para narração copiado! Cole no ElevenLabs ou Play.ht.'
-                      ),
-                    });
-                    setTimeout(() => setMessage(null), 2500);
-                  }}
-                >
-                  <Copy className="h-3 w-3" />
-                  {t('llmGen.copyForNarration', 'Copiar para ElevenLabs')}
-                </Button>
-                {displayResult.metadata?.tokens_used != null && (
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Clock className="h-3 w-3" />
-                    {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
-                  </span>
-                )}
-                {displayResult.metadata?.word_count != null && (
-                  <span
-                    className={`flex items-center gap-1 text-xs ${
-                      displayResult.metadata.exceeded_limit
-                        ? 'text-red-500'
-                        : 'text-muted-foreground'
-                    }`}
+          <div>
+            <Label className="text-xs font-medium">
+              {t('llmGen.hookStyleLabel', 'Estilo de Gancho')}
+            </Label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(Object.entries(HOOK_LABELS) as [HookStyle, (typeof HOOK_LABELS)[HookStyle]][]).map(
+                ([key, val]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setScriptRequest((prev) => ({ ...prev, hook_style: key }))}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+                      scriptRequest.hook_style === key
+                        ? 'border-brand bg-brand/15 text-foreground'
+                        : 'border-border bg-surface hover:border-brand/50 hover:bg-muted/50 text-foreground-subtle'
+                    )}
                   >
-                    <FileText className="h-3 w-3" />
-                    {displayResult.metadata.word_count} palavras
-                    {displayResult.metadata.word_limit && ` / ${displayResult.metadata.word_limit}`}
-                    {displayResult.metadata.exceeded_limit && ' ⚠️'}
-                  </span>
+                    <span aria-hidden>{val.emoji}</span>
+                    {val.label}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="script-niche" className="text-xs font-medium">
+                Niche
+              </Label>
+              <Select
+                value={selectedNicheId}
+                onValueChange={(id) => {
+                  setSelectedNicheId(id);
+                  const n = nichesList.find((x) => String(x.id) === id);
+                  setScriptRequest((prev) => ({ ...prev, niche: n?.name ?? '' }));
+                }}
+                disabled={loadingNiches}
+              >
+                <SelectTrigger id="script-niche" className="h-8 text-xs">
+                  <SelectValue
+                    placeholder={
+                      loadingNiches
+                        ? t('common.loading', 'Carregando...')
+                        : t('llmGen.selectNiche', 'Selecione o nicho')
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {nichesList.map((n) => (
+                    <SelectItem key={n.id} value={String(n.id)} className="text-xs">
+                      {n.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="script-subniche" className="text-xs font-medium">
+                Subniche
+              </Label>
+              <Select
+                value={selectedSubnicheId}
+                onValueChange={(id) => {
+                  setSelectedSubnicheId(id);
+                  const s = subnichesList.find((x) => String(x.id) === id);
+                  setScriptRequest((prev) => ({ ...prev, subniche: s?.name ?? '' }));
+                }}
+                disabled={!selectedNicheId || subnichesList.length === 0}
+              >
+                <SelectTrigger id="script-subniche" className="h-8 text-xs">
+                  <SelectValue
+                    placeholder={
+                      !selectedNicheId
+                        ? t('llmGen.selectNicheFirst', 'Selecione o nicho antes')
+                        : t('llmGen.selectSubniche', 'Selecione o subnicho')
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {subnichesList.map((s) => (
+                    <SelectItem key={s.id} value={String(s.id)} className="text-xs">
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <Label htmlFor="script-duration" className="text-xs font-medium">
+                {t('llmGen.durationMin', 'Duração (min)')}
+              </Label>
+              <Input
+                id="script-duration"
+                type="number"
+                value={scriptRequest.duration_minutes || ''}
+                onChange={(e) =>
+                  setScriptRequest((prev) => ({
+                    ...prev,
+                    duration_minutes: parseInt(e.target.value),
+                  }))
+                }
+                placeholder="10"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div>
+              <Label htmlFor="script-language" className="text-xs font-medium">
+                Idioma
+              </Label>
+              <Select
+                value={scriptRequest.language || 'pt-br'}
+                onValueChange={(value) =>
+                  setScriptRequest((prev) => ({ ...prev, language: value }))
+                }
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
+                  <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
+                  <SelectItem value="en">English</SelectItem>
+                  <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="script-max-words" className="text-xs font-medium">
+                Limite de Palavras
+              </Label>
+              <Input
+                id="script-max-words"
+                type="number"
+                value={scriptRequest.max_words || ''}
+                onChange={(e) =>
+                  setScriptRequest((prev) => ({
+                    ...prev,
+                    max_words: e.target.value ? parseInt(e.target.value) : undefined,
+                  }))
+                }
+                placeholder="Opcional"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="script-style" className="text-xs font-medium">
+                Estilo
+              </Label>
+              <Select
+                value={scriptRequest.style}
+                onValueChange={(value) => setScriptRequest((prev) => ({ ...prev, style: value }))}
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder={t('llmGen.style', 'Estilo')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="educational">
+                    {t('llmGen.styleEducational', 'Educacional')}
+                  </SelectItem>
+                  <SelectItem value="entertainment">
+                    {t('llmGen.styleEntertainment', 'Entretenimento')}
+                  </SelectItem>
+                  <SelectItem value="tutorial">{t('llmGen.styleTutorial', 'Tutorial')}</SelectItem>
+                  <SelectItem value="review">{t('llmGen.styleReview', 'Review')}</SelectItem>
+                  <SelectItem value="vlog">{t('llmGen.styleVlog', 'Vlog')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="llm-config" className="text-xs font-medium">
+                {t('llmGen.llmProviderLabel', 'Provedor LLM')}
+              </Label>
+              <Select value={selectedConfig} onValueChange={setSelectedConfig}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder={t('llmGen.select', 'Selecione')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {configs.map((config) => (
+                    <SelectItem key={config.id} value={config.id} className="text-xs">
+                      {config.display_name} - {config.model}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-2">
+              <Label htmlFor="retention-level" className="text-xs font-medium">
+                {t('llmGen.retentionLevel', 'Nível de retenção')}
+              </Label>
+              <Select
+                value={scriptRequest.retention_level || 'default'}
+                onValueChange={(v: 'default' | 'hardcore') =>
+                  setScriptRequest((prev) => ({ ...prev, retention_level: v }))
+                }
+              >
+                <SelectTrigger id="retention-level" className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default" className="text-xs">
+                    {t('llmGen.retentionDefault', 'Padrão (Copywriter de Retenção)')}
+                  </SelectItem>
+                  <SelectItem value="hardcore" className="text-xs">
+                    {t('llmGen.retentionHardcore', 'Hardcore (gancho ultra-curto, zero enrolação)')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Button onClick={handleGenerateScript} disabled={loading} className="w-full h-8 text-xs">
+            {loading ? (
+              <>
+                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                Gerando...
+              </>
+            ) : (
+              <>
+                <Play className="mr-1 h-3 w-3" />
+                Gerar Script
+              </>
+            )}
+          </Button>
+
+          {message && (
+            <Alert
+              variant={message.type === 'success' ? 'default' : 'destructive'}
+              className="py-2"
+            >
+              <div className="flex items-center gap-2">
+                {message.type === 'success' ? (
+                  <CheckCircle className="h-3 w-3 text-green-600" />
+                ) : (
+                  <XCircle className="h-3 w-3" />
                 )}
+                <AlertDescription className="text-xs">{message.text}</AlertDescription>
+              </div>
+            </Alert>
+          )}
+
+          {displayResult && (
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  {t(
+                    'llmGen.resultKeptHint',
+                    'Resultado mantido ao trocar de aba — gere novamente só se quiser refazer.'
+                  )}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    className="h-7 text-xs gap-1"
+                    onClick={async () => {
+                      const { draft_id } = await createKitDraft({
+                        script: displayResult.script,
+                        formatted_script:
+                          (displayResult as { formatted_script?: string }).formatted_script ??
+                          displayResult.script,
+                        narration_ready_text:
+                          (displayResult as { narration_ready_text?: string })
+                            .narration_ready_text ?? displayResult.script,
+                        niche: scriptRequest.niche ?? displayResult.metadata?.niche,
+                        subniche: scriptRequest.subniche ?? displayResult.metadata?.subniche,
+                        language:
+                          scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-br',
+                        topic: scriptRequest.topic ?? undefined,
+                      });
+                      router.push(`/dashboard/kit-viral?draft_id=${draft_id}`);
+                    }}
+                  >
+                    {t('kitViral.openKit', 'Abrir Central do Kit')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs gap-1"
+                    onClick={async () => {
+                      const text =
+                        (displayResult as { narration_ready_text?: string })
+                          ?.narration_ready_text || displayResult.script;
+                      await navigator.clipboard.writeText(text);
+                      setMessage({
+                        type: 'success',
+                        text: t(
+                          'llmGen.copiedNarration',
+                          'Texto para narração copiado! Cole no ElevenLabs ou Play.ht.'
+                        ),
+                      });
+                      setTimeout(() => setMessage(null), 2500);
+                    }}
+                  >
+                    <Copy className="h-3 w-3" />
+                    {t('llmGen.copyForNarration', 'Copiar para ElevenLabs')}
+                  </Button>
+                  {displayResult.metadata?.tokens_used != null && (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock className="h-3 w-3" />
+                      {Number(displayResult.metadata.tokens_used).toLocaleString()} tokens
+                    </span>
+                  )}
+                  {displayResult.metadata?.word_count != null && (
+                    <span
+                      className={`flex items-center gap-1 text-xs ${
+                        displayResult.metadata.exceeded_limit
+                          ? 'text-red-500'
+                          : 'text-muted-foreground'
+                      }`}
+                    >
+                      <FileText className="h-3 w-3" />
+                      {displayResult.metadata.word_count} palavras
+                      {displayResult.metadata.word_limit &&
+                        ` / ${displayResult.metadata.word_limit}`}
+                      {displayResult.metadata.exceeded_limit && ' ⚠️'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="bg-muted p-3 rounded-lg max-h-60 overflow-y-auto">
+                <pre className="whitespace-pre-wrap text-xs">{displayResult.script}</pre>
               </div>
             </div>
-            <div className="bg-muted p-3 rounded-lg max-h-60 overflow-y-auto">
-              <pre className="whitespace-pre-wrap text-xs">{displayResult.script}</pre>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* SEO Extractor Integration - Appears after script generation */}
+      {displayResult?.script && (
+        <Card className="w-full">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <TrendingUp className="h-5 w-5" />
+              SEO Extractor Plus
+            </CardTitle>
+            <CardDescription>Extraia elementos SEO virais do roteiro gerado</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SeoExtractor
+              compact={true}
+              initialContent={displayResult?.script || ''}
+              onSeoExtracted={(seoData) => {
+                console.log('SEO extracted:', seoData);
+              }}
+            />
+          </CardContent>
+        </Card>
+      )}
+    </>
   );
 }

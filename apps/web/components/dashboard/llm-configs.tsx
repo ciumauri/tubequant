@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,7 +12,6 @@ import {
   Trash2,
   TestTube,
   Edit,
-  Settings,
   BarChart3,
   CheckCircle,
   XCircle,
@@ -23,6 +22,8 @@ import {
   EyeOff,
   Power,
   Star,
+  GripVertical,
+  Sparkles,
 } from 'lucide-react'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -42,6 +43,8 @@ interface LLMConfig {
   id: string
   provider: string
   display_name: string
+  /** Nome amigável definido pelo usuário (várias chaves do mesmo provedor). */
+  config_name?: string | null
   model: string
   available_models: string[]
   api_key?: string
@@ -50,6 +53,17 @@ interface LLMConfig {
   created_at: string
   is_enabled: boolean
   is_primary: boolean
+  /** Ordem de tentativa nas chamadas (0 = primeiro). */
+  sort_order?: number
+}
+
+function sortLlmConfigs(list: LLMConfig[]): LLMConfig[] {
+  return [...list].sort((a, b) => {
+    const ao = a.sort_order ?? 0
+    const bo = b.sort_order ?? 0
+    if (ao !== bo) return ao - bo
+    return a.id.localeCompare(b.id)
+  })
 }
 
 interface UsageStats {
@@ -99,17 +113,26 @@ export function LLMConfigs() {
   const [showEditApiKey, setShowEditApiKey] = useState(false)
   const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>({})
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({})
+  const [llmDraggedId, setLlmDraggedId] = useState<string | null>(null)
+  const [llmDragOverId, setLlmDragOverId] = useState<string | null>(null)
+  const [reorderingLlm, setReorderingLlm] = useState(false)
+  /** Evita race: o primeiro dragOver pode ocorrer antes do setState do dragStart. */
+  const llmDraggedIdRef = useRef<string | null>(null)
+
+  const sortedLlmConfigs = useMemo(() => sortLlmConfigs(configs), [configs])
 
   const [newConfig, setNewConfig] = useState({
     provider: '',
     api_key: '',
-    model: ''
+    model: '',
+    config_name: '',
   })
 
   const [editConfig, setEditConfig] = useState({
     provider: '',
     api_key: '',
-    model: ''
+    model: '',
+    config_name: '',
   })
 
   useEffect(() => {
@@ -161,6 +184,96 @@ export function LLMConfigs() {
     }
   }
 
+  const persistLlmOrder = async (ordered: LLMConfig[]) => {
+    try {
+      setReorderingLlm(true)
+      setMessage(null)
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+      const res = await fetch(`${getApiBaseUrl()}/api/llm/configs/order`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ ordered_ids: ordered.map((c) => c.id) }),
+      })
+      if (!res.ok) {
+        let detail = t('pages.llm.reorderFail', 'Falha ao salvar ordem das chaves')
+        try {
+          const err = await res.json()
+          if (typeof err.detail === 'string') detail = err.detail
+        } catch {
+          /* ignore */
+        }
+        throw new Error(detail)
+      }
+      setConfigs(ordered.map((c, i) => ({ ...c, sort_order: i })))
+    } catch (e: any) {
+      setMessage({ type: 'error', text: e.message })
+      fetchData()
+    } finally {
+      setReorderingLlm(false)
+    }
+  }
+
+  const handleLlmDragStart = (e: React.DragEvent, configId: string) => {
+    llmDraggedIdRef.current = configId
+    setLlmDraggedId(configId)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', configId)
+  }
+
+  /** Fase de captura: filhos (botões, inputs) não chamam preventDefault; sem isso o drop é bloqueado. */
+  const handleLlmDragOverCapture = (e: React.DragEvent, configId: string) => {
+    if (configs.length <= 1 || reorderingLlm) return
+    e.preventDefault()
+    e.stopPropagation()
+    try {
+      e.dataTransfer.dropEffect = 'move'
+    } catch {
+      /* ignore */
+    }
+    setLlmDragOverId(configId)
+  }
+
+  const handleLlmDragLeaveCard = (e: React.DragEvent) => {
+    const rel = e.relatedTarget as unknown as Node | null
+    if (rel && e.currentTarget.contains(rel)) return
+    setLlmDragOverId(null)
+  }
+
+  const handleLlmDropCapture = (e: React.DragEvent, targetId: string) => {
+    if (configs.length <= 1 || reorderingLlm) return
+    e.preventDefault()
+    e.stopPropagation()
+    const dragged =
+      llmDraggedIdRef.current ||
+      (() => {
+        try {
+          return e.dataTransfer.getData('text/plain')
+        } catch {
+          return ''
+        }
+      })()
+    llmDraggedIdRef.current = null
+    setLlmDraggedId(null)
+    setLlmDragOverId(null)
+    if (!dragged || dragged === targetId) return
+    const sorted = sortLlmConfigs(configs)
+    const fromIndex = sorted.findIndex((c) => c.id === dragged)
+    const toIndex = sorted.findIndex((c) => c.id === targetId)
+    if (fromIndex < 0 || toIndex < 0) return
+    const next = [...sorted]
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved)
+    void persistLlmOrder(next)
+  }
+
+  const handleLlmDragEnd = () => {
+    llmDraggedIdRef.current = null
+    setLlmDraggedId(null)
+    setLlmDragOverId(null)
+  }
+
   const handleAddConfig = async () => {
     try {
       setMessage(null)
@@ -169,10 +282,19 @@ export function LLMConfigs() {
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
+      const body: Record<string, string> = {
+        provider: newConfig.provider,
+        api_key: newConfig.api_key,
+        model: newConfig.model,
+      }
+      if (newConfig.config_name.trim()) {
+        body.config_name = newConfig.config_name.trim()
+      }
+
       const response = await fetch(`${getApiBaseUrl()}/api/llm/configs`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(newConfig),
+        body: JSON.stringify(body),
       })
 
       if (!response.ok) {
@@ -182,7 +304,7 @@ export function LLMConfigs() {
 
       setMessage({ type: 'success', text: t('llmGen.configSaveSuccess', 'Configuração salva com sucesso!') })
       setShowAddForm(false)
-      setNewConfig({ provider: '', api_key: '', model: '' })
+      setNewConfig({ provider: '', api_key: '', model: '', config_name: '' })
       fetchData()
 
     } catch (error: any) {
@@ -303,7 +425,8 @@ export function LLMConfigs() {
     setEditConfig({
       provider: config.provider,
       api_key: '',
-      model: config.model
+      model: config.model,
+      config_name: config.config_name?.trim() ?? '',
     })
     
     // Buscar a chave atual do backend
@@ -319,7 +442,11 @@ export function LLMConfigs() {
 
       if (response.ok) {
         const data = await response.json()
-        setEditConfig(prev => ({ ...prev, api_key: data.api_key }))
+        setEditConfig((prev) => ({
+          ...prev,
+          api_key: data.api_key,
+          config_name: (data.config_name as string | undefined)?.trim() ?? prev.config_name,
+        }))
       }
     } catch (error) {
       console.error('Error fetching API key for edit:', error)
@@ -329,6 +456,7 @@ export function LLMConfigs() {
   }
 
   const handleUpdateConfig = async () => {
+    if (!editingConfig) return
     try {
       setMessage(null)
 
@@ -336,17 +464,19 @@ export function LLMConfigs() {
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      // Se API key está vazia, não enviamos no payload
-      const configToSend = {
+      const patch: Record<string, string> = {
         provider: editConfig.provider,
         model: editConfig.model,
-        ...(editConfig.api_key && { api_key: editConfig.api_key })
+        config_name: editConfig.config_name.trim(),
+      }
+      if (editConfig.api_key?.trim()) {
+        patch.api_key = editConfig.api_key.trim()
       }
 
-      const response = await fetch(`${getApiBaseUrl()}/api/llm/configs`, {
-        method: 'POST',
+      const response = await fetch(`${getApiBaseUrl()}/api/llm/configs/${editingConfig.id}`, {
+        method: 'PATCH',
         headers,
-        body: JSON.stringify(configToSend),
+        body: JSON.stringify(patch),
       })
 
       if (!response.ok) {
@@ -419,6 +549,23 @@ export function LLMConfigs() {
       {showAddForm && (
         <SettingsSection title={t('pages.llm.newConfigTitle', 'Nova configuração LLM')} description={t('pages.llm.newConfigDesc', 'Adicione um provedor de IA para geração de conteúdo')}>
           <div className="space-y-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="config-name" className="text-xs font-medium text-foreground-subtle">
+                {t('pages.llm.configNameLabel', 'Nome desta chave (opcional)')}
+              </Label>
+              <Input
+                id="config-name"
+                placeholder={t(
+                  'pages.llm.configNamePlaceholder',
+                  'Ex.: Gemini trabalho, OpenAI backup — útil com várias chaves do mesmo provedor'
+                )}
+                value={newConfig.config_name}
+                onChange={(e) => setNewConfig((prev) => ({ ...prev, config_name: e.target.value }))}
+                maxLength={100}
+                className="w-full"
+              />
+            </div>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
@@ -527,8 +674,21 @@ export function LLMConfigs() {
 
       {/* Edit Configuration Form */}
       {showEditForm && (
-        <SettingsSection title={t('pages.llm.editConfigTitle', 'Editar configuração')} description={t('pages.llm.editConfigDesc', 'Atualize provedor, modelo e chave API')}>
+        <SettingsSection title={t('pages.llm.editConfigTitle', 'Editar configuração')} description={t('pages.llm.editConfigDesc', 'Atualize nome, provedor, modelo e chave API')}>
           <div className="space-y-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="edit-config-name" className="text-xs font-medium text-foreground-subtle">
+                {t('pages.llm.configNameLabel', 'Nome desta chave (opcional)')}
+              </Label>
+              <Input
+                id="edit-config-name"
+                placeholder={t('pages.llm.configNamePlaceholder', 'Ex.: Gemini trabalho')}
+                value={editConfig.config_name}
+                onChange={(e) => setEditConfig((prev) => ({ ...prev, config_name: e.target.value }))}
+                maxLength={100}
+              />
+            </div>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="edit-provider" className="text-xs font-medium text-foreground-subtle">{t('pages.llm.providerLabel', 'Provedor')}</label>
@@ -591,7 +751,7 @@ export function LLMConfigs() {
             <div className="flex flex-wrap gap-2">
               <Button
                 onClick={handleUpdateConfig}
-                disabled={!editConfig.provider || !editConfig.model || !editConfig.api_key}
+                disabled={!editConfig.provider || !editConfig.model}
               >
                 {t('llmGen.updateConfig', 'Atualizar configuração')}
               </Button>
@@ -600,7 +760,7 @@ export function LLMConfigs() {
                 onClick={() => {
                   setShowEditForm(false)
                   setEditingConfig(null)
-                  setEditConfig({ provider: '', api_key: '', model: '' })
+                  setEditConfig({ provider: '', api_key: '', model: '', config_name: '' })
                 }}
               >
                 {t('common.cancel', 'Cancelar')}
@@ -613,7 +773,10 @@ export function LLMConfigs() {
       {!showEditForm && (
         <SettingsSection
           title={t('llmGen.providersLLM', 'Provedores LLM')}
-          description={t('pages.llm.providersDesc', 'Provedores de IA para geração de scripts, títulos e ideias. Adicione ou edite configurações.')}
+          description={t(
+            'pages.llm.providersDesc',
+            'Provedores de IA para geração de scripts, títulos e ideias. A ordem da lista define em qual chave o sistema tenta primeiro (como nas fontes de dados híbridos).'
+          )}
         >
           <div className="flex flex-col gap-4">
             <div className="flex justify-end">
@@ -622,6 +785,26 @@ export function LLMConfigs() {
                 {t('llmGen.addConfig', 'Adicionar configuração')}
               </Button>
             </div>
+
+            {configs.length > 0 && (
+              <div className="rounded-lg border border-border bg-surface/40 p-4">
+                <h4 className="text-sm font-medium text-foreground">
+                  {t('pages.llm.priorityTitle', 'Ordem de uso das chaves')}
+                </h4>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(
+                    'pages.llm.priorityHint',
+                    'O sistema tentará cada chave nesta ordem. Se uma falhar (limite, erro de auth, etc.), passa para a próxima. Arraste a faixa da chave (ícone ⋮⋮) para reordenar — igual à prioridade das fontes em Dados híbridos.'
+                  )}
+                </p>
+                {reorderingLlm && (
+                  <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {t('pages.llm.reordering', 'Salvando ordem…')}
+                  </p>
+                )}
+              </div>
+            )}
 
             {configs.length === 0 && !showAddForm ? (
               <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface/30 py-12 text-center">
@@ -637,31 +820,71 @@ export function LLMConfigs() {
               </div>
             ) : (
               <div className="grid gap-4">
-                {configs.map((config) => (
+                {sortedLlmConfigs.map((config, index) => {
+                  const isLlmDragging = llmDraggedId === config.id
+                  const isLlmDragOver = llmDragOverId === config.id
+                  const titleText = config.config_name?.trim()
+                    ? config.config_name.trim()
+                    : config.display_name
+                  return (
                   <div
                     key={config.id}
+                    data-llm-priority-item={config.id}
+                    data-llm-priority-index={index}
+                    onDragOverCapture={(e) => handleLlmDragOverCapture(e, config.id)}
+                    onDropCapture={(e) => handleLlmDropCapture(e, config.id)}
+                    onDragLeave={handleLlmDragLeaveCard}
                     className={`flex flex-col gap-3 rounded-xl border p-4 transition-colors ${
                       config.is_enabled !== false
                         ? 'border-border bg-surface/50'
                         : 'border-border/50 bg-surface/20 opacity-60'
-                    }`}
+                    } ${
+                      isLlmDragOver
+                        ? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
+                        : ''
+                    } ${isLlmDragging ? 'opacity-70' : ''}`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Settings className="size-4 text-foreground-subtle" />
-                          <span className="font-medium text-foreground">{config.display_name}</span>
-                          {config.is_primary && (
-                            <Badge className="bg-yellow-500/15 text-yellow-500 border-yellow-500/30 text-xs px-1.5 py-0">
-                              {t('llmGen.primaryBadge', 'Padrão')}
-                            </Badge>
-                          )}
+                      <div className="flex min-w-0 max-w-full flex-1 items-start gap-3">
+                        <div
+                          draggable={configs.length > 1 && !reorderingLlm}
+                          onDragStart={(e) => handleLlmDragStart(e, config.id)}
+                          onDragEnd={handleLlmDragEnd}
+                          className="mt-0.5 shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground active:cursor-grabbing hover:bg-surface/80"
+                          title={t('pages.llm.dragReorder', 'Arrastar para reordenar')}
+                          aria-label={t('pages.llm.dragReorder', 'Arrastar para reordenar')}
+                        >
+                          <GripVertical className="h-4 w-4" />
                         </div>
-                        <p className="mt-0.5 text-xs text-foreground-subtle">
-                          {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
-                          {config.last_used_at &&
-                            ` • ${t('llmGen.lastUsed', 'Último uso')}: ${new Date(config.last_used_at).toLocaleDateString()}`}
-                        </p>
+                        <span
+                          className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${
+                            index === 0 ? 'bg-brand text-white' : 'bg-secondary text-secondary-foreground'
+                          }`}
+                        >
+                          {index + 1}º
+                        </span>
+                        <Sparkles className="mt-1 size-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-foreground">{titleText}</span>
+                            {config.is_primary && (
+                              <Badge className="bg-yellow-500/15 text-yellow-500 border-yellow-500/30 text-xs px-1.5 py-0">
+                                {t('llmGen.primaryBadge', 'Padrão')}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-foreground-subtle">
+                            {config.config_name?.trim() ? (
+                              <>
+                                <span className="text-foreground/80">{config.display_name}</span>
+                                {' · '}
+                              </>
+                            ) : null}
+                            {t('pages.llm.modelLabel', 'Modelo')}: {config.model}
+                            {config.last_used_at &&
+                              ` • ${t('llmGen.lastUsed', 'Último uso')}: ${new Date(config.last_used_at).toLocaleDateString()}`}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex gap-2">
                         {/* Definir como padrão */}
@@ -783,7 +1006,7 @@ export function LLMConfigs() {
                       </div>
                     </div>
                   </div>
-                ))}
+                )})}
               </div>
             )}
           </div>

@@ -1,17 +1,21 @@
 # Motor F: Scene Visualizer (Engenharia de Roteiro Visual)
 
-O **Motor F** gera um **Guia de Cenas** cronológico a partir do roteiro de áudio: **uma cena por frase** (semantic scene splitting), com tempo estimado por frase e um prompt B-Roll exclusivo. Isso evita blocos fixos de 15–20s ou parágrafos inteiros com uma única imagem.
+O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (canal dark): **uma ou mais chamadas LLM** devolvem um **array JSON** com **muitas cenas curtas** (~4–6s no corpo; hook 0:00–0:30 ~2–3s; últimos ~20% ~5–7s), alinhado a **~10–15 estímulos visuais por minuto**. Não gera imagens; entrega **prompts** para Midjourney, Leonardo.ai ou DALL·E.
+
+**Meta de quantidade (tabela canal dark, ~155 wpm):** ~5 min → 50–75 cenas; ~8 min → 80–110; ~10 min → 100–140; ~15 min → 130–180; ~20 min → 150–220. Roteiros longos: o endpoint **parte o texto em chunks** (~95 cenas por chamada) para evitar JSON truncado. **`max_tokens`** escala com a meta (~85 tokens/cena por chunk).
+
+No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**5 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
 
 ---
 
 ## Objetivo
 
-Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não basta — é preciso **direção de arte** alinhada ao áudio. O Motor F não gera imagens (evitando custo de API); ele gera **prompts cronológicos** que o usuário cola no Midjourney, Leonardo.ai ou DALL·E.
+Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta — é preciso **ritmo visual constante** (trocar estímulo antes do cérebro cansar).
 
-- **Sincronia:** quebra em **sentenças** (NLTK `punkt` + fallback regex); duração ≈ caracteres (heurística) combinada com **155 wpm** para suavizar.
-- **Anti-repetição:** categorias visuais (CHAR / ENV / MACRO / ABSTRACT) nas frases anteriores → instrução extra à IA para variar ângulo (paralelizado com até 5 workers).
-- **Lógica visceral:** caos/dívida → acentos vermelhos digitais; ordem/prosperidade → verde neon; clareza → azul — ver `scene_engine.py`.
-- **Estilo:** 8k, cinematic lighting, dramatic contrast, photorealistic, dark tech aesthetic.
+- **Pacing:** pedido explícito no system prompt (hook 2–3s; meio 4–6s; clímax 5–7s).
+- **LLM:** devolve `timestamp_estimated`, `audio_segment` micro-frase (≤~8 palavras, só texto do roteiro) e `scene_prompt_en` compacto.
+- **Estilo:** 8k, cinematic, dark tech; caos → vermelho/digital; sucesso → neon azul/verde.
+- **Curadoria:** prompts na ordem do roteiro; o editor aplica zoom/corte/texto/gráfico além de imagem nova.
 
 ---
 
@@ -21,45 +25,37 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro de áudio sozinho não
 
 **POST** `/api/llm/generate-visual-script`
 
-- **Body:** `VisualScriptRequest` → `{ "script": "roteiro completo de áudio (texto)" }`
-- **Resposta:** `VisualScriptResponse` → `{ "scenes": [ { "timestamp_estimated", "audio_segment", "scene_prompt_en" }, ... ] }`
+- **Body:** `VisualScriptRequest` → `{ "script": "roteiro completo de áudio (texto)" }` (mín. 50 caracteres). Campos extras no JSON são **ignorados** (`extra="ignore"`).
+- **Resposta:** `VisualScriptResponse` → `{ "scenes": [ { "timestamp_estimated", "audio_segment", "scene_prompt_en", "scene_description_pt?" }, ... ] }`
 
 ### Schemas (Pydantic)
 
-- **VisualScriptRequest:** `script: str` (mín. 50 caracteres).
+- **VisualScriptRequest:** apenas `script`.
 - **VisualSceneItem:**  
-  - `timestamp_estimated`: ex. `"0:00 - 0:15"` (calculado pela timeline por frase)  
-  - `audio_segment`: **texto da frase** (narração daquela cena)  
-  - `scene_prompt_en`: prompt em inglês para imagem (Midjourney/DALL·E)
+  - `timestamp_estimated`: ex. `"0:00-0:15"`  
+  - `audio_segment`: resumo curto (1 linha) do que a voz diz naquele trecho  
+  - `scene_prompt_en`: prompt em inglês para imagem  
+  - `scene_description_pt`: opcional, default `""` (compatibilidade com a UI)
 - **VisualScriptResponse:** `scenes: List[VisualSceneItem]`
 
 ### Pipeline (LLM)
 
-- `scene_engine.py`: tokenização, estimativa de duração, prompts sistema/usuário, anti-redundância, geração paralela de prompts.
-- `production_guide_service.py`: `run_sentence_level_visual_pipeline` orquestra frases → timeline → N chamadas ao LLM.
-- Cada chamada pede **apenas o prompt de imagem** em inglês (sem JSON em massa).
+- **`apps/api/app/api/llm.py`**: **`VISUAL_SCRIPT_SYSTEM`**, `_visual_script_targets` (faixas por duração), chunking (`_VISUAL_SCRIPT_CHUNK_TARGET_MAX`), roteiro até ~12k caracteres, **`generate_content`** (`request_type="script_generation"`, `max_tokens` dinâmico, `temperature≈0.35`).
+- **`_parse_visual_scenes_from_llm`**: aceita JSON array puro ou objeto com chave `scenes`; tolera bloco markdown \`\`\`json.
 
 ### PDF / SyncEngine
 
-- `script_sync.calculate_sync_guide_from_aligned_scenes`: monta a tabela do PDF usando **audio_segment + timestamp** de cada cena (não redivide o roteiro inteiro em N fatias de palavras).
+- **`export_production_guide`** usa **`calculate_sync_guide(clean_script, visual_prompts)`** em `script_sync.py` para montar a tabela do PDF a partir do roteiro completo e da lista de `scene_prompt_en`.
 
 ### Arquivos
 
 - `apps/api/app/api/llm.py`: `generate_visual_script`, `export_production_guide`
-- `apps/api/app/services/scene_engine.py`, `production_guide_service.py`, `script_sync.py`
+- `apps/api/app/services/script_sync.py`: `calculate_sync_guide`
+- `apps/api/app/services/production_guide_pdf.py`: montagem do PDF
 
-### Custo / tuning (env e body)
+### Custo / tuning
 
-Variáveis de ambiente (ver `apps/api/.env.example`):
-
-| Variável | Default | Descrição |
-|----------|---------|-----------|
-| `VISUAL_SCENE_MAX_SCENES` | `150` | Teto de frases/cenas por roteiro |
-| `VISUAL_SCENE_MAX_WORKERS` | `5` | Chamadas LLM em paralelo (1–16) |
-| `VISUAL_SCENE_WPM` | `155` | Palavras/min para estimativa de tempo (80–300) |
-| `VISUAL_SCENE_PARALLEL` | `true` | `false` força geração **sequencial** de prompts (mais lento, menos pico de concorrência) |
-
-**POST** `/api/llm/generate-visual-script` aceita os mesmos campos opcionais no JSON: `max_scenes`, `max_workers`, `parallel`, `wpm` (sobrescrevem o env por request).
+A **quantidade alvo** segue a **tabela por duração estimada** (155 wpm + segundos por batida conforme faixa de minutos); timestamps e `audio_segment` vêm **do LLM**. Ajustes: `VISUAL_SCRIPT_SYSTEM`, `_visual_script_targets`, `_VISUAL_SCRIPT_CHUNK_TARGET_MAX`, `_visual_script_max_tokens`, ou provedores no **hybrid LLM**.
 
 ---
 
@@ -72,16 +68,12 @@ Variáveis de ambiente (ver `apps/api/.env.example`):
 
 ### Central do Kit Viral
 
-- Nova seção **“Guia Visual de Cenas”** (Motor F):
-  - Se **não** houver `visual_scenes` no kit: botão **“Gerar guia visual de cenas”** que chama `generateVisualScript(kit.script)`, persiste o resultado em `kit.visual_scenes` (sessionStorage) e exibe a tabela.
-  - Se houver `visual_scenes`: **tabela tipo timeline** com colunas:
-    - **Tempo (est.)** — `timestamp_estimated`
-    - **O que a voz diz** — `audio_segment`
-    - **O que mostrar na tela (Prompt)** — `scene_prompt_en`
-    - **Ação** — botão **“Copiar prompt”** por linha (copia `scene_prompt_en`).
+- Seção **“Guia Visual de Cenas”** (Motor F):
+  - Sem `visual_scenes`: botão **“Gerar guia visual de cenas”** → `generateVisualScript(kit.script)`, persiste em `kit.visual_scenes` (sessionStorage) e exibe a tabela.
+  - Com `visual_scenes`: tabela com **Tempo (est.)**, **O que a voz diz**, **Prompt**, **Copiar prompt**.
 
-- **KitViralPayload** passa a incluir `visual_scenes?: VisualSceneItem[]`.
-- i18n: chaves em `kitViral` para título da seção, descrição, cabeçalhos da tabela, botões e mensagens de sucesso/erro (pt-BR, en, es).
+- **KitViralPayload** inclui `visual_scenes?: VisualSceneItem[]`.
+- i18n: chaves em `kitViral` (pt-BR, en, es).
 
 ---
 
@@ -89,11 +81,9 @@ Variáveis de ambiente (ver `apps/api/.env.example`):
 
 1. Gera o roteiro no Gerador de Conteúdo (Motor C).
 2. Abre a **Central do Kit Viral**.
-3. Na seção **“Guia Visual de Cenas”**, clica em **“Gerar guia visual de cenas”** (uma chamada à API).
-4. A tabela aparece com tempo, resumo do áudio e prompt em inglês por cena.
-5. Para cada cena, clica em **“Copiar prompt”** e cola no Midjourney ou DALL·E.
-
-O valor está na **curadoria**: o TubeQuant entrega o prompt certo e na ordem certa; o usuário só executa no editor de imagens.
+3. Em **“Guia Visual de Cenas”**, clica em **“Gerar guia visual de cenas”** (uma chamada à API).
+4. A tabela mostra tempo, resumo do áudio e prompt em inglês por cena.
+5. **“Copiar prompt”** por linha → Midjourney ou DALL·E.
 
 ---
 
@@ -102,8 +92,8 @@ O valor está na **curadoria**: o TubeQuant entrega o prompt certo e na ordem ce
 | Item | Onde |
 |------|------|
 | Endpoint | `POST /api/llm/generate-visual-script` |
-| Payload do Kit | `visual_scenes: VisualSceneItem[]` (persistido no sessionStorage) |
-| UI | Central do Kit Viral → seção “Guia Visual de Cenas” → tabela + “Copiar prompt” |
-| Estilo dos prompts | 8k, cinematic lighting, dark tech, photorealistic (definido no prompt da LLM) |
+| Payload do Kit | `visual_scenes: VisualSceneItem[]` (sessionStorage) |
+| UI | Central do Kit Viral → “Guia Visual de Cenas” |
+| Estilo dos prompts | Definido em `VISUAL_SCRIPT_SYSTEM` (8k, cinematic, dark tech) |
 
-Geração de imagem “grátis” (ex.: Pollinations, Stable Diffusion local) pode ser tratada em fase futura; o foco atual é **entregar o prompt de elite** para o usuário usar no Midjourney/DALL·E.
+Geração de imagem “grátis” (Pollinations, SD local) pode vir em fase futura; o foco atual é **entregar o prompt de elite** para o usuário usar no Midjourney/DALL·E.

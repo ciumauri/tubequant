@@ -154,29 +154,26 @@ def build_production_guide_pdf(
         spaceAfter=0,
     )
 
-    # Tabela: Tempo | Narração | Descrição da cena | B-Roll (EN)
+    # Tabela: Tempo | Narração | B-Roll (EN)
     if sync_guide:
         table_data = [
             [
                 Paragraph(_escape_para("Tempo (est.)"), header_style),
                 Paragraph(_escape_para("Narração (roteiro)"), header_style),
-                Paragraph(_escape_para("Descrição da cena (PT)"), header_style),
                 Paragraph(_escape_para("Prompt B-Roll (EN)"), header_style),
             ]
         ]
         for row in sync_guide:
             ts = (row.get("timestamp") or _EMPTY).strip()
             nar = _wrap((row.get("narration") or _EMPTY).strip(), 55)
-            desc = _wrap((row.get("scene_description") or _EMPTY).strip(), 50)
             pr = _wrap((row.get("prompt") or _EMPTY).strip(), 48)
             table_data.append([
                 Paragraph(_escape_para(ts), cell_style),
                 Paragraph(_escape_para(nar).replace("\n", "<br/>"), cell_style),
-                Paragraph(_escape_para(desc).replace("\n", "<br/>"), cell_style),
                 Paragraph(_escape_para(pr).replace("\n", "<br/>"), cell_style),
             ])
 
-        t = Table(table_data, colWidths=[2.6 * cm, 5.2 * cm, 4.8 * cm, 5.4 * cm])
+        t = Table(table_data, colWidths=[2.6 * cm, 6.8 * cm, 8.8 * cm])
         t.setStyle(
             TableStyle(
                 [

@@ -1076,6 +1076,8 @@ export interface ScriptGenerationRequest {
   hook_style?: import('@/lib/hook-templates').HookStyle;
   /** default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação */
   retention_level?: 'default' | 'hardcore';
+  /** Retomar pipeline expert (retry por seção); enviar `state` devolvido em metadata.expert.state */
+  expert_pipeline_state?: Record<string, unknown>;
 }
 
 export interface ScriptGenerationResponse {
@@ -1101,6 +1103,9 @@ export interface ScriptGenerationResponse {
     word_count?: number;
     word_limit?: number;
     exceeded_limit?: boolean;
+    /** Sempre `expert` em /api/llm/generate-script */
+    script_pipeline?: 'expert';
+    expert?: Record<string, unknown>;
   };
 }
 
@@ -1382,17 +1387,18 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
   return response.json();
 }
 
-/** Opções opcionais do Motor F (sobrescrevem env no servidor). */
+/** Corpo extra é ignorado pela API (compat); o guia visual usa só o roteiro. */
 export interface VisualScriptOptions {
   max_scenes?: number;
   max_workers?: number;
   parallel?: boolean;
   wpm?: number;
+  batch_chunk?: number;
 }
 
 /**
  * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
- * Retorna lista de cenas com timestamp, narração por frase e prompt em inglês para Midjourney/DALL-E.
+ * Uma chamada LLM → JSON com muitas cenas curtas (retenção dark ~4–6s no corpo); timestamp_estimated, audio_segment, scene_prompt_en.
  */
 export async function generateVisualScript(
   script: string,

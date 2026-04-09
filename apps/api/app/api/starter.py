@@ -1,28 +1,12 @@
 """API endpoints para Starter AI - recomendações e planos de conteúdo. Dados só do banco."""
 import json
 import logging
-import re
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
-
-
-def _marked_script_tail_word_count(marked_script: str) -> int:
-    """
-    Palavras no texto após [DESENVOLVIMENTO] até o fim (desenvolvimento + conteúdo + fechamento).
-    Usado para detectar espelho que só preencheu o [GANCHO] (ex.: 429 nos outros chunks).
-    """
-    t = (marked_script or "").strip()
-    if not t:
-        return 0
-    m = re.search(r"(?is)\[DESENVOLVIMENTO\]\s*(.*)\Z", t)
-    if not m:
-        return 0
-    return len(m.group(1).split())
-
 
 from app.api.dependencies import get_current_user
 from app.models.user import User
@@ -1418,7 +1402,7 @@ def generate_plan_day_scripts(
 ):
     """
     Gera 3 roteiros (título, hook, script) para o dia (9-18) a partir das 3 ideias do dia via IA. Meu Lançamento.
-    Quando modeling é fornecido, usa vídeo Outlier como molde estrutural e aplica gancho viral.
+    Quando modeling é fornecido, repassa título/gancho de referência ao pipeline Expert (sem transcrição/espelho).
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -1456,26 +1440,11 @@ def generate_plan_day_scripts(
         _extract_gancho_from_marked_script,
         enforce_max_words_preserving_script_markers,
     )
-    from app.script_modeling.infrastructure.transcript_parser import parse_whisper_like_segments
-    from app.script_modeling.use_cases.model_video_pipeline import MirrorModelingPipeline
-    from app.services.youtube_transcript_service import fetch_youtube_transcript_segments
 
-    mirror_segments = None
-    if modeling and modeling.reference_video_id:
-        raw_tr = fetch_youtube_transcript_segments(modeling.reference_video_id)
-        if raw_tr:
-            parsed = parse_whisper_like_segments(raw_tr)
-            mirror_segments = parsed if parsed else None
-
-    def _hook_from_opening(script_text: str, fallback_title: str) -> str:
-        s = (script_text or "").strip()
-        if not s:
-            return (fallback_title or "")[:220]
-        first_block = s.split("\n\n")[0] if "\n\n" in s else s.split("\n")[0]
-        first_block = first_block.strip()
-        if len(first_block) > 300:
-            return first_block[:297].rstrip() + "..."
-        return first_block or (fallback_title or "")[:220]
+    ref_title = modeling.reference_video_title if modeling else None
+    ref_id = modeling.reference_video_id if modeling else None
+    hook_style_m = modeling.hook_style if modeling else None
+    max_words_m = modeling.max_words if modeling else None
 
     requested_video_index = modeling.video_index if modeling else None
     requested_max_words = modeling.max_words if modeling and modeling.max_words else None
@@ -1505,178 +1474,55 @@ def generate_plan_day_scripts(
         if i < len(existing_videos) and isinstance(existing_videos[i], dict):
             prev_slot = dict(existing_videos[i])
 
-        if mirror_segments:
-            pipeline = MirrorModelingPipeline(
-                interval_seconds=120.0,
-                density_tolerance=0.18,
-                max_retries_per_chunk=1,
-            )
-            result = pipeline.run(
-                db,
-                str(current_user.id),
-                mirror_segments,
-                niche=niche,
-                subniche=subniche,
-                topic=idea_title,
-                idea_description=idea_desc or None,
-                hook_style=modeling.hook_style if modeling else None,
-                cta_style=modeling.cta_style if modeling and hasattr(modeling, "cta_style") else None,
-                output_language=llm_language,
-            )
-            mirror_warnings: list[str] = list(result.warnings or [])[:12]
-            raw = _enforce_max_words(result.final_script or "", requested_max_words)
-            mirror_ok = bool((result.final_script or "").strip())
-
-            # Mirror falhou (429, chunks vazios, etc.): fallback para roteiro modelado via IA
-            if not (raw or "").strip():
-                mirror_warnings.append(
-                    "Modelagem espelho (transcrição) não retornou texto — ex.: limite da API do provedor. "
-                    "Gerando roteiro nos 4 blocos via IA."
-                )
-                script_result = generate_script_impl(
-                    db=db,
-                    user_id=str(current_user.id),
-                    niche=niche,
-                    subniche=subniche,
-                    topic=idea_title,
-                    idea_description=idea_desc,
-                    duration_minutes=8,
-                    style="educational",
-                    language=llm_language,
-                    reference_video_title=modeling.reference_video_title if modeling else None,
-                    hook_style=modeling.hook_style if modeling else None,
-                    max_words=modeling.max_words if modeling else None,
-                )
-                raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
-                mirror_ok = False
-
-            # Se a IA também voltou vazio (ex.: 429 no mesmo provedor), usa a descrição da ideia do plano
-            if not (raw or "").strip() and (idea_desc or "").strip():
-                raw = (idea_desc or "").strip()
-
-            hook = _hook_from_opening(raw, idea_title)
-            script = ensure_modeled_script_markers(raw, hook)
+        script_result = generate_script_impl(
+            db=db,
+            user_id=str(current_user.id),
+            niche=niche,
+            subniche=subniche,
+            topic=idea_title,
+            idea_description=idea_desc,
+            duration_minutes=8,
+            style="educational",
+            language=llm_language,
+            reference_video_title=ref_title,
+            hook_style=hook_style_m,
+            max_words=max_words_m,
+        )
+        raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
+        if not (raw or "").strip() and (idea_desc or "").strip():
+            raw = (idea_desc or "").strip()
+        hook, script = _parse_hook_and_script(raw)
+        if "[GANCHO]" not in (script or "").upper():
+            script = ensure_modeled_script_markers(script, hook)
             hook = _extract_gancho_from_marked_script(script) or hook
-
-            # Espelho com só gancho preenchido (marcadores vazios) — UI mostra "—"; completar via IA
-            _min_tail_words = 72
-            if mirror_segments and _marked_script_tail_word_count(script) < _min_tail_words:
-                mirror_warnings.append(
-                    "Modelagem espelho trouxe só o gancho (ex.: limite 429 nos demais trechos). "
-                    "Gerando roteiro completo nos 4 blocos via IA."
-                )
-                script_result_fill = generate_script_impl(
-                    db=db,
-                    user_id=str(current_user.id),
-                    niche=niche,
-                    subniche=subniche,
-                    topic=idea_title,
-                    idea_description=idea_desc,
-                    duration_minutes=8,
-                    style="educational",
-                    language=llm_language,
-                    reference_video_title=modeling.reference_video_title if modeling else None,
-                    hook_style=modeling.hook_style if modeling else None,
-                    max_words=modeling.max_words if modeling else None,
-                )
-                raw_fill = _enforce_max_words(
-                    script_result_fill.get("script") or "", requested_max_words
-                )
-                if (raw_fill or "").strip():
-                    hook_f, script_f = _parse_hook_and_script(raw_fill)
-                    if "[GANCHO]" not in (script_f or "").upper():
-                        script_f = ensure_modeled_script_markers(script_f, hook_f)
-                        hook_f = _extract_gancho_from_marked_script(script_f) or hook_f
-                    hook, script = hook_f, script_f
-                    mirror_ok = False
+        video_entry = {
+            **prev_slot,
+            "title": idea_title,
+            "hook": hook,
+            "script": script,
+        }
+        video_entry.pop("mirror_warnings", None)
+        if modeling and (ref_id or ref_title):
+            if ref_title:
+                video_entry["reference_video_title"] = ref_title
+            if ref_id:
+                video_entry["reference_video_id"] = ref_id
+            video_entry["hook_style"] = hook_style_m
+            video_entry["modeled"] = True
+        if not (video_entry.get("script") or "").strip():
+            old_s = prev_slot.get("script")
+            if old_s:
+                if isinstance(old_s, list):
+                    video_entry["script"] = "\n".join(str(x) for x in old_s)
                 else:
-                    mirror_warnings.append(
-                        "IA complementar não retornou texto; permanece roteiro espelho parcial."
-                    )
-
-            # Se IA também falhar em texto, mantém roteiro anterior persistido (Kit / narração)
-            if not (script or "").strip():
-                old_s = prev_slot.get("script")
-                if old_s:
-                    if isinstance(old_s, list):
-                        script = "\n".join(str(x) for x in old_s)
-                    else:
-                        script = str(old_s)
-                    hook = str(prev_slot.get("hook") or hook)
-                    mirror_warnings.append(
-                        "Não foi possível gerar texto novo; mantido o roteiro anterior. Tente de novo mais tarde."
-                    )
-
-            video_entry = {
-                **prev_slot,
-                "title": idea_title,
-                "hook": hook,
-                "script": script,
-                "reference_video_title": modeling.reference_video_title if modeling else None,
-                "hook_style": modeling.hook_style if modeling else None,
-                "modeled": True,
-                "mirror_pipeline": mirror_ok,
-                "reference_video_id": modeling.reference_video_id if modeling else None,
-            }
-            video_entry.pop("mirror_warnings", None)
-            if mirror_warnings:
-                video_entry["mirror_warnings"] = mirror_warnings[:12]
-            if not (str(video_entry.get("script") or "").strip()):
-                mw = list(video_entry.get("mirror_warnings") or [])
-                mw.append(
-                    "Sem roteiro após transcrição e fallback. Confira limites do provedor (ex.: 429) e regenere."
+                    video_entry["script"] = str(old_s)
+                if prev_slot.get("hook"):
+                    video_entry["hook"] = str(prev_slot["hook"])
+                errs = list(video_entry.get("generation_warnings") or [])
+                errs.append(
+                    "Geração não retornou texto; mantido o roteiro anterior salvo no plano."
                 )
-                video_entry["mirror_warnings"] = mw[:12]
-        else:
-            script_result = generate_script_impl(
-                db=db,
-                user_id=str(current_user.id),
-                niche=niche,
-                subniche=subniche,
-                topic=idea_title,
-                idea_description=idea_desc,
-                duration_minutes=8,
-                style="educational",
-                language=llm_language,
-                reference_video_title=modeling.reference_video_title if modeling else None,
-                hook_style=modeling.hook_style if modeling else None,
-                max_words=modeling.max_words if modeling else None,
-            )
-            raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
-            hook, script = _parse_hook_and_script(raw)
-            if "[GANCHO]" not in (script or "").upper():
-                script = ensure_modeled_script_markers(script, hook)
-                hook = _extract_gancho_from_marked_script(script) or hook
-            video_entry = {
-                **prev_slot,
-                "title": idea_title,
-                "hook": hook,
-                "script": script,
-            }
-            video_entry.pop("mirror_warnings", None)
-            if modeling and (
-                modeling.reference_video_id or modeling.reference_video_title
-            ):
-                if modeling.reference_video_title:
-                    video_entry["reference_video_title"] = modeling.reference_video_title
-                if modeling.reference_video_id:
-                    video_entry["reference_video_id"] = modeling.reference_video_id
-                video_entry["hook_style"] = modeling.hook_style
-                video_entry["modeled"] = True
-            if not (video_entry.get("script") or "").strip():
-                old_s = prev_slot.get("script")
-                if old_s:
-                    if isinstance(old_s, list):
-                        video_entry["script"] = "\n".join(str(x) for x in old_s)
-                    else:
-                        video_entry["script"] = str(old_s)
-                    if prev_slot.get("hook"):
-                        video_entry["hook"] = str(prev_slot["hook"])
-                    errs = list(video_entry.get("generation_warnings") or [])
-                    errs.append(
-                        "Geração não retornou texto; mantido o roteiro anterior salvo no plano."
-                    )
-                    video_entry["generation_warnings"] = errs[:8]
+                video_entry["generation_warnings"] = errs[:8]
         # Texto único para plan_json + Kit Viral (evita script vazio com formatted_script antigo)
         sraw = video_entry.get("script")
         if isinstance(sraw, list):
