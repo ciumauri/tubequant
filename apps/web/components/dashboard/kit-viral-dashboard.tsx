@@ -54,8 +54,8 @@ export interface KitViralPayload {
   audio_url?: string
   /** Path da API para download (ex.: /api/audio/download/narration_xxx.mp3). */
   audio_download_url?: string
-  /** Narração por config de áudio (config_id -> download_url). Quando existe, o player mostra só a do modelo selecionado; o botão "Gerar narração" só aparece se não houver narração para esse modelo. */
-  narration_by_config?: Record<string, { download_url: string }>
+  /** Narração por config de áudio (config_id -> download_url + fingerprint do roteiro na geração). */
+  narration_by_config?: Record<string, { download_url: string; script_fingerprint?: string }>
   updated_at?: string
   /** Motor F: guia de cenas (timestamp, áudio, prompt visual). */
   visual_scenes?: VisualSceneItem[]
@@ -161,6 +161,19 @@ async function persistKitToPlan(
     ) ?? existing.scene_previews
     const scriptToStore = kit.script ?? kit.formatted_script ?? existing.script
     const titleToStore = kit.topic ?? existing.title
+    const existingNarration =
+      existing.narration_by_config &&
+      typeof existing.narration_by_config === 'object' &&
+      !Array.isArray(existing.narration_by_config)
+        ? (existing.narration_by_config as Record<string, { download_url: string; script_fingerprint?: string }>)
+        : {}
+    const kitNarration =
+      kit.narration_by_config &&
+      typeof kit.narration_by_config === 'object' &&
+      !Array.isArray(kit.narration_by_config)
+        ? kit.narration_by_config
+        : {}
+    const mergedNarration = { ...existingNarration, ...kitNarration }
     videos[videoIdx] = {
       ...existing,
       script: scriptToStore ?? existing.script,
@@ -172,7 +185,8 @@ async function persistKitToPlan(
       generated_image_download_url: kit.generated_image_download_url ?? existing.generated_image_download_url,
       audio_url: kit.audio_url ?? existing.audio_url,
       audio_download_url: kit.audio_download_url ?? existing.audio_download_url,
-      narration_by_config: kit.narration_by_config ?? existing.narration_by_config,
+      narration_by_config:
+        Object.keys(mergedNarration).length > 0 ? mergedNarration : existing.narration_by_config,
       generated_thumbnail_text: kit.generated_thumbnail_text ?? existing.generated_thumbnail_text,
       generated_prompt_used: kit.generated_prompt_used ?? existing.generated_prompt_used,
       thumbnail_tier_at_generation: kit.thumbnail_tier_at_generation ?? existing.thumbnail_tier_at_generation,
@@ -221,7 +235,9 @@ function kitFromPlanVideo(
     generated_image_download_url: v.generated_image_download_url as string | undefined,
     audio_url: v.audio_url as string | undefined,
     audio_download_url: v.audio_download_url as string | undefined,
-    narration_by_config: v.narration_by_config as Record<string, { download_url: string }> | undefined,
+    narration_by_config: v.narration_by_config as
+      | Record<string, { download_url: string; script_fingerprint?: string }>
+      | undefined,
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as Array<{ image_url?: string; download_url?: string | null } | null> | undefined,
@@ -296,6 +312,18 @@ function getCleanNarrationText(script: string): string {
   // 9. Sem espaço antes do ponto final (tom "continua" no ElevenLabs)
   clean = clean.replace(/\s+\.\s*$/, '.')
   return clean
+}
+
+/** Fingerprint do texto de narração (detectar se o roteiro mudou após gerar áudio). */
+function fingerprintNarrationText(cleanText: string): string {
+  const t = (cleanText || '').trim().slice(0, 4000)
+  if (!t) return ''
+  let h = 2166136261
+  for (let i = 0; i < t.length; i++) {
+    h ^= t.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0).toString(36)
 }
 
 /**
@@ -679,6 +707,11 @@ export function KitViralDashboard() {
   const leftCardWrapRef = useRef<HTMLDivElement>(null)
   /** content_plan_id do launch (para persistir kit no plano). Preenchido ao carregar com kitContext. */
   const contentPlanIdRef = useRef<string | null>(null)
+  /** Evita closure obsoleta ao concluir narração assíncrona (merge de várias configs). */
+  const kitRef = useRef<KitViralPayload | null>(null)
+  useEffect(() => {
+    kitRef.current = kit
+  }, [kit])
 
   useLayoutEffect(() => {
     const right = rightColRef.current
@@ -1163,6 +1196,8 @@ export function KitViralDashboard() {
       toast.error(t('kitViral.audioErrorNoScript', 'Gere o roteiro primeiro.'))
       return
     }
+    const configIdCaptured = selectedAudioConfigId || 'default'
+    const scriptFp = fingerprintNarrationText(text)
     setGeneratingNarration(true)
     setNarrationProgress({ progress: 0, current_step: undefined })
     try {
@@ -1181,12 +1216,19 @@ export function KitViralDashboard() {
         const status = await getNarrationStatus(task_id)
         setNarrationProgress({ progress: status.progress, current_step: status.current_step ?? undefined })
         if (status.status === 'completed' && status.download_url) {
-          const configId = selectedAudioConfigId || 'default'
-          const prevByConfig = kit?.narration_by_config ?? {}
+          const base = kitRef.current
+          if (!base) return
+          const prevByConfig = base.narration_by_config ?? {}
           const updated: KitViralPayload = {
-            ...kit!,
+            ...base,
             audio_download_url: status.download_url,
-            narration_by_config: { ...prevByConfig, [configId]: { download_url: status.download_url } },
+            narration_by_config: {
+              ...prevByConfig,
+              [configIdCaptured]: {
+                download_url: status.download_url,
+                script_fingerprint: scriptFp,
+              },
+            },
             updated_at: new Date().toISOString(),
           }
           setKit(updated)
@@ -1538,6 +1580,22 @@ export function KitViralDashboard() {
 
   /** Texto limpo para ElevenLabs/Play.ht: sem [GANCHO], direções de cena ou markdown. */
   const narrationText = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '')
+  const narrationFingerprint = useMemo(() => fingerprintNarrationText(narrationText), [narrationText])
+  const selectedNarrationEntry = kit?.narration_by_config?.[selectedAudioConfigId]
+  const narrationStaleForSelected = Boolean(
+    selectedNarrationEntry?.download_url &&
+      selectedNarrationEntry.script_fingerprint &&
+      selectedNarrationEntry.script_fingerprint !== narrationFingerprint
+  )
+  const savedNarrationSummaries = useMemo(() => {
+    const m = kit?.narration_by_config
+    if (!m || !Object.keys(m).length) return [] as { id: string; label: string }[]
+    return Object.keys(m).map((id) => {
+      const cfg = audioConfigs.find((c) => c.id === id)
+      const label = cfg?.display_name?.trim() || cfg?.provider_id || id
+      return { id, label }
+    })
+  }, [kit?.narration_by_config, audioConfigs])
   const scriptDisplay = kit?.script || kit?.formatted_script || ''
 
   const thumbPrompt = buildThumbPrompt(kit?.thumbnail_concept, currentOverlayText ?? kit?.thumbnail_text)
@@ -1919,7 +1977,7 @@ export function KitViralDashboard() {
                       <Copy className="h-3 w-3" />
                       {copied === 'narration' ? t('common.copied', 'Copiado!') : t('kitViral.copyNarration', 'Copiar texto limpo')}
                     </Button>
-                    {!currentNarrationUrl && (
+                    {!currentNarrationUrl ? (
                       <Button
                         size="sm"
                         className="h-8 gap-1 text-xs"
@@ -1938,6 +1996,26 @@ export function KitViralDashboard() {
                           </>
                         )}
                       </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1 text-xs"
+                        onClick={handleGenerateNarration}
+                        disabled={generatingNarration || !narrationText?.trim()}
+                      >
+                        {generatingNarration ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            {t('kitViral.generating', 'Gerando…')}
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="h-3 w-3" />
+                            {t('kitViral.regenerateNarration', 'Regerar narração')}
+                          </>
+                        )}
+                      </Button>
                     )}
                   </div>
                   {generatingNarration && narrationProgress != null && (
@@ -1949,6 +2027,24 @@ export function KitViralDashboard() {
                     </div>
                   )}
                 </div>
+                {savedNarrationSummaries.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground/80">
+                      {t('kitViral.savedNarrationsLabel', 'Narrações guardadas neste vídeo')}
+                    </span>
+                    {': '}
+                    {savedNarrationSummaries.map((s) => s.label).join(', ')}
+                  </p>
+                )}
+                {narrationStaleForSelected && (
+                  <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                    {t(
+                      'kitViral.narrationScriptChanged',
+                      'O roteiro mudou desde que este áudio foi gerado. Use Regerar para alinhar ao texto atual.'
+                    )}
+                  </p>
+                )}
                 {hasLegacyNarration && !legacyAudioLoadFailed && (
                   <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 p-3">
                     <p className="text-xs font-medium text-muted-foreground">
