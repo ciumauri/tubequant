@@ -73,9 +73,15 @@ min_duration = 1.0  # Duração mínima (segundos)
 max_duration = 7.0  # Duração máxima (segundos)
 ```
 
+## Worker de vídeo (`video_tasks`)
+
+- O pipeline do Kit Viral envia **`subtitles_paragraphs`** no JSON; por padrão o worker usa **heurística** (distribui o texto pela duração do áudio/config) e **não** carrega Whisper até ser necessário.
+- Para forçar transcrição do `.mp3` com **openai-whisper** (sincronia com a fala, custo alto em CPU): `VIDEO_SUBTITLES_USE_WHISPER=1` no ambiente do `video_worker`.
+- O modelo Whisper só é carregado na primeira chamada que usa Whisper (`get_whisper_model`), não na subida do processo.
+
 ## 🔄 Fluxo de Trabalho
 
-### **1. Prioridade Automática**
+### **1. Prioridade Automática** (API `generate_subtitles` sem método fixo)
 ```
 Áudio disponível? → Sim → Whisper disponível? → Sim → Usa Whisper
                                       → Não → Heurística melhorada

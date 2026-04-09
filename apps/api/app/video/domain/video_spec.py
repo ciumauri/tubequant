@@ -1,6 +1,6 @@
 """DTOs e validações Pydantic para geração de vídeo a partir de JSON.
 
-Contrato: grupos → cenas → elementos (imagem). Limites alinhados a roteiros dark longos (GUIA até 260 linhas).
+Contrato: grupos → cenas → elementos (imagem). Limites alinhados a roteiros dark longos / vídeo longform (GUIA até 260 linhas).
 Ref.: docs/VIDEO_GENERATION_JSON.md
 """
 

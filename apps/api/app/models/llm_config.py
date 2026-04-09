@@ -41,6 +41,7 @@ class UserLLMConfig(Base):
     api_key = Column(Text, nullable=False)  # Criptografado
     model_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True)
+    sort_order = Column(Integer, nullable=False, server_default="0")
     custom_settings = Column(JSON)  # Configurações customizadas
     usage_stats = Column(JSON)  # Estatísticas de uso
     last_used_at = Column(DateTime(timezone=True))

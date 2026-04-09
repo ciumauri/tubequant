@@ -21,9 +21,8 @@ from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_renderer import get_video_renderer
 from app.video.infrastructure.subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
-    build_word_segments_from_subtitle_segments,
     split_paragraphs_into_cues,
-    write_ass_word_highlight,
+    write_srt_file_from_segments,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,16 +37,16 @@ celery_app = Celery(
 # Em VPS com pouca RAM (2–4GB): configurar Swap de 8GB para evitar OOM (sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile).
 celery_app.conf.update(
     task_track_started=True,
-    task_time_limit=60 * 120,  # 120 min (hard limit)
-    task_soft_time_limit=60 * 115,  # 115 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
+    task_time_limit=60 * 60,  # 60 min (hard limit)
+    task_soft_time_limit=60 * 55,  # 55 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
 )
 
 
 @celery_app.task(
     bind=True,
     name="tubequant.video.generate_from_json",
-    time_limit=60 * 120,  # 120 min hard (sobrescreve conf global no worker)
-    soft_time_limit=60 * 115,  # 115 min soft
+    time_limit=60 * 60,  # 60 min hard (sobrescreve conf global no worker)
+    soft_time_limit=60 * 55,  # 55 min soft
 )
 def generate_video_from_json_task(
     self,
@@ -148,7 +147,7 @@ def generate_video_from_json_task(
                         logger.info("Legendas: transcrevendo .mp3 (o que a IA ouve); roteiro não usado")
                         result = subtitle_service.generate_subtitles(
                             audio_path=audio_path,
-                            output_path=os.path.join(tmpdir, "subtitles.ass"),
+                            output_path=os.path.join(tmpdir, "subtitles.srt"),
                             method=SubtitleMethod.WHISPER,
                             max_chars=32,
                             max_words=8,
@@ -160,7 +159,7 @@ def generate_video_from_json_task(
                         result = subtitle_service.generate_subtitles(
                             paragraphs=subtitles_paragraphs,
                             total_duration=total_duration,
-                            output_path=os.path.join(tmpdir, "subtitles.ass"),
+                            output_path=os.path.join(tmpdir, "subtitles.srt"),
                             method=SubtitleMethod.HEURISTIC,
                             max_chars=32,
                             max_words=8,
@@ -183,9 +182,8 @@ def generate_video_from_json_task(
                             max_segment_duration=8.0,
                         )
                         if segments:
-                            subtitles_path = os.path.join(tmpdir, "subtitles.ass")
-                            word_segments = build_word_segments_from_subtitle_segments(segments)
-                            write_ass_word_highlight(word_segments, subtitles_path, window_words=8)
+                            subtitles_path = os.path.join(tmpdir, "subtitles.srt")
+                            write_srt_file_from_segments(segments, subtitles_path)
                             logger.info("Legendas geradas com fallback: %s segmentos", len(segments))
                     else:
                         logger.warning("Sem roteiro/duração para fallback; legendas não geradas")
