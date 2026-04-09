@@ -698,6 +698,8 @@ def scrape_channel_subscriber_counts(
 def run_youtube_trending_scrape(
     db: "Session",
     country_codes: list[str] | None = None,
+    user_id: str | None = None,
+    auto_ingest_outliers: bool = True,
 ) -> int:
     """
     Raspa vídeos do YouTube por país com MUITOS nichos e mais vídeos por busca.
@@ -824,5 +826,16 @@ def run_youtube_trending_scrape(
                         niche_id=niche.id,
                         subniche_id=sub.id,
                     )
+
+    if auto_ingest_outliers and user_id:
+        try:
+            from app.services.outlier_auto_ingest_service import OutlierAutoIngestService
+
+            ingestor = OutlierAutoIngestService(db, user_id=user_id)
+            # Ingestão leve por execução para não travar o scraper.
+            ingestor.ingest_from_recent_scraped(limit=3)
+        except Exception:
+            # Não falha o scraping por causa da ingestão automática.
+            pass
 
     return total

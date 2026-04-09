@@ -2,7 +2,7 @@
 
 import { useEffect, useCallback, useRef } from 'react';
 import { useNotifications } from './notification-context';
-import { getOutliers, type OutlierVideoItem } from '@/lib/api/dashboard';
+import { getOutliers, isApiAuthError, type OutlierVideoItem } from '@/lib/api/dashboard';
 
 interface UseOutlierNotificationsOptions {
   checkInterval?: number; // in milliseconds, default: 60000 (1 minute)
@@ -56,6 +56,10 @@ export function useOutlierNotifications(options: UseOutlierNotificationsOptions 
         updateLastChecked();
       }
     } catch (error) {
+      // Token expirado: não spammar o console a cada minuto
+      if (isApiAuthError(error)) {
+        return;
+      }
       console.error('Erro ao verificar novos outliers:', error);
     }
   }, [addNotification, updateLastChecked]);

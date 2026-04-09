@@ -74,8 +74,9 @@ clean:
 	rm -f $(COVERAGE_FILE)
 	rm -f security-report.json
 
-# Setup para desenvolvimento
+# Setup para desenvolvimento (Whisper/torch CPU antes do resto — igual ao Dockerfile)
 setup-dev:
+	pip install -r requirements-whisper.txt
 	pip install -r requirements.txt
 	pip install -r requirements-dev.txt
 	pre-commit install

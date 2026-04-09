@@ -21,8 +21,340 @@
     "languageLabel": "Language",
     "language": {
       "english": "English",
-      "spanish": "Español",
-      "portuguese": "Português"
+      "spanish": "Spanish",
+      "portuguese": "Portuguese"
+    }
+  },
+  "landing": {
+    "hero": {
+      "badge": "🚀 #1 Tool for YouTube Creators",
+      "title": "What's the direction of your",
+      "titleHighlight": "channel?",
+      "subtitle": "You might know yesterday's views, but do you know when you'll reach your goals? Don't live in the past. What matters is your channel's future.",
+      "ctaPrimary": "See how it works",
+      "ctaSecondary": "Join waitlist →",
+      "trustChannels": "Channels Analyzed",
+      "trustAccuracy": "Accuracy",
+      "trustMonitoring": "Monitoring",
+      "trustRating": "Rating",
+      "emailCaptureTitle": "Get Free Analysis",
+      "emailCaptureSubtitle": "Enter your email and receive a complete analysis of your channel",
+      "emailPlaceholder": "your@email.com",
+      "emailSubmit": "Send"
+    },
+    "painPoints": {
+      "title": "You create. The future remains",
+      "titleHighlight": "uncertain.",
+      "badge": "Not just another metrics app",
+      "subtitle": "You post, edit, dedicate yourself. But no tool tells you when you'll get where you want — given today's behavior.",
+      "uselessData": {
+        "title": "Useless data",
+        "description": "Knowing yesterday's views doesn't change tomorrow. Looking at past metrics doesn't build the future."
+      },
+      "dreamWithoutDate": {
+        "title": "Dream without date",
+        "description": "You have a goal of 100K subscribers. Missing the date. No tool tells you when — given your current content."
+      },
+      "anxiety": {
+        "title": "The anxiety of not knowing",
+        "description": "It's not lack of dedication. It's lack of vision. You don't know if you're on the right track."
+      },
+      "algorithm": {
+        "title": "And the algorithm?",
+        "description": "If you don't know the answer about your channel, imagine about YouTube's changes?"
+      }
+    },
+    "solution": {
+      "title": "Three steps. A different",
+      "titleHighlight": "clarity.",
+      "subtitle": "Simple to start. Powerful in results.",
+      "step1": {
+        "title": "Connect",
+        "description": "No complications. Connect your channel in 30 seconds and receive a complete diagnosis of where you are.",
+        "feature": "Instant analysis"
+      },
+      "step2": {
+        "title": "Define",
+        "description": "Choose your goals. TubeQuant calculates exactly when you'll arrive based on real data.",
+        "feature": "Goals with dates"
+      },
+      "step3": {
+        "title": "Track",
+        "description": "Something changed? TubeQuant recalculates. See the impact of each decision in real time.",
+        "feature": "Live projections"
+      },
+      "example": "\"If you continue like this, you'll reach 100K subscribers in 8 months. Changing posting frequency to 3x per week shortens it to 5.\"",
+      "exampleAuthor": "— Example of TubeQuant insight",
+      "cta": "Start now →"
+    },
+    "features": {
+      "title": "Everything you need to",
+      "titleHighlight": "grow your channel",
+      "subtitle": "Professional tools developed for creators who take their content seriously",
+      "realtimeAnalysis": {
+        "title": "Real-time Analysis",
+        "description": "Monitor your channel's growth with real-time updated data and accurate engagement metrics."
+      },
+      "earningsEstimate": {
+        "title": "Earnings Estimate",
+        "description": "Accurately calculate your potential earnings based on real CPM from your niche and country."
+      },
+      "competitorAnalysis": {
+        "title": "Competitor Analysis",
+        "description": "Compare your performance with competitors and discover growth opportunities."
+      },
+      "trendingVideos": {
+        "title": "Trending Videos",
+        "description": "Discover trending content in your niche and identify success patterns."
+      },
+      "projections": {
+        "title": "Smart Projections",
+        "description": "Predict growth milestones based on historical data and machine learning."
+      },
+      "insights": {
+        "title": "Actionable Insights",
+        "description": "Receive personalized recommendations to optimize your content and strategy."
+      },
+      "ctaTitle": "Start transforming your channel today",
+      "ctaSubtitle": "Join thousands of creators already using TubeQuant to boost their YouTube growth",
+      "ctaButton": "Try 7 days free"
+    },
+    "pricing": {
+      "title": "Plans that grow with you",
+      "subtitle": "Choose the perfect plan for your YouTube journey",
+      "mostPopular": "MOST POPULAR",
+      "starter": {
+        "name": "TubeQuant Starter",
+        "description": "Beginners: niches, content plans, trending videos",
+        "price": "$47",
+        "period": "/month",
+        "trial": "7 days free",
+        "features": [
+          "Starter Wizard and recommended niches",
+          "Content plans 7/14/30 days",
+          "Trending videos by country/niche",
+          "Channel tracker and niche explorer",
+          "Basic earnings estimate",
+          "Up to 3 channels"
+        ],
+        "cta": "Start Now"
+      },
+      "pro": {
+        "name": "TubeQuant Pro",
+        "description": "Advanced: granular CPM, comparison, projections",
+        "price": "$97",
+        "period": "/month",
+        "features": [
+          "Everything from Starter",
+          "Channel comparison",
+          "Growth projections",
+          "Advanced estimate (niche/country CPM)",
+          "Hybrid Data Config and API",
+          "Up to 10 channels"
+        ],
+        "cta": "Start Now"
+      },
+      "enterpriseTitle": "Need more? Meet Enterprise",
+      "enterpriseSubtitle": "For agencies, teams and custom needs",
+      "enterpriseCta": "Talk to sales",
+      "competitors": {
+        "name": "Competitors",
+        "description": "Other tools",
+        "price": "$97-147",
+        "period": "/month",
+        "features": [
+          "Basic features",
+          "No specialized support",
+          "Complex interface",
+          "Slow updates",
+          "High price"
+        ],
+        "cta": "Not recommended"
+      },
+      "faq": {
+        "title": "Frequently Asked Questions",
+        "q1": {
+          "question": "Can I cancel anytime?",
+          "answer": "Yes! You can cancel your subscription anytime without fees or penalties."
+        },
+        "q2": {
+          "question": "Does TubeQuant work with channels of any size?",
+          "answer": "Yes! From beginners with 100 subscribers to professionals with millions, our tools adapt to your stage."
+        },
+        "q3": {
+          "question": "What YouTube data do I need to connect?",
+          "answer": "Just your channel link. We don't ask for passwords or private access to your account."
+        },
+        "q4": {
+          "question": "Is the data secure?",
+          "answer": "Absolutely! We use end-to-end encryption and follow best data security practices."
+        }
+      }
+    },
+    "comparison": {
+      "title": "Why choose",
+      "titleHighlight": "TubeQuant?",
+      "subtitle": "Compare our plans with competitors and see the difference",
+      "features": "Features",
+      "mostPopular": "MOST POPULAR",
+      "precision": {
+        "title": "Superior Accuracy",
+        "description": "Our algorithms are 98% more accurate than competitors"
+      },
+      "price": {
+        "title": "Fair Price",
+        "description": "Up to 3x cheaper than similar tools"
+      },
+      "global": {
+        "title": "Global Analysis",
+        "description": "Covers channels and videos from all over the world"
+      },
+      "guarantee": "🎯 30-day guarantee - Not satisfied? Full refund."
+    },
+    "quiz": {
+      "title": "Be the owner of your",
+      "titleHighlight": "direction.",
+      "subtitle": "Answer 4 quick questions and discover how TubeQuant can transform your channel",
+      "q1": {
+        "question": "What's your direction?",
+        "subtitle": "What do you want to achieve with your channel?",
+        "options": {
+          "monetization": "Defined direction: Monetization",
+          "growth": "Defined direction: Growth",
+          "community": "Defined direction: Community",
+          "brand": "Defined direction: Personal brand",
+          "exploring": "Still exploring options"
+        }
+      },
+      "q2": {
+        "question": "How would you describe your level as a creator today?",
+        "subtitle": "Be honest - this helps us personalize your experience",
+        "options": {
+          "beginner": "Beginner: Just starting",
+          "intermediate": "Intermediate: Already have some content",
+          "advanced": "Advanced: Established channel",
+          "professional": "Professional: Live from this"
+        }
+      },
+      "q3": {
+        "question": "Do you already use any analysis tools?",
+        "subtitle": "This helps us understand your current context",
+        "options": {
+          "youtube_studio": "Only YouTube Studio",
+          "other_tools": "Other paid tools",
+          "spreadsheets": "Spreadsheets/manual",
+          "none": "No tools"
+        }
+      },
+      "q4": {
+        "question": "What most holds you back today?",
+        "subtitle": "Identifying the problem is the first step to solving it",
+        "options": {
+          "growth": "Slow growth",
+          "monetization": "Difficulty monetizing",
+          "content": "Content ideas",
+          "consistency": "Maintaining consistency",
+          "algorithm": "Understanding algorithm"
+        }
+      },
+      "thanks": {
+        "title": "Thank you, really.",
+        "subtitle": "Your answers help us build the best tool for you.",
+        "emailTitle": "Get your personalized analysis",
+        "emailSubtitle": "Leave your email and we'll send insights based on your answers",
+        "emailPlaceholder": "your@email.com",
+        "emailSubmit": "Send"
+      }
+    },
+    "testimonials": {
+      "title": "Creators who are",
+      "titleHighlight": "transforming their channels",
+      "subtitle": "Join thousands of creators who have already achieved extraordinary results",
+      "stats": {
+        "active": "Active Creators",
+        "accuracy": "Accuracy",
+        "rating": "Rating",
+        "support": "Support"
+      },
+      "ctaTitle": "Ready to transform your channel?",
+      "ctaSubtitle": "Join thousands of creators growing exponentially with data and intelligent insights",
+      "ctaButton": "Try 7 days free",
+      "ctaButton2": "View plans",
+      "t1": {
+        "name": "John Smith",
+        "role": "Content Creator - Technology",
+        "content": "TubeQuant completely transformed my strategy. The projections are so accurate that I managed to better plan my content and triple my earnings in 3 months.",
+        "growth": "+300% earnings"
+      },
+      "t2": {
+        "name": "Maria Santos",
+        "role": "Beauty Channel",
+        "content": "The competitor analysis gave me insights that no other tool offered. I finally understood what made my competitors successful.",
+        "growth": "+150% subscribers"
+      },
+      "t3": {
+        "name": "Peter Costa",
+        "role": "Financial Educator",
+        "content": "As a data analyst, I really value accuracy. TubeQuant exceeded my expectations with algorithms 98% more accurate than alternatives.",
+        "growth": "+200% engagement"
+      },
+      "t4": {
+        "name": "Ana Oliveira",
+        "role": "Cooking Channel",
+        "content": "The support is incredible and the tools are intuitive. I started with the Starter plan and already migrated to Pro - worth every cent!",
+        "growth": "+180% views"
+      },
+      "t5": {
+        "name": "Carlos Mendes",
+        "role": "Gamer and Streamer",
+        "content": "Trending videos help me identify trends before anyone else. I'm always one step ahead of the competition.",
+        "growth": "+250% growth"
+      },
+      "t6": {
+        "name": "Lucia Fernandes",
+        "role": "Education Channel",
+        "content": "The earnings estimate is so accurate that I can plan investments in my channel with confidence. Indispensable tool!",
+        "growth": "+120% revenue"
+      }
+    },
+    "footer": {
+      "description": "Intelligent platform for YouTube channel analysis. Transform data into real growth with our advanced tools.",
+      "product": {
+        "title": "Product",
+        "resources": "Resources",
+        "pricing": "Pricing",
+        "cases": "Success Stories",
+        "api": "API"
+      },
+      "company": {
+        "title": "Company",
+        "about": "About Us",
+        "blog": "Blog",
+        "careers": "Careers",
+        "contact": "Contact"
+      },
+      "resources": {
+        "title": "Resources",
+        "docs": "Documentation",
+        "tutorials": "Tutorials",
+        "webinars": "Webinars",
+        "community": "Community"
+      },
+      "legal": {
+        "title": "Legal",
+        "terms": "Terms of Use",
+        "privacy": "Privacy Policy",
+        "lgpd": "LGPD",
+        "cookies": "Cookies"
+      },
+      "contact": {
+        "email": "Email",
+        "phone": "Phone",
+        "address": "Address"
+      },
+      "copyright": "© 2024 TubeQuant. All rights reserved.",
+      "madeWith": "Made with ❤️ in Brazil",
+      "brazilian": "Proudly Brazilian"
     }
   },
   "auth": {
@@ -372,6 +704,54 @@
       "trendingGlobalCtaText": "High CPM terms detected in the US",
       "trendingGlobalLegend": "Green = high CPM terms (US)"
     },
+    "seoExtractor": {
+      "title": "SEO Extractor Plus",
+      "subtitle": "Extract viral SEO elements from scripts and transcripts",
+      "contentLabel": "Video content",
+      "contentPlaceholder": "Paste the full script or video transcript here...",
+      "characters": "characters",
+      "extracting": "Extracting SEO elements...",
+      "extractButton": "Extract Viral SEO",
+      "successTitle": "SEO extracted successfully",
+      "successSubtitle": "Viral SEO elements generated for:",
+      "errorTitle": "SEO extraction error",
+      "errorGeneric": "An error occurred during SEO extraction",
+      "viralTitles": "Viral titles",
+      "youtubeDescription": "YouTube description (Wealth-Building)",
+      "tags": "Tags (15 terms)",
+      "youtubeFormat": "YouTube format",
+      "copied": "Copied!",
+      "copyTags": "Copy tags",
+      "chapters": "Chapters with timestamps",
+      "copyChapters": "Copy chapters",
+      "hashtags": "Hashtags",
+      "socialFormat": "Social format",
+      "copyHashtags": "Copy hashtags",
+      "metaWordsLabel": "Words:",
+      "metaTargetLabel": "Target:",
+      "metaMethodLabel": "Method:",
+      "metaValidationLabel": "Validation:",
+      "validationValid": "✓ Valid",
+      "validationInvalid": "✗ Invalid",
+      "errorEmpty": "Please enter video content for SEO extraction.",
+      "errorMinLength": "Content must be at least 100 characters for effective SEO extraction.",
+      "errorMaxLength": "Content is too long. Maximum 50,000 characters.",
+      "errorInvalidResponse": "Invalid response from SEO server",
+      "errorUnknown": "Unknown error",
+      "copyTitleAria": "Copy title",
+      "compactTitle": "SEO Extractor",
+      "compactExtracting": "Extracting SEO...",
+      "compactExtractButton": "Extract SEO",
+      "compactSuccess": "SEO extracted successfully.",
+      "primaryKeywordLabel": "Keyword",
+      "sectionDescriptionYoutube": "Description (YouTube)",
+      "sectionTags": "Tags",
+      "sectionChapters": "Chapters",
+      "sectionHashtags": "Hashtags",
+      "copyFullDescription": "Copy full description",
+      "copiedShort": "Copied",
+      "wordsLabel": "words"
+    },
     "rastreador": {
       "loadError": "Error loading channels",
       "addChannel": "Add channel",
@@ -604,16 +984,16 @@
       "min": "Minimum",
       "avg": "Average",
       "max": "Maximum",
-    "resultsTitle": "Estimate Results",
-    "earningsLabel": "Earnings",
-    "average": "Average",
-    "viewsEstimatedLabel": "Estimated views",
-    "perMonth": "per Month",
-    "perYear": "per Year",
-    "confidence": "Confidence",
-    "earningsDetails": "Earnings Details",
-    "currency": "Currency",
-    "cpmUsed": "CPM Used"
+      "resultsTitle": "Estimate Results",
+      "earningsLabel": "Earnings",
+      "average": "Average",
+      "viewsEstimatedLabel": "Estimated views",
+      "perMonth": "per Month",
+      "perYear": "per Year",
+      "confidence": "Confidence",
+      "earningsDetails": "Earnings Details",
+      "currency": "Currency",
+      "cpmUsed": "CPM Used"
     }
   },
   "nav": {
@@ -628,35 +1008,86 @@
     },
     "pages": {
       "dashboard": { "title": "Dashboard", "subtitle": "Real-time monitoring" },
-      "videos": { "title": "Trending videos", "subtitle": "By country and niche — scraped from YouTube" },
+      "videos": {
+        "title": "Trending videos",
+        "subtitle": "By country and niche — scraped from YouTube"
+      },
       "starter-wizard": { "title": "Starter AI", "subtitle": "Find the perfect niche for you" },
-      "my-launch": { "title": "My Launch", "subtitle": "21-day action plan: 10 days with 3 videos per day to launch your channel" },
+      "my-launch": {
+        "title": "My Launch",
+        "subtitle": "21-day action plan: 10 days with 3 videos per day to launch your channel"
+      },
       "my-launches": { "title": "My Launches", "subtitle": "Manage your channel launches" },
       "niches": { "title": "Video Explorer", "subtitle": "Real-time search on YouTube" },
-      "content-plans": { "title": "Content Plans", "subtitle": "Manage your plans and track progress" },
-      "gerador-conteudo": { "title": "AI Content Generator", "subtitle": "Scripts, titles and ideas with AI" },
-      "keyword-analyzer": { "title": "Keyword Analyzer", "subtitle": "Measures search demand — what the audience is typing" },
-      "explorar-nichos": { "title": "Explore Niches", "subtitle": "Discover opportunities in YouTube niches" },
-      "rastreador-canais": { "title": "Channel Tracker", "subtitle": "Track your favorite channels' performance" },
+      "content-plans": {
+        "title": "Content Plans",
+        "subtitle": "Manage your plans and track progress"
+      },
+      "gerador-conteudo": {
+        "title": "AI Content Generator",
+        "subtitle": "Scripts, titles and ideas with AI"
+      },
+      "keyword-analyzer": {
+        "title": "Keyword Analyzer",
+        "subtitle": "Measures search demand — what the audience is typing"
+      },
+      "explorar-nichos": {
+        "title": "Explore Niches",
+        "subtitle": "Discover opportunities in YouTube niches"
+      },
+      "rastreador-canais": {
+        "title": "Channel Tracker",
+        "subtitle": "Track your favorite channels' performance"
+      },
       "banco-titulos": { "title": "Title Bank", "subtitle": "Get inspired by viral titles" },
-      "channel-discovery": { "title": "Channel Discovery", "subtitle": "Find top-performing channels globally" },
+      "channel-discovery": {
+        "title": "Channel Discovery",
+        "subtitle": "Find top-performing channels globally"
+      },
       "ranking": { "title": "Channel Ranking", "subtitle": "Explore the best YouTube channels" },
       "channel-stats": { "title": "Channel Stats", "subtitle": "Detailed performance analysis" },
-      "insights": { "title": "Strategic Insights", "subtitle": "Advanced metrics and performance analysis" },
-      "earnings-estimator": { "title": "Earnings Estimator", "subtitle": "Revenue estimates for YouTube channels" },
-      "content-generator": { "title": "AI Content Generator", "subtitle": "Scripts, titles and ideas with AI" },
+      "insights": {
+        "title": "Strategic Insights",
+        "subtitle": "Advanced metrics and performance analysis"
+      },
+      "earnings-estimator": {
+        "title": "Earnings Estimator",
+        "subtitle": "Revenue estimates for YouTube channels"
+      },
+      "content-generator": {
+        "title": "AI Content Generator",
+        "subtitle": "Scripts, titles and ideas with AI"
+      },
       "title-bank": { "title": "Title Bank", "subtitle": "Get inspired by viral titles" },
-      "channel-tracker": { "title": "Channel Tracker", "subtitle": "Track your favorite channels' performance" },
-      "explore-niches": { "title": "Explore Niches", "subtitle": "Discover opportunities in YouTube niches" },
-      "music-studio": { "title": "Suno Master Studio", "subtitle": "Music channel production station" },
+      "channel-tracker": {
+        "title": "Channel Tracker",
+        "subtitle": "Track your favorite channels' performance"
+      },
+      "explore-niches": {
+        "title": "Explore Niches",
+        "subtitle": "Discover opportunities in YouTube niches"
+      },
+      "music-studio": {
+        "title": "Suno Master Studio",
+        "subtitle": "Music channel production station"
+      },
       "help": { "title": "Help Center", "subtitle": "Everything you need to use TubeQuant" },
       "settings": { "title": "Settings", "subtitle": "Customize your TubeQuant experience" },
-      "billing": { "title": "Plans and billing", "subtitle": "Choose your plan and unlock more slots" },
-      "admin-scrapers": { "title": "Admin – Scrapers", "subtitle": "Status and manual execution of scrapers" },
+      "billing": {
+        "title": "Plans and billing",
+        "subtitle": "Choose your plan and unlock more slots"
+      },
+      "admin-scrapers": {
+        "title": "Admin – Scrapers",
+        "subtitle": "Status and manual execution of scrapers"
+      },
       "admin-users": { "title": "Admin – Users", "subtitle": "System user management" },
       "ajuda": { "title": "Help Center", "subtitle": "Everything you need to use TubeQuant" },
       "configuracoes": { "title": "Settings", "subtitle": "Customize your TubeQuant experience" },
-      "llm-configs": { "title": "LLM Settings", "subtitle": "Manage your AI providers and API keys" }
+      "llm-configs": {
+        "title": "LLM Settings",
+        "subtitle": "Manage your AI providers and API keys"
+      }
     }
   },
   "dashboard": {
@@ -772,9 +1203,18 @@
       "copyError": "Failed to copy.",
       "copyForElevenLabs": "Copy for ElevenLabs",
       "openKitViral": "Open in Kit Viral",
+      "openKitViralHint": "The same script opens in the kit: there you add narration, thumbnail and exports. It is not another step to “model” the script again.",
       "generateThumbPrompt": "Generate Thumbnail Prompt",
       "copyThumbPrompt": "Copy Thumbnail Prompt",
-      "thumbPromptGenerated": "Thumbnail prompt generated. Now click \"Generate Thumbnail\"."
+      "thumbPromptGenerated": "Thumbnail prompt generated. Now click \"Generate Thumbnail\".",
+      "wordLimit": "Word limit",
+      "wordLimitHint": "This limit applies when generating each script for this day.",
+      "wordLimitWordsUnit": "words",
+      "wordLimitReferenceAria": "Reference: script word count and approximate narration length",
+      "wordLimitReferenceLine1": "~2K words ≈ ~15 min narration",
+      "wordLimitReferenceLine2": "~1.5K words ≈ ~10 min narration",
+      "wordLimitReferenceLine3": "~800 words ≈ ~5 min narration",
+      "wordLimitReferenceNote": "Approximate values; speaking pace and editing change the final video length."
     },
     "refreshSuccess": "Data updated",
     "refreshSuccessDescription": "{{channels}} channel(s), {{videos}} video(s), {{outliers}} outlier(s) detected.",
@@ -1069,12 +1509,21 @@
     "narrationAlreadyGeneratedTitle": "Narration has already been generated for this kit.",
     "generating": "Generating…",
     "audioGenerated": "Narration generated successfully!",
+    "regenerateNarration": "Regenerate narration",
+    "savedNarrationsLabel": "Narrations saved for this video",
+    "narrationScriptChanged": "The script changed after this audio was generated. Use Regenerate to match the current text.",
     "audioError": "Error generating narration. Configure audio in Hybrid Data Configuration.",
     "audioErrorNoScript": "Generate the script first.",
     "scriptSection": "Script",
+    "roleIntroTitle": "What this screen is for",
+    "roleIntroFromLaunch": "The script below is what you already generated in My Launch. This step is production: narration (TTS), thumbnail, scene guide and exports. You do not need to generate the script again.",
+    "roleIntroFromGenerator": "The script below came from the Content Generator. Use this hub for narration, thumbnail and exports.",
+    "roleIntroGeneric": "Use this hub for narration, thumbnail and assets with the script you already have.",
     "copyScript": "Copy script",
     "copyClean": "Copy text",
-    "audioHint": "Configure audio in Hybrid Data Configuration (ElevenLabs, AWS Polly, Noiz.ai or MeloTTS) and click \"Generate narration\".",
+    "audioHint": "Configure audio under ",
+    "audioConfigLink": "Settings → Audio (TTS)",
+    "audioHintSuffix": " (ElevenLabs, AWS Polly, Noiz.ai or MeloTTS) and click \"Generate narration\".",
     "downloadNarration": "Download Narration",
     "loadingAudio": "Loading audio…",
     "legacyNarrationLabel": "Previous narration (model not identified)",
@@ -1146,6 +1595,16 @@
     "sceneGuideSuccess": "Visual scene guide generated!",
     "sceneGuideError": "Failed to generate scene guide.",
     "generateThumbnailViral": "Generate Viral Thumbnail with AI",
+    "thumbnailVisualPreview": "Visual preview",
+    "thumbnailAiDrawing": "AI drawing…",
+    "thumbnailApplyingGameRules": "Applying \"The Game\" rules…",
+    "thumbnailGeneratedAlt": "Generated thumbnail",
+    "thumbnailScriptReadyHint": "Your script is ready. Click \"Generate viral\" to create the thumbnail.",
+    "thumbnailGenerationEngine": "Generation engine",
+    "generateViralButton": "Generate viral",
+    "regenerateViralButton": "Regenerate viral",
+    "downloadThumbnailImage": "Download image",
+    "downloadThumbnailPng": "Download PNG",
     "thumbGenerating": "Analyzing color psychology and generating art...",
     "downloadThumbnail": "Download Thumbnail",
     "thumbGenerated": "Thumbnail generated successfully!",
@@ -1194,11 +1653,52 @@
     "video3Short": "3rd video",
     "kitFromLaunch": "Kit for this video from My Launch",
     "backToLaunch": "Back to My Launch",
+    "backToGenerator": "Back to Generator",
+    "selectAudioConfig": "Audio config",
+    "default": "default",
+    "cloudflareStorageDownload": "Storage + download",
+    "sceneImageModel": "Model (thumb + scenes):",
+    "aspectRatio": "Aspect ratio:",
+    "thumbIdeasError": "Failed to load thumbnail ideas.",
+    "noThumbnailIdeas": "No ideas returned. Try again.",
+    "galleryTitle": "Version gallery",
+    "galleryDesc": "Compare Gemini Pro and TubeQuant AI variations with the CTR Simulator.",
+    "aspectRatio169": "16:9 (video)",
+    "aspectRatio916": "9:16 (Shorts)",
+    "aspectRatio11": "1:1 (square)",
+    "finalVideoStepQueued": "Queued",
+    "viralProductionSceneDesc": "Scene description",
+    "generatingFinalVideo": "Rendering video...",
+    "generateFinalVideo": "Generate Final Video",
+    "finalVideoStatus": "Final Video Status",
+    "downloadFinalVideo": "Download video",
+    "finalVideoReady": "Final video rendered!",
+    "finalVideoFailed": "Failed to render video.",
+    "finalVideoTimeout": "Video render timed out. Try again.",
+    "finalVideoNoAssets": "Generate scene previews (images) before rendering the final video.",
+    "finalVideoNoGuide": "Production guide is empty. Generate the script and scenes first.",
+    "finalVideoQueue": "Your video (up to 20 min) is being processed on our render farm. You will receive an email when it is ready.",
+    "seoExtractorTitle": "SEO Extractor Plus",
+    "seoExtractorDesc": "Extract viral titles, Wealth-Building description, tags and hashtags from your script to maximize YouTube reach.",
+    "seoExtractedSuccess": "SEO extracted successfully!",
+    "persistError": "Could not save to the server. Your data is kept in memory.",
+    "promptPreview": "Prompt preview",
+    "galleryPreview": "Thumbnail preview",
+    "generateImage": "Generate image",
+    "scenePreview": "Preview",
     "generateSceneImage": "Generate image",
     "refazerCena": "Regenerate scene",
     "generatingImage": "Generating...",
     "sceneImageGenerated": "Image generated! URL copied.",
     "sceneImageError": "Failed to generate image.",
+    "generateAllSceneImages": "Generate all scene images",
+    "generatingAllSceneImages": "Generating scene images...",
+    "batchSceneImagesNoPrompts": "No scenes with a B-Roll prompt to generate.",
+    "batchSceneImagesSuccessLabel": "Images generated",
+    "batchSceneImagesErrorAll": "Failed to generate scene images.",
+    "batchSceneImagesPartialLabel": "Summary",
+    "batchSceneImagesOk": "ok",
+    "batchSceneImagesFailed": "failed",
     "ctrNeedThumb": "Generate the thumbnail before analyzing CTR.",
     "ctrNeedTitle": "Enter the video title/topic.",
     "ctrNeedStorage": "Image not found in storage. Regenerate the thumbnail.",

@@ -13,8 +13,7 @@ class GenerateModeledScriptUseCase:
     O script retornado contém os marcadores:
         [GANCHO] [DESENVOLVIMENTO] [CONTEÚDO PRINCIPAL] [FECHAMENTO]
 
-    Quando não há referência, delega para generate_script_impl com o formato
-    clássico HOOK: ... ROTEIRO: ...
+    Sempre delega a generate_script_impl (pipeline Expert, 4 marcadores [GANCHO]…).
     """
 
     def __init__(self, db: Session):
@@ -33,6 +32,7 @@ class GenerateModeledScriptUseCase:
         language: str = "pt-br",
         provider: Optional[str] = None,
         model: Optional[str] = None,
+        max_words: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Gera e retorna o roteiro.
@@ -62,6 +62,7 @@ class GenerateModeledScriptUseCase:
             model=model,
             reference_video_title=reference_video_title,
             hook_style=hook_style,
+            max_words=max_words,
         )
 
         raw_script = result.get("script") or ""

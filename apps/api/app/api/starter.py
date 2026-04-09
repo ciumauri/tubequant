@@ -295,6 +295,8 @@ class GenerateDayModelingContext(BaseModel):
     reference_video_id: str | None = None
     reference_video_title: str | None = None
     hook_style: str | None = None
+    max_words: int | None = None
+    video_index: int | None = None
 
 
 @router.get("/launches/{launch_id}/outlier-favorites")
@@ -1400,7 +1402,7 @@ def generate_plan_day_scripts(
 ):
     """
     Gera 3 roteiros (título, hook, script) para o dia (9-18) a partir das 3 ideias do dia via IA. Meu Lançamento.
-    Quando modeling é fornecido, usa vídeo Outlier como molde estrutural e aplica gancho viral.
+    Quando modeling é fornecido, repassa título/gancho de referência ao pipeline Expert (sem transcrição/espelho).
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -1431,11 +1433,47 @@ def generate_plan_day_scripts(
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"
     llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
-    from app.api.llm import generate_script_impl, _parse_hook_and_script
-    videos = []
-    for i, idea in enumerate(ideas[:3]):
+    from app.api.llm import (
+        generate_script_impl,
+        _parse_hook_and_script,
+        ensure_modeled_script_markers,
+        _extract_gancho_from_marked_script,
+        enforce_max_words_preserving_script_markers,
+    )
+
+    ref_title = modeling.reference_video_title if modeling else None
+    ref_id = modeling.reference_video_id if modeling else None
+    hook_style_m = modeling.hook_style if modeling else None
+    max_words_m = modeling.max_words if modeling else None
+
+    requested_video_index = modeling.video_index if modeling else None
+    requested_max_words = modeling.max_words if modeling and modeling.max_words else None
+    if requested_max_words is not None:
+        # Alinhado ao Meu Lançamento: mínimo 300 palavras no slider.
+        requested_max_words = max(300, min(2000, int(requested_max_words)))
+
+    def _enforce_max_words(text: str, max_words: int | None) -> str:
+        return enforce_max_words_preserving_script_markers(text, max_words)
+    if requested_video_index is not None and requested_video_index not in (1, 2, 3):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="video_index must be 1, 2 or 3",
+        )
+
+    target_indices = [requested_video_index - 1] if requested_video_index is not None else [0, 1, 2]
+
+    existing_videos = list(day_entry.get("videos") or [])
+    while len(existing_videos) < 3:
+        existing_videos.append({})
+
+    for i in target_indices:
+        idea = ideas[i]
         idea_title = idea.get("title") or idea.get("title_idea") or f"Ideia {i + 1}"
         idea_desc = idea.get("description") or ""
+        prev_slot: dict = {}
+        if i < len(existing_videos) and isinstance(existing_videos[i], dict):
+            prev_slot = dict(existing_videos[i])
+
         script_result = generate_script_impl(
             db=db,
             user_id=str(current_user.id),
@@ -1446,24 +1484,62 @@ def generate_plan_day_scripts(
             duration_minutes=8,
             style="educational",
             language=llm_language,
-            reference_video_title=modeling.reference_video_title if modeling else None,
-            hook_style=modeling.hook_style if modeling else None,
+            reference_video_title=ref_title,
+            hook_style=hook_style_m,
+            max_words=max_words_m,
         )
-        raw = script_result.get("script") or ""
+        raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
+        if not (raw or "").strip() and (idea_desc or "").strip():
+            raw = (idea_desc or "").strip()
         hook, script = _parse_hook_and_script(raw)
-        video_entry: dict = {
+        if "[GANCHO]" not in (script or "").upper():
+            script = ensure_modeled_script_markers(script, hook)
+            hook = _extract_gancho_from_marked_script(script) or hook
+        video_entry = {
+            **prev_slot,
             "title": idea_title,
             "hook": hook,
             "script": script,
         }
-        if modeling and modeling.reference_video_title:
-            video_entry["reference_video_title"] = modeling.reference_video_title
-            video_entry["hook_style"] = modeling.hook_style
+        video_entry.pop("mirror_warnings", None)
+        if modeling and (ref_id or ref_title):
+            if ref_title:
+                video_entry["reference_video_title"] = ref_title
+            if ref_id:
+                video_entry["reference_video_id"] = ref_id
+            video_entry["hook_style"] = hook_style_m
             video_entry["modeled"] = True
-        videos.append(video_entry)
+        if not (video_entry.get("script") or "").strip():
+            old_s = prev_slot.get("script")
+            if old_s:
+                if isinstance(old_s, list):
+                    video_entry["script"] = "\n".join(str(x) for x in old_s)
+                else:
+                    video_entry["script"] = str(old_s)
+                if prev_slot.get("hook"):
+                    video_entry["hook"] = str(prev_slot["hook"])
+                errs = list(video_entry.get("generation_warnings") or [])
+                errs.append(
+                    "Geração não retornou texto; mantido o roteiro anterior salvo no plano."
+                )
+                video_entry["generation_warnings"] = errs[:8]
+        # Texto único para plan_json + Kit Viral (evita script vazio com formatted_script antigo)
+        sraw = video_entry.get("script")
+        if isinstance(sraw, list):
+            sraw = "\n".join(str(x) for x in sraw)
+            video_entry["script"] = sraw
+        st = (str(sraw) if sraw is not None else "").strip()
+        if st:
+            video_entry["script"] = st
+            video_entry["formatted_script"] = st
+        else:
+            video_entry["script"] = ""
+            video_entry.pop("formatted_script", None)
+
+        existing_videos[i] = video_entry
     update_uc = UpdatePlanDayContentUseCase(db)
-    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=videos)
-    return {"videos": videos}
+    update_uc.execute(plan_id=plan_id, user_id=current_user.id, day_number=day_number, videos=existing_videos)
+    return {"videos": existing_videos}
 
 
 @router.delete("/content-plan/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -196,8 +196,8 @@ def _generate_via_imagen(
     Gera imagem via Imagen 4 (generate_images). Motor Standard — 25 RPD no plano Basic.
     Retorna data URL. Levanta ImageGenerationError em falha.
     """
-    from google import genai
-    from google.genai import types
+    from google.generativeai import genai
+    from google.generativeai import types
 
     client = genai.Client(api_key=api_key)
     if not hasattr(client.models, "generate_images"):
@@ -269,7 +269,7 @@ def generate_image_via_gemini(
         )
 
     try:
-        from google import genai
+        from google.generativeai import genai
 
         client = genai.Client(api_key=key)
         # Chamada mínima como na doc: model + contents, sem config (evita ImageConfig/GenerateContentConfig)

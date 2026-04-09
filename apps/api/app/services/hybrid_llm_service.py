@@ -2,16 +2,33 @@
 import json
 import logging
 import time
+import random
 from typing import Dict, List, Optional, Any, Union
 from enum import Enum
 import hashlib
 from cryptography.fernet import Fernet
+import re
+from datetime import datetime, timezone, timedelta
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+
+class AllLLMProvidersFailedError(Exception):
+    """
+    Nenhuma configuração BYOK conseguiu completar a geração (ex.: Groq 429 em todas as tentativas).
+    Handler HTTP traduz para 429/503 em vez de 500 genérico.
+    """
+
+    def __init__(self, message: str, *, original: Exception, configs_tried: int = 0):
+        super().__init__(message)
+        self.original = original
+        self.configs_tried = configs_tried
+
 
 # Limite para Gemini Vision: imagens > 2MB ou > 1536px podem causar INVALID_ARGUMENT
 _VISION_MAX_BYTES = 2 * 1024 * 1024  # 2MB
@@ -58,6 +75,16 @@ class LLMProvider(Enum):
     GEMINI = "gemini"
     GROQ = "groq"
     ANTHROPIC = "anthropic"
+
+
+class ErrorType(Enum):
+    """Tipos de erro para tratamento diferenciado."""
+    RATE_LIMIT = "rate_limit"
+    AUTHENTICATION = "authentication"
+    QUOTA_EXCEEDED = "quota_exceeded"
+    TIMEOUT = "timeout"
+    SERVER_ERROR = "server_error"
+    UNKNOWN = "unknown"
 
 
 class HybridLLMService:
@@ -152,6 +179,114 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Error initializing providers: {e}")
     
+    def _categorize_error(self, error: Exception) -> ErrorType:
+        """Categoriza o tipo de erro para tratamento diferenciado."""
+        error_str = str(error).lower()
+
+        # Gemini free tier / cota diária por modelo (RPD) — retry em segundos não adianta; não misturar com RPM.
+        if any(
+            marker in error_str
+            for marker in (
+                "generate_requests_per_day",
+                "perdayperprojectpermodel",
+                "generate_content_free_tier_requests",
+            )
+        ):
+            return ErrorType.QUOTA_EXCEEDED
+
+        # Authentication errors
+        if any(keyword in error_str for keyword in [
+            "unauthorized", "authentication", "invalid api key", 
+            "401", "403", "forbidden"
+        ]):
+            return ErrorType.AUTHENTICATION
+        
+        # Quota/billing explícito (antes do 429 genérico)
+        if any(keyword in error_str for keyword in [
+            "payment required", "insufficient quota", "402", "usage limit",
+        ]):
+            return ErrorType.QUOTA_EXCEEDED
+
+        # Rate limit (RPM / burst): retry pode ajudar. Não usar "quota exceeded" aqui — conflita com RPD acima.
+        if any(keyword in error_str for keyword in [
+            "rate limit", "rate_limit_exceeded", "too many requests",
+            "429", "resource_exhausted", "request limit",
+        ]):
+            return ErrorType.RATE_LIMIT
+
+        # Billing / quota genérico (mensagens sem 429)
+        if any(keyword in error_str for keyword in [
+            "quota", "billing",
+        ]):
+            return ErrorType.QUOTA_EXCEEDED
+        
+        # Timeout errors
+        if any(keyword in error_str for keyword in [
+            "timeout", "connection timeout", "read timeout",
+            "connection error", "network"
+        ]):
+            return ErrorType.TIMEOUT
+        
+        # Server errors
+        if any(keyword in error_str for keyword in [
+            "500", "502", "503", "504", "internal server error",
+            "service unavailable", "bad gateway"
+        ]):
+            return ErrorType.SERVER_ERROR
+        
+        return ErrorType.UNKNOWN
+    
+    def _extract_retry_after(self, error: Exception) -> Optional[int]:
+        """Extrai o tempo de espera (segundos) de mensagens de rate limit."""
+        error_str = str(error)
+        
+        # Procura por padrões como "Please try again in 5m45.6s"
+        time_match = re.search(r'try again in (\d+m)?(\d+(?:\.\d+)?)s', error_str)
+        if time_match:
+            minutes = int(time_match.group(1).replace('m', '')) if time_match.group(1) else 0
+            seconds = float(time_match.group(2))
+            return int(minutes * 60 + seconds)
+        
+        # Padrão alternativo: "retry after (\d+)"
+        retry_match = re.search(r'retry after (\d+)', error_str, re.IGNORECASE)
+        if retry_match:
+            return int(retry_match.group(1))
+
+        # Gemini: "Please retry in 26.34297392s"
+        gem_retry = re.search(
+            r"please retry in (\d+(?:\.\d+)?)s", error_str, re.IGNORECASE
+        )
+        if gem_retry:
+            return max(1, int(float(gem_retry.group(1))))
+        
+        return None
+    
+    def _should_retry_with_backoff(self, error_type: ErrorType, attempt: int) -> bool:
+        """Determina se deve tentar novamente com backoff exponencial."""
+        # Rate limits: tentar até 3 vezes com backoff
+        if error_type == ErrorType.RATE_LIMIT:
+            return attempt <= 3
+        
+        # Server errors: tentar até 2 vezes com backoff
+        if error_type == ErrorType.SERVER_ERROR:
+            return attempt <= 2
+        
+        # Timeout: tentar até 2 vezes com backoff
+        if error_type == ErrorType.TIMEOUT:
+            return attempt <= 2
+        
+        # Outros erros não devem ter retry com backoff
+        return False
+    
+    def _calculate_backoff_delay(self, attempt: int, base_delay: float = 1.0, max_delay: float = 60.0) -> float:
+        """Calcula delay com backoff exponencial + jitter."""
+        # Exponential backoff: base_delay * (2 ^ attempt) + jitter
+        delay = base_delay * (2 ** attempt)
+        # Add jitter (±25%)
+        jitter = delay * 0.25 * (random.random() * 2 - 1)
+        delay = max(0, delay + jitter)
+        return min(delay, max_delay)
+    
     def get_available_providers(self) -> List[Dict[str, Any]]:
         """Retorna lista de provedores disponíveis."""
         return [
@@ -183,51 +318,113 @@ class HybridLLMService:
             )
             raise
     
-    def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str, 
-                           custom_settings: Optional[Dict] = None) -> UserLLMConfig:
-        """Salva configuração de LLM do usuário."""
+    @staticmethod
+    def _normalize_config_name(name: Optional[str]) -> Optional[str]:
+        if not name or not str(name).strip():
+            return None
+        return str(name).strip()[:100]
+
+    def create_user_llm_config(
+        self,
+        user_id: str,
+        provider: str,
+        api_key: str,
+        model: str,
+        *,
+        config_name: Optional[str] = None,
+        custom_settings: Optional[Dict] = None,
+    ) -> UserLLMConfig:
+        """Cria uma nova configuração BYOK (várias por provedor)."""
         try:
-            # Verificar se já existe configuração para este provedor
-            existing_config = self.db.query(UserLLMConfig).filter(
-                UserLLMConfig.user_id == user_id,
-                UserLLMConfig.provider_id == provider
-            ).first()
-            
             encrypted_key = self.encrypt_api_key(api_key)
-            
-            if existing_config:
-                # Atualizar configuração existente
-                existing_config.api_key = encrypted_key
-                existing_config.model_name = model
-                existing_config.custom_settings = custom_settings
-                existing_config.is_active = True
-                config = existing_config
-            else:
-                # Criar nova configuração
-                config = UserLLMConfig(
-                    user_id=user_id,
-                    provider_id=provider,
-                    api_key=encrypted_key,
-                    model_name=model,
-                    custom_settings=custom_settings
+            max_ord = (
+                self.db.query(func.max(UserLLMConfig.sort_order))
+                .filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,
                 )
-                self.db.add(config)
-            
+                .scalar()
+            )
+            next_order = (int(max_ord) if max_ord is not None else -1) + 1
+            config = UserLLMConfig(
+                user_id=user_id,
+                provider_id=provider,
+                config_name=self._normalize_config_name(config_name),
+                api_key=encrypted_key,
+                model_name=model,
+                sort_order=next_order,
+                custom_settings=custom_settings,
+            )
+            self.db.add(config)
             self.db.commit()
+            self.db.refresh(config)
             return config
-            
         except Exception as e:
             self.db.rollback()
-            logger.error(f"Error saving user LLM config: {e}")
+            logger.error(f"Error creating user LLM config: {e}")
             raise
+
+    def update_user_llm_config_from_patch(
+        self, user_id: str, config_id: str, patch: Dict[str, Any]
+    ) -> UserLLMConfig:
+        """Atualiza só os campos presentes em `patch` (resultado de model_dump(exclude_unset=True))."""
+        try:
+            config = (
+                self.db.query(UserLLMConfig)
+                .filter(
+                    UserLLMConfig.id == config_id,
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,
+                )
+                .first()
+            )
+            if not config:
+                raise ValueError("Config not found")
+            if "provider" in patch and (patch["provider"] or "").strip():
+                config.provider_id = str(patch["provider"]).strip()
+            if "model" in patch and (patch["model"] or "").strip():
+                config.model_name = str(patch["model"]).strip()
+            if "api_key" in patch and patch["api_key"] and str(patch["api_key"]).strip():
+                config.api_key = self.encrypt_api_key(str(patch["api_key"]).strip())
+            if "config_name" in patch:
+                config.config_name = self._normalize_config_name(patch["config_name"])
+            if "custom_settings" in patch and patch["custom_settings"] is not None:
+                merged = dict(config.custom_settings or {})
+                merged.update(patch["custom_settings"])
+                config.custom_settings = merged
+            self.db.commit()
+            self.db.refresh(config)
+            return config
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error updating user LLM config: {e}")
+            raise
+
+    def save_user_llm_config(self, user_id: str, provider: str, api_key: str, model: str,
+                             custom_settings: Optional[Dict] = None,
+                             config_name: Optional[str] = None) -> UserLLMConfig:
+        """Compat: sempre cria nova entrada (use update_user_llm_config para editar por id)."""
+        return self.create_user_llm_config(
+            user_id,
+            provider,
+            api_key,
+            model,
+            config_name=config_name,
+            custom_settings=custom_settings,
+        )
     
     def get_user_llm_configs(self, user_id: str) -> List[Dict[str, Any]]:
         """Retorna todas as configurações LLM do usuário (ativas e desativadas)."""
         try:
-            configs = self.db.query(UserLLMConfig).filter(
-                UserLLMConfig.user_id == user_id,
-                UserLLMConfig.is_active == True  # is_active=False = excluído
-            ).all()
+            configs = (
+                self.db.query(UserLLMConfig)
+                .filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,  # is_active=False = excluído
+                )
+                .order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.created_at.asc())
+                .all()
+            )
 
             result = []
             for config in configs:
@@ -239,7 +436,9 @@ class HybridLLMService:
                 result.append({
                     "id": str(config.id),
                     "provider": config.provider_id,
+                    "sort_order": int(config.sort_order),
                     "display_name": provider_info.get("display_name", config.provider_id),
+                    "config_name": getattr(config, "config_name", None),
                     "model": config.model_name,
                     "available_models": [model["name"] for model in provider_info.get("models", [])],
                     "custom_settings": {k: v for k, v in settings.items() if not k.startswith("_")},
@@ -247,6 +446,7 @@ class HybridLLMService:
                     "created_at": config.created_at,
                     "is_enabled": is_enabled,
                     "is_primary": is_primary,
+                    "sort_order": int(getattr(config, "sort_order", 0) or 0),
                 })
 
             return result
@@ -330,15 +530,55 @@ class HybridLLMService:
         settings = config.custom_settings or {}
         return bool(settings.get("_primary", False))
 
-    def set_primary_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
-        """Define um provider como padrão, removendo a flag dos demais."""
+    def _reassign_sort_orders(
+        self, user_id: str, ordered_ids: List[str]
+    ) -> List[UserLLMConfig]:
+        """Atribui sort_order 0..n-1 conforme ordered_ids (sem commit)."""
+        all_cfgs = self.db.query(UserLLMConfig).filter(
+            UserLLMConfig.user_id == user_id,
+            UserLLMConfig.is_active == True,
+        ).all()
+        id_set = {str(c.id) for c in all_cfgs}
+        if not id_set:
+            raise ValueError("Nenhuma configuração ativa")
+        if len(ordered_ids) != len(id_set) or set(ordered_ids) != id_set:
+            raise ValueError(
+                "ordered_ids deve conter exatamente os ids de todas as configurações ativas, sem duplicatas"
+            )
+        order_map = {oid: idx for idx, oid in enumerate(ordered_ids)}
+        for c in all_cfgs:
+            c.sort_order = order_map[str(c.id)]
+        return all_cfgs
+
+    def reorder_user_llm_configs(self, user_id: str, ordered_ids: List[str]) -> None:
+        """Persiste a ordem de tentativa BYOK. `ordered_ids` deve listar cada config ativa uma vez."""
         try:
-            all_configs = self.db.query(UserLLMConfig).filter(
-                UserLLMConfig.user_id == user_id,
-                UserLLMConfig.is_active == True,
-            ).all()
+            self._reassign_sort_orders(user_id, ordered_ids)
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Error reordering LLM configs: {e}")
+            raise
+
+    def set_primary_llm_config(self, user_id: str, config_id: str) -> Dict[str, Any]:
+        """Marca como padrão (badge) e coloca a config no topo da fila de uso (sort_order)."""
+        try:
+            all_configs = list(
+                self.db.query(UserLLMConfig)
+                .filter(
+                    UserLLMConfig.user_id == user_id,
+                    UserLLMConfig.is_active == True,
+                )
+                .order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc())
+                .all()
+            )
+            ids = [str(c.id) for c in all_configs]
+            if config_id not in ids:
+                raise ValueError("Config not found")
+            new_order = [config_id] + [i for i in ids if i != config_id]
+            all_cfgs = self._reassign_sort_orders(user_id, new_order)
             target = None
-            for c in all_configs:
+            for c in all_cfgs:
                 settings = dict(c.custom_settings or {})
                 if str(c.id) == config_id:
                     settings["_primary"] = True
@@ -357,22 +597,15 @@ class HybridLLMService:
             raise
 
     def get_primary_llm_config(self, user_id: str) -> Optional[Dict[str, Any]]:
-        """Retorna configuração LLM primária do usuário.
-        Prioridade: 1) _primary=True habilitado  2) mais recentemente usado habilitado.
-        """
+        """Primeira configuração habilitada na ordem definida pelo usuário (sort_order)."""
         try:
             candidates = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
-            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+            ).order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc()).all()
 
             enabled = [c for c in candidates if self._config_is_enabled(c)]
-
-            # Preferência explícita do usuário
-            config = next((c for c in enabled if self._config_is_primary(c)), None)
-            # Fallback: mais recentemente usado
-            if not config:
-                config = enabled[0] if enabled else None
+            config = enabled[0] if enabled else None
             if not config:
                 return None
 
@@ -408,25 +641,25 @@ class HybridLLMService:
                         provider: Optional[str] = None, model: Optional[str] = None,
                         max_tokens: Optional[int] = None, temperature: float = 0.7) -> Dict[str, Any]:
         """
-        Gera conteúdo usando LLM configurada do usuário.
-        
+        Gera conteúdo usando as LLMs BYOK do usuário.
+
+        Percorre as configs BYOK **na ordem definida pelo usuário** (sort_order); configs desativadas são ignoradas.
+        Se uma falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
+        Para rate limits, implementa retry com backoff exponencial antes de tentar o próximo provider.
+
         Args:
             user_id: ID do usuário
             prompt: Prompt para geração
             request_type: Tipo de requisição (script_generation, title_generation, etc.)
-            provider: Provedor específico (opcional)
+            provider: Provedor específico (opcional) — se existir, essa combinação é tentada primeiro
             model: Modelo específico (opcional)
             max_tokens: Tokens máximos (opcional)
             temperature: Temperatura de geração
-            
+
         Returns:
             Dict com conteúdo gerado e metadados
         """
         start_time = time.time()
-
-        def _is_rate_limit_error(exc: Exception) -> bool:
-            msg = str(exc).lower()
-            return "429" in msg or "rate_limit" in msg or "resource_exhausted" in msg or "quota" in msg
 
         def _run_with_config(cfg: Dict) -> Dict[str, Any]:
             prov = cfg["provider"]
@@ -441,47 +674,130 @@ class HybridLLMService:
             else:
                 raise ValueError(f"Unsupported provider: {prov}")
 
-        try:
-            # Obter configuração LLM
-            if provider and model:
-                config = self._get_specific_config(user_id, provider, model)
-            else:
-                config = self.get_primary_llm_config(user_id)
-
-            if not config:
-                raise ValueError("No LLM configuration found for user")
-
-            # Tenta gerar com o provedor primário; em caso de rate-limit faz fallback
-            try:
-                result = _run_with_config(config)
-                used_config = config
-            except Exception as primary_exc:
-                if not _is_rate_limit_error(primary_exc):
-                    raise
-                # Rate-limit: tenta os demais provedores habilitados do usuário
-                logger.warning(
-                    f"Provider {config['provider']} rate-limited (429). "
-                    f"Tentando fallback automático..."
-                )
-                fallback_used = False
-                for fb_cfg in self._get_all_full_configs(user_id):
-                    if fb_cfg.get("config_id") == config.get("config_id"):
-                        continue  # pula o que já falhou
-                    if not fb_cfg.get("api_key"):
-                        continue
-                    try:
-                        result = _run_with_config(fb_cfg)
-                        used_config = fb_cfg
-                        fallback_used = True
-                        logger.info(
-                            f"Fallback bem-sucedido: {config['provider']} → {fb_cfg['provider']}"
+        def _run_with_retry(cfg: Dict) -> Dict[str, Any]:
+            """Executa com retry para erros recuperáveis (rate limit, server error, timeout)."""
+            for attempt in range(4):  # Máximo 4 tentativas (0, 1, 2, 3)
+                try:
+                    return _run_with_config(cfg)
+                except Exception as attempt_exc:
+                    error_type = self._categorize_error(attempt_exc)
+                    
+                    # Se não deve retry com backoff, propagar erro imediatamente
+                    if not self._should_retry_with_backoff(error_type, attempt):
+                        raise attempt_exc
+                    
+                    # Para rate limits, pular direto para o próximo provider sem esperar muito
+                    if error_type == ErrorType.RATE_LIMIT:
+                        retry_after = self._extract_retry_after(attempt_exc)
+                        if retry_after and retry_after > 300:  # Se esperar mais de 5 minutos, pular
+                            logger.warning(
+                                "Rate limit muito longo para %s / %s (%d segundos). Pulando para próximo provider",
+                                cfg.get("provider"), cfg.get("model"), retry_after
+                            )
+                            raise attempt_exc
+                    
+                    # Para rate limits, verificar se temos um tempo específico de espera
+                    if error_type == ErrorType.RATE_LIMIT:
+                        retry_after = self._extract_retry_after(attempt_exc)
+                        if retry_after:
+                            delay = retry_after
+                            logger.warning(
+                                "Rate limit detected for %s / %s. Waiting %d seconds as suggested by API",
+                                cfg.get("provider"), cfg.get("model"), delay
+                            )
+                        else:
+                            delay = self._calculate_backoff_delay(attempt)
+                            logger.warning(
+                                "Rate limit detected for %s / %s. Retrying in %.2f seconds (attempt %d)",
+                                cfg.get("provider"), cfg.get("model"), delay, attempt + 1
+                            )
+                    else:
+                        # Para outros erros recuperáveis, usar backoff padrão
+                        delay = self._calculate_backoff_delay(attempt)
+                        logger.warning(
+                            "Recoverable error (%s) for %s / %s. Retrying in %.2f seconds (attempt %d): %s",
+                            error_type.value, cfg.get("provider"), cfg.get("model"), delay, attempt + 1, attempt_exc
                         )
-                        break
-                    except Exception as fb_exc:
-                        logger.warning(f"Fallback {fb_cfg['provider']} também falhou: {fb_exc}")
-                        continue
-                if not fallback_used:
-                    raise primary_exc  # re-lança o erro original se não há fallback
+                    
+                    # Esperar antes da próxima tentativa
+                    time.sleep(delay)
+                    continue
+            
+            # Se chegou aqui, todas as tentativas falharam
+            raise Exception(f"All retry attempts failed for {cfg.get('provider')} / {cfg.get('model')}")
+
+        try:
+            # Fila: BYOK habilitadas na ordem persistida (sort_order).
+            queue: List[Dict[str, Any]] = self._get_ordered_full_configs_for_generation(user_id)
+            if provider and model:
+                specific = self._get_specific_config(user_id, provider, model)
+                if specific:
+                    rest = [
+                        c for c in queue
+                        if c.get("config_id") != specific.get("config_id")
+                    ]
+                    queue = [specific] + rest
+                # Se pediu provedor/modelo fixo mas não há essa combinação, ainda percorre o resto da fila
+
+            if not queue:
+                raise ValueError(
+                    "Nenhuma LLM configurada: cadastre pelo menos um provedor em Configurações (BYOK) "
+                    "e mantenha-o ativado. A ordem de tentativa segue a lista de prioridade das chaves."
+                )
+
+            last_exc: Optional[Exception] = None
+            result: Optional[Dict[str, Any]] = None
+            used_config: Optional[Dict[str, Any]] = None
+            configs_tried = 0
+
+            for cfg in queue:
+                configs_tried += 1
+                try:
+                    result = _run_with_retry(cfg)
+                    used_config = cfg
+                    if last_exc is not None:
+                        logger.info(
+                            "LLM OK após falhas anteriores: %s / %s",
+                            cfg.get("provider"),
+                            cfg.get("model"),
+                        )
+                    break
+                except Exception as attempt_exc:
+                    last_exc = attempt_exc
+                    error_type = self._categorize_error(attempt_exc)
+                    
+                    # Log diferenciado por tipo de erro
+                    if error_type == ErrorType.RATE_LIMIT:
+                        logger.warning(
+                            "LLM %s / %s atingiu rate limit mesmo após retries; tentando próximo provider",
+                            cfg.get("provider"), cfg.get("model")
+                        )
+                    elif error_type in [ErrorType.AUTHENTICATION, ErrorType.QUOTA_EXCEEDED]:
+                        logger.error(
+                            "LLM %s / %s tem problema de auth/quota; pulando para próximo provider",
+                            cfg.get("provider"), cfg.get("model")
+                        )
+                    else:
+                        logger.warning(
+                            "LLM %s / %s falhou; tentando próxima config cadastrada: %s",
+                            cfg.get("provider"), cfg.get("model"), attempt_exc
+                        )
+                    continue
+
+            if result is None or used_config is None:
+                assert last_exc is not None
+                msg = (
+                    f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam. "
+                    "Se usa só Groq: o limite diário (RPD) pode ter sido atingido. "
+                    "Se usa só Gemini no free tier: há limite diário de pedidos por modelo — "
+                    "adicione outro provedor, outra chave/projeto ou faturamento no Google AI. "
+                    "Detalhes no corpo JSON da resposta (campo detail)."
+                )
+                raise AllLLMProvidersFailedError(
+                    msg,
+                    original=last_exc,
+                    configs_tried=configs_tried,
+                ) from last_exc
 
             # Calcular métricas
             response_time = int((time.time() - start_time) * 1000)
@@ -497,8 +813,7 @@ class HybridLLMService:
                 metadata=result.get("metadata", {})
             )
 
-            # Atualizar last_used_at
-            self._update_last_used(used_config["config_id"])
+            self._update_last_used(str(used_config["config_id"]))
 
             return {
                 "content": result["content"],
@@ -509,6 +824,8 @@ class HybridLLMService:
                 "cost_usd": result.get("cost_usd", "0.00")
             }
 
+        except AllLLMProvidersFailedError:
+            raise
         except Exception as e:
             response_time = int((time.time() - start_time) * 1000)
 
@@ -577,12 +894,40 @@ class HybridLLMService:
         "gemini-pro-vision":    "gemini-2.5-flash",
     }
 
+    @staticmethod
+    def _gemini_response_text(response: object) -> str:
+        """
+        Texto visível da resposta Gemini. Em modelos 2.5+ com thinking, `.text` pode vir vazio
+        mesmo com candidatos válidos — junta partes de texto do primeiro candidato.
+        """
+        text = getattr(response, "text", None)
+        if isinstance(text, str) and text.strip():
+            return text
+        chunks: list[str] = []
+        try:
+            candidates = getattr(response, "candidates", None) or []
+            if not candidates:
+                return ""
+            cand = candidates[0]
+            content = getattr(cand, "content", None)
+            parts = getattr(content, "parts", None) if content else None
+            if not parts:
+                return ""
+            for part in parts:
+                if getattr(part, "thought", False):
+                    continue
+                pt = getattr(part, "text", None)
+                if isinstance(pt, str) and pt.strip():
+                    chunks.append(pt.strip())
+        except (TypeError, AttributeError, IndexError):
+            return ""
+        return "\n".join(chunks) if chunks else ""
+
     def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
                                temperature: float) -> Dict[str, Any]:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
             from google import genai
-            from google.genai import types
 
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
@@ -591,7 +936,6 @@ class HybridLLMService:
             # O SDK atual (google-genai) não permite desativar thinking via thinking_budget.
             # Compensamos reservando tokens extras para o pensamento além do output desejado.
             is_thinking_model = any(m in model_name for m in ("2.5", "3-flash", "3.1"))
-            thinking_cfg = types.ThinkingConfig(includeThoughts=False) if is_thinking_model else None
             # Modelos thinking consomem ~4000-6000 tokens internos de pensamento.
             # Definimos o orçamento total = tokens desejados + margem para thinking.
             desired_output = max(max_tokens or 2048, 2048)
@@ -600,21 +944,16 @@ class HybridLLMService:
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
-                config=types.GenerateContentConfig(
+                config=genai.types.GenerateContentConfig(
                     max_output_tokens=output_budget,
                     temperature=temperature,
-                    thinking_config=thinking_cfg,
-                    system_instruction=(
-                        "Você é um assistente especialista em conteúdo para YouTube. "
-                        "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
-                        "Siga rigorosamente o formato solicitado pelo usuário."
-                    ),
-                ),
+                )
             )
 
-            content = response.text or ""
+            content = self._gemini_response_text(response) or ""
             tokens_used = (response.usage_metadata.total_token_count
-                           if response.usage_metadata else int(len(content.split()) * 1.3))
+                           if hasattr(response, 'usage_metadata') and response.usage_metadata 
+                           else int(len(content.split()) * 1.3))
 
             return {
                 "content": content,
@@ -622,7 +961,8 @@ class HybridLLMService:
                 "cost_usd": self._calculate_gemini_cost(config["model"], tokens_used),
                 "metadata": {
                     "finish_reason": (response.candidates[0].finish_reason
-                                      if response.candidates else "unknown")
+                                      if hasattr(response, 'candidates') and response.candidates 
+                                      else "unknown")
                 }
             }
 
@@ -642,8 +982,8 @@ class HybridLLMService:
         """Gera conteúdo usando Gemini Vision (imagem + texto)."""
         try:
             import base64
-            from google import genai
-            from google.genai import types
+            from google.generativeai import genai
+            from google.generativeai import types
 
             model_name = self._GEMINI_MODEL_ALIASES.get(config["model"], config["model"])
             client = genai.Client(api_key=config["api_key"])
@@ -945,7 +1285,7 @@ class HybridLLMService:
             configs = self.db.query(UserLLMConfig).filter(
                 UserLLMConfig.user_id == user_id,
                 UserLLMConfig.is_active == True
-            ).order_by(UserLLMConfig.last_used_at.desc().nullslast()).all()
+            ).order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc()).all()
             result = []
             for c in configs:
                 if not self._config_is_enabled(c):
@@ -964,6 +1304,7 @@ class HybridLLMService:
                 result.append({
                     "config_id": str(c.id),
                     "provider": c.provider_id,
+                    "config_name": getattr(c, "config_name", None),
                     "api_key": api_key,
                     "model": c.model_name,
                     "base_url": provider_info.get("base_url"),
@@ -973,6 +1314,27 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Error listing full configs: {e}")
             return []
+
+    def _get_ordered_full_configs_for_generation(self, user_id: str) -> List[Dict[str, Any]]:
+        """
+        Fila de BYOK para generate_content: mesma ordem que o usuário definiu (sort_order).
+        Sem duplicar config_id; ignora chave vazia.
+        """
+        all_cfgs = self._get_all_full_configs(user_id)
+        if not all_cfgs:
+            return []
+
+        seen = set()
+        out: List[Dict[str, Any]] = []
+        for c in all_cfgs:
+            cid = c.get("config_id")
+            if not cid or cid in seen:
+                continue
+            if not (c.get("api_key") or "").strip():
+                continue
+            seen.add(str(cid))
+            out.append(c)
+        return out
 
     def _log_usage(self, user_id: str, provider: str, model: str, request_type: str,
                   response_time: int, success: bool, error_message: Optional[str] = None,

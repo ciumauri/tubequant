@@ -1,569 +1,592 @@
-'use client'
+'use client';
 
-import { getApiBaseUrl } from './config'
-import { getStoredToken } from './auth'
-import { LaunchLimitError, type LaunchLimitExceededError } from './launch-limit-error'
+import { getApiBaseUrl } from './config';
+import { getStoredToken } from './auth';
+import { LaunchLimitError, type LaunchLimitExceededError } from './launch-limit-error';
 
 // Types para o Starter AI
 /** Nicho do Starter (segmento para planos/CPM). O campo category é agrupamento do nicho, não categoria YouTube. */
 export interface Niche {
-  id: number
-  name: string
+  id: number;
+  name: string;
   /** Agrupamento do nicho (ex.: "Technology"). Não é categoria da API do YouTube. */
-  category?: string
-  description?: string
-  created_at: string
+  category?: string;
+  description?: string;
+  created_at: string;
 }
 
 export interface Subniche {
-  id: number
-  niche_id: number
-  name: string
-  description?: string
-  created_at: string
+  id: number;
+  niche_id: number;
+  name: string;
+  description?: string;
+  created_at: string;
 }
 
 export interface NicheScore {
-  id: number
-  niche_id: number
-  score: number
-  competition_score: number
-  growth_score: number
-  monetization_score: number
-  outlier_rate: number
-  avg_vph: number
-  calculated_at: string
+  id: number;
+  niche_id: number;
+  score: number;
+  competition_score: number;
+  growth_score: number;
+  monetization_score: number;
+  outlier_rate: number;
+  avg_vph: number;
+  calculated_at: string;
 }
 
 export interface SubnicheScore {
-  id: number
-  subniche_id: number
-  score: number
-  competition_score: number
-  growth_score: number
-  monetization_score: number
-  outlier_rate: number
-  avg_vph: number
-  calculated_at: string
+  id: number;
+  subniche_id: number;
+  score: number;
+  competition_score: number;
+  growth_score: number;
+  monetization_score: number;
+  outlier_rate: number;
+  avg_vph: number;
+  calculated_at: string;
 }
 
 export interface ScrapedNicheItem {
-  source: string
-  video_count: number
-  is_subniche?: boolean
+  source: string;
+  video_count: number;
+  is_subniche?: boolean;
   // Removendo campos id e name pois API não retorna
 }
 
 export interface ScrapedSubnicheItem {
-  source: string
-  parent_niche: string
-  video_count: number
-  id?: number // Adicionar campo ID opcional
-  name?: string // Adicionar campo name opcional
+  source: string;
+  parent_niche: string;
+  video_count: number;
+  id?: number; // Adicionar campo ID opcional
+  name?: string; // Adicionar campo name opcional
 }
 
 export interface NicheWithScore {
-  id: string | number // API retorna number; compatível com string (source)
-  name: string
-  category?: string
-  description?: string
-  created_at: string
-  score?: number
-  competition_score?: number
-  growth_score?: number
-  monetization_score?: number
-  outlier_rate?: number
-  avg_vph?: number
-  score_calculated_at?: string
+  id: string | number; // API retorna number; compatível com string (source)
+  name: string;
+  category?: string;
+  description?: string;
+  created_at: string;
+  score?: number;
+  competition_score?: number;
+  growth_score?: number;
+  monetization_score?: number;
+  outlier_rate?: number;
+  avg_vph?: number;
+  score_calculated_at?: string;
 }
 
 export interface SubnicheWithScore extends Subniche {
-  score?: number
-  competition_score?: number
-  growth_score?: number
-  monetization_score?: number
-  outlier_rate?: number
-  avg_vph?: number
-  score_calculated_at?: string
+  score?: number;
+  competition_score?: number;
+  growth_score?: number;
+  monetization_score?: number;
+  outlier_rate?: number;
+  avg_vph?: number;
+  score_calculated_at?: string;
 }
 
 export interface VideoFormat {
-  id: number
-  subniche_id?: number
-  niche_id?: number
-  name: string
-  hook_template?: string
-  structure_json?: Record<string, unknown>
-  recommended_duration_seconds?: number
-  thumbnail_rules?: Record<string, unknown>
-  cta_template?: string
-  created_at?: string
+  id: number;
+  subniche_id?: number;
+  niche_id?: number;
+  name: string;
+  hook_template?: string;
+  structure_json?: Record<string, unknown>;
+  recommended_duration_seconds?: number;
+  thumbnail_rules?: Record<string, unknown>;
+  cta_template?: string;
+  created_at?: string;
 }
 
 export interface ContentPlan {
-  id: string
-  user_id: string
-  niche_id: number
-  subniche_id?: number
-  period_days: number
-  plan_json: string
-  created_at: string
+  id: string;
+  user_id: string;
+  niche_id: number;
+  subniche_id?: number;
+  period_days: number;
+  plan_json: string;
+  created_at: string;
 }
 
 export interface UserProgress {
-  id: number
-  user_id: string
-  plan_id: string
-  step: string
-  status: 'pending' | 'completed' | 'skipped'
-  updated_at: string
+  id: number;
+  user_id: string;
+  plan_id: string;
+  step: string;
+  status: 'pending' | 'completed' | 'skipped';
+  updated_at: string;
 }
 
 export interface RecommendationRequest {
-  goal?: 'income' | 'growth' | 'engagement'
-  time_available?: 'low' | 'medium' | 'high'
-  country?: string
-  language?: string
-  experience_level?: 'beginner' | 'intermediate' | 'advanced'
+  goal?: 'income' | 'growth' | 'engagement';
+  time_available?: 'low' | 'medium' | 'high';
+  country?: string;
+  language?: string;
+  experience_level?: 'beginner' | 'intermediate' | 'advanced';
 }
 
 export interface RecommendationResponse {
-  niches: NicheWithScore[]
-  subniches: SubnicheWithScore[]
-  total_results: number
-  filters_applied: Record<string, any>
+  niches: NicheWithScore[];
+  subniches: SubnicheWithScore[];
+  total_results: number;
+  filters_applied: Record<string, any>;
 }
 
 export interface ContentPlanStatusResponse {
-  has_session: boolean
-  has_plan: boolean
-  session_id?: string
-  selected_niche?: string
-  selected_subniche?: string
-  last_plan_id?: string
-  niche_id?: number
-  subniche_id?: number
-  can_generate_content_plan?: boolean
+  has_session: boolean;
+  has_plan: boolean;
+  session_id?: string;
+  selected_niche?: string;
+  selected_subniche?: string;
+  last_plan_id?: string;
+  niche_id?: number;
+  subniche_id?: number;
+  can_generate_content_plan?: boolean;
 }
 
 export interface ContentPlanGenerationRequest {
-  niche_id: string // Mudar para string para corresponder ao backend
-  subniche_id?: number // Manter como número
-  period_days?: number
-  goal?: 'income' | 'growth' | 'engagement'
-  time_available_hours?: number
-  format?: 'shorts' | 'long' | 'mixed' // Corrigir para corresponder ao schema
-  effort?: '15min' | '30min' | '1h' // Corrigir para corresponder ao schema
-  mode?: 'safe' | 'viral' | 'authority'
+  niche_id: string; // Mudar para string para corresponder ao backend
+  subniche_id?: number; // Manter como número
+  period_days?: number;
+  goal?: 'income' | 'growth' | 'engagement';
+  time_available_hours?: number;
+  format?: 'shorts' | 'long' | 'mixed'; // Corrigir para corresponder ao schema
+  effort?: '15min' | '30min' | '1h'; // Corrigir para corresponder ao schema
+  mode?: 'safe' | 'viral' | 'authority';
 }
 
 export interface DayVariationResponse {
-  dayNumber: number
-  newTitle: string
-  newHook: string
-  newScript: string[]
-  newCta: string
+  dayNumber: number;
+  newTitle: string;
+  newHook: string;
+  newScript: string[];
+  newCta: string;
 }
 
 export interface ContentPlanGenerationResponse {
-  plan: ContentPlan
-  estimated_videos: number
-  difficulty_level: string
-  success_probability: number
+  plan: ContentPlan;
+  estimated_videos: number;
+  difficulty_level: string;
+  success_probability: number;
 }
 
 export interface ProgressUpdateRequest {
-  step: string
-  status: 'pending' | 'completed' | 'skipped'
+  step: string;
+  status: 'pending' | 'completed' | 'skipped';
 }
 
 export interface ProgressUpdateResponse {
-  progress: UserProgress
-  completion_rate: number
-  next_step?: string
+  progress: UserProgress;
+  completion_rate: number;
+  next_step?: string;
 }
 
 // API Client Functions
 /** Lista nichos do Starter. category = filtro por agrupamento do nicho (não é categoria YouTube). */
 export async function getNiches(params?: {
-  limit?: number
-  offset?: number
+  limit?: number;
+  offset?: number;
   /** Filtrar por agrupamento do nicho (ex.: "Technology"). */
-  category?: string
-  min_score?: number
+  category?: string;
+  min_score?: number;
   /** Ordenação: score, growth, monetization, competition, name */
-  sort_by?: string
+  sort_by?: string;
   /** asc | desc */
-  order?: string
+  order?: string;
 }): Promise<{ niches: NicheWithScore[]; total: number }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
-  const searchParams = new URLSearchParams()
+  const searchParams = new URLSearchParams();
 
-  if (params?.limit) searchParams.set('limit', params.limit.toString())
-  if (params?.offset) searchParams.set('offset', params.offset.toString())
-  if (params?.category) searchParams.set('category', params.category)
-  if (params?.min_score) searchParams.set('min_score', params.min_score.toString())
-  if (params?.sort_by) searchParams.set('sort_by', params.sort_by)
-  if (params?.order) searchParams.set('order', params.order)
+  if (params?.limit) searchParams.set('limit', params.limit.toString());
+  if (params?.offset) searchParams.set('offset', params.offset.toString());
+  if (params?.category) searchParams.set('category', params.category);
+  if (params?.min_score) searchParams.set('min_score', params.min_score.toString());
+  if (params?.sort_by) searchParams.set('sort_by', params.sort_by);
+  if (params?.order) searchParams.set('order', params.order);
 
   const response = await fetch(`${getApiBaseUrl()}/api/starter/niches?${searchParams.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch niches')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch niches');
+  return response.json();
 }
 
 export async function getNicheById(id: number): Promise<NicheWithScore> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
   const response = await fetch(`${getApiBaseUrl()}/api/starter/niches/${id}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch niche')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch niche');
+  return response.json();
 }
 
 export async function getSubnichesByNicheId(
   nicheId: number,
   params?: { limit?: number; offset?: number }
 ): Promise<{ subniches: SubnicheWithScore[]; total: number }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
-  const searchParams = new URLSearchParams()
+  const searchParams = new URLSearchParams();
 
-  if (params?.limit) searchParams.set('limit', params.limit.toString())
-  if (params?.offset) searchParams.set('offset', params.offset.toString())
+  if (params?.limit) searchParams.set('limit', params.limit.toString());
+  if (params?.offset) searchParams.set('offset', params.offset.toString());
 
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch subniches')
-  return response.json()
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/niches/${nicheId}/subniches?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Failed to fetch subniches');
+  return response.json();
 }
 
 export async function getVideoFormatsBySubnicheId(
   subnicheId: number,
   params?: { limit?: number; offset?: number }
 ): Promise<{ formats: VideoFormat[]; total: number }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
-  const searchParams = new URLSearchParams()
+  const searchParams = new URLSearchParams();
 
-  if (params?.limit) searchParams.set('limit', params.limit.toString())
-  if (params?.offset) searchParams.set('offset', params.offset.toString())
+  if (params?.limit) searchParams.set('limit', params.limit.toString());
+  if (params?.offset) searchParams.set('offset', params.offset.toString());
 
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch video formats')
-  return response.json()
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/subniches/${subnicheId}/formats?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Failed to fetch video formats');
+  return response.json();
 }
 
 export type NicheExampleChannelsResponse = {
-  niche: string
-  example_channels: string[]
-}
+  niche: string;
+  example_channels: string[];
+};
 
-export async function getNicheExampleChannels(nicheName: string): Promise<NicheExampleChannelsResponse> {
-  const token = getStoredToken()
-  if (!token) return { niche: nicheName, example_channels: [] }
-  const searchParams = new URLSearchParams({ niche: nicheName })
+export async function getNicheExampleChannels(
+  nicheName: string
+): Promise<NicheExampleChannelsResponse> {
+  const token = getStoredToken();
+  if (!token) return { niche: nicheName, example_channels: [] };
+  const searchParams = new URLSearchParams({ niche: nicheName });
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/niches/example-channels?${searchParams.toString()}`,
     { headers: { Authorization: `Bearer ${token}` } }
-  )
-  if (!response.ok) return { niche: nicheName, example_channels: [] }
-  return response.json()
+  );
+  if (!response.ok) return { niche: nicheName, example_channels: [] };
+  return response.json();
 }
 
 export type NicheRpmBenchmarkResponse = {
-  niche: string
-  rpm_usd: number
-  category?: string
-}
+  niche: string;
+  rpm_usd: number;
+  category?: string;
+};
 
-export async function getNicheRpmBenchmark(nicheName: string): Promise<NicheRpmBenchmarkResponse | null> {
-  const token = getStoredToken()
-  if (!token) return null
-  const searchParams = new URLSearchParams({ niche: nicheName })
+export async function getNicheRpmBenchmark(
+  nicheName: string
+): Promise<NicheRpmBenchmarkResponse | null> {
+  const token = getStoredToken();
+  if (!token) return null;
+  const searchParams = new URLSearchParams({ niche: nicheName });
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/niches/rpm-benchmark?${searchParams.toString()}`,
     { headers: { Authorization: `Bearer ${token}` } }
-  )
-  if (!response.ok) return null
-  const data = await response.json()
-  return data.rpm_usd > 0 ? data : null
+  );
+  if (!response.ok) return null;
+  const data = await response.json();
+  return data.rpm_usd > 0 ? data : null;
 }
 
 /** Pacote de inteligência do nicho para o Wizard (RPM, canais, regras de otimização). Vindo do banco. */
 export interface NicheIntelligenceResponse {
-  niche_id: number
-  name: string
-  rpm_benchmark?: number | null
-  example_channels: Array<{ name?: string; url: string }>
-  optimization_rules?: Record<string, string[] | unknown> | null
+  niche_id: number;
+  name: string;
+  rpm_benchmark?: number | null;
+  example_channels: Array<{ name?: string; url: string }>;
+  optimization_rules?: Record<string, string[] | unknown> | null;
 }
 
 export async function getNicheIntelligence(nicheId: number): Promise<NicheIntelligenceResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/niche-intelligence/${nicheId}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch niche intelligence')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch niche intelligence');
+  return response.json();
 }
 
 /** Inteligência do subnicho (RPM, canais) — use quando o usuário escolheu um subnicho no passo 5. */
-export async function getSubnicheIntelligence(subnicheId: number): Promise<NicheIntelligenceResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/subniche-intelligence/${subnicheId}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch subniche intelligence')
-  return response.json()
+export async function getSubnicheIntelligence(
+  subnicheId: number
+): Promise<NicheIntelligenceResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/subniche-intelligence/${subnicheId}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Failed to fetch subniche intelligence');
+  return response.json();
 }
 
 /** Roadmap de 21 dias (Meu Lançamento - onboarding ativo) */
 export interface LaunchRoadmapTask {
-  task_id: string
-  day_number: number
-  title: string
-  label?: string
-  description?: string
-  status: string
-  action_type?: string
-  action_label?: string
-  action_url?: string
-  action_route?: string
-  locked: boolean
+  task_id: string;
+  day_number: number;
+  title: string;
+  label?: string;
+  description?: string;
+  status: string;
+  action_type?: string;
+  action_label?: string;
+  action_url?: string;
+  action_route?: string;
+  locked: boolean;
 }
 
 export interface LaunchRoadmapPhase {
-  phase_id: string
-  title: string
-  days_range: string
-  tasks: LaunchRoadmapTask[]
+  phase_id: string;
+  title: string;
+  days_range: string;
+  tasks: LaunchRoadmapTask[];
 }
 
 export interface LaunchRoadmapResponse {
-  phases: LaunchRoadmapPhase[]
-  can_generate_content_plan: boolean
+  phases: LaunchRoadmapPhase[];
+  can_generate_content_plan: boolean;
   /** Plano vinculado ao roadmap (Dias 9-18 exibem os vídeos deste plano) */
-  content_plan_id?: string | null
+  content_plan_id?: string | null;
   /** ID do lançamento ativo (para edição) */
-  launch_id?: string | null
+  launch_id?: string | null;
   /** Nome do lançamento ativo */
-  launch_name?: string | null
+  launch_name?: string | null;
   /** Mercado alvo: BR (PT-BR) | GLOBAL (EN-US) */
-  target_market?: string
+  target_market?: string;
   /** Idioma dos roteiros gerados */
-  script_locale?: string
+  script_locale?: string;
   /** Seeds alto CPM quando target_market=GLOBAL (ex: finance, SaaS, biohacking) */
-  suggested_global_seed_keywords?: string[]
+  suggested_global_seed_keywords?: string[];
   /** Canais (YouTube IDs) para otimização deste lançamento; vazio = todos os rastreados (global) */
-  optimizer_channel_ids?: string[]
+  optimizer_channel_ids?: string[];
 }
 
 export interface LaunchRoadmapUpdateRequest {
-  task_id: string
-  status: 'pending' | 'completed' | 'skipped'
+  task_id: string;
+  status: 'pending' | 'completed' | 'skipped';
 }
 
 export async function getLaunchRoadmap(): Promise<LaunchRoadmapResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-roadmap`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch launch roadmap')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch launch roadmap');
+  return response.json();
 }
 
 export async function updateLaunchRoadmapTask(body: LaunchRoadmapUpdateRequest): Promise<void> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-roadmap`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body)
-  })
+    body: JSON.stringify(body),
+  });
   if (!response.ok) {
-    const errBody = await response.json().catch(() => ({}))
-    const detail = typeof (errBody as { detail?: string }).detail === 'string' ? (errBody as { detail: string }).detail : undefined
-    throw new Error(detail || `Falha ao atualizar (${response.status})`)
+    const errBody = await response.json().catch(() => ({}));
+    const detail =
+      typeof (errBody as { detail?: string }).detail === 'string'
+        ? (errBody as { detail: string }).detail
+        : undefined;
+    throw new Error(detail || `Falha ao atualizar (${response.status})`);
   }
 }
 
 /** Checklist de configuração do canal (cada item pode ter subitens). */
 export interface ChannelConfigChecklistSubItem {
-  id: string
-  title: string
-  task_id: string
-  status: string
+  id: string;
+  title: string;
+  task_id: string;
+  status: string;
 }
 
 export interface ChannelConfigChecklistItem {
-  item_id: string
-  title: string
-  task_id: string | null
-  status: string | null
-  sub_items: ChannelConfigChecklistSubItem[]
+  item_id: string;
+  title: string;
+  task_id: string | null;
+  status: string | null;
+  sub_items: ChannelConfigChecklistSubItem[];
 }
 
 export interface ChannelConfigChecklistResponse {
-  items: ChannelConfigChecklistItem[]
+  items: ChannelConfigChecklistItem[];
 }
 
 export async function getChannelConfigChecklist(): Promise<ChannelConfigChecklistResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/channel-config-checklist`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch channel config checklist')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch channel config checklist');
+  return response.json();
 }
 
 /** Salva apenas a escolha de nicho/subnicho (sem gerar plano). Usado ao ir para Meu Lançamento. */
 export async function saveLaunchStateNiche(nicheId: number, subnicheId?: number): Promise<void> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-state`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ niche_id: nicheId, subniche_id: subnicheId ?? null })
-  })
-  if (!response.ok) throw new Error('Falha ao salvar nicho')
+    body: JSON.stringify({ niche_id: nicheId, subniche_id: subnicheId ?? null }),
+  });
+  if (!response.ok) throw new Error('Falha ao salvar nicho');
 }
 
 /** Reseta nicho e plano de conteúdo. Permite recomeçar ou criar novo lançamento. */
 export async function resetLaunchState(): Promise<void> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launch-state/reset`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao resetar lançamento')
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao resetar lançamento');
 }
 
 /** Lançamento na lista de Meus lançamentos */
 export interface LaunchListItem {
-  id: string
-  name: string
-  niche_id?: number | null
-  niche_name?: string | null
-  subniche_id?: number | null
-  subniche_name?: string | null
+  id: string;
+  name: string;
+  niche_id?: number | null;
+  niche_name?: string | null;
+  subniche_id?: number | null;
+  subniche_name?: string | null;
   /** Plano vinculado (Dias 9-18, Kit Viral) */
-  content_plan_id?: string | null
+  content_plan_id?: string | null;
   /** BR (PT-BR) | GLOBAL (EN-US) */
-  target_market?: string
+  target_market?: string;
   /** pt-BR | en-US */
-  script_locale?: string
+  script_locale?: string;
   /** Seeds alto CPM quando target_market=GLOBAL */
-  suggested_global_seed_keywords?: string[]
-  created_at: string
-  is_active: boolean
-  is_archived: boolean
-  status: 'not_started' | 'in_progress' | 'completed'
-  progress_percentage: number
+  suggested_global_seed_keywords?: string[];
+  created_at: string;
+  is_active: boolean;
+  is_archived: boolean;
+  status: 'not_started' | 'in_progress' | 'completed';
+  progress_percentage: number;
 }
 
 export interface LaunchesListResponse {
-  launches: LaunchListItem[]
-  active_launch_id: string | null
-  plan_limit: number
-  active_count: number
+  launches: LaunchListItem[];
+  active_launch_id: string | null;
+  plan_limit: number;
+  active_count: number;
 }
 
-export type { LaunchLimitExceededError } from './launch-limit-error'
-export { LaunchLimitError } from './launch-limit-error'
+export type { LaunchLimitExceededError } from './launch-limit-error';
+export { LaunchLimitError } from './launch-limit-error';
 
 /** Lista todos os lançamentos do usuário */
 export async function listLaunches(): Promise<LaunchesListResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao listar lançamentos')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao listar lançamentos');
+  return response.json();
 }
 
 /** Cria um novo lançamento e define como ativo.
  *  Lança LaunchLimitError (HTTP 402) se o limite de slots do plano for atingido.
  *  Aceita nome (string) ou objeto { name?, target_market?, script_locale? }. */
 export async function createLaunch(
-  nameOrParams?: string | { name?: string; target_market?: 'BR' | 'GLOBAL'; script_locale?: 'pt-BR' | 'en-US' }
+  nameOrParams?:
+    | string
+    | { name?: string; target_market?: 'BR' | 'GLOBAL'; script_locale?: 'pt-BR' | 'en-US' }
 ): Promise<LaunchListItem> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const params = typeof nameOrParams === 'string' ? { name: nameOrParams } : nameOrParams
-  const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' }
-  if (params?.target_market) body.target_market = params.target_market
-  if (params?.script_locale) body.script_locale = params.script_locale
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const params = typeof nameOrParams === 'string' ? { name: nameOrParams } : nameOrParams;
+  const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' };
+  if (params?.target_market) body.target_market = params.target_market;
+  if (params?.script_locale) body.script_locale = params.script_locale;
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body)
-  })
+    body: JSON.stringify(body),
+  });
   if (response.status === 402) {
-    const body = await response.json()
-    throw new LaunchLimitError(body.detail as LaunchLimitExceededError)
+    const body = await response.json();
+    throw new LaunchLimitError(body.detail as LaunchLimitExceededError);
   }
-  if (!response.ok) throw new Error('Falha ao criar lançamento')
-  return response.json()
+  if (!response.ok) throw new Error('Falha ao criar lançamento');
+  return response.json();
 }
 
 /** Arquiva um lançamento, liberando o slot do plano. */
 export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/archive`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!response.ok) throw new Error('Falha ao arquivar lançamento')
-  return response.json()
+  });
+  if (!response.ok) throw new Error('Falha ao arquivar lançamento');
+  return response.json();
 }
 
 /** Define o lançamento ativo do usuário */
 export async function setActiveLaunch(launchId: string): Promise<void> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/active`, {
     method: 'PATCH',
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao definir lançamento ativo')
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao definir lançamento ativo');
 }
 
 /** Alterna favorito de vídeo outlier (Dia 1 validação). */
 export interface KeywordFavoriteItem {
-  keyword: string
-  volume_score: number | null
-  trend: string | null
-  frequency?: number | null
-  trends_score?: number | null
+  keyword: string;
+  volume_score: number | null;
+  trend: string | null;
+  frequency?: number | null;
+  trends_score?: number | null;
 }
 
 export async function getKeywordFavorites(launchId: string): Promise<KeywordFavoriteItem[]> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/keyword-favorites`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao carregar favoritos')
-  const data = await response.json()
-  return data.keywords
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/keyword-favorites`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao carregar favoritos');
+  const data = await response.json();
+  return data.keywords;
 }
 
 export async function toggleKeywordFavorite(
@@ -572,217 +595,243 @@ export async function toggleKeywordFavorite(
   volumeScore?: number | null,
   trend?: string | null,
   frequency?: number | null,
-  trendsScore?: number | null,
+  trendsScore?: number | null
 ): Promise<{ is_favorited: boolean }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/keyword-favorites`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      keyword,
-      volume_score: volumeScore ?? null,
-      trend: trend ?? null,
-      frequency: frequency ?? null,
-      trends_score: trendsScore ?? null,
-    }),
-  })
-  if (!response.ok) throw new Error('Falha ao favoritar keyword')
-  return response.json()
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/keyword-favorites`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        keyword,
+        volume_score: volumeScore ?? null,
+        trend: trend ?? null,
+        frequency: frequency ?? null,
+        trends_score: trendsScore ?? null,
+      }),
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao favoritar keyword');
+  return response.json();
 }
 
 export interface OutlierFavoriteItem {
-  video_id: string
-  title: string | null
+  video_id: string;
+  title: string | null;
   /** Tradução do título (ex: EN → PT-BR para exibição) */
-  title_translated?: string | null
-  thumbnail_url: string | null
-  channel_title: string | null
-  view_count_text: string | null
-  published_time_text: string | null
+  title_translated?: string | null;
+  thumbnail_url: string | null;
+  channel_title: string | null;
+  view_count_text: string | null;
+  published_time_text: string | null;
 }
 
 export async function getOutlierFavorites(launchId: string): Promise<OutlierFavoriteItem[]> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/outlier-favorites`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao carregar favoritos')
-  const data = await response.json()
-  return (data.videos ?? []) as OutlierFavoriteItem[]
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/outlier-favorites`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao carregar favoritos');
+  const data = await response.json();
+  return (data.videos ?? []) as OutlierFavoriteItem[];
 }
 
 export async function toggleOutlierFavorite(
   launchId: string,
   videoId: string,
   meta?: {
-    title?: string | null
-    title_translated?: string | null
-    thumbnail_url?: string | null
-    channel_title?: string | null
-    view_count_text?: string | null
-    published_time_text?: string | null
+    title?: string | null;
+    title_translated?: string | null;
+    thumbnail_url?: string | null;
+    channel_title?: string | null;
+    view_count_text?: string | null;
+    published_time_text?: string | null;
   }
 ): Promise<{ is_favorited: boolean }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/outlier-favorites/${videoId}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(meta ?? {}),
-  })
-  if (!response.ok) throw new Error('Falha ao favoritar vídeo')
-  return response.json()
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/outlier-favorites/${videoId}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(meta ?? {}),
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao favoritar vídeo');
+  return response.json();
 }
 
 /** Progresso da validação Dia 1. */
 export interface ValidationProgress {
-  alert_viewed: boolean
-  searches_count: number
-  favorites_count: number
+  alert_viewed: boolean;
+  searches_count: number;
+  favorites_count: number;
 }
 
 export async function getValidationProgress(launchId: string): Promise<ValidationProgress> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao carregar progresso')
-  return response.json()
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao carregar progresso');
+  return response.json();
 }
 
 export async function markAlertViewed(launchId: string): Promise<void> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress/alert-viewed`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao marcar alerta')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress/alert-viewed`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao marcar alerta');
 }
 
-export async function incrementValidationSearch(launchId: string): Promise<{ searches_count: number }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress/increment-search`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao registrar busca')
-  return response.json()
+export async function incrementValidationSearch(
+  launchId: string
+): Promise<{ searches_count: number }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/launches/${launchId}/validation-progress/increment-search`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Falha ao registrar busca');
+  return response.json();
 }
 
 /** Atualiza dados do lançamento (nome, nicho, subnicho, mercado alvo, canais do otimizador) */
 export async function updateLaunch(
   launchId: string,
   data: {
-    name?: string
-    niche_id?: number
-    subniche_id?: number
-    target_market?: 'BR' | 'GLOBAL'
-    script_locale?: 'pt-BR' | 'en-US'
-    optimizer_channel_ids?: string[]
+    name?: string;
+    niche_id?: number;
+    subniche_id?: number;
+    target_market?: 'BR' | 'GLOBAL';
+    script_locale?: 'pt-BR' | 'en-US';
+    optimizer_channel_ids?: string[];
   }
 ): Promise<LaunchListItem> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const body: Record<string, unknown> = {}
-  if (data.name !== undefined) body.name = data.name
-  if (data.niche_id !== undefined) body.niche_id = data.niche_id
-  if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id
-  if (data.target_market !== undefined) body.target_market = data.target_market
-  if (data.script_locale !== undefined) body.script_locale = data.script_locale
-  if (data.optimizer_channel_ids !== undefined) body.optimizer_channel_ids = data.optimizer_channel_ids
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = {};
+  if (data.name !== undefined) body.name = data.name;
+  if (data.niche_id !== undefined) body.niche_id = data.niche_id;
+  if (data.subniche_id !== undefined) body.subniche_id = data.subniche_id;
+  if (data.target_market !== undefined) body.target_market = data.target_market;
+  if (data.script_locale !== undefined) body.script_locale = data.script_locale;
+  if (data.optimizer_channel_ids !== undefined)
+    body.optimizer_channel_ids = data.optimizer_channel_ids;
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body)
-  })
-  if (!response.ok) throw new Error('Falha ao atualizar lançamento')
-  return response.json()
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error('Falha ao atualizar lançamento');
+  return response.json();
 }
 
 export async function getScrapedNiches(): Promise<ScrapedNicheItem[]> {
-  const token = getStoredToken()
-  
+  const token = getStoredToken();
+
   const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/niches`, {
-    headers: {} // Removido temporariamente para testar
-  })
-  if (!response.ok) throw new Error('Failed to fetch scraped niches')
-  const data = await response.json()
-  console.log('Resposta da API niches:', data)
-  return data
+    headers: {}, // Removido temporariamente para testar
+  });
+  if (!response.ok) throw new Error('Failed to fetch scraped niches');
+  const data = await response.json();
+  console.log('Resposta da API niches:', data);
+  return data;
 }
 
-export async function getScrapedSubniches(nicheId?: number): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
-  const token = getStoredToken()
-  
+export async function getScrapedSubniches(
+  nicheId?: number
+): Promise<{ subniches: ScrapedSubnicheItem[]; total: number }> {
+  const token = getStoredToken();
+
   const response = await fetch(`${getApiBaseUrl()}/api/dashboard/scraped-videos/subniches`, {
-    headers: {} // Removido temporariamente para testar
-  })
-  if (!response.ok) throw new Error('Failed to fetch scraped subniches')
-  const data = await response.json()
-  console.log('Resposta da API subniches:', data)
-  
+    headers: {}, // Removido temporariamente para testar
+  });
+  if (!response.ok) throw new Error('Failed to fetch scraped subniches');
+  const data = await response.json();
+  console.log('Resposta da API subniches:', data);
+
   // A API retorna array direto, precisamos transformar no formato esperado
   return {
     subniches: data,
-    total: data.length
-  }
+    total: data.length,
+  };
 }
 
 export async function getRecommendations(
   request: RecommendationRequest
 ): Promise<RecommendationResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
-  const searchParams = new URLSearchParams()
+  const searchParams = new URLSearchParams();
 
   // Mapear valores do frontend para o backend
   const goalMap = {
-    'income': 'income',
-    'growth': 'business',
-    'engagement': 'personal'
-  }
+    income: 'income',
+    growth: 'business',
+    engagement: 'personal',
+  };
 
   if (request.goal) {
-    const mappedGoal = goalMap[request.goal] || 'income'
-    searchParams.set('goal', mappedGoal)
+    const mappedGoal = goalMap[request.goal] || 'income';
+    searchParams.set('goal', mappedGoal);
   }
   if (request.time_available) {
     const timeMap = {
-      'low': 5,
-      'medium': 15,
-      'high': 30
-    }
-    searchParams.set('time_available_hours', (timeMap[request.time_available] || 15).toString())
+      low: 5,
+      medium: 15,
+      high: 30,
+    };
+    searchParams.set('time_available_hours', (timeMap[request.time_available] || 15).toString());
   }
-  if (request.country) searchParams.set('country', request.country)
-  if (request.language) searchParams.set('language', request.language)
+  if (request.country) searchParams.set('country', request.country);
+  if (request.language) searchParams.set('language', request.language);
   if (request.experience_level) {
     const expMap = {
-      'beginner': 'beginner',
-      'intermediate': 'intermediate',
-      'advanced': 'advanced'
-    }
-    searchParams.set('experience_level', expMap[request.experience_level] || 'beginner')
+      beginner: 'beginner',
+      intermediate: 'intermediate',
+      advanced: 'advanced',
+    };
+    searchParams.set('experience_level', expMap[request.experience_level] || 'beginner');
   }
 
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/recommendations?${searchParams.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to get recommendations')
-  return response.json()
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/recommendations?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Failed to get recommendations');
+  return response.json();
 }
 
 export async function generateContentPlan(
   request: ContentPlanGenerationRequest
 ): Promise<ContentPlanGenerationResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
   const body: Record<string, unknown> = {
     niche_id: request.niche_id,
@@ -793,126 +842,134 @@ export async function generateContentPlan(
     format: request.format ?? 'shorts',
     effort: request.effort ?? '30min',
     mode: request.mode ?? 'viral',
-  }
+  };
   const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(body)
-  })
-  if (!response.ok) throw new Error('Failed to generate content plan')
-  return response.json()
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error('Failed to generate content plan');
+  return response.json();
 }
 
 export async function getContentPlanStatus(): Promise<ContentPlanStatusResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/status`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch content plan status')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch content plan status');
+  return response.json();
 }
 
-export async function getContentPlans(
-  params?: { limit?: number }
-): Promise<{ plans: ContentPlan[]; total: number }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const searchParams = new URLSearchParams()
-  if (params?.limit) searchParams.set('limit', params.limit.toString())
-  const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan?${searchParams.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch content plans')
-  return response.json()
+export async function getContentPlans(params?: {
+  limit?: number;
+}): Promise<{ plans: ContentPlan[]; total: number }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const searchParams = new URLSearchParams();
+  if (params?.limit) searchParams.set('limit', params.limit.toString());
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/starter/content-plan?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) throw new Error('Failed to fetch content plans');
+  return response.json();
 }
 
 export async function getContentPlanById(id: string): Promise<ContentPlan> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${id}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch content plan')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch content plan');
+  return response.json();
 }
 
 /** Cria draft de kit no banco (Gerador → Central do Kit). Retorna draft_id para ?draft_id=xxx */
 export async function createKitDraft(body: {
-  script: string
-  formatted_script?: string
-  narration_ready_text?: string
-  niche?: string
-  subniche?: string
-  language?: string
-  topic?: string
+  script: string;
+  formatted_script?: string;
+  narration_ready_text?: string;
+  niche?: string;
+  subniche?: string;
+  language?: string;
+  topic?: string;
 }): Promise<{ draft_id: string }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/kit-drafts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
-  if (!response.ok) throw new Error('Falha ao criar draft do kit')
-  return response.json()
+  });
+  if (!response.ok) throw new Error('Falha ao criar draft do kit');
+  return response.json();
 }
 
 export async function updateContentPlanProgress(
   planId: string,
   request: ProgressUpdateRequest
 ): Promise<ProgressUpdateResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${planId}/progress`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(request)
-  })
-  if (!response.ok) throw new Error('Failed to update progress')
-  return response.json()
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('Failed to update progress');
+  return response.json();
 }
 
-export async function getContentPlanProgress(
-  planId: string
-): Promise<{ progress: UserProgress[]; completion_rate: number; total_steps?: number; completed_steps?: number; pending_steps?: number; skipped_steps?: number }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+export async function getContentPlanProgress(planId: string): Promise<{
+  progress: UserProgress[];
+  completion_rate: number;
+  total_steps?: number;
+  completed_steps?: number;
+  pending_steps?: number;
+  skipped_steps?: number;
+}> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${planId}/progress`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Failed to fetch progress')
-  return response.json()
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch progress');
+  return response.json();
 }
 
 export async function deleteContentPlan(planId: string): Promise<void> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/starter/content-plan/${planId}`, {
     method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  if (!response.ok) throw new Error('Falha ao excluir plano')
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao excluir plano');
 }
 
 export async function generateDayVariation(
   planId: string,
   dayNumber: number
 ): Promise<DayVariationResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/variation`,
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
-  )
-  if (!response.ok) throw new Error('Falha ao gerar variação')
-  return response.json()
+  );
+  if (!response.ok) throw new Error('Falha ao gerar variação');
+  return response.json();
 }
 
 /** Meu Lançamento: atualiza ideias e/ou vídeos de um dia (9-18). */
@@ -921,8 +978,8 @@ export async function updatePlanDay(
   dayNumber: number,
   body: { ideas?: Array<Record<string, unknown>>; videos?: Array<Record<string, unknown>> }
 ): Promise<{ day: number; ideas: unknown[]; videos: unknown[] }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}`,
     {
@@ -930,15 +987,17 @@ export async function updatePlanDay(
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
     }
-  )
-  if (!response.ok) throw new Error('Falha ao atualizar dia do plano')
-  return response.json()
+  );
+  if (!response.ok) throw new Error('Falha ao atualizar dia do plano');
+  return response.json();
 }
 
 export interface GenerateDayModelingContext {
-  reference_video_id?: string
-  reference_video_title?: string
-  hook_style?: import('@/lib/hook-templates').HookStyle
+  reference_video_id?: string;
+  reference_video_title?: string;
+  hook_style?: import('@/lib/hook-templates').HookStyle;
+  max_words?: number;
+  video_index?: number;
 }
 
 /** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
@@ -947,239 +1006,264 @@ export async function generatePlanDayIdeas(
   dayNumber: number,
   modeling?: GenerateDayModelingContext
 ): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  // Sempre enviar JSON válido: Content-Type application/json + body vazio quebra o parse no FastAPI
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-ideas`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: modeling ? JSON.stringify(modeling) : undefined,
+      body: JSON.stringify(modeling ?? {}),
     }
-  )
-  if (!response.ok) throw new Error('Falha ao gerar ideias do dia')
-  return response.json()
+  );
+  if (!response.ok) throw new Error('Falha ao gerar ideias do dia');
+  return response.json();
 }
 
 /** Meu Lançamento: gera 3 roteiros para o dia (9-18) a partir das 3 ideias via IA. */
 export async function generatePlanDayScripts(
   planId: string,
   dayNumber: number,
-  modeling?: GenerateDayModelingContext
-): Promise<{ videos: Array<{ title?: string; hook?: string; script?: string; reference_video_title?: string; hook_style?: string; modeled?: boolean }> }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  modeling?: GenerateDayModelingContext,
+  videoIndex?: number
+): Promise<{
+  videos: Array<{
+    title?: string;
+    hook?: string;
+    script?: string;
+    reference_video_title?: string;
+    hook_style?: string;
+    modeled?: boolean;
+  }>;
+}> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const payload: Record<string, unknown> = { ...(modeling ?? {}) }
+  if (videoIndex != null) payload.video_index = videoIndex
   const response = await fetch(
     `${getApiBaseUrl()}/api/starter/content-plan/${planId}/days/${dayNumber}/generate-scripts`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: modeling ? JSON.stringify(modeling) : undefined,
+      body: JSON.stringify(payload),
     }
-  )
+  );
   if (!response.ok) {
-    const msg = await response.json().catch(() => ({}))
-    throw new Error((msg as { detail?: string }).detail ?? 'Falha ao gerar roteiros do dia')
+    const msg = await response.json().catch(() => ({}));
+    throw new Error((msg as { detail?: string }).detail ?? 'Falha ao gerar roteiros do dia');
   }
-  return response.json()
+  return response.json();
 }
 
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
-  niche: string
-  subniche: string
-  duration_minutes: number
-  style: string
-  language?: string
-  topic?: string
-  idea_description?: string
-  provider?: string
-  model?: string
-  max_tokens?: number
-  temperature?: number
+  niche: string;
+  subniche: string;
+  duration_minutes: number;
+  style: string;
+  language?: string;
+  topic?: string;
+  idea_description?: string;
+  provider?: string;
+  model?: string;
+  max_tokens?: number;
+  temperature?: number;
+  max_words?: number;
   // Modelagem de sucesso
-  reference_video_title?: string
-  reference_video_id?: string
-  hook_style?: import('@/lib/hook-templates').HookStyle
+  reference_video_title?: string;
+  reference_video_id?: string;
+  hook_style?: import('@/lib/hook-templates').HookStyle;
   /** default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação */
-  retention_level?: 'default' | 'hardcore'
+  retention_level?: 'default' | 'hardcore';
+  /** Retomar pipeline expert (retry por seção); enviar `state` devolvido em metadata.expert.state */
+  expert_pipeline_state?: Record<string, unknown>;
 }
 
 export interface ScriptGenerationResponse {
-  script: string
+  script: string;
   /** Roteiro com marcadores [GANCHO], [CONTEÚDO] etc. (igual a script). */
-  formatted_script?: string
+  formatted_script?: string;
   /** Texto limpo para colar no ElevenLabs/Play.ht (sem etiquetas). */
-  narration_ready_text?: string
+  narration_ready_text?: string;
   metadata: {
-    niche: string
-    subniche: string
-    duration_minutes: number
-    style: string
-    provider: string
-    model: string
-    tokens_used: number
-    cost_usd: string
-    reference_video_title?: string
-    hook_style?: string
-    modeled?: boolean
-    retention_level?: string
-    language?: string
-  }
+    niche: string;
+    subniche: string;
+    duration_minutes: number;
+    style: string;
+    provider: string;
+    model: string;
+    tokens_used: number;
+    cost_usd: string;
+    reference_video_title?: string;
+    hook_style?: string;
+    modeled?: boolean;
+    retention_level?: string;
+    language?: string;
+    word_count?: number;
+    word_limit?: number;
+    exceeded_limit?: boolean;
+    /** Sempre `expert` em /api/llm/generate-script */
+    script_pipeline?: 'expert';
+    expert?: Record<string, unknown>;
+  };
 }
 
 export interface TitleGenerationRequest {
-  topic: string
-  niche: string
-  subniche?: string
-  target_audience?: string
-  keywords?: string[]
-  count?: number
-  language?: string
-  provider?: string
-  model?: string
-  max_tokens?: number
-  temperature?: number
+  topic: string;
+  niche: string;
+  subniche?: string;
+  target_audience?: string;
+  keywords?: string[];
+  count?: number;
+  language?: string;
+  provider?: string;
+  model?: string;
+  max_tokens?: number;
+  temperature?: number;
   // Modelagem de sucesso
-  reference_video_title?: string
-  hook_style?: import('@/lib/hook-templates').HookStyle
+  reference_video_title?: string;
+  hook_style?: import('@/lib/hook-templates').HookStyle;
 }
 
 export interface CTRAdvisorRequest {
-  title: string
-  niche: string
-  subniche?: string
-  hook_style?: import('@/lib/hook-templates').HookStyle
-  reference_video_title?: string
-  provider?: string
-  model?: string
+  title: string;
+  niche: string;
+  subniche?: string;
+  hook_style?: import('@/lib/hook-templates').HookStyle;
+  reference_video_title?: string;
+  provider?: string;
+  model?: string;
 }
 
 export interface CTRAdvisorResponse {
-  score: number
-  clarity: number
-  curiosity: number
-  emotion: number
-  improved_title: string
-  thumbnail_concept: string
+  score: number;
+  clarity: number;
+  curiosity: number;
+  emotion: number;
+  improved_title: string;
+  thumbnail_concept: string;
   /** Frase curta (3-4 palavras) para overlay; gatilho de curiosidade. */
-  thumbnail_text: string
+  thumbnail_text: string;
   /** 3 opções de frase curta para o usuário escolher. */
-  short_thumb_options?: string[]
-  feedback: string
+  short_thumb_options?: string[];
+  feedback: string;
 }
 
-/** Motor F: cena do guia visual (timestamp, áudio, prompt para imagem). */
+/** Motor F: cena do guia visual (timestamp, narração literal, descrição PT, prompt EN). */
 export interface VisualSceneItem {
-  timestamp_estimated: string
-  audio_segment: string
-  scene_prompt_en: string
+  timestamp_estimated: string;
+  /** Trecho literal do roteiro (o que a voz fala). */
+  audio_segment: string;
+  /** Nota em português: o que mostrar na cena (plano / foco). */
+  scene_description_pt?: string;
+  scene_prompt_en: string;
 }
 
 export interface VisualScriptResponse {
-  scenes: VisualSceneItem[]
+  scenes: VisualSceneItem[];
 }
 
 export interface TitleGenerationResponse {
-  titles: string[]
+  titles: string[];
   metadata: {
-    topic: string
-    niche: string
-    subniche?: string
-    count_requested: number
-    provider: string
-    model: string
-    tokens_used: number
-    cost_usd: string
-  }
+    topic: string;
+    niche: string;
+    subniche?: string;
+    count_requested: number;
+    provider: string;
+    model: string;
+    tokens_used: number;
+    cost_usd: string;
+  };
 }
 
 export interface IdeaGenerationRequest {
-  niche: string
-  subniche: string
-  content_type: string
-  target_audience?: string
-  count?: number
-  language?: string
-  provider?: string
-  model?: string
-  max_tokens?: number
-  temperature?: number
+  niche: string;
+  subniche: string;
+  content_type: string;
+  target_audience?: string;
+  count?: number;
+  language?: string;
+  provider?: string;
+  model?: string;
+  max_tokens?: number;
+  temperature?: number;
 }
 
 export interface IdeaGenerationResponse {
   ideas: Array<{
-    title: string
-    description: string
-    viral_potential: number
-    estimated_views: string
-    difficulty: 'easy' | 'medium' | 'hard'
-  }>
+    title: string;
+    description: string;
+    viral_potential: number;
+    estimated_views: string;
+    difficulty: 'easy' | 'medium' | 'hard';
+  }>;
   metadata: {
-    niche: string
-    subniche: string
-    content_type: string
-    count_requested: number
-    provider: string
-    model: string
-    tokens_used: number
-    cost_usd: string
-  }
+    niche: string;
+    subniche: string;
+    content_type: string;
+    count_requested: number;
+    provider: string;
+    model: string;
+    tokens_used: number;
+    cost_usd: string;
+  };
 }
 
 // API Functions para geração de conteúdo com LLM
 export async function generateVideoScript(
   request: ScriptGenerationRequest
 ): Promise<ScriptGenerationResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-script`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(request)
-  })
-  if (!response.ok) throw new Error('Falha ao gerar script')
-  return response.json()
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar script');
+  return response.json();
 }
 
 export async function generateVideoTitles(
   request: TitleGenerationRequest
 ): Promise<TitleGenerationResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-titles`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(request)
-  })
-  if (!response.ok) throw new Error('Falha ao gerar títulos')
-  return response.json()
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar títulos');
+  return response.json();
 }
 
 export async function generateVideoIdeas(
   request: IdeaGenerationRequest
 ): Promise<IdeaGenerationResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-ideas`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(request)
-  })
-  if (!response.ok) throw new Error('Falha ao gerar ideias')
-  return response.json()
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar ideias');
+  return response.json();
 }
 
 /**
@@ -1187,8 +1271,8 @@ export async function generateVideoIdeas(
  * Retorna lista de nomes parseados da resposta.
  */
 export async function generateChannelNames(niche: string): Promise<string[]> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
   const prompt = `Liste exatamente 10 nomes de canal do YouTube para o nicho "${niche}".
 
@@ -1203,32 +1287,48 @@ RESPONDA SOMENTE com a lista numerada, SEM nenhum outro texto antes ou depois:
 1. Nome Aqui
 2. Outro Nome
 ...
-10. Décimo Nome`
+10. Décimo Nome`;
 
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ prompt, request_type: 'channel_name_suggestion', max_tokens: 2048, temperature: 0.9 })
-  })
-  if (!response.ok) throw new Error('Falha ao gerar sugestões de nome')
-  const data = await response.json()
-  const raw: string = data.content ?? ''
+    body: JSON.stringify({
+      prompt,
+      request_type: 'channel_name_suggestion',
+      max_tokens: 2048,
+      temperature: 0.9,
+    }),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar sugestões de nome');
+  const data = await response.json();
+  const raw: string = data.content ?? '';
   return raw
     .split('\n')
-    .map((l: string) => l.replace(/^\d+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim())
-    .filter((l: string) => l.length >= 2 && l.length <= 60 && !/^[0-9]/.test(l) && !l.toLowerCase().startsWith('nome'))
-    .slice(0, 10)
+    .map((l: string) =>
+      l
+        .replace(/^\d+[\.\)]\s*/, '')
+        .replace(/^[-•*]\s*/, '')
+        .trim()
+    )
+    .filter(
+      (l: string) =>
+        l.length >= 2 && l.length <= 60 && !/^[0-9]/.test(l) && !l.toLowerCase().startsWith('nome')
+    )
+    .slice(0, 10);
 }
 
 /**
  * Gera sugestões de palavras-chave para o canal via LLM (mesmo fluxo que sugestão de nomes).
  * niche: nicho/subnicho do lançamento; channelName: nome do canal (opcional).
  */
-export async function generateKeywordSuggestions(niche: string, channelName?: string): Promise<string[]> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+export async function generateKeywordSuggestions(
+  niche: string,
+  channelName?: string
+): Promise<string[]> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
 
-  const context = channelName ? `Canal: "${channelName}". Nicho: ${niche}.` : `Nicho: ${niche}.`
+  const context = channelName ? `Canal: "${channelName}". Nicho: ${niche}.` : `Nicho: ${niche}.`;
   const prompt = `Sugira exatamente 15 palavras-chave ou frases curtas (2-4 palavras) para um canal do YouTube no nicho indicado. Foco em busca e descoberta no YouTube.
 
 ${context}
@@ -1244,21 +1344,31 @@ RESPONDA SOMENTE com a lista numerada, SEM outro texto:
 1. palavra ou frase
 2. outra frase
 ...
-15. última sugestão`
+15. última sugestão`;
 
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ prompt, request_type: 'keyword_suggestion', max_tokens: 1024, temperature: 0.7 })
-  })
-  if (!response.ok) throw new Error('Falha ao gerar sugestões de palavras-chave')
-  const data = await response.json()
-  const raw: string = data.content ?? ''
+    body: JSON.stringify({
+      prompt,
+      request_type: 'keyword_suggestion',
+      max_tokens: 1024,
+      temperature: 0.7,
+    }),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar sugestões de palavras-chave');
+  const data = await response.json();
+  const raw: string = data.content ?? '';
   return raw
     .split('\n')
-    .map((l: string) => l.replace(/^\d+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim())
+    .map((l: string) =>
+      l
+        .replace(/^\d+[\.\)]\s*/, '')
+        .replace(/^[-•*]\s*/, '')
+        .trim()
+    )
     .filter((l: string) => l.length >= 2 && l.length <= 80 && !/^[0-9]/.test(l))
-    .slice(0, 15)
+    .slice(0, 15);
 }
 
 /**
@@ -1266,69 +1376,81 @@ RESPONDA SOMENTE com a lista numerada, SEM outro texto:
  * Retorna pontuação, título melhorado e conceito de thumbnail.
  */
 export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisorResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/llm/ctr-advisor`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(request),
-  })
-  if (!response.ok) throw new Error('Falha ao analisar CTR do título')
-  return response.json()
+  });
+  if (!response.ok) throw new Error('Falha ao analisar CTR do título');
+  return response.json();
+}
+
+/** Corpo extra é ignorado pela API (compat); o guia visual usa só o roteiro. */
+export interface VisualScriptOptions {
+  max_scenes?: number;
+  max_workers?: number;
+  parallel?: boolean;
+  wpm?: number;
+  batch_chunk?: number;
 }
 
 /**
  * Motor F: gera guia de cenas (Direção de Arte) a partir do roteiro de áudio.
- * Retorna lista de cenas com timestamp, resumo do áudio e prompt em inglês para Midjourney/DALL-E.
+ * Uma chamada LLM → JSON com muitas cenas curtas (retenção dark ~4–6s no corpo); timestamp_estimated, audio_segment, scene_prompt_en.
  */
-export async function generateVisualScript(script: string): Promise<VisualScriptResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+export async function generateVisualScript(
+  script: string,
+  options?: VisualScriptOptions
+): Promise<VisualScriptResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-visual-script`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ script }),
-  })
-  if (!response.ok) throw new Error('Falha ao gerar guia visual de cenas')
-  return response.json()
+    body: JSON.stringify({ script, ...options }),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar guia visual de cenas');
+  return response.json();
 }
 
 /** Resposta da geração de thumbnail (Motor E: Standard = Imagen 4, Pro = Nano Banana 2). */
 export interface ThumbnailGenerateResponse {
-  image_url: string | null
-  download_url?: string | null
-  prompt_used: string
-  thumbnail_text: string | null
+  image_url: string | null;
+  download_url?: string | null;
+  prompt_used: string;
+  thumbnail_text: string | null;
   /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
-  thumbnail_concept_used?: string | null
-  model_used?: string
-  tier_at_generation?: 'standard' | 'pro' | 'cloudflare'
-  quota_remaining?: number
-  thumbnail_audit?: ThumbnailAudit | null
+  thumbnail_concept_used?: string | null;
+  model_used?: string;
+  tier_at_generation?: 'standard' | 'pro' | 'cloudflare';
+  quota_remaining?: number;
+  thumbnail_audit?: ThumbnailAudit | null;
 }
 
 /** Quota de thumbnails (free e pro) para o dia. */
 export interface ThumbnailQuotaResponse {
-  free: { used: number; limit: number; remaining: number }
-  pro: { used: number; limit: number; remaining: number; available: boolean }
+  free: { used: number; limit: number; remaining: number };
+  pro: { used: number; limit: number; remaining: number; available: boolean };
 }
 
 /** Item do histórico de thumbnails (Galeria de Versões). */
 export interface ThumbnailHistoryItem {
-  id: string
-  image_url: string
-  model_used: string
-  prompt_text: string
-  ctr_score: number | null
-  tier_at_generation: string
-  created_at: string | null
+  id: string;
+  image_url: string;
+  model_used: string;
+  prompt_text: string;
+  ctr_score: number | null;
+  tier_at_generation: string;
+  created_at: string | null;
 }
 
 /** Resposta da extração de texto de overlay a partir do roteiro. */
 export interface ExtractThumbnailTextResponse {
-  thumb_overlay_text: string
-  why: string | null
-  options: string[] | null
+  thumb_overlay_text: string;
+  why: string | null;
+  options: string[] | null;
 }
 
 /**
@@ -1341,8 +1463,8 @@ export async function extractThumbnailText(
   moreUrgency?: boolean,
   language?: string | null
 ): Promise<ExtractThumbnailTextResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/llm/extract-thumbnail-text`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -1351,109 +1473,109 @@ export async function extractThumbnailText(
       more_urgency: moreUrgency === true,
       ...(language != null && language !== '' ? { language } : {}),
     }),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao extrair texto da thumbnail')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao extrair texto da thumbnail');
   }
-  return response.json()
+  return response.json();
 }
 
 /** Resposta do Motor G: CTR Predictor (análise thumb + título). */
 export interface CTRPredictResponse {
-  score: number
-  status_key: 'flop_risk' | 'potencial' | 'viral_ready'
-  strengths: string[]
-  suggestion: string | null
-  tips: string[]
+  score: number;
+  status_key: 'flop_risk' | 'potencial' | 'viral_ready';
+  strengths: string[];
+  suggestion: string | null;
+  tips: string[];
 }
 
 /**
  * Motor G: analisa thumbnail (image_url) + título com Gemini Vision. Retorna nota 0-100, status, pontos fortes, sugestão e dicas.
  */
 export async function predictCTR(params: {
-  image_url?: string
+  image_url?: string;
   /** ID da imagem no storage (ex: 123_thumb_xxx.jpg); usa quando só download_url está disponível */
-  image_id?: string
-  video_title: string
+  image_id?: string;
+  video_title: string;
 }): Promise<CTRPredictResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const body: { image_url?: string; image_id?: string; video_title: string } = {
     video_title: params.video_title,
-  }
-  if (params.image_url?.trim()) body.image_url = params.image_url.trim()
-  if (params.image_id?.trim()) body.image_id = params.image_id.trim()
+  };
+  if (params.image_url?.trim()) body.image_url = params.image_url.trim();
+  if (params.image_id?.trim()) body.image_id = params.image_id.trim();
   const response = await fetch(`${getApiBaseUrl()}/api/llm/predict-ctr`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao analisar CTR')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao analisar CTR');
   }
-  return response.json()
+  return response.json();
 }
 
 /** Resposta ao disparar geração assíncrona de thumbnail. */
 export interface GenerateThumbnailAsyncResponse {
-  task_id: string
-  message?: string
-  status_url: string
+  task_id: string;
+  message?: string;
+  status_url: string;
 }
 
 /** Thumbnail Auto-Score (Groq Vision): resultado da auditoria pós-geração. */
 export interface ThumbnailAudit {
-  technical_score: number
-  readability: 'Good' | 'Bad'
-  contrast_issue: boolean
+  technical_score: number;
+  readability: 'Good' | 'Bad';
+  contrast_issue: boolean;
   /** Pontos fortes (o que funciona bem para CTR); preenchido pela Groq. */
-  strong_points?: string | null
-  critique: string
-  fix_suggestion: string
+  strong_points?: string | null;
+  critique: string;
+  fix_suggestion: string;
 }
 
 /** Metadados do resultado de geração de thumbnail (result_metadata do task status). */
 export interface ThumbnailResultMetadata {
-  prompt_used?: string
-  thumbnail_text?: string
-  thumbnail_concept_used?: string
-  model_used?: string
-  tier_at_generation?: string
-  thumbnail_audit?: ThumbnailAudit | null
+  prompt_used?: string;
+  thumbnail_text?: string;
+  thumbnail_concept_used?: string;
+  model_used?: string;
+  tier_at_generation?: string;
+  thumbnail_audit?: ThumbnailAudit | null;
 }
 
 /** Status da tarefa de geração de imagem (thumbnail ou cena). */
 export interface ImageTaskStatusResponse {
-  task_id: string
-  task_type: 'thumbnail' | 'image'
-  status: 'pending' | 'processing' | 'completed' | 'failed'
-  progress: number
-  current_step?: string | null
-  result_image_url?: string | null
-  result_download_url?: string | null
-  result_metadata?: ThumbnailResultMetadata | Record<string, unknown> | null
-  error_message?: string | null
+  task_id: string;
+  task_type: 'thumbnail' | 'image';
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  progress: number;
+  current_step?: string | null;
+  result_image_url?: string | null;
+  result_download_url?: string | null;
+  result_metadata?: ThumbnailResultMetadata | Record<string, unknown> | null;
+  error_message?: string | null;
 }
 
 /**
  * Dispara geração de thumbnail em background. Use getImageTaskStatus(task_id) para polling.
  */
 export async function generateThumbnailAsync(params: {
-  title: string
-  niche?: string
-  subniche?: string
-  script?: string
-  thumbnail_text_hint?: string
-  model_tier?: 'pro' | 'cloudflare'
-  model?: string
-  aspect_ratio?: '16:9' | '9:16' | '1:1'
-  project_id?: string
-  thumbnail_concept_used?: string
+  title: string;
+  niche?: string;
+  subniche?: string;
+  script?: string;
+  thumbnail_text_hint?: string;
+  model_tier?: 'pro' | 'cloudflare';
+  model?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  thumbnail_concept_used?: string;
 }): Promise<GenerateThumbnailAsyncResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const body: Record<string, unknown> = {
     title: params.title,
     niche: params.niche,
@@ -1464,54 +1586,147 @@ export async function generateThumbnailAsync(params: {
     project_id: params.project_id,
     concept_only: false,
     thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
-  }
-  if (params.model?.trim()) body.model = params.model.trim()
-  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  };
+  if (params.model?.trim()) body.model = params.model.trim();
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio))
+    body.aspect_ratio = params.aspect_ratio;
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-thumbnail-async`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar geração de thumbnail')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar geração de thumbnail');
   }
-  return response.json()
+  return response.json();
 }
 
 /**
  * Consulta status da tarefa de geração de imagem (thumbnail ou cena).
  */
 export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatusResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/llm/image-task-status/${encodeURIComponent(taskId)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/llm/image-task-status/${encodeURIComponent(taskId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status');
   }
-  return response.json()
+  return response.json();
+}
+
+// -------------------------
+// Vídeo final (Engine JSON)
+// -------------------------
+
+export interface VideoGenerateFromJsonResponse {
+  task_id: string;
+  status_url: string;
+}
+
+export interface VideoTaskStatusResponse {
+  task_id: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  progress: number;
+  current_step?: string | null;
+  output_files?: string[] | null;
+  error_message?: string | null;
+}
+
+/**
+ * Dispara geração de vídeo final a partir do JSON de grupos/cenas/elementos.
+ * narration_path: path relativo do áudio já salvo no backend (ex.: narration_async_xxx.mp3). Worker lê de storage/audio.
+ */
+export async function generateFinalVideoFromJson(params: {
+  config: unknown[];
+  project_id?: string;
+  narration_path?: string;
+  subtitles_paragraphs?: string[];
+}): Promise<VideoGenerateFromJsonResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = {
+    config: params.config,
+    project_id: params.project_id,
+    narration_path: params.narration_path,
+  };
+  if (Array.isArray(params.subtitles_paragraphs) && params.subtitles_paragraphs.length) {
+    body.subtitles_paragraphs = params.subtitles_paragraphs;
+  }
+  const response = await fetch(`${getApiBaseUrl()}/api/video/generate-from-json`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar geração de vídeo');
+  }
+  return response.json();
+}
+
+/**
+ * Consulta status da tarefa de geração de vídeo.
+ */
+export async function getVideoTaskStatus(taskId: string): Promise<VideoTaskStatusResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/video/generation-status/${encodeURIComponent(taskId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status do vídeo');
+  }
+  return response.json();
+}
+
+/**
+ * Baixa vídeo gerado via API (envia token para evitar "Token de autenticação necessário").
+ */
+export async function downloadGeneratedVideo(pathOrUrl: string): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${getApiBaseUrl()}${pathOrUrl}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error('Falha ao baixar vídeo');
+  const blob = await res.blob();
+  const name = pathOrUrl.split('/').pop() || 'video.mp4';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 /** Parâmetros para Regeneração Estratégica (thumbnail-pivot): Groq analisa thumb + feedback e gera nova versão. */
 export interface ThumbnailPivotParams {
-  feedback: string
-  overlay_text?: string
-  current_image_url: string
-  project_id?: string
-  niche?: string
-  archetype?: string
+  feedback: string;
+  overlay_text?: string;
+  current_image_url: string;
+  project_id?: string;
+  niche?: string;
+  archetype?: string;
 }
 
 /**
  * Regeneração Estratégica (async, igual ao Gerar Viral). Dispara o pivot em background.
  * Use getImageTaskStatus(task_id) para polling até status === 'completed'.
  */
-export const thumbnailPivotAsync = async (params: ThumbnailPivotParams): Promise<GenerateThumbnailAsyncResponse> => {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+export const thumbnailPivotAsync = async (
+  params: ThumbnailPivotParams
+): Promise<GenerateThumbnailAsyncResponse> => {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const body: Record<string, string | undefined> = {
     feedback: params.feedback.trim(),
     current_image_url: params.current_image_url,
@@ -1519,61 +1734,61 @@ export const thumbnailPivotAsync = async (params: ThumbnailPivotParams): Promise
     project_id: params.project_id ?? undefined,
     niche: params.niche ?? undefined,
     archetype: params.archetype ?? undefined,
-  }
+  };
   const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-pivot-async`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha na Regeneração Estratégica')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha na Regeneração Estratégica');
   }
-  return response.json()
-}
+  return response.json();
+};
 
 /** Item de variação retornado por getThumbnailVariations. */
 export interface ThumbnailVariationItem {
-  video_title: string
-  visual_hook: string
-  image_prompt: string
-  text_overlay: string
-  thumbnail_type?: string | null
-  emotion?: string | null
-  ctr_score?: number | null
+  video_title: string;
+  visual_hook: string;
+  image_prompt: string;
+  text_overlay: string;
+  thumbnail_type?: string | null;
+  emotion?: string | null;
+  ctr_score?: number | null;
 }
 
 /** Resposta de POST /api/thumbnails/generate. */
 export interface ThumbnailVariationsResponse {
-  video_title: string
-  thumbnails: ThumbnailVariationItem[]
+  video_title: string;
+  thumbnails: ThumbnailVariationItem[];
 }
 
 /**
  * Gera variações de ideias de thumbnail (Thumbnail Prompt Engine). Não gera imagem; retorna N ideias (visual_hook + image_prompt + text_overlay) para o usuário escolher e depois gerar com Motor E.
  */
 export async function getThumbnailVariations(params: {
-  video_title: string
-  niche?: string | null
-  variations?: number
+  video_title: string;
+  niche?: string | null;
+  variations?: number;
 }): Promise<ThumbnailVariationsResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const body: { video_title: string; niche?: string; variations?: number } = {
     video_title: params.video_title.trim(),
     variations: Math.min(20, Math.max(1, params.variations ?? 5)),
-  }
-  if (params.niche?.trim()) body.niche = params.niche.trim()
+  };
+  if (params.niche?.trim()) body.niche = params.niche.trim();
   const response = await fetch(`${getApiBaseUrl()}/api/thumbnails/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar ideias de thumbnail')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar ideias de thumbnail');
   }
-  return response.json()
+  return response.json();
 }
 
 /**
@@ -1581,25 +1796,25 @@ export async function getThumbnailVariations(params: {
  * model_tier: 'standard' = Imagen 4 (25/dia, grátis) | 'pro' = Nano Banana 2 (requer plano + API key).
  */
 export async function generateThumbnail(params: {
-  title: string
-  niche?: string
-  subniche?: string
+  title: string;
+  niche?: string;
+  subniche?: string;
   /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
-  script?: string
-  thumbnail_text_hint?: string
-  model_tier?: 'pro' | 'cloudflare'
+  script?: string;
+  thumbnail_text_hint?: string;
+  model_tier?: 'pro' | 'cloudflare';
   /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
-  model?: string
+  model?: string;
   /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
-  aspect_ratio?: '16:9' | '9:16' | '1:1'
-  project_id?: string
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
   /** Só gera o conceito/prompt (etapa 1); não gera imagem nem consome quota. */
-  concept_only?: boolean
+  concept_only?: boolean;
   /** Conceito já gerado na etapa 1; enviar ao gerar a imagem (etapa 2). */
-  thumbnail_concept_used?: string
+  thumbnail_concept_used?: string;
 }): Promise<ThumbnailGenerateResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const body: Record<string, unknown> = {
     title: params.title,
     niche: params.niche,
@@ -1610,19 +1825,20 @@ export async function generateThumbnail(params: {
     project_id: params.project_id,
     concept_only: params.concept_only ?? false,
     thumbnail_concept_used: params.thumbnail_concept_used ?? undefined,
-  }
-  if (params.model?.trim()) body.model = params.model.trim()
-  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
+  };
+  if (params.model?.trim()) body.model = params.model.trim();
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio))
+    body.aspect_ratio = params.aspect_ratio;
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-thumbnail`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar thumbnail')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar thumbnail');
   }
-  return response.json()
+  return response.json();
 }
 
 /**
@@ -1631,74 +1847,82 @@ export async function generateThumbnail(params: {
  * Retorna image_url (data URL ou preview) e download_url (para salvar no disco, se storage ativo).
  */
 export async function generateImage(params: {
-  prompt: string
-  model?: string
+  prompt: string;
+  model?: string;
   /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
-  aspect_ratio?: '16:9' | '9:16' | '1:1'
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
   /** ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0) */
-  project_id?: string
+  project_id?: string;
 }): Promise<{ image_url: string; download_url?: string | null }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const body: { prompt: string; model?: string; aspect_ratio?: string; project_id?: string } = { prompt: params.prompt }
-  if (params.model?.trim()) body.model = params.model.trim()
-  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio)) body.aspect_ratio = params.aspect_ratio
-  if (params.project_id?.trim()) body.project_id = params.project_id.trim()
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: { prompt: string; model?: string; aspect_ratio?: string; project_id?: string } = {
+    prompt: params.prompt,
+  };
+  if (params.model?.trim()) body.model = params.model.trim();
+  if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio))
+    body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar imagem')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar imagem');
   }
-  return response.json()
+  return response.json();
 }
 
 /** Quota de geração de thumbnail (free/pro) para o dia. */
 export async function getThumbnailQuota(): Promise<ThumbnailQuotaResponse> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-quota`, {
     headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!response.ok) throw new Error('Falha ao obter quota de thumbnails')
-  return response.json()
+  });
+  if (!response.ok) throw new Error('Falha ao obter quota de thumbnails');
+  return response.json();
 }
 
 /** Histórico de thumbnails (Galeria de Versões). */
 export async function getThumbnailHistory(params?: {
-  project_id?: string
-  limit?: number
+  project_id?: string;
+  limit?: number;
 }): Promise<{ items: ThumbnailHistoryItem[] }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const search = new URLSearchParams()
-  if (params?.project_id) search.set('project_id', params.project_id)
-  if (params?.limit) search.set('limit', String(params.limit))
-  const qs = search.toString()
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const search = new URLSearchParams();
+  if (params?.project_id) search.set('project_id', params.project_id);
+  if (params?.limit) search.set('limit', String(params.limit));
+  const qs = search.toString();
   const response = await fetch(
     `${getApiBaseUrl()}/api/llm/thumbnail-history${qs ? `?${qs}` : ''}`,
     { headers: { Authorization: `Bearer ${token}` } }
-  )
-  if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails')
-  return response.json()
+  );
+  if (!response.ok) throw new Error('Falha ao carregar histórico de thumbnails');
+  return response.json();
 }
 
 /** Remove um item da Galeria de Versões (histórico). */
-export async function deleteThumbnailFromHistory(historyId: string): Promise<{ ok: boolean; id: string }> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
-  const response = await fetch(`${getApiBaseUrl()}/api/llm/thumbnail-history/${encodeURIComponent(historyId)}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  })
+export async function deleteThumbnailFromHistory(
+  historyId: string
+): Promise<{ ok: boolean; id: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/llm/thumbnail-history/${encodeURIComponent(historyId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao excluir da galeria')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao excluir da galeria');
   }
-  return response.json()
+  return response.json();
 }
 
 /**
@@ -1706,14 +1930,14 @@ export async function deleteThumbnailFromHistory(historyId: string): Promise<{ o
  * Retorna o blob do PDF; o caller deve disparar o download (ex.: link com download attribute).
  */
 export async function exportProductionGuide(params: {
-  script: string
-  scenes: VisualSceneItem[]
-  thumbnail_concept?: string
-  thumbnail_text?: string
-  dark_mode?: boolean
+  script: string;
+  scenes: VisualSceneItem[];
+  thumbnail_concept?: string;
+  thumbnail_text?: string;
+  dark_mode?: boolean;
 }): Promise<Blob> {
-  const token = getStoredToken()
-  if (!token) throw new Error('Usuário não autenticado')
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/llm/export-production-guide`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -1724,10 +1948,10 @@ export async function exportProductionGuide(params: {
       thumbnail_text: params.thumbnail_text ?? '',
       dark_mode: params.dark_mode ?? false,
     }),
-  })
+  });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar PDF do guia')
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao gerar PDF do guia');
   }
-  return response.blob()
+  return response.blob();
 }

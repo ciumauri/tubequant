@@ -3,7 +3,13 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ExternalLink, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getOutliers, exportOutliersToCSV, type OutlierVideoItem, type OutlierFilters } from '@/lib/api/dashboard'
+import {
+  getOutliers,
+  exportOutliersToCSV,
+  isApiAuthError,
+  type OutlierVideoItem,
+  type OutlierFilters,
+} from '@/lib/api/dashboard'
 import { listChannels } from '@/lib/api/channels'
 import { OutlierFiltersPanel } from './outlier-filters'
 import { CardSkeleton } from './skeletons'
@@ -59,7 +65,7 @@ function OutlierTableRoot({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-slot="outlier-table"
-      className="card-neon overflow-hidden rounded-xl bg-surface-raised transition-shadow duration-300 hover:shadow-[var(--neon-glow-strong)]"
+      className="card-neon overflow-hidden rounded-xl bg-surface-raised transition-shadow duration-300 hover:shadow-(--neon-glow-strong)"
     >
       {children}
     </div>
@@ -111,7 +117,16 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
       const res = await getOutliers(filters)
       setOutliers(res)
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('dashboard.summaryLoadError', 'Erro ao carregar'))
+      if (isApiAuthError(e)) {
+        setError(
+          t(
+            'dashboard.sessionExpiredOutliers',
+            'Sessão expirada. Entre novamente para carregar os outliers.'
+          )
+        )
+      } else {
+        setError(e instanceof Error ? e.message : t('dashboard.summaryLoadError', 'Erro ao carregar'))
+      }
     } finally {
       setLoading(false)
     }

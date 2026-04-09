@@ -72,13 +72,14 @@ describe('LLMConfigs', () => {
     const addButtons = screen.getAllByRole('button', { name: /Adicionar configuração/i })
     fireEvent.click(addButtons[0])
     expect(screen.getByText('Nova configuração LLM')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Nome desta chave/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Provedor/i)).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/Sua chave API/i)).toBeInTheDocument()
   })
 
   it('renders config list when configs exist', async () => {
     const configs = [
-      { id: 'c1', provider: 'openai', display_name: 'OpenAI', model: 'gpt-4', available_models: ['gpt-4'], created_at: '2024-01-01T00:00:00Z' },
+      { id: 'c1', provider: 'openai', display_name: 'OpenAI', config_name: 'Chave principal', model: 'gpt-4', available_models: ['gpt-4'], created_at: '2024-01-01T00:00:00Z' },
     ]
     mockFetch
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(providersPayload) })
@@ -86,10 +87,10 @@ describe('LLMConfigs', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stats: null }) })
     render(<LLMConfigs />)
     await waitFor(() => {
-      expect(screen.getByText('OpenAI')).toBeInTheDocument()
+      expect(screen.getByText('Chave principal')).toBeInTheDocument()
     })
     expect(screen.getByText(/Modelo:/)).toBeInTheDocument()
-    const modelCell = screen.getByText((_, el) => el?.tagName === 'P' && (el?.textContent || '').trim() === 'Modelo: gpt-4')
+    const modelCell = screen.getByText((_, el) => el?.tagName === 'P' && (el?.textContent || '').includes('OpenAI') && (el?.textContent || '').includes('Modelo: gpt-4'))
     expect(modelCell).toBeInTheDocument()
   })
 

@@ -34,9 +34,14 @@ class UserLLMConfig(Base):
     id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
     user_id = Column(CompatUUID(), nullable=False, index=True)
     provider_id = Column(String(50), nullable=False)  # openai, gemini, groq, anthropic
+    # Nome amigável (ex.: "Gemini trabalho", "OpenAI backup") — várias chaves do mesmo provedor.
+    config_name = Column(String(100), nullable=True)
+    # Ordem de tentativa nas chamadas BYOK (0 = primeiro). Igual conceito à prioridade em dados híbridos.
+    sort_order = Column(Integer, nullable=False, default=0)
     api_key = Column(Text, nullable=False)  # Criptografado
     model_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True)
+    sort_order = Column(Integer, nullable=False, server_default="0")
     custom_settings = Column(JSON)  # Configurações customizadas
     usage_stats = Column(JSON)  # Estatísticas de uso
     last_used_at = Column(DateTime(timezone=True))

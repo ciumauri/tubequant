@@ -706,55 +706,30 @@ class StarterService:
                            duration_minutes: int = 10, style: str = "educational",
                            provider: Optional[str] = None, model: Optional[str] = None) -> Dict[str, Any]:
         """
-        Gera script para vídeo usando LLM do usuário.
+        Gera roteiro longo via pipeline Expert (mesmo núcleo do Meu Lançamento / POST /api/llm/generate-script).
         """
         try:
-            prompt = f"""
-            Generate a {duration_minutes}-minute YouTube video script about {subniche} in {niche} niche.
-            Style: {style}
-            
-            Please include:
-            1. Hook (first 30 seconds) - Grab attention immediately
-            2. Introduction - Brief overview of what will be covered
-            3. Main content - 3-5 key points with examples
-            4. Conclusion - Summary and key takeaways
-            5. Call to action - Subscribe, like, comment
-            6. Suggested title ideas (3-5 options)
-            
-            Format the script clearly with:
-            - Timestamps for each section
-            - Speaker notes in [brackets]
-            - Visual cues in (parentheses)
-            - Estimated duration for each section
-            
-            Make it engaging and suitable for YouTube audience.
-            """
-            
-            result = self.llm_service.generate_content(
+            from app.api.llm import generate_script_impl
+
+            result = generate_script_impl(
+                db=self.db,
                 user_id=user_id,
-                prompt=prompt,
-                request_type="script_generation",
+                niche=niche,
+                subniche=subniche,
+                topic=f"{niche}: {subniche}",
+                idea_description=None,
+                duration_minutes=duration_minutes,
+                style=style,
+                language="pt-br",
                 provider=provider,
                 model=model,
-                max_tokens=2500,
-                temperature=0.7
+                reference_video_title=None,
+                hook_style=None,
+                max_words=None,
             )
-            
-            return {
-                "script": result["content"],
-                "metadata": {
-                    "niche": niche,
-                    "subniche": subniche,
-                    "duration_minutes": duration_minutes,
-                    "style": style,
-                    "provider": result["provider"],
-                    "model": result["model"],
-                    "tokens_used": result["tokens_used"],
-                    "cost_usd": result["cost_usd"],
-                    "response_time_ms": result["response_time_ms"]
-                }
-            }
-            
+            meta = dict(result.get("metadata") or {})
+            meta.setdefault("response_time_ms", 0)
+            return {"script": result.get("script") or "", "metadata": meta}
         except Exception as e:
             logger.error(f"Error generating video script: {e}")
             raise

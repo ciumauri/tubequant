@@ -1,5 +1,6 @@
 """API endpoints para gerenciamento de LLMs com BYOK."""
 import json
+import math
 import re
 import uuid
 from datetime import datetime, timezone
@@ -7,15 +8,16 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
 from app.models.user import User, SubscriptionPlan
+from app.models.llm_config import UserLLMConfig
 from app.models.thumbnail_history import ThumbnailHistory
-from app.services.hybrid_llm_service import HybridLLMService
+from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
 from app.services.image_service import (
     apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
@@ -181,6 +183,25 @@ class LLMConfigCreate(BaseModel):
     api_key: str = Field(..., description="API key for the provider")
     model: str = Field(..., description="Model name")
     custom_settings: Optional[Dict[str, Any]] = None
+    config_name: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="Nome para identificar esta chave (ex.: várias contas do mesmo provedor).",
+    )
+
+
+class LLMConfigUpdate(BaseModel):
+    """PATCH parcial: só campos enviados são atualizados."""
+
+    provider: Optional[str] = Field(None, description="Provider name")
+    model: Optional[str] = Field(None, description="Model name")
+    api_key: Optional[str] = Field(None, description="Nova chave; omitir ou vazio mantém a atual")
+    config_name: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="Nome amigável; string vazia remove o nome.",
+    )
+    custom_settings: Optional[Dict[str, Any]] = None
 
 
 class LLMConfigResponse(BaseModel):
@@ -190,6 +211,11 @@ class LLMConfigResponse(BaseModel):
     model: str
     available_models: List[str]
     custom_settings: Optional[Dict[str, Any]]
+    config_name: Optional[str] = None
+    sort_order: int = Field(
+        0,
+        description="Ordem de tentativa nas chamadas BYOK (0 = primeiro). Atualize com PUT /configs/order.",
+    )
     last_used_at: Optional[datetime]
     created_at: datetime
     is_enabled: bool = True
@@ -198,6 +224,26 @@ class LLMConfigResponse(BaseModel):
 
 class LLMConfigWithKeyResponse(LLMConfigResponse):
     api_key: str
+
+
+def _user_llm_to_response(config: UserLLMConfig, llm_service: HybridLLMService) -> LLMConfigResponse:
+    providers = llm_service.get_available_providers()
+    provider_info = next((p for p in providers if p["name"] == config.provider_id), {})
+    settings = config.custom_settings or {}
+    return LLMConfigResponse(
+        id=str(config.id),
+        provider=config.provider_id,
+        display_name=provider_info.get("display_name", config.provider_id),
+        config_name=getattr(config, "config_name", None),
+        model=config.model_name,
+        available_models=[m["name"] for m in provider_info.get("models", [])],
+        custom_settings={k: v for k, v in settings.items() if not str(k).startswith("_")},
+        last_used_at=config.last_used_at,
+        created_at=config.created_at,
+        is_enabled=bool(settings.get("_enabled", True)),
+        is_primary=bool(settings.get("_primary", False)),
+        sort_order=int(getattr(config, "sort_order", 0) or 0),
+    )
 
 
 class ContentGenerationRequest(BaseModel):
@@ -232,11 +278,16 @@ class ScriptGenerationRequest(BaseModel):
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
     temperature: Optional[float] = Field(default=0.7, description="Temperature")
+    max_words: Optional[int] = Field(None, ge=50, le=2000, description="Maximum word limit for the script")
     # Modelagem de sucesso
     reference_video_title: Optional[str] = Field(None, description="Título do vídeo Outlier usado como molde estrutural")
     reference_video_id: Optional[str] = Field(None, max_length=16, description="ID do vídeo Outlier de referência")
     hook_style: Optional[str] = Field(None, description="Estilo de gancho viral: negativo|descoberta|contra_intuitivo|beneficio|pergunta")
     retention_level: Optional[str] = Field("default", description="default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação")
+    expert_pipeline_state: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Estado JSON para retomar o pipeline expert (retry por seção).",
+    )
 
 
 class TitleGenerationRequest(BaseModel):
@@ -281,14 +332,20 @@ class CTRAdvisorResponse(BaseModel):
     feedback: str = Field(..., description="Explicação dos pontos fortes e fracos")
 
 
-# Motor F: Scene Visualizer — guia de cenas cronológico para direção de arte
+# Motor F: Scene Visualizer — guia de cenas (1 chamada LLM → JSON, alinhado à main)
 class VisualSceneItem(BaseModel):
     timestamp_estimated: str = Field(..., description="Ex.: 0:00-0:15 ou 00:30-00:45")
     audio_segment: str = Field(..., description="Resumo do que a voz diz nesse trecho")
     scene_prompt_en: str = Field(..., description="Prompt em inglês para Midjourney/DALL-E (cena a exibir)")
+    scene_description_pt: str = Field(
+        default="",
+        description="Opcional; não preenchido neste modo (compat UI).",
+    )
 
 
 class VisualScriptRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     script: str = Field(..., min_length=50, description="Roteiro completo (áudio) para gerar o guia visual")
 
 
@@ -796,37 +853,52 @@ def create_llm_config(
     db: Session = Depends(get_db)
 ):
     """
-    Cria ou atualiza configuração de LLM do usuário.
+    Cria uma nova configuração BYOK (permite várias chaves do mesmo provedor).
+    Para editar uma existente, use PATCH /configs/{config_id}.
     """
     try:
         llm_service = get_llm_service(db)
-        config = llm_service.save_user_llm_config(
+        config = llm_service.create_user_llm_config(
             user_id=str(current_user.id),
             provider=config_data.provider,
             api_key=config_data.api_key,
             model=config_data.model,
-            custom_settings=config_data.custom_settings
+            config_name=config_data.config_name,
+            custom_settings=config_data.custom_settings,
         )
-        
-        # Obter informações do provedor
-        providers = llm_service.get_available_providers()
-        provider_info = next((p for p in providers if p["name"] == config_data.provider), {})
-        
-        return LLMConfigResponse(
-            id=str(config.id),
-            provider=config.provider_id,
-            display_name=provider_info.get("display_name", config.provider_id),
-            model=config.model_name,
-            available_models=[model["name"] for model in provider_info.get("models", [])],
-            custom_settings=config.custom_settings,
-            last_used_at=config.last_used_at,
-            created_at=config.created_at
-        )
-        
+        return _user_llm_to_response(config, llm_service)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Error saving LLM config: {str(e)}"
+        )
+
+
+@router.patch("/configs/{config_id}", response_model=LLMConfigResponse)
+def patch_llm_config(
+    config_id: str,
+    body: LLMConfigUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Atualiza provedor, modelo, chave e/ou nome amigável de uma config existente."""
+    try:
+        llm_service = get_llm_service(db)
+        patch = body.model_dump(exclude_unset=True)
+        if not patch:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nenhum campo para atualizar")
+        config = llm_service.update_user_llm_config_from_patch(
+            str(current_user.id), config_id, patch
+        )
+        return _user_llm_to_response(config, llm_service)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="LLM config not found")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Error updating LLM config: {str(e)}",
         )
 
 
@@ -846,6 +918,37 @@ def get_user_llm_configs(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error fetching LLM configs: {str(e)}"
+        )
+
+
+class LLMConfigOrderBody(BaseModel):
+    ordered_ids: List[str] = Field(
+        ...,
+        min_length=1,
+        description="UUIDs de todas as configs ativas do usuário, na ordem de tentativa (primeiro = maior prioridade).",
+    )
+
+
+@router.put("/configs/order")
+def reorder_llm_configs(
+    body: LLMConfigOrderBody,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Define a ordem em que o sistema tenta cada chave BYOK ao gerar conteúdo (fallback automático).
+    Deve incluir todos os ids retornados em GET /configs, sem duplicatas.
+    """
+    try:
+        llm_service = get_llm_service(db)
+        llm_service.reorder_user_llm_configs(str(current_user.id), body.ordered_ids)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error reordering LLM configs: {str(e)}",
         )
 
 
@@ -879,12 +982,16 @@ def get_llm_config_key(
             id=config["id"],
             provider=config["provider"],
             display_name=config["display_name"],
+            config_name=config.get("config_name"),
             model=config["model"],
             available_models=config["available_models"],
             custom_settings=config["custom_settings"],
             last_used_at=config["last_used_at"],
             created_at=config["created_at"],
-            api_key=api_key
+            is_enabled=config.get("is_enabled", True),
+            is_primary=config.get("is_primary", False),
+            sort_order=int(config.get("sort_order", 0) or 0),
+            api_key=api_key,
         )
         
     except HTTPException:
@@ -955,8 +1062,8 @@ def set_primary_llm_config(
     db: Session = Depends(get_db),
 ):
     """
-    Define um provider LLM como padrão para geração de conteúdo.
-    Remove a flag de padrão dos demais providers do usuário.
+    Marca como padrão (badge) e move a config para o topo da fila de tentativa (mesma ideia que arrastar para 1º).
+    Remove a flag de padrão dos demais.
     Retorna {"id": str, "is_primary": bool}.
     """
     try:
@@ -1079,96 +1186,57 @@ def generate_video_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Gera script para vídeo usando LLM do usuário.
+    Gera roteiro longo apenas via pipeline Expert (anti-drift por seções).
+    Único caminho público — sem fallback para prompt monolítico.
     """
+    from app.use_cases.generate_outlier_script_expert import (
+        GenerateOutlierScriptExpertUseCase,
+        expert_script_to_four_markers,
+    )
+
     try:
-        llm_service = get_llm_service(db)
-        
-        # Determinar idioma para o prompt
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal", 
-            "en": "english",
-            "es": "español"
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
-        
-        # Instrução de idioma baseada no selecionado
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
+        topic = (request_data.topic or "").strip() or f"{request_data.niche}: {request_data.subniche}"
+        objective_parts: List[str] = []
+        if request_data.idea_description and request_data.idea_description.strip():
+            objective_parts.append(request_data.idea_description.strip())
+        if request_data.reference_video_title and request_data.reference_video_title.strip():
+            objective_parts.append(
+                f"Referência estrutural (outlier/molde): {request_data.reference_video_title.strip()}"
+            )
+        if request_data.target_audience and request_data.target_audience.strip():
+            objective_parts.append(f"Público-alvo: {request_data.target_audience.strip()}")
+        if request_data.key_points:
+            objective_parts.append("Pontos-chave: " + "; ".join(request_data.key_points[:12]))
+        if (request_data.retention_level or "").lower() == "hardcore":
+            objective_parts.append("Retenção: hardcore — gancho curto, zero enrolação, tensão constante.")
+        objective = (
+            " ".join(objective_parts)
+            if objective_parts
+            else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
+        )
+
+        user_niche = f"{request_data.niche} / {request_data.subniche}".strip()
+
+        if request_data.max_words is not None:
+            target_words = max(1900, min(2100, int(request_data.max_words)))
         else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-        
-        modeling_block = _build_modeling_block(
-            reference_video_title=request_data.reference_video_title,
-            hook_style=request_data.hook_style,
-        )
-        hook_style_label = request_data.hook_style or "beneficio"
-        hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
+            target_words = min(2100, max(1900, int((request_data.duration_minutes or 10) * 150)))
 
-        retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
-
-        prompt = f"""
-{language_instruction}
-
-{RETENTION_COPYWRITER_RULES}
-{retention_extra}
-{modeling_block}
-
-ESTILO DE GANCHO SOLICITADO: {hook_style_label}
-Template de referência: {hook_template}
-NICHO: {request_data.niche} / {request_data.subniche}
-IMPORTANTE: Use exemplos e analogias que reflitam EXATAMENTE este nicho. NUNCA use exemplos de aviação, aviões, aeronaves ou similares, exceto se o nicho for sobre isso.
-Duração alvo: {request_data.duration_minutes} minutos.
-Estilo do vídeo: {request_data.style or 'educational'}
-"""
-        if request_data.reference_video_title:
-            prompt += f"\nVÍDEO DE REFERÊNCIA (modele a espinha dorsal, não copie): {request_data.reference_video_title}\n"
-        if request_data.topic or request_data.idea_description:
-            prompt += f"""
-Baseie o conteúdo nesta ideia:
-Título/tema: {request_data.topic or 'Não especificado'}
-Descrição: {request_data.idea_description or 'Não especificada'}
-"""
-        prompt += """
-ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
-
-[GANCHO]
-(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá".)
-
-[DESENVOLVIMENTO]
-(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)
-
-[CONTEÚDO PRINCIPAL]
-(3 pontos; uma quebra de padrão ou punchline a cada ~30s. Insider secrets, não frases motivacionais.)
-
-[FECHAMENTO]
-(CTA que cria loop para o próximo vídeo.)
-
-Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
-"""
-
-        result = llm_service.generate_content(
-            user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="script_generation",
-            max_tokens=request_data.max_tokens or 2000,
-            temperature=request_data.temperature or 0.7
+        use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=str(current_user.id))
+        expert = use_case.execute(
+            topic=topic,
+            objective=objective,
+            user_niche=user_niche,
+            hook_style=(request_data.hook_style or "contra_intuitivo"),
+            target_words=target_words,
+            language=request_data.language or "pt-br",
+            state=request_data.expert_pipeline_state,
         )
 
-        raw_script = result["content"] or ""
+        raw_script = expert_script_to_four_markers(expert)
         narration_ready_text = get_clean_narration_text(raw_script)
+        word_count = expert.get("word_count") or len(narration_ready_text.split())
+        exceeded_limit = bool(request_data.max_words and word_count > request_data.max_words)
 
         return {
             "script": raw_script,
@@ -1180,15 +1248,29 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
                 "duration_minutes": request_data.duration_minutes,
                 "style": request_data.style or "educational",
                 "language": request_data.language or "pt-br",
-                "provider": result["provider"],
-                "model": result["model"],
-                "tokens_used": result["tokens_used"],
-                "cost_usd": result["cost_usd"],
+                "provider": "expert_pipeline",
+                "model": "multi_step",
+                "tokens_used": 0,
+                "cost_usd": "0",
                 "reference_video_title": request_data.reference_video_title,
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
                 "retention_level": request_data.retention_level or "default",
-            }
+                "word_count": word_count,
+                "word_limit": request_data.max_words,
+                "exceeded_limit": exceeded_limit,
+                "script_pipeline": "expert",
+                "expert": {
+                    "outlier": expert.get("outlier"),
+                    "titles": expert.get("titles"),
+                    "hook": expert.get("hook"),
+                    "outline": expert.get("outline"),
+                    "sections": expert.get("sections"),
+                    "validation": expert.get("validation"),
+                    "state": expert.get("state"),
+                    "state_json": expert.get("state_json"),
+                },
+            },
         }
 
     except Exception as e:
@@ -1198,37 +1280,255 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
         )
 
 
-# Motor F: Scene Visualizer — guia de cenas cronológico (Direção de Arte)
-VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark Tech / Global YouTube videos.
-Your task: given an audio script, output a SCENE GUIDE — one visual prompt per 15-20 seconds of content.
+# Motor F: Scene Visualizer — canal dark (retenção + monetização)
+VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
+
+OBJECTIVE: retention + RPM — the edit must sustain ~40–50%+ retention on longform; constant visual rhythm beats aesthetics alone.
+
+TARGET BEAT DENSITY (voice ~155 wpm on the AUDIO SCRIPT you receive):
+- ~10–15 visual stimuli per minute (image swap, zoom, cut, motion graphic, chart, text-on-screen, transition — not only new images).
+- Reference total scene counts (optimize for retention, not minimal cuts):
+  • ~5 min spoken → about 50–75 scenes (main body ~4–6 s per beat)
+  • ~8 min → about 80–110
+  • ~10 min → about 100–140
+  • ~15 min → about 130–180 (slightly longer beats ~5–7 s on average)
+  • ~20 min → about 150–220 (~5–8 s on longer beats)
+You will be given TARGET_SCENE_COUNT derived from this; output that many scenes (±8% OK), full script in order.
+
+PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
+- 0:00–0:30 HOOK: fastest — ~2–3 s per scene, strong visuals.
+- ~0:30 to ~80% runtime: MAIN — ~4–6 s per scene (default).
+- Last ~20%: CLOSE — ~5–7 s per scene, slightly slower.
+
 Rules:
-- timestamp_estimated: use format "M:SS-M:SS" (e.g. "0:00-0:15", "0:15-0:30").
-- audio_segment: short summary (1 line) of what the voice says in that segment.
-- scene_prompt_en: ONE image prompt in English for Midjourney or DALL-E. The image must illustrate what is being said.
-Style requirements for scene_prompt_en: Always include "8k resolution, cinematic lighting, dramatic contrast, photorealistic" and match the mood:
-  - If audio talks about bugs/errors/chaos: describe corrupted screens, red binary codes, dark desk, tension.
-  - If audio talks about success/solution: describe clean data centers, neon blue/green lights, futuristic dashboards.
-  - Use "dark tech aesthetic" or "unreal engine 5 render" when appropriate.
-Output ONLY a valid JSON array of objects with keys: timestamp_estimated, audio_segment, scene_prompt_en. No markdown, no explanation."""
+- timestamp_estimated: "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
+- scene_prompt_en: ONE compact English B-roll line (Midjourney/DALL-E); must match the beat. Include: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood when it fits.
+
+Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no preamble or meta commentary.
+
+CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT TO EXPAND"). Only the narrator's words in audio_segment."""
+
+# Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
+_VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
+
+
+def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
+    """
+    Meta de cenas alinhada a canal dark (retenção + monetização): tabela por duração estimada (~155 wpm).
+    Retorna (target_scenes, duration_minutes, duration_seconds).
+    """
+    wpm = 155.0
+    if word_count <= 0:
+        return 20, 0.0, 0.0
+    duration_min = word_count / wpm
+    duration_sec = duration_min * 60.0
+
+    if duration_min < 5.0:
+        target = int(round(duration_sec / 5.0))
+        target = max(16, min(75, target))
+    elif duration_min <= 5.5:
+        target = int(round(duration_sec / 5.0))
+        target = max(50, min(75, target))
+    elif duration_min <= 8.0:
+        target = int(round(duration_sec / 5.0))
+        target = max(80, min(110, target))
+    elif duration_min <= 10.0:
+        target = int(round(duration_sec / 5.0))
+        target = max(100, min(140, target))
+    elif duration_min <= 15.0:
+        target = int(round(duration_sec / 5.5))
+        target = max(130, min(180, target))
+    else:
+        target = int(round(duration_sec / 6.0))
+        target = max(150, min(220, target))
+
+    return target, duration_min, duration_sec
+
+
+def _visual_script_max_tokens(target_scenes: int) -> int:
+    """Orçamento de saída: prompts compactos (~85 tok/cena) para caber mais cenas por resposta."""
+    return min(32768, max(6144, target_scenes * 85))
+
+
+def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
+    start = index * step_seconds
+    end = (index + 1) * step_seconds
+    sm, ss = divmod(start, 60)
+    em, es = divmod(end, 60)
+    return f"{sm}:{ss:02d}-{em}:{es:02d}"
+
+
+def _unwrap_visual_script_markdown(text: str) -> str:
+    """Remove cercas ```json ... ``` (ou só abertura se a resposta foi truncada antes do fecho)."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    t = re.sub(r"^```(?:json)?\s*", "", t, count=1, flags=re.IGNORECASE | re.MULTILINE)
+    t = re.sub(r"\s*```\s*$", "", t, count=1)
+    return t.strip()
+
+
+def _parse_visual_scenes_scan_objects(raw: str) -> List[dict]:
+    """
+    Recupera objetos de cena completos quando o array JSON foi truncado (sem ']' final).
+    Percorre o texto com JSONDecoder.raw_decode a partir de cada '{'.
+    """
+    decoder = json.JSONDecoder()
+    scenes: List[dict] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        c = raw[i]
+        if c in " \t\n\r,":
+            i += 1
+            continue
+        if c != "{":
+            i += 1
+            continue
+        try:
+            obj, end = decoder.raw_decode(raw, i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if isinstance(obj, dict) and (
+            obj.get("scene_prompt_en") is not None
+            or obj.get("timestamp_estimated") is not None
+            or obj.get("prompt") is not None
+        ):
+            scenes.append(obj)
+        i = max(end, i + 1)
+    return scenes
 
 
 def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
-    """Extrai lista de cenas do retorno da LLM (JSON array ou bloco ```json)."""
-    raw = (content or "").strip()
-    # Remove bloco ```json ... ```
-    if "```" in raw:
-        raw = re.sub(r"^```(?:json)?\s*", "", raw)
-        raw = re.sub(r"\s*```\s*$", "", raw)
-    raw = raw.strip()
-    try:
-        data = json.loads(raw)
+    """Extrai lista de cenas do retorno da LLM (JSON array, objeto com scenes, ou JSON embutido em texto)."""
+    raw = _unwrap_visual_script_markdown((content or "").strip())
+    if not raw:
+        return []
+
+    def _coerce_scenes(data: Any) -> List[dict]:
         if isinstance(data, list):
-            return data
-        if isinstance(data, dict) and "scenes" in data:
-            return data["scenes"]
+            return [x for x in data if isinstance(x, dict)]
+        if isinstance(data, dict):
+            sc = data.get("scenes")
+            if isinstance(sc, list):
+                return [x for x in sc if isinstance(x, dict)]
         return []
+
+    try:
+        got = _coerce_scenes(json.loads(raw))
+        if got:
+            return got
     except json.JSONDecodeError:
-        return []
+        pass
+
+    decoder = json.JSONDecoder()
+    for opener in "[{":
+        idx = 0
+        while True:
+            i = raw.find(opener, idx)
+            if i < 0:
+                break
+            try:
+                data, _end = decoder.raw_decode(raw, i)
+                got = _coerce_scenes(data)
+                if got:
+                    return got
+            except json.JSONDecodeError:
+                pass
+            idx = i + 1
+
+    scanned = _parse_visual_scenes_scan_objects(raw)
+    return scanned
+
+
+def _normalize_visual_scene_dict(item: dict) -> dict:
+    """Aceita aliases comuns de modelo (prompt, scene_prompt) para scene_prompt_en."""
+    if not isinstance(item, dict):
+        return item
+    out = dict(item)
+    raw_en = out.get("scene_prompt_en") or out.get("prompt") or out.get("scene_prompt") or out.get("b_roll")
+    en = (str(raw_en).strip() if raw_en is not None else "")
+    if en:
+        out["scene_prompt_en"] = en
+    return out
+
+
+def _build_visual_scene_items_from_parsed(
+    parsed: List[dict],
+    scene_index_offset: int = 0,
+) -> List[VisualSceneItem]:
+    parsed = [_normalize_visual_scene_dict(x) for x in parsed if isinstance(x, dict)]
+    scenes: List[VisualSceneItem] = []
+    for i, item in enumerate(parsed):
+        if not isinstance(item, dict):
+            continue
+        idx = scene_index_offset + i
+        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx, 5)
+        audio = (item.get("audio_segment") or "").strip() or "—"
+        prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
+        if prompt_en and prompt_en != "—":
+            scenes.append(
+                VisualSceneItem(
+                    timestamp_estimated=ts,
+                    audio_segment=audio,
+                    scene_prompt_en=prompt_en,
+                )
+            )
+    if not scenes and parsed:
+        for i, item in enumerate(parsed):
+            if isinstance(item, dict):
+                idx = scene_index_offset + i
+                scenes.append(
+                    VisualSceneItem(
+                        timestamp_estimated=item.get(
+                            "timestamp_estimated", _fallback_timestamp_estimated(idx, 5)
+                        ),
+                        audio_segment=item.get("audio_segment", "—"),
+                        scene_prompt_en=item.get("scene_prompt_en", "—"),
+                    )
+                )
+    return scenes
+
+
+def _run_visual_script_llm_chunk(
+    llm_service: HybridLLMService,
+    user_id: str,
+    script_chunk: str,
+    target_scenes: int,
+    wc_chunk: int,
+    est_min_c: float,
+    est_sec_c: float,
+    scene_index_offset: int,
+) -> tuple[List[VisualSceneItem], str]:
+    max_out = _visual_script_max_tokens(target_scenes)
+    prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+
+SCRIPT_METRICS (use these numbers; do not invent a different scene count):
+- Word count (approx): {wc_chunk}
+- Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
+- TARGET_SCENE_COUNT: {target_scenes} scenes (stay within ±8% if needed for clean word boundaries)
+
+AUDIO SCRIPT (this segment only — cover it fully in order):
+---
+{script_chunk}
+---
+
+Output valid JSON now (array or object with "scenes"), about {target_scenes} scenes:"""
+
+    result = llm_service.generate_content(
+        user_id=user_id,
+        prompt=prompt,
+        request_type="script_generation",
+        max_tokens=max_out,
+        temperature=0.35,
+    )
+    raw = result.get("content") or ""
+    parsed = _parse_visual_scenes_from_llm(raw)
+    items = [x for x in parsed if isinstance(x, dict)]
+    scenes = _build_visual_scene_items_from_parsed(items, scene_index_offset)
+    return scenes, raw
 
 
 @router.post("/generate-visual-script", response_model=VisualScriptResponse)
@@ -1239,55 +1539,74 @@ def generate_visual_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Motor F: a partir do roteiro de áudio, gera um guia de cenas (timestamp, resumo do áudio, prompt visual em inglês).
-    Cada cena cobre ~15-20s. Prompts prontos para Midjourney/DALL-E (8k, cinematic, dark tech).
+    Motor F: guia de cenas para retenção (canal dark) — muitas cenas curtas (~4–6s no corpo),
+    hook mais rápido, clímax um pouco mais lento. Prompts prontos para Midjourney/DALL-E.
     """
     try:
         llm_service = get_llm_service(db)
-        prompt = f"""{VISUAL_SCRIPT_SYSTEM}
+        script_body = (request_data.script or "")[:12000].strip()
+        words = script_body.split()
+        wc = len(words)
+        if wc == 0:
+            return VisualScriptResponse(scenes=[])
 
-AUDIO SCRIPT:
----
-{request_data.script[:12000]}
----
-
-Output the JSON array of scenes now:"""
-
-        result = llm_service.generate_content(
-            user_id=str(current_user.id),
-            prompt=prompt,
-            request_type="script_generation",
-            max_tokens=3000,
-            temperature=0.4,
-        )
-        raw = result.get("content") or ""
-        parsed = _parse_visual_scenes_from_llm(raw)
+        target_scenes, est_min, est_sec = _visual_script_targets(wc)
         scenes: List[VisualSceneItem] = []
-        for i, item in enumerate(parsed):
-            if not isinstance(item, dict):
-                continue
-            ts = (item.get("timestamp_estimated") or "").strip() or f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"
-            audio = (item.get("audio_segment") or "").strip() or "—"
-            prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
-            if prompt_en and prompt_en != "—":
-                scenes.append(
-                    VisualSceneItem(
-                        timestamp_estimated=ts,
-                        audio_segment=audio,
-                        scene_prompt_en=prompt_en,
-                    )
+        last_raw = ""
+        base_idx = 0
+
+        if target_scenes <= _VISUAL_SCRIPT_CHUNK_TARGET_MAX:
+            part, last_raw = _run_visual_script_llm_chunk(
+                llm_service,
+                str(current_user.id),
+                script_body,
+                target_scenes,
+                wc,
+                est_min,
+                est_sec,
+                base_idx,
+            )
+            scenes.extend(part)
+        else:
+            n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
+            for ci in range(n_chunks):
+                w_start = (ci * wc) // n_chunks
+                w_end = wc if ci == n_chunks - 1 else ((ci + 1) * wc) // n_chunks
+                chunk_text = " ".join(words[w_start:w_end])
+                wc_c = w_end - w_start
+                if wc_c < 1:
+                    continue
+                est_min_c = wc_c / 155.0
+                est_sec_c = est_min_c * 60.0
+                base_t = target_scenes // n_chunks
+                rem = target_scenes % n_chunks
+                t_c = base_t + (1 if ci < rem else 0)
+                t_c = max(12, min(_VISUAL_SCRIPT_CHUNK_TARGET_MAX, t_c))
+                part, last_raw = _run_visual_script_llm_chunk(
+                    llm_service,
+                    str(current_user.id),
+                    chunk_text,
+                    t_c,
+                    wc_c,
+                    est_min_c,
+                    est_sec_c,
+                    base_idx,
                 )
-        if not scenes and parsed:
-            for i, item in enumerate(parsed):
-                if isinstance(item, dict):
-                    scenes.append(
-                        VisualSceneItem(
-                            timestamp_estimated=item.get("timestamp_estimated", f"0:{i * 15:02d}-0:{(i + 1) * 15:02d}"),
-                            audio_segment=item.get("audio_segment", "—"),
-                            scene_prompt_en=item.get("scene_prompt_en", "—"),
-                        )
-                    )
+                scenes.extend(part)
+                base_idx += len(part)
+
+        if not scenes and last_raw.strip():
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "generate_visual_script: parse devolveu 0 cenas (len_raw=%d target_scenes=%d). Início da resposta: %r",
+                len(last_raw),
+                target_scenes,
+                last_raw[:500],
+            )
         return VisualScriptResponse(scenes=scenes)
+    except AllLLMProvidersFailedError:
+        raise
     except HTTPException:
         raise
     except Exception as e:
@@ -2754,9 +3073,109 @@ def generate_video_ideas(
         )
 
 
+def _professional_script_prompt_extra(
+    *,
+    language: str,
+    niche: str,
+    subniche: str,
+    max_words: Optional[int],
+) -> str:
+    """
+    Instruções para roteiro profissional na geração (proporção por bloco, aderência ao nicho, fechamento sem repetir lista).
+    Não substitui pós-processamento de rebalanceamento — orienta o modelo na origem.
+    """
+    lang = (language or "pt-br").lower()
+    n = (niche or "").strip() or "o nicho do usuário"
+    sn = (subniche or "").strip() or "o subnicho do usuário"
+
+    def _budget_lines_pt() -> list[str]:
+        if max_words and max_words >= 300:
+            mw = max_words
+            g1, g2 = max(40, int(mw * 0.12)), int(mw * 0.17)
+            d1, d2 = int(mw * 0.16), int(mw * 0.24)
+            m_min = int(mw * 0.45)
+            f1, f2 = int(mw * 0.07), int(mw * 0.14)
+            return [
+                f"ORÇAMENTO ORIENTATIVO (~{mw} palavras no roteiro completo):",
+                f"- [GANCHO]: só a abertura; NÃO listar todos os itens numerados aqui (no máximo 1 frase de preview). Alvo ~{g1}–{g2} palavras.",
+                f"- [DESENVOLVIMENTO]: ponte problema→promessa; sem enumeração completa dos pontos. Alvo ~{d1}–{d2} palavras.",
+                f"- [CONTEÚDO PRINCIPAL]: TODO o ensino, dados e itens prometidos no título (maior parte do texto). Busque pelo menos ~{m_min} palavras de substância quando o título prometer lista longa.",
+                f"- [FECHAMENTO]: 2–4 frases de síntese + 1 CTA forte. PROIBIDO repetir a lista inteira do conteúdo principal; PROIBIDO um segundo bloco tipo 'item 1 ao N'. Alvo ~{f1}–{f2} palavras.",
+            ]
+        return [
+            "PROPORÇÃO: gancho curto; desenvolvimento enxuto; quase todo o ensino no [CONTEÚDO PRINCIPAL]; [FECHAMENTO] só síntese + CTA, sem repetir hacks/lista.",
+        ]
+
+    def _budget_lines_en() -> list[str]:
+        if max_words and max_words >= 300:
+            mw = max_words
+            g1, g2 = max(40, int(mw * 0.12)), int(mw * 0.17)
+            d1, d2 = int(mw * 0.16), int(mw * 0.24)
+            m_min = int(mw * 0.45)
+            f1, f2 = int(mw * 0.07), int(mw * 0.14)
+            return [
+                f"WORD BUDGET GUIDE (~{mw} words total):",
+                f"- [GANCHO]: opening only; do NOT enumerate every numbered item (at most one preview sentence). Target ~{g1}–{g2} words.",
+                f"- [DESENVOLVIMENTO]: bridge problem→promise; no full list of hacks here. Target ~{d1}–{d2} words.",
+                f"- [CONTEÚDO PRINCIPAL]: ALL teaching, numbers, and items promised in the title (bulk of the script). Aim for at least ~{m_min} substantive words when the title promises a long list.",
+                f"- [FECHAMENTO]: 2–4 sentences recap + one strong CTA. FORBIDDEN to repeat the full main-content list; FORBIDDEN a second 'items 1 through N' block. Target ~{f1}–{f2} words.",
+            ]
+        return [
+            "PROPORTIONS: short hook; lean setup; most teaching in [CONTEÚDO PRINCIPAL]; [FECHAMENTO] is recap + CTA only—no repeated hack list.",
+        ]
+
+    def _budget_lines_es() -> list[str]:
+        if max_words and max_words >= 300:
+            mw = max_words
+            g1, g2 = max(40, int(mw * 0.12)), int(mw * 0.17)
+            d1, d2 = int(mw * 0.16), int(mw * 0.24)
+            m_min = int(mw * 0.45)
+            f1, f2 = int(mw * 0.07), int(mw * 0.14)
+            return [
+                f"ORIENTACIÓN DE PALABRAS (~{mw} en total):",
+                f"- [GANCHO]: solo apertura; NO enumerar todos los ítems (máx. 1 frase de adelanto). Objetivo ~{g1}–{g2} palabras.",
+                f"- [DESENVOLVIMENTO]: puente problema→promesa; sin lista completa aquí. Objetivo ~{d1}–{d2} palabras.",
+                f"- [CONTEÚDO PRINCIPAL]: TODA la enseñanza, datos e ítems del título (la mayor parte). Mín. ~{m_min} palabras sustantivas si el título promete lista larga.",
+                f"- [FECHAMENTO]: 2–4 frases de síntesis + 1 CTA. PROHIBIDO repetir la lista completa del bloque principal. Objetivo ~{f1}–{f2} palabras.",
+            ]
+        return [
+            "PROPORCIONES: gancho breve; desarrollo ligero; casi todo el contenido en [CONTEÚDO PRINCIPAL]; [FECHAMENTO] solo síntesis + CTA.",
+        ]
+
+    if lang.startswith("pt"):
+        head = [
+            "DISCIPLINA DE ROTEIRO PROFISSIONAL (qualidade na geração, sem inflar um único bloco):",
+            f'- Exemplos, analogias e histórias devem fazer sentido em "{n}" / "{sn}".',
+            "- PROIBIDO: metáforas de aviação (avião, piloto, hangar, pista, cabine, altitude, jato) salvo se nicho/subnicho forem explicitamente aviação ou aeronáutica.",
+            "- Não invente setores paralelos só para preencher.",
+            "- Texto puro para narração: sem markdown (**negrito**), sem # títulos.",
+        ]
+        return "\n".join(head + _budget_lines_pt()) + "\n\n"
+    if lang == "es":
+        head = [
+            "GUION PROFESIONAL (calidad al generar, sin hinchar un solo bloque):",
+            f'- Ejemplos y analogías deben encajar en "{n}" / "{sn}".',
+            "- PROHIBIDO: metáforas de aviación (avión, piloto, hangar, pista, cabina, altitud, jet) salvo que el nicho sea explícitamente aviación.",
+            "- No inventes otras industrias solo para rellenar.",
+            "- Texto plano: sin markdown (**negrita**), sin títulos con #.",
+        ]
+        return "\n".join(head + _budget_lines_es()) + "\n\n"
+    # en e default
+    head = [
+        "PROFESSIONAL SCRIPT DISCIPLINE (quality at generation—do not stuff one section with everything):",
+        f'- Examples and metaphors MUST fit "{n}" / "{sn}".',
+        "- FORBIDDEN: aviation metaphors (planes, pilots, hangars, runway, cockpit, altitude, jets) unless the niche is explicitly aviation/flying.",
+        "- Do not invent unrelated industries to pad the script.",
+        "- Plain narration text only: no markdown (**bold**), no # headings.",
+    ]
+    return "\n".join(head + _budget_lines_en()) + "\n\n"
+
+
 def _build_modeling_block(
     reference_video_title: Optional[str],
     hook_style: Optional[str],
+    niche: str = "",
+    subniche: str = "",
 ) -> str:
     """Monta o bloco de instrução de modelagem para injetar no prompt quando há vídeo de referência."""
     if not reference_video_title:
@@ -2766,6 +3185,12 @@ def _build_modeling_block(
         f"\nEstilo de Gancho obrigatório: '{hook_style}'\nTemplate de referência: {hook_template}"
         if hook_template else ""
     )
+    niche_line = ""
+    if (niche or subniche).strip():
+        niche_line = (
+            f'\n- Analogias e exemplos devem soar naturais em "{niche.strip()}" / "{subniche.strip()}". '
+            "Evite metáforas de aviação ou setores que não combinem com esse nicho.\n"
+        )
     return f"""
 MODO DE MODELAGEM ATIVADO:
 Você é um Roteirista Sênior com foco em retenção extrema.
@@ -2773,8 +3198,14 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 - NÃO copie o conteúdo; copie a ESPINHA DORSAL (como o criador organiza as informações).
 - Mantenha o Gatilho Mental do título original (Curiosidade, Medo, Ganho, Autoridade).{hook_instruction}
 - Use PUNCHLINE (quebra de padrão ou curiosidade) a cada ~30 segundos.
-- O CTA final deve criar loop para o próximo vídeo.
+- O CTA final deve criar loop para o próximo vídeo.{niche_line}
 """
+
+
+def _target_words_for_expert(max_words: Optional[int], duration_minutes: int) -> int:
+    if max_words is not None:
+        return max(1900, min(2100, int(max_words)))
+    return min(2100, max(1900, int((duration_minutes or 10) * 150)))
 
 
 def generate_script_impl(
@@ -2791,88 +3222,49 @@ def generate_script_impl(
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
     hook_style: Optional[str] = None,
+    max_words: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
-    Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
-    Retorna {"script": str, "metadata": {...}}.
+    Gera roteiro longo apenas via pipeline Expert (mesmo caminho que POST /api/llm/generate-script).
+    Saída nos 4 marcadores [GANCHO]…[FECHAMENTO] para Meu Lançamento e narração.
+    Os parâmetros provider/model são ignorados (o expert usa LLMGateway com a chave do usuário).
     """
-    llm_service = get_llm_service(db)
-    language_map = {
-        "pt-br": "português do Brasil",
-        "pt-pt": "português de Portugal",
-        "en": "english",
-        "es": "español"
-    }
-    content_language = language_map.get(language or "pt-br", "português do Brasil")
-    if language and language.startswith("pt"):
-        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
-    elif language == "es":
-        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
-    else:
-        # Modo Global / Inglês: Ghostwriter Nativo EUA (CPM arbitrage, voz IA ElevenLabs/Play.ht)
-        language_instruction = (
-            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
-            "RULES:\n"
-            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
-            "2. Adapt cultural references for an American audience.\n"
-            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
-            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
+    from app.use_cases.generate_outlier_script_expert import (
+        GenerateOutlierScriptExpertUseCase,
+        expert_script_to_four_markers,
+    )
+
+    topic_f = (topic or "").strip() or f"{niche}: {subniche}"
+    objective_parts: List[str] = []
+    if idea_description and str(idea_description).strip():
+        objective_parts.append(str(idea_description).strip())
+    if reference_video_title and str(reference_video_title).strip():
+        objective_parts.append(
+            "Referência estrutural (molde de ritmo apenas; NÃO copiar domínio/tema nem exemplos do vídeo): "
+            + str(reference_video_title).strip()
         )
-
-    modeling_block = _build_modeling_block(reference_video_title, hook_style)
-    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
-
-    # Detecta "Top N" ou "N melhores/piores/maiores" no título para gerar todos os itens prometidos
-    list_count = 0
-    if topic:
-        _m = re.search(r'\b(?:top|os?|as?)\s*(\d+)\b', topic, re.I)
-        if _m:
-            list_count = int(_m.group(1))
-
-    content_instruction = (
-        f"Desenvolva TODOS os {list_count} itens prometidos no título, numerados de 1 a {list_count}, "
-        f"cada um com descrição detalhada e uma frase de impacto (punchline)."
-        if list_count >= 4
-        else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
+    objective = (
+        " ".join(objective_parts)
+        if objective_parts
+        else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
     )
-
-    prompt = (
-        f"{language_instruction}\n\n"
-        f"{RETENTION_COPYWRITER_RULES}\n"
-        + (f"{modeling_block}\n" if modeling_block else "")
-        + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
-        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
+    user_niche = f"{niche} / {subniche}".strip()
+    tw = _target_words_for_expert(max_words, duration_minutes)
+    use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=user_id)
+    expert = use_case.execute(
+        topic=topic_f,
+        objective=objective,
+        user_niche=user_niche,
+        hook_style=(hook_style or "contra_intuitivo"),
+        target_words=tw,
+        language=language or "pt-br",
+        state=None,
     )
-    if topic or idea_description:
-        prompt += (
-            f"\nBaseie o conteúdo nesta ideia:\n"
-            f"Título/tema: {topic or 'Não especificado'}\n"
-            f"Descrição: {idea_description or 'Não especificada'}\n"
-        )
-
-    prompt += (
-        f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
-        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'.)\n\n"
-        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje?)\n\n"
-        f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
-        f"[FECHAMENTO]\n(CTA que cria loop para o próximo vídeo.)\n\n"
-        f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
-    )
-    # Roteiros "Top N" precisam de mais tokens para cobrir todos os itens
-    script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
-
-    result = llm_service.generate_content(
-        user_id=user_id,
-        prompt=prompt,
-        request_type="script_generation",
-        max_tokens=script_max_tokens,
-        temperature=0.7,
-        provider=provider,
-        model=model,
-    )
-    raw_script = result["content"] or ""
+    raw_script = expert_script_to_four_markers(expert)
     narration_ready_text = get_clean_narration_text(raw_script)
+    word_count = len(narration_ready_text.split())
+    exceeded_limit = bool(max_words and word_count > max_words)
+
     return {
         "script": raw_script,
         "formatted_script": raw_script,
@@ -2880,15 +3272,239 @@ def generate_script_impl(
         "metadata": {
             "niche": niche,
             "subniche": subniche,
-            "provider": result["provider"],
-            "model": result["model"],
-            "tokens_used": result["tokens_used"],
-            "cost_usd": result["cost_usd"],
+            "duration_minutes": duration_minutes,
+            "style": style,
+            "language": language or "pt-br",
+            "provider": "expert_pipeline",
+            "model": "multi_step",
+            "tokens_used": 0,
+            "cost_usd": "0",
             "reference_video_title": reference_video_title,
             "hook_style": hook_style,
             "modeled": bool(reference_video_title),
-        }
+            "word_count": word_count,
+            "word_limit": max_words,
+            "exceeded_limit": exceeded_limit,
+            "script_pipeline": "expert",
+            "expert": {
+                "outlier": expert.get("outlier"),
+                "titles": expert.get("titles"),
+                "hook": expert.get("hook"),
+                "outline": expert.get("outline"),
+                "sections": expert.get("sections"),
+                "validation": expert.get("validation"),
+            },
+        },
     }
+
+
+def _extract_gancho_from_marked_script(script: str) -> str:
+    """Extrai o texto do bloco [GANCHO] de um roteiro modelado."""
+    if not script:
+        return ""
+    match = re.search(
+        r"\[GANCHO\]\s*(.*?)(?=\[DESENVOLVIMENTO\]|\[CONTEÚDO PRINCIPAL\]|\[FECHAMENTO\]|$)",
+        script,
+        re.S | re.I,
+    )
+    if match:
+        return match.group(1).strip()[:400]
+    first = script.split("\n\n")[0] if "\n\n" in script else script.split("\n")[0]
+    return first.strip()[:300]
+
+
+# Roteiros modelados: split sem destruir blocos (usado pelo Meu Lançamento).
+_MARKED_SCRIPT_SPLIT_RE = re.compile(
+    r"(?i)(\[GANCHO\]|\[DESENVOLVIMENTO\]|\[CONTEÚDO PRINCIPAL\]|\[CONTEUDO PRINCIPAL\]|\[FECHAMENTO\])\s*",
+)
+_MARKERS_ORDER = (
+    "[GANCHO]",
+    "[DESENVOLVIMENTO]",
+    "[CONTEÚDO PRINCIPAL]",
+    "[FECHAMENTO]",
+)
+# Mínimo de palavras por bloco ao encolher (evita sumir seção inteira de uma vez).
+_MIN_WORDS_FLOOR_MARKED = {
+    "[GANCHO]": 18,
+    "[DESENVOLVIMENTO]": 12,
+    "[CONTEÚDO PRINCIPAL]": 24,
+    "[FECHAMENTO]": 8,
+}
+# Em empate de tamanho, encolher primeiro o gancho (caso típico: gancho longo “come” o limite).
+_TRIM_TIE_ORDER = {
+    "[GANCHO]": 0,
+    "[DESENVOLVIMENTO]": 1,
+    "[CONTEÚDO PRINCIPAL]": 2,
+    "[FECHAMENTO]": 3,
+}
+
+
+def _canon_script_block_marker(label: str) -> Optional[str]:
+    u = (label or "").strip().upper()
+    if u == "[CONTEUDO PRINCIPAL]":
+        return "[CONTEÚDO PRINCIPAL]"
+    for m in _MARKERS_ORDER:
+        if m.upper() == u:
+            return m
+    return None
+
+
+def _rebuild_marked_script_from_bodies(bodies: dict[str, str]) -> str:
+    chunks: List[str] = []
+    for m in _MARKERS_ORDER:
+        body = (bodies.get(m) or "").strip()
+        chunks.append(f"{m}\n{body}")
+    return "\n\n".join(chunks).strip()
+
+
+def enforce_max_words_preserving_script_markers(text: str, max_words: Optional[int]) -> str:
+    """
+    Aplica limite de palavras sem cortar com split() global no texto inteiro.
+
+    O split+join antigo apagava [DESENVOLVIMENTO]…[FECHAMENTO] quando o [GANCHO]
+    ultrapassava o limite (ex.: remodelar com limite 300).
+    """
+    if not max_words or max_words <= 0:
+        return (text or "").strip()
+    t = (text or "").strip()
+    if not t:
+        return t
+    if "[GANCHO]" not in t.upper():
+        words = t.split()
+        if len(words) <= max_words:
+            return t
+        return " ".join(words[:max_words]).strip()
+
+    parts = _MARKED_SCRIPT_SPLIT_RE.split(t)
+    prefix = (parts[0] or "").strip()
+    ordered: List[tuple[str, str]] = []
+    i = 1
+    while i < len(parts):
+        raw_label = parts[i]
+        canon = _canon_script_block_marker(raw_label)
+        body = (parts[i + 1] if i + 1 < len(parts) else "").strip()
+        if canon:
+            ordered.append((canon, body))
+        i += 2
+
+    if prefix and ordered:
+        mk0, bd0 = ordered[0]
+        ordered[0] = (mk0, (prefix + "\n\n" + bd0).strip() if bd0 else prefix)
+
+    if not ordered:
+        words = t.split()
+        return t if len(words) <= max_words else " ".join(words[:max_words]).strip()
+
+    bodies: dict[str, str] = {m: "" for m in _MARKERS_ORDER}
+    for mk, bd in ordered:
+        if mk in bodies:
+            if bodies[mk]:
+                bodies[mk] = (bodies[mk] + "\n\n" + bd).strip()
+            else:
+                bodies[mk] = bd
+
+    def _count_total() -> int:
+        return sum(len((bodies[m] or "").split()) for m in _MARKERS_ORDER)
+
+    total = _count_total()
+    if total <= max_words:
+        return _rebuild_marked_script_from_bodies(bodies)
+
+    max_iters = total + 50
+    it = 0
+    while total > max_words and it < max_iters:
+        it += 1
+        max_len = -1
+        candidates: List[str] = []
+        for mk in _MARKERS_ORDER:
+            w = (bodies[mk] or "").split()
+            floor = _MIN_WORDS_FLOOR_MARKED.get(mk, 5)
+            if len(w) > floor:
+                if len(w) > max_len:
+                    max_len = len(w)
+                    candidates = [mk]
+                elif len(w) == max_len:
+                    candidates.append(mk)
+        if not candidates:
+            break
+        mk_pick = min(candidates, key=lambda m: _TRIM_TIE_ORDER.get(m, 99))
+        w = (bodies[mk_pick] or "").split()
+        bodies[mk_pick] = " ".join(w[:-1]).strip()
+        total = _count_total()
+
+    return _rebuild_marked_script_from_bodies(bodies)
+
+
+def _has_all_modeled_markers(text: str) -> bool:
+    u = (text or "").upper()
+    return (
+        "[GANCHO]" in u
+        and "[DESENVOLVIMENTO]" in u
+        and ("[CONTEÚDO PRINCIPAL]" in u or "[CONTEUDO PRINCIPAL]" in u)
+        and "[FECHAMENTO]" in u
+    )
+
+
+def ensure_modeled_script_markers(full_text: str, hook_hint: str = "") -> str:
+    """
+    Garante os 4 marcadores [GANCHO]…[FECHAMENTO] para exibição no Meu Lançamento.
+    Usado quando o pipeline espelho (transcrição) devolve texto contínuo sem marcadores.
+    """
+    t = (full_text or "").strip()
+    h0 = (hook_hint or "").strip()
+    if not t:
+        # Sem corpo mas com gancho/título: ainda monta os 4 blocos (evita script vazio na API/UI).
+        if h0:
+            return (
+                f"[GANCHO]\n{h0}\n\n[DESENVOLVIMENTO]\n\n"
+                f"[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n"
+            )
+        return ""
+    # Não retornar cedo só com [GANCHO] — senão some desenvolvimento/conteúdo/fechamento na UI.
+    if _has_all_modeled_markers(t):
+        return t
+    h = (hook_hint or "").strip()
+    body = t
+    if h and len(h) > 15:
+        low_h = h.lower()
+        first_blk = body.split("\n\n")[0].strip() if "\n\n" in body else body.split("\n")[0].strip()
+        low_first = first_blk.lower()
+        if low_first.startswith(low_h[: min(80, len(low_h))]) or low_h[:60] in low_first:
+            body = body[len(first_blk) :].lstrip("\n").strip()
+    paras = [p.strip() for p in re.split(r"\n\s*\n+", body) if p.strip()]
+    gancho = h or (paras[0] if paras else t[:500])
+    if h:
+        rest_paras = paras[:]
+        if rest_paras and (rest_paras[0] == h or h in rest_paras[0] or rest_paras[0][: min(100, len(rest_paras[0]))] in h):
+            rest_paras = rest_paras[1:]
+    else:
+        rest_paras = paras[1:] if len(paras) > 1 else []
+    if not rest_paras:
+        return (
+            f"[GANCHO]\n{gancho}\n\n[DESENVOLVIMENTO]\n\n"
+            f"[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n"
+        )
+    k = len(rest_paras)
+    if k == 1:
+        dev, cont, fech = "", rest_paras[0], ""
+    elif k == 2:
+        dev, cont, fech = rest_paras[0], rest_paras[1], ""
+    elif k == 3:
+        dev, cont, fech = rest_paras[0], rest_paras[1], rest_paras[2]
+    else:
+        i1 = max(1, k // 3)
+        i2 = max(i1 + 1, (2 * k) // 3)
+        dev = "\n\n".join(rest_paras[:i1])
+        cont = "\n\n".join(rest_paras[i1:i2])
+        fech = "\n\n".join(rest_paras[i2:])
+    return "\n\n".join(
+        [
+            f"[GANCHO]\n{gancho}",
+            f"[DESENVOLVIMENTO]\n{dev}",
+            f"[CONTEÚDO PRINCIPAL]\n{cont}",
+            f"[FECHAMENTO]\n{fech}",
+        ]
+    ).strip()
 
 
 def _parse_hook_and_script(raw_script: str) -> tuple:
@@ -2896,6 +3512,9 @@ def _parse_hook_and_script(raw_script: str) -> tuple:
     raw = (raw_script or "").strip()
     hook = ""
     script = raw
+    if "[GANCHO]" in raw.upper():
+        hook_txt = _extract_gancho_from_marked_script(raw)
+        return _sanitize_text(hook_txt), _sanitize_text(raw)
     if "ROTEIRO:" in raw.upper():
         parts = re.split(r"\s*ROTEIRO\s*:\s*", raw, maxsplit=1, flags=re.I)
         if len(parts) >= 2:

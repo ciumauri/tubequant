@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     r2_bucket_name: str = ""
     # Opção 2 (filesystem): diretório local se R2 não configurado.
     generated_images_storage_path: str = ""
+    generated_videos_storage_path: str = ""
 
     @property
     def cors_origins_list(self) -> list[str]:

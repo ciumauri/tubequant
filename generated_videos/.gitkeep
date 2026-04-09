@@ -1,0 +1,3 @@
+# Vídeos gerados (bind mount no Docker, igual video_editing_api/videos)
+# Em dev: os MP4 ficam aqui na raiz do projeto: generated_videos/{user_id}/default/videos/*.mp4
+# Não use apps/api/generated_videos — o compose monta ./generated_videos (esta pasta).

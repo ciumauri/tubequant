@@ -1,11 +1,10 @@
 services:
-  # Redis (opcional: cache 24h de detalhes de canal para reduzir cota da YouTube API)
-  # redis:
-  #   image: redis:7-alpine
-  #   container_name: tubequant-redis
-  #   ports: ["6379:6379"]
-  #   networks: [tubequant-network]
-  # Na API, defina REDIS_URL=redis://redis:6379/0 para ativar o cache.
+  # Redis: usado para cache opcional e como broker do worker de vídeo.
+  redis:
+    image: redis:7-alpine
+    container_name: tubequant-redis
+    ports: ['6379:6379']
+    networks: [tubequant-network]
 
   postgres:
     image: postgres:15-alpine
@@ -15,11 +14,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tubequant_password}
       POSTGRES_DB: ${POSTGRES_DB:-tubequant}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - '${POSTGRES_PORT:-5433}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tubequant_user}"]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-tubequant_user}']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -31,27 +30,34 @@ services:
       context: ./apps/api
       dockerfile: Dockerfile
     container_name: tubequant-api
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3001,http://web:3000}
-      - REDIS_URL=${REDIS_URL:-}
+      - REDIS_URL=redis://redis:6379/0
       - ENABLE_REDIS=${ENABLE_REDIS:-false}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - PEXELS_API_KEY=${PEXELS_API_KEY}
+      - PIXABAY_API_KEY=${PIXABAY_API_KEY}
     ports:
-      - "${API_PORT:-8001}:8000"
+      - '${API_PORT:-8001}:8000'
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
     volumes:
       - ./apps/api:/app
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
+      # Igual video_editing_api: pasta no root do projeto, bind mount explícito (acesso fora do container)
+      - ./generated_videos:/app/generated_videos
+    command: sh -c "python scripts/fix_alembic_version.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
     healthcheck:
-      test: ["CMD-SHELL", "python -c 'import socket; socket.create_connection((\"127.0.0.1\", 8000))'"]
+      test:
+        ['CMD-SHELL', 'python -c ''import socket; socket.create_connection(("127.0.0.1", 8000))''']
       interval: 30s
       timeout: 10s
       retries: 3
@@ -66,19 +72,23 @@ services:
       - NODE_ENV=production
       - NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL:-http://localhost:8001}
     ports:
-      - "${WEB_PORT:-3001}:3000"
+      - '${WEB_PORT:-3001}:3000'
     depends_on:
       - api
     networks:
       - tubequant-network
     healthcheck:
-      test: ["CMD-SHELL", "sh -c 'wget --quiet --tries=1 --spider http://127.0.0.1:3000 2>/dev/null || curl -sf http://127.0.0.1:3000 > /dev/null || exit 1'"]
+      test:
+        [
+          'CMD-SHELL',
+          "sh -c 'wget --quiet --tries=1 --spider http://127.0.0.1:3000 2>/dev/null || curl -sf http://127.0.0.1:3000 > /dev/null || exit 1'",
+        ]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 60s
 
-  # Workers: scraper (coleta vídeos + métricas), analyzer (VPH + outliers), 
+  # Workers: scraper (coleta vídeos + métricas), analyzer (VPH + outliers),
   # recommender (cálculo de scores de nichos) e content_planner (otimização de planos).
   # Usa a mesma imagem da API; monta o repo para acessar workers/ e apps/api.
   # Requer DATABASE_URL e YOUTUBE_API_KEY no .env. Roda a cada 2h.
@@ -88,10 +98,10 @@ services:
       dockerfile: Dockerfile
     image: tubequant-api
     container_name: tubequant-workers
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - PEXELS_API_KEY=${PEXELS_API_KEY}
+      - PIXABAY_API_KEY=${PIXABAY_API_KEY}
     volumes:
       - .:/workspace
     working_dir: /workspace
@@ -127,11 +137,9 @@ services:
       dockerfile: Dockerfile
     image: tubequant-api
     container_name: tubequant-worker-daily-scheduler
-    env_file:
-      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
-      - REDIS_URL=${REDIS_URL:-}
+      - REDIS_URL=redis://redis:6379/0
       # Sem Redis no compose: usa lock Postgres para o scraper rodar. Se tiver Redis, defina ENABLE_REDIS=true e REDIS_URL.
       - ENABLE_REDIS=${ENABLE_REDIS:-false}
     volumes:
@@ -168,7 +176,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ['/bin/sh', '-c']
     command:
       - |
         echo "Snapshots job: aguardando 60s para API estabilizar..."
@@ -179,6 +187,74 @@ services:
           echo "Próxima execução em 24h."
           sleep 86400
         done
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+
+  # Worker de renderização de vídeo (MoviePy + FFmpeg na CPU, Celery). Sem GPU/SVD.
+  # --concurrency=1: um processo só — vários workers multiplicam RAM (Whisper + MoviePy) e causam OOM/SIGTERM.
+  # VIDEO_SUBTITLES_USE_WHISPER=1: força transcrição; sem isso, parágrafos do API usam heurística (muito mais rápido).
+  video_worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-video-worker
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - PEXELS_API_KEY=${PEXELS_API_KEY}
+      - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+    volumes:
+      - ./apps/api:/app
+      - ./generated_videos:/app/generated_videos
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    stop_grace_period: 600s
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1
+    networks:
+      - tubequant-network
+
+  # Worker de Stock Videos (Pexels + Pixabay + FFmpeg)
+  stock_video_worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-stock-video-worker
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - PEXELS_API_KEY=${PEXELS_API_KEY}
+      - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+    volumes:
+      - .:/workspace
+      - ./generated_videos:/app/generated_videos
+      - ./assets:/app/assets
+    working_dir: /workspace
+    command: >
+      sh -c "
+        echo 'Stock Video Worker: aguardando 60s para DB estabilizar...'
+        sleep 60
+        while true; do
+          echo '--- Stock Video Worker ready ---'
+          echo 'Aguardando tarefas de processamento de vídeo...'
+          sleep 300
+        done
+      "
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - tubequant-network
     restart: unless-stopped

@@ -1,9 +1,36 @@
-'use client'
+'use client';
 
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
 
 /** Page IDs padronizados em inglês (alinhados às rotas). */
-export type PageId = 'dashboard' | 'videos' | 'starter-wizard' | 'my-launch' | 'my-launches' | 'niches' | 'content-plans' | 'content-generator' | 'kit-viral' | 'music-studio' | 'keyword-analyzer' | 'explore-niches' | 'channel-tracker' | 'title-bank' | 'channel-discovery' | 'ranking' | 'channel-stats' | 'insights' | 'earnings-estimator' | 'admin-scrapers' | 'admin-users' | 'admin-modules' | 'help' | 'settings' | 'llm-configs' | 'billing'
+export type PageId =
+  | 'dashboard'
+  | 'videos'
+  | 'starter-wizard'
+  | 'my-launch'
+  | 'my-launches'
+  | 'niches'
+  | 'content-plans'
+  | 'content-generator'
+  | 'kit-viral'
+  | 'music-studio'
+  | 'keyword-analyzer'
+  | 'explore-niches'
+  | 'channel-tracker'
+  | 'title-bank'
+  | 'channel-discovery'
+  | 'ranking'
+  | 'channel-stats'
+  | 'insights'
+  | 'earnings-estimator'
+  | 'admin-scrapers'
+  | 'admin-users'
+  | 'admin-modules'
+  | 'help'
+  | 'settings'
+  | 'llm-configs'
+  | 'billing'
+  | 'seo-extractor';
 
 /** pathname → PageId (rotas em inglês). */
 export const PATH_TO_PAGE: Record<string, PageId> = {
@@ -32,61 +59,111 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/settings': 'settings',
   '/dashboard/llm-configs': 'llm-configs',
   '/dashboard/billing': 'billing',
-}
+  '/dashboard/seo-extractor': 'seo-extractor',
+};
 
 export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Dashboard', subtitle: 'Monitoramento em tempo real' },
   videos: { title: 'Explorador de Vídeos', subtitle: 'Busca em tempo real no YouTube' },
   'starter-wizard': { title: 'Starter AI', subtitle: 'Encontre o nicho perfeito para você' },
-  'my-launch': { title: 'Meu Lançamento', subtitle: 'Plano de ação de 21 dias: 10 dias com 3 vídeos por dia para lançar seu canal' },
+  'my-launch': {
+    title: 'Meu Lançamento',
+    subtitle: 'Plano de ação de 21 dias: 10 dias com 3 vídeos por dia para lançar seu canal',
+  },
   'my-launches': { title: 'Meus Lançamentos', subtitle: 'Gerencie seus lançamentos de canais' },
   niches: { title: 'Explorador de Vídeos', subtitle: 'Busca em tempo real no YouTube' },
-  'content-plans': { title: 'Planos de Conteúdo', subtitle: 'Gerencie seus planos e acompanhe o progresso' },
-  'content-generator': { title: 'Gerador de Conteúdo AI', subtitle: 'Scripts, títulos e ideias com IA' },
-  'kit-viral': { title: 'Central do Kit Viral', subtitle: 'Roteiro, áudio e estratégia de thumb em um só lugar' },
-  'music-studio': { title: 'Suno Master Studio', subtitle: 'Estação de produção de canais de música (Lofi, Synthwave, Meditative)' },
-  'keyword-analyzer': { title: 'Keyword Analyzer', subtitle: 'Mede a demanda de busca — o que o público está digitando' },
-  'explore-niches': { title: 'Explorar Nichos', subtitle: 'Descubra oportunidades em nichos do YouTube' },
-  'channel-tracker': { title: 'Rastreador de Canais', subtitle: 'Acompanhe o desempenho dos seus canais favoritos' },
+  'content-plans': {
+    title: 'Planos de Conteúdo',
+    subtitle: 'Gerencie seus planos e acompanhe o progresso',
+  },
+  'content-generator': {
+    title: 'Gerador de Conteúdo AI',
+    subtitle: 'Scripts, títulos e ideias com IA',
+  },
+  'kit-viral': {
+    title: 'Central do Kit Viral',
+    subtitle: 'Roteiro, áudio e estratégia de thumb em um só lugar',
+  },
+  'music-studio': {
+    title: 'Suno Master Studio',
+    subtitle: 'Estação de produção de canais de música (Lofi, Synthwave, Meditative)',
+  },
+  'keyword-analyzer': {
+    title: 'Keyword Analyzer',
+    subtitle: 'Mede a demanda de busca — o que o público está digitando',
+  },
+  'explore-niches': {
+    title: 'Explorar Nichos',
+    subtitle: 'Descubra oportunidades em nichos do YouTube',
+  },
+  'channel-tracker': {
+    title: 'Rastreador de Canais',
+    subtitle: 'Acompanhe o desempenho dos seus canais favoritos',
+  },
   'title-bank': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
-  'channel-discovery': { title: 'Descoberta de Canais', subtitle: 'Encontre canais performáticos globalmente' },
+  'channel-discovery': {
+    title: 'Descoberta de Canais',
+    subtitle: 'Encontre canais performáticos globalmente',
+  },
   ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
   'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },
-  insights: { title: 'Insights Estratégicos', subtitle: 'Métricas avançadas e análise de performance' },
-  'earnings-estimator': { title: 'Estimativa de Ganhos', subtitle: 'Estimativa de receitas para canais do YouTube' },
-  'admin-scrapers': { title: 'Admin – Scrapers', subtitle: 'Status e execução manual dos scrapers' },
+  insights: {
+    title: 'Insights Estratégicos',
+    subtitle: 'Métricas avançadas e análise de performance',
+  },
+  'earnings-estimator': {
+    title: 'Estimativa de Ganhos',
+    subtitle: 'Estimativa de receitas para canais do YouTube',
+  },
+  'admin-scrapers': {
+    title: 'Admin – Scrapers',
+    subtitle: 'Status e execução manual dos scrapers',
+  },
   'admin-users': { title: 'Admin – Usuários', subtitle: 'Controle de usuários do sistema' },
-  'admin-modules': { title: 'Admin – Módulos do menu', subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)' },
-  help: { title: 'Central de Ajuda', subtitle: 'Tudo que você precisa saber para usar o TubeQuant' },
+  'admin-modules': {
+    title: 'Admin – Módulos do menu',
+    subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
+  },
+  help: {
+    title: 'Central de Ajuda',
+    subtitle: 'Tudo que você precisa saber para usar o TubeQuant',
+  },
   settings: { title: 'Configurações', subtitle: 'Personalize sua experiência no TubeQuant' },
-  'llm-configs': { title: 'Configurações LLM', subtitle: 'Gerencie seus provedores de IA e chaves API' },
+  'llm-configs': {
+    title: 'Configurações LLM',
+    subtitle: 'Gerencie seus provedores de IA e chaves API',
+  },
   billing: { title: 'Planos e faturamento', subtitle: 'Escolha seu plano e libere mais slots' },
-}
+  'seo-extractor': {
+    title: 'SEO Extractor Plus',
+    subtitle: 'Extraia elementos SEO virais de roteiros e transcrições',
+  },
+};
 
 interface NavigationContextValue {
-  currentPage: PageId
-  navigateTo: (page: PageId) => void
+  currentPage: PageId;
+  navigateTo: (page: PageId) => void;
 }
 
-const NavigationContext = createContext<NavigationContextValue | null>(null)
+const NavigationContext = createContext<NavigationContextValue | null>(null);
 
 export function useNavigation() {
-  const ctx = useContext(NavigationContext)
-  if (!ctx) throw new Error('useNavigation must be used within NavigationProvider')
-  return ctx
+  const ctx = useContext(NavigationContext);
+  if (!ctx) throw new Error('useNavigation must be used within NavigationProvider');
+  return ctx;
 }
 
 interface NavigationProviderProps {
-  children: ReactNode
+  children: ReactNode;
 }
 
 export function NavigationProvider({ children }: NavigationProviderProps) {
-  const [currentPage, setCurrentPage] = useState<PageId>('dashboard')
-  const navigateTo = useCallback((page: PageId) => setCurrentPage(page), [])
+  const [currentPage, setCurrentPage] = useState<PageId>('dashboard');
+  const navigateTo = useCallback((page: PageId) => setCurrentPage(page), []);
 
   return (
     <NavigationContext.Provider value={{ currentPage, navigateTo }}>
       {children}
     </NavigationContext.Provider>
-  )
+  );
 }

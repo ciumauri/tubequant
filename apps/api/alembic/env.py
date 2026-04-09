@@ -10,7 +10,7 @@ from app.core.database import Base
 # Importar modelos para o autogenerate detectar
 from app.models import (  # noqa: F401
     User, Channel, ChannelMetricsSnapshot, Video, MetricsHistory,
-    NarrationTask, ImageGenerationTask,
+    NarrationTask, ImageGenerationTask, VideoGenerationTask,
 )
 
 config = context.config

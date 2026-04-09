@@ -49,6 +49,7 @@ pnpm-debug.log*
 # Dev/test output (scraper API test, etc.)
 apps/api/test_output/
 apps/api/dev_output/
+apps/api/storage/
 
 # Temporary files
 *.tmp
@@ -59,3 +60,22 @@ coverage/
 *.lcov
 .nyc_output
 .vercel
+
+# Vídeos gerados (bind mount no root, igual video_editing_api/videos)
+generated_videos/*
+!generated_videos/.gitkeep
+
+# Stock video artifacts
+assets/scenes/*.mp4
+assets/scenes/*.txt
+services/stock_video/assets/scenes/*.mp4
+services/stock_video/assets/scenes/*.txt
+services/stock_video/example_script.json
+services/stock_video/production_guide.json
+
+# InfiniteTalk / Animation Engine (clone + modelos + venv pesados)
+tools/infinitetalk/weights/
+tools/infinitetalk/.venv/
+services/animation_engine/infinitetalk/
+services/animation_engine/.venv/
+services/animation_engine/weights/

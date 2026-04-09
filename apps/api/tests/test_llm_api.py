@@ -101,10 +101,12 @@ class TestLLMConfigs:
         mock_config.provider_id = "openai"
         mock_config.model_name = "gpt-4o"
         mock_config.custom_settings = None
+        mock_config.config_name = "Minha OpenAI"
+        mock_config.sort_order = 0
         mock_config.last_used_at = None
         mock_config.created_at = datetime.utcnow()
         
-        mock_service.save_user_llm_config.return_value = mock_config
+        mock_service.create_user_llm_config.return_value = mock_config
         mock_service.get_available_providers.return_value = [
             {
                 "name": "openai",
@@ -133,7 +135,7 @@ class TestLLMConfigs:
     def test_create_llm_config_error(self, mock_get_service, client):
         """Testa tratamento de erro ao criar configuração."""
         mock_service = MagicMock()
-        mock_service.save_user_llm_config.side_effect = ValueError("Invalid API key")
+        mock_service.create_user_llm_config.side_effect = ValueError("Invalid API key")
         mock_get_service.return_value = mock_service
         
         config_data = {
@@ -155,11 +157,15 @@ class TestLLMConfigs:
                 "id": str(uuid.uuid4()),
                 "provider": "openai",
                 "display_name": "OpenAI",
+                "config_name": None,
                 "model": "gpt-4o",
                 "available_models": ["gpt-4o", "gpt-3.5-turbo"],
                 "custom_settings": None,
                 "last_used_at": None,
-                "created_at": datetime.utcnow().isoformat()
+                "created_at": datetime.utcnow().isoformat(),
+                "is_enabled": True,
+                "is_primary": False,
+                "sort_order": 0,
             }
         ]
         mock_get_service.return_value = mock_service
@@ -183,11 +189,15 @@ class TestLLMConfigs:
                 "id": config_id,
                 "provider": "openai",
                 "display_name": "OpenAI",
+                "config_name": "Conta teste",
                 "model": "gpt-4o",
                 "available_models": ["gpt-4o"],
                 "custom_settings": None,
                 "last_used_at": None,
-                "created_at": datetime.utcnow().isoformat()
+                "created_at": datetime.utcnow().isoformat(),
+                "is_enabled": True,
+                "is_primary": False,
+                "sort_order": 0,
             }
         ]
         mock_service.get_user_api_key.return_value = "sk-test1234567890"
@@ -236,6 +246,29 @@ class TestLLMConfigs:
         response = client.delete(f"/api/llm/configs/{config_id}")
         
         assert response.status_code == 404
+
+    @patch('app.api.llm.get_llm_service')
+    def test_reorder_llm_configs_success(self, mock_get_service, client):
+        """Testa PUT /configs/order para persistir prioridade BYOK."""
+        mock_service = MagicMock()
+        mock_get_service.return_value = mock_service
+        ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        response = client.put("/api/llm/configs/order", json={"ordered_ids": ids})
+        assert response.status_code == 200
+        assert response.json() == {"ok": True}
+        mock_service.reorder_user_llm_configs.assert_called_once()
+        assert mock_service.reorder_user_llm_configs.call_args[0][1] == ids
+
+    @patch('app.api.llm.get_llm_service')
+    def test_reorder_llm_configs_bad_request(self, mock_get_service, client):
+        mock_service = MagicMock()
+        mock_service.reorder_user_llm_configs.side_effect = ValueError("ordered_ids inválidos")
+        mock_get_service.return_value = mock_service
+        response = client.put(
+            "/api/llm/configs/order",
+            json={"ordered_ids": [str(uuid.uuid4())]},
+        )
+        assert response.status_code == 400
 
 
 class TestLLMGeneration:
@@ -351,37 +384,49 @@ class TestLLMGeneration:
         assert "error" in data
 
 
+def _expert_script_response():
+    body = ("word " * 1950).strip() + " mas?"
+    wc = len(body.split())
+    return {
+        "status": "success",
+        "script": body,
+        "word_count": wc,
+        "outlier": "90% teste outlier frase longa suficiente",
+        "title": "T",
+        "titles": ["a", "b", "c", "d", "e"],
+        "hook": "h",
+        "outline": ["Hook"],
+        "sections": {},
+        "validation": {"word_count_ok": True, "word_count": wc},
+        "state": {},
+        "state_json": "{}",
+    }
+
+
 class TestStarterAIEndpoints:
     """Testes para endpoints específicos do Starter AI."""
-    
-    @patch('app.api.llm.get_llm_service')
-    def test_generate_video_script_success(self, mock_get_service, client):
-        """Testa geração de script de vídeo."""
-        mock_service = MagicMock()
-        mock_service.generate_content.return_value = {
-            "content": "Script content here",
-            "provider": "openai",
-            "model": "gpt-4o",
-            "tokens_used": 500,
-            "response_time_ms": 1000,
-            "cost_usd": "0.005"
-        }
-        mock_get_service.return_value = mock_service
-        
+
+    @patch(
+        "app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute",
+        return_value=_expert_script_response(),
+    )
+    def test_generate_video_script_success(self, mock_ex, client):
+        """Testa geração de script de vídeo (pipeline expert)."""
         request_data = {
             "niche": "Technology",
             "subniche": "AI",
             "duration_minutes": 10,
             "style": "educational",
-            "language": "pt-br"
+            "language": "pt-br",
         }
-        
+
         response = client.post("/api/llm/generate-script", json=request_data)
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "script" in data
         assert "metadata" in data
+        assert data["metadata"].get("script_pipeline") == "expert"
     
     @patch('app.api.llm.get_llm_service')
     def test_generate_video_titles_success(self, mock_get_service, client):
@@ -440,55 +485,24 @@ class TestStarterAIEndpoints:
         assert "ideas" in data
         assert "metadata" in data
     
-    @patch('app.api.llm.get_llm_service')
-    def test_generate_video_script_different_languages(self, mock_get_service, client):
-        """Testa geração de script com diferentes idiomas."""
-        mock_service = Mock()
-        mock_service.generate_content.return_value = {
-            "content": "Script content",
-            "provider": "openai",
-            "model": "gpt-4",
-            "tokens_used": 500,
-            "response_time_ms": 1000,
-            "cost_usd": "0.01"
-        }
-        mock_get_service.return_value = mock_service
-        
-        # Testar pt-pt
-        response = client.post(
-            "/api/llm/generate-script",
-            json={
-                "niche": "Tech",
-                "subniche": "AI",
-                "duration_minutes": 10,
-                "language": "pt-pt"
-            }
-        )
-        assert response.status_code == 200
-        
-        # Testar es
-        response = client.post(
-            "/api/llm/generate-script",
-            json={
-                "niche": "Tech",
-                "subniche": "AI",
-                "duration_minutes": 10,
-                "language": "es"
-            }
-        )
-        assert response.status_code == 200
-        
-        # Testar en
-        response = client.post(
-            "/api/llm/generate-script",
-            json={
-                "niche": "Tech",
-                "subniche": "AI",
-                "duration_minutes": 10,
-                "language": "en"
-            }
-        )
-        assert response.status_code == 200
+    @patch(
+        "app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute",
+        return_value=_expert_script_response(),
+    )
+    def test_generate_video_script_different_languages(self, mock_ex, client):
+        """Idioma permanece nos metadados; geração é sempre pipeline expert."""
+        for lang in ("pt-pt", "es", "en"):
+            response = client.post(
+                "/api/llm/generate-script",
+                json={
+                    "niche": "Tech",
+                    "subniche": "AI",
+                    "duration_minutes": 10,
+                    "language": lang,
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["metadata"]["language"] == lang
     
     @patch('app.api.llm.get_llm_service')
     def test_generate_video_titles_different_languages(self, mock_get_service, client):

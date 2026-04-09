@@ -1,0 +1,41 @@
+version: "1.0"
+global_settings:
+  role: "Especialista em roteiros virais para YouTube Dark focado em OUTLIERS."
+  tone: "Dramático, envolvente, Cold Reading (sem saudações)."
+  target_length: "1900-2100 palavras"
+
+agents:
+  outlier_agent:
+    step: 1
+    goal: "Gerar o insight central contraintuitivo."
+    prompt: "Gere um outlier forte (estatística ou fato raro) para o tema: {topic}."
+
+  title_agent:
+    step: 2
+    goal: "Transformar o outlier em 5 títulos clicáveis."
+    prompt: "Crie 5 títulos baseados neste outlier: {outlier}."
+
+  hook_agent:
+    step: 3
+    goal: "Criar o gancho inicial de retenção."
+    prompt: "Crie um gancho de no máximo 3 frases. Regras: Criar curiosidade, introduzir tensão, não explicar demais."
+
+  outline_agent:
+    step: 4
+    goal: "Estruturar o esqueleto fixo do roteiro."
+    prompt: "Crie o outline completo usando: 1) Hook, 2) Contexto, 3) Introdução do Outlier, 4) Escalada de Tensão, 5) Ponto de Virada, 6) Lição, 7) Conclusão, 8) CTA."
+
+  script_agent:
+    step: 5
+    goal: "Gerar o roteiro por seções para evitar perda de contexto."
+    prompt: |
+      ESCREVA A SEÇÃO: {section_name}
+      OUTLIER CENTRAL: {outlier}
+      TEMA: {topic}
+      OBJETIVO: {objective}
+      REGRAS: Use o padrão neutro {neutral_pattern}. Não repita ideias: {used_ideas}. Mantenha tom dramático e tensão no final.
+
+  validator_agent:
+    step: 6
+    goal: "Testes automatizados de qualidade."
+    prompt: "Checklist: 1900-2100 palavras? Outlier nos primeiros 20%? Cada seção termina com tensão? Sem repetições?"

@@ -1,8 +1,8 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-build prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations
+.PHONY: help dev dev-up dev-down dev-logs dev-build prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations install-deterministic
 
 # Variáveis
 COMPOSE_DEV = docker-compose -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = docker-compose -f docker-compose.yml
+COMPOSE_PROD = docker-compose -f docker-compose.tubequant.yml
 
 # Ajuda
 help:
@@ -30,6 +30,7 @@ help:
 	@echo "  make shell-api - Abre shell no container do api"
 	@echo "  make migrate      - Executa migrações do banco de dados"
 	@echo "  make makemigrations NAME='nome' - Cria nova migração"
+	@echo "  make install-deterministic - Instala dependências do sistema determinístico"
 
 # Desenvolvimento
 dev: dev-build dev-up
@@ -38,7 +39,8 @@ dev: dev-build dev-up
 	@echo "API: http://localhost:8001"
 
 dev-up:
-	$(COMPOSE_DEV) up -d
+	@mkdir -p generated_videos
+	$(COMPOSE_DEV) up -d api web redis video_worker
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
 	@$(COMPOSE_DEV) ps
@@ -63,7 +65,7 @@ prod-up:
 	$(COMPOSE_PROD) up -d
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 5
-	@$(COMPOSE_PROD) ps
+	$(COMPOSE_PROD) ps
 
 prod-down:
 	$(COMPOSE_PROD) down
@@ -105,6 +107,49 @@ makemigrations:
 	fi
 	$(COMPOSE_PROD) exec api alembic revision --autogenerate -m "$(NAME)"
 	@echo "✅ Migração criada: $(NAME)"
+
+# Instalação do Sistema Determinístico
+# ATENÇÃO: este target deve ser chamado APENAS dentro de um container Docker (ex: via Dockerfile).
+# NÃO execute na máquina host. Use: make dev  (que usa docker-compose build)
+install-deterministic:
+	@if [ ! -f /.dockerenv ]; then \
+		echo "❌ ERRO: install-deterministic só deve rodar dentro de um container Docker."; \
+		echo "   Use 'make dev' para subir o ambiente com Docker Compose."; \
+		exit 1; \
+	fi
+	@echo "🚀 Instalando dependências do Sistema Determinístico Tubequant V3..."
+	@echo "📦 Instalando pacotes do sistema..."
+	@apt-get update && apt-get install -y \
+		ffmpeg \
+		libavformat-dev \
+		libavcodec-dev \
+		libavdevice-dev \
+		libavutil-dev \
+		libswscale-dev \
+		libswresample-dev \
+		python3-dev \
+		build-essential \
+		&& rm -rf /var/lib/apt/lists/* || true
+	@echo "🐍 Instalando dependências Python..."
+	@pip install --upgrade pip setuptools wheel
+	@pip install --no-cache-dir --retries 10 --prefer-binary \
+		youtube-transcript-api \
+		yt-dlp \
+		openai-whisper \
+		ffmpeg-python \
+		sqlalchemy \
+		alembic \
+		fastapi \
+		uvicorn \
+		python-dotenv \
+		pydantic \
+		requests \
+		structlog
+	@echo "🧠 Baixando modelo Whisper base..."
+	@python -c "import whisper; whisper.load_model('base')" || echo "⚠️  Whisper será baixado no primeiro uso"
+	@echo "📚 Baixando NLTK data..."
+	@python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)" || true
+	@echo "✅ Sistema Determinístico Tubequant V3 instalado com sucesso!"
 
 # Padrão
 .DEFAULT_GOAL := help

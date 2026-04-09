@@ -48,15 +48,20 @@ services:
       - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
       - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
       - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - REDIS_URL=redis://redis:6379/0
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images
+      - tubequant_generated_videos:/app/generated_videos
+      # Narrações em disco: API grava em storage/audio; video_worker precisa do mesmo volume.
+      - tubequant_storage_audio:/app/storage/audio
     expose:
       - "8000"
     depends_on:
       postgres:
         condition: service_healthy
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
+    command: sh -c "python scripts/fix_alembic_version.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 300"
     networks:
       - tubequant-network
     healthcheck:
@@ -108,17 +113,45 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        echo "Snapshots job: aguardando 60s para API estabilizar..."
-        sleep 60
-        while true; do
-          echo "Executando update-snapshots..."
-          curl -sf -X POST -H "X-Jobs-Token: $${JOBS_TOKEN}" "$${API_URL}/api/channels/jobs/update-snapshots" || true
-          echo "Proxima execucao em 24h."
-          sleep 86400
-        done
+
+  redis:
+    image: redis:7-alpine
+    container_name: tubequant-redis
+    restart: always
+    expose:
+      - "6379"
+    networks:
+      - tubequant-network
+
+  # Renderização: MoviePy + FFmpeg (CPU). --concurrency=1 evita OOM (Whisper + vários renders).
+  video_worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-video-worker
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - tubequant_generated_images:/app/generated_images
+      - tubequant_generated_videos:/app/generated_videos
+      - tubequant_storage_audio:/app/storage/audio
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    stop_grace_period: 600s
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1
     networks:
       - tubequant-network
 
@@ -150,6 +183,10 @@ volumes:
   tubequant_postgres_data:
     driver: local
   tubequant_generated_images:
+    driver: local
+  tubequant_generated_videos:
+    driver: local
+  tubequant_storage_audio:
     driver: local
 
 networks:
