@@ -1,9 +1,6 @@
 """
 Serviço unificado de legendas que escolhe entre Whisper e heurística.
 Prioriza Whisper quando disponível, fallback para heurística.
-
-Política de produto: legendas em blocos (ASS write_ass_simple_segments), sincronizadas ao áudio
-ou à duração do vídeo — sem estilo karaokê / highlight palavra a palavra.
 """
 from __future__ import annotations
 
@@ -12,11 +9,15 @@ import logging
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 
-from .whisper_subtitle_service import WhisperConfig, get_whisper_info
+from .whisper_subtitle_service import (
+    WhisperConfig,
+    get_whisper_info,
+    preload_whisper_model,
+)
 from .subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
-    split_paragraphs_into_cues,
-    write_ass_simple_segments,
+    write_srt_file_from_segments,
+    split_paragraphs_into_cues
 )
 
 logger = logging.getLogger(__name__)
@@ -56,9 +57,17 @@ class UnifiedSubtitleService:
             language="auto"  # Detecção automática por padrão
         )
         self.whisper_available = self._check_whisper_availability()
-        # Whisper carrega sob demanda em get_whisper_model() — evita ~72MB+ RAM e download
-        # na inicialização quando o worker só usa heurística (caso típico com parágrafos no API).
-
+        
+        # Pré-carrega modelo se disponível
+        if self.whisper_available and self.prefer_whisper:
+            try:
+                from .whisper_subtitle_service import preload_whisper_model
+                preload_whisper_model(self.whisper_config)
+                logger.info("Modelo Whisper pré-carregado com sucesso")
+            except Exception as e:
+                logger.warning(f"Falha ao pré-carregar Whisper: {e}")
+                self.whisper_available = False
+    
     def _check_whisper_availability(self) -> bool:
         """
         Verifica se Whisper está disponível no ambiente.
@@ -77,7 +86,7 @@ class UnifiedSubtitleService:
         self,
         audio_path: Optional[str | Path] = None,
         paragraphs: Optional[List[str]] = None,
-        output_path: str | Path = "subtitles.ass",
+        output_path: str | Path = "subtitles.srt",
         total_duration: Optional[float] = None,
         method: Optional[str] = None,
         max_chars: int = 40,
@@ -190,7 +199,7 @@ class UnifiedSubtitleService:
         self,
         audio_path: str | Path,
         paragraphs: Optional[List[str]] = None,
-        output_path: str | Path = "subtitles.ass",
+        output_path: str | Path = "subtitles.srt",
         max_chars: int = 40,
         max_words: int = 8,
         **kwargs
@@ -203,21 +212,21 @@ class UnifiedSubtitleService:
         logger.info("Legendas: fonte da verdade = áudio (.mp3); transcrevendo com Whisper...")
         logger.info("Áudio: %s", audio_path)
 
-        from app.video.infrastructure.whisper_subtitle_service import generate_ass_from_audio
+        from app.video.infrastructure.whisper_subtitle_service import generate_srt_from_audio
 
-        ass_path = generate_ass_from_audio(
+        srt_path = generate_srt_from_audio(
             audio_path=audio_path,
             output_path=output_path,
             config=self.whisper_config,
         )
 
-        with open(ass_path, "r", encoding="utf-8") as f:
+        with open(srt_path, "r", encoding="utf-8") as f:
             content = f.read()
-            subtitle_count = content.count("Dialogue:")
+            subtitle_count = content.count("\n\n")
 
         return {
             "method": SubtitleMethod.WHISPER,
-            "output_path": str(ass_path),
+            "output_path": str(srt_path),
             "subtitle_count": subtitle_count,
             "whisper_config": {
                 "model": self.whisper_config.model_size,
@@ -258,12 +267,13 @@ class UnifiedSubtitleService:
             min_segment_duration=1.0,
             max_segment_duration=7.0
         )
-
-        ass_path = write_ass_simple_segments(segments, str(output_path))
-
+        
+        # Escreve arquivo SRT
+        srt_path = write_srt_file_from_segments(segments, str(output_path))
+        
         return {
             "method": SubtitleMethod.HEURISTIC,
-            "output_path": str(ass_path),
+            "output_path": str(srt_path),
             "subtitle_count": len(segments),
             "total_paragraphs": len(paragraphs),
             "total_cues": len(cues),
@@ -315,7 +325,7 @@ def get_subtitle_service(
 def generate_subtitles(
     audio_path: Optional[str | Path] = None,
     paragraphs: Optional[List[str]] = None,
-    output_path: str | Path = "subtitles.ass",
+    output_path: str | Path = "subtitles.srt",
     total_duration: Optional[float] = None,
     method: Optional[str] = None,
     max_chars: int = 40,

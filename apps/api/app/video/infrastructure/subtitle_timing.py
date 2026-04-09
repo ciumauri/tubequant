@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Iterable, List, Sequence
+from typing import Iterable, List
 
 
 @dataclass
@@ -63,42 +63,6 @@ def _two_line_wrap(text: str, *, max_line_chars: int = 24) -> str:
         if cut and 1 < cut < len(t) - 1:
             return f"{t[:cut].strip()}\n{t[cut+1:].strip()}"
     return t
-
-
-def wrap_subtitle_display_text(
-    text: str,
-    *,
-    max_line_chars: int = 40,
-    max_lines: int = 3,
-) -> str:
-    """
-    Quebra para exibição (ASS/SRT): até max_lines linhas; excedente junta na última (não trunca).
-    Mesma regra do commit a8c333f (Whisper: 3 linhas, 40 chars/linha).
-    """
-    if not text or max_lines < 1:
-        return ""
-    t = _WS_RE.sub(" ", (text or "").strip())
-    if not t:
-        return ""
-    if len(t) <= max_line_chars:
-        return t
-    lines: List[str] = []
-    rest = t
-    while rest:
-        if len(lines) >= max_lines:
-            lines[-1] = lines[-1] + " " + rest
-            break
-        if len(rest) <= max_line_chars:
-            lines.append(rest)
-            break
-        pos = rest.rfind(" ", 0, max_line_chars + 1)
-        if pos <= 0:
-            pos = rest.find(" ", max_line_chars)
-        if pos <= 0:
-            pos = max_line_chars
-        lines.append(rest[:pos].strip())
-        rest = rest[pos:].strip()
-    return "\n".join(lines)
 
 
 def split_paragraphs_into_cues(
@@ -304,86 +268,6 @@ def write_srt_file_from_segments(segments: Iterable[SubtitleSegment], path: str)
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
     return path
-
-
-def write_ass_simple_segments(
-    segments: Sequence[SubtitleSegment],
-    path: str,
-    *,
-    font_size: int = 52,
-    primary_color_ass: str = "&H0000FFFF",
-    margin_v: int = 88,
-    outline: int = 5,
-    max_line_chars: int = 40,
-    max_display_lines: int = 3,
-) -> str:
-    """
-    Uma linha de legenda por segmento (texto completo no intervalo start–end).
-    Sem highlight palavra-a-palavra — leitura contínua, estilo canal dark.
-    Quebra de texto alinhada ao Whisper (40 chars, até 3 linhas, sem cortar).
-    """
-    seg_list = [s for s in segments if (s.text or "").strip() and s.end > s.start]
-    header = (
-        "[Script Info]\n"
-        "ScriptType: v4.00+\n"
-        "PlayResX: 1920\n"
-        "PlayResY: 1080\n"
-        "ScaledBorderAndShadow: yes\n"
-        "WrapStyle: 2\n"
-        "\n"
-        "[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Base,Montserrat ExtraBold,{font_size},{primary_color_ass},{primary_color_ass},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{outline},0,2,0,0,{margin_v},1\n"
-        "\n"
-        "[Events]\n"
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-    )
-    if not seg_list:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(header)
-        return path
-
-    lines: List[str] = []
-    for seg in seg_list:
-        start_ts = _format_ass_time(seg.start)
-        end_ts = _format_ass_time(max(seg.end, seg.start + 0.08))
-        text = _ass_escape(
-            wrap_subtitle_display_text(
-                (seg.text or "").strip(),
-                max_line_chars=max_line_chars,
-                max_lines=max_display_lines,
-            )
-        )
-        if not text:
-            continue
-        lines.append(f"Dialogue: 0,{start_ts},{end_ts},Base,,0,0,0,,{text}")
-
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(header)
-        f.write("\n".join(lines))
-        f.write("\n")
-    return path
-
-
-def _format_ass_time(seconds: float) -> str:
-    """
-    Formato ASS: H:MM:SS.CC (centiseconds).
-    """
-    if seconds < 0:
-        seconds = 0.0
-    cs = int(round(seconds * 100.0))
-    h = cs // (3600 * 100)
-    cs %= 3600 * 100
-    m = cs // (60 * 100)
-    cs %= 60 * 100
-    s = cs // 100
-    cc = cs % 100
-    return f"{h:d}:{m:02d}:{s:02d}.{cc:02d}"
-
-
-def _ass_escape(text: str) -> str:
-    # Escape minimo: caracteres que quebram tags.
-    return (text or "").replace("{", r"\{").replace("}", r"\}")
 
 
 def verify_srt_file(path: str) -> dict:

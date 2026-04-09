@@ -1,9 +1,6 @@
 """
 Serviço de legendas usando openai-whisper para sincronia precisa.
 Implementação otimizada para CPU usando modelo tiny.
-
-Pipeline de vídeo: saída ASS com texto completo por segmento (write_ass_simple_segments),
-sincronizado ao áudio — sem highlight estilo karaokê palavra a palavra.
 """
 from __future__ import annotations
 
@@ -15,24 +12,39 @@ from dataclasses import dataclass
 
 import whisper
 
-from .subtitle_timing import (
-    SubtitleSegment,
-    write_srt_file_from_segments,
-    write_ass_simple_segments,
-    split_paragraphs_into_cues,
-    wrap_subtitle_display_text,
-)
+from .subtitle_timing import SubtitleSegment, write_srt_file_from_segments, split_paragraphs_into_cues
 
 logger = logging.getLogger(__name__)
 
-# Alinhado a subtitle_timing.wrap_subtitle_display_text / commit a8c333f
+# 3 linhas no máximo (visual limpo); mais chars por linha para não cortar
 _MAX_LINE_CHARS = 40
 _MAX_LINES = 3
 
 
 def _subtitle_text_max_lines(text: str, max_lines: int = _MAX_LINES) -> str:
-    """Delega para wrap_subtitle_display_text (uma única regra para SRT/ASS)."""
-    return wrap_subtitle_display_text(text, max_line_chars=_MAX_LINE_CHARS, max_lines=max_lines)
+    """Até max_lines linhas; se sobrar texto, vai na última linha (nunca corta)."""
+    if not text or max_lines < 1:
+        return ""
+    t = " ".join(text.split())
+    if len(t) <= _MAX_LINE_CHARS:
+        return t
+    lines: List[str] = []
+    rest = t
+    while rest:
+        if len(lines) >= max_lines:
+            lines[-1] = lines[-1] + " " + rest
+            break
+        if len(rest) <= _MAX_LINE_CHARS:
+            lines.append(rest)
+            break
+        pos = rest.rfind(" ", 0, _MAX_LINE_CHARS + 1)
+        if pos <= 0:
+            pos = rest.find(" ", _MAX_LINE_CHARS)
+        if pos <= 0:
+            pos = _MAX_LINE_CHARS
+        lines.append(rest[:pos].strip())
+        rest = rest[pos:].strip()
+    return "\n".join(lines)
 
 # Singleton para o modelo Whisper (evita recarregar a cada renderização)
 _whisper_model: Optional[whisper.Whisper] = None
@@ -463,62 +475,6 @@ def generate_srt_from_audio(
     write_srt_file_from_segments(segments, str(output_path))
     logger.info(
         "SRT gerado a partir do áudio (Whisper): %s segmentos, arquivo %s",
-        len(segments),
-        output_path,
-    )
-    return str(output_path)
-
-
-def generate_ass_from_audio(
-    audio_path: str | Path,
-    output_path: str | Path,
-    config: Optional[WhisperConfig] = None,
-) -> str:
-    """
-    ASS legível: um bloco por segmento do Whisper (sem karaoke palavra-a-palavra).
-    Usa word_timestamps=False — mais rápido e estável que highlight por palavra.
-    """
-    config = config or WhisperConfig()
-    audio_path = Path(audio_path)
-    output_path = Path(output_path)
-    if not audio_path.exists():
-        raise FileNotFoundError(f"Arquivo de áudio não encontrado: {audio_path}")
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    model = get_whisper_model(config)
-
-    lang = None if config.language == "auto" else config.language
-    result = model.transcribe(
-        str(audio_path),
-        language=lang,
-        word_timestamps=False,
-        verbose=False,
-    )
-    raw_segments = result.get("segments") or []
-    segments: List[SubtitleSegment] = []
-    for seg in raw_segments:
-        start = seg.get("start")
-        end = seg.get("end")
-        text = (seg.get("text") or "").strip()
-        if start is None or end is None or not text:
-            continue
-        start_f = float(start)
-        end_f = float(end)
-        if end_f <= start_f:
-            continue
-        text_clean = _subtitle_text_max_lines(text)
-        segments.append(
-            SubtitleSegment(
-                index=len(segments) + 1,
-                start=round(start_f, 2),
-                end=round(end_f, 2),
-                text=text_clean,
-            )
-        )
-
-    write_ass_simple_segments(segments, str(output_path))
-    logger.info(
-        "ASS simples a partir do áudio (Whisper): %s segmentos, arquivo %s",
         len(segments),
         output_path,
     )
