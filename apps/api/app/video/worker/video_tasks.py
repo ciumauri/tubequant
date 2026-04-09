@@ -19,6 +19,7 @@ from app.models.video_generation_task import VideoGenerationTask
 from app.services.generated_video_storage import save_generated_video_from_path
 from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_renderer import get_video_renderer
+# Legendas: blocos ASS (write_ass_simple_segments), sem karaokê.
 from app.video.infrastructure.subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
     split_paragraphs_into_cues,

@@ -1,6 +1,9 @@
 """
 Serviço unificado de legendas que escolhe entre Whisper e heurística.
 Prioriza Whisper quando disponível, fallback para heurística.
+
+Política de produto: legendas em blocos (ASS write_ass_simple_segments), sincronizadas ao áudio
+ou à duração do vídeo — sem estilo karaokê / highlight palavra a palavra.
 """
 from __future__ import annotations
 
