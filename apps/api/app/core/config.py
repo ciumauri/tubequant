@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     # Opção 2 (filesystem): diretório local se R2 não configurado.
     generated_images_storage_path: str = ""
     generated_videos_storage_path: str = ""
+    # Com R2: após upload da narração, apaga o MP3 de storage/audio (default). True = duplicar no disco.
+    narration_keep_local_after_r2_upload: bool = False
 
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).

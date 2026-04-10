@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 from app.audio.domain import IAudioProvider, AudioProviderError
 from app.audio.application.services import TextSplitterService
+from app.audio.utils import ensure_audio_output_dir
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +177,7 @@ class GenerateNarrationUseCase:
         else:
             output_path = os.path.join(self.storage_dir, filename)
 
-        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        ensure_audio_output_dir(os.path.dirname(output_path) or ".")
         chunks = TextSplitterService.split_by_sentences(text, max_chars=MAX_CHARS_PER_CHUNK)
         logger.info("Narração: %d chunk(s) (total %d chars)", len(chunks), len(text))
 
@@ -226,5 +227,5 @@ class GenerateNarrationUseCase:
         text = (text or "").strip()
         if not text:
             raise ValueError("O texto para narração não pode estar vazio.")
-        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        ensure_audio_output_dir(os.path.dirname(output_path) or ".")
         return provider.generate_audio(text, credentials, settings, output_path)

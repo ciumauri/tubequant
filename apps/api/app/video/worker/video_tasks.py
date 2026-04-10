@@ -22,6 +22,7 @@ except ImportError:
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.video_generation_task import VideoGenerationTask
+from app.services.generated_narration_storage import get_narration_bytes_from_r2
 from app.services.generated_video_storage import save_generated_video_from_path
 from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_renderer import get_video_renderer
@@ -95,7 +96,7 @@ def generate_video_from_json_task(
         db.commit()
 
         with tempfile.TemporaryDirectory(prefix="tubequant_video_") as tmpdir:
-            audio_path = _resolve_narration_path(narration_path)
+            audio_path = _resolve_narration_path(narration_path, user_id, work_dir=tmpdir)
             subtitles_path: str | None = None
 
             def _progress_callback(render_pct: int) -> None:
@@ -421,16 +422,34 @@ def runpod_pod_orchestrate_video_task(
         db.close()
 
 
-def _resolve_narration_path(narration_path: str | None) -> str | None:
-    """Resolve path relativo da narração (ex.: narration_async_xxx.mp3) para path absoluto em storage/audio."""
+def _resolve_narration_path(
+    narration_path: str | None,
+    user_id: str | None = None,
+    *,
+    work_dir: str | None = None,
+) -> str | None:
+    """
+    Resolve narração: ficheiro em storage/audio ou, se em falta, download do R2 para work_dir.
+    work_dir obrigatório para fallback R2 (ex.: tmp do render).
+    """
     if not (narration_path or "").strip():
         return None
-    path = (narration_path or "").strip()
+    path = (narration_path or "").strip().replace("\\", "/")
     if ".." in path or path.startswith("/"):
         return None
     base_dir = os.path.abspath("storage/audio")
     full = os.path.abspath(os.path.join(base_dir, path))
-    if not full.startswith(base_dir) or not os.path.isfile(full):
+    if full.startswith(base_dir) and os.path.isfile(full):
+        return full
+    if not user_id or not work_dir:
         return None
-    return full
+    data = get_narration_bytes_from_r2(user_id, path)
+    if not data:
+        return None
+    os.makedirs(work_dir, exist_ok=True)
+    name = os.path.basename(path) or "narration.mp3"
+    out = os.path.join(work_dir, name)
+    with open(out, "wb") as f:
+        f.write(data)
+    return out
 
