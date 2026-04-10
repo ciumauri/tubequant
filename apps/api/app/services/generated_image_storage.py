@@ -17,6 +17,64 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Alinhado a app.video.infrastructure.moviepy_video_builder.RESOLUTION_MAP (+ orientação).
+_VIDEO_RES_LANDSCAPE: dict[str, tuple[int, int]] = {
+    "full-hd": (1920, 1080),
+    "hd": (1280, 720),
+    "sd": (640, 480),
+}
+
+
+def video_frame_pixel_size(
+    video_resolution: str,
+    aspect_ratio: str,
+) -> Optional[tuple[int, int]]:
+    """
+    Devolve (largura, altura) em pixels para o frame de vídeo final, conforme resolução do grupo
+    e proporção pedida ao gerador (16:9 landscape, 9:16 portrait, 1:1).
+    """
+    key = (video_resolution or "").strip().lower()
+    if key not in _VIDEO_RES_LANDSCAPE:
+        return None
+    lw, lh = _VIDEO_RES_LANDSCAPE[key]
+    ar = (aspect_ratio or "16:9").strip().replace(" ", "").lower()
+    if ar in ("9:16", "9/16", "portrait"):
+        return (lh, lw)
+    if ar in ("1:1", "1 / 1", "square"):
+        side = min(lw, lh)
+        return (side, side)
+    # 16:9 e desconhecidos
+    return (lw, lh)
+
+
+def normalize_scene_image_bytes_for_video(
+    image_bytes: bytes,
+    width: int,
+    height: int,
+    *,
+    extension_hint: str = "jpg",
+) -> tuple[bytes, str]:
+    """
+    Redimensiona para (width, height) exactos antes de upload R2/filesystem.
+    Se já estiver nesse tamanho, devolve os bytes originais (evita recompressão).
+    """
+    from PIL import Image
+
+    if width <= 0 or height <= 0:
+        return image_bytes, "jpg" if extension_hint.lower() in ("jpg", "jpeg") else "png"
+
+    im = Image.open(io.BytesIO(image_bytes))
+    w0, h0 = im.size
+    if w0 == width and h0 == height:
+        ext = "jpg" if extension_hint.lower() in ("jpg", "jpeg") else "png"
+        return image_bytes, ext
+
+    im = im.convert("RGB")
+    im = im.resize((width, height), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, format="JPEG", quality=92, optimize=True)
+    return out.getvalue(), "jpg"
+
 # Nome do arquivo: {user_id}_{prefix}_{uuid}.jpg (prefix = thumb | scene)
 # user_id pode ser int (legado) ou UUID string
 FILENAME_PATTERN = re.compile(r"^(\d+)_(thumb|scene)_([a-f0-9]{12})\.(jpg|jpeg|png)$", re.IGNORECASE)

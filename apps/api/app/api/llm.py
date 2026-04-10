@@ -4,7 +4,7 @@ import math
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import Response
@@ -31,8 +31,10 @@ from app.services.cloudflare_image_service import (
 from app.services.generated_image_storage import (
     data_url_to_bytes,
     get_generated_image_content,
+    normalize_scene_image_bytes_for_video,
     save_generated_image,
     storage_available,
+    video_frame_pixel_size,
 )
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
@@ -416,6 +418,14 @@ class GenerateImageRequest(BaseModel):
     model: Optional[str] = Field(None, description="ID do modelo Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Se vazio, o worker usa o padrão.")
     aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
     project_id: Optional[str] = Field(None, description="ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0)")
+    video_resolution: Literal["full-hd", "hd", "sd"] = Field(
+        "full-hd",
+        description="Resolução do grupo no JSON de vídeo; usada com aspect_ratio para gravar no R2 no tamanho exacto do frame (ex. 1920×1080 ou 1080×1920).",
+    )
+    normalize_to_video_frame: bool = Field(
+        True,
+        description="Se True (default), redimensiona os pixels antes do upload para coincidir com o render MoviePy (menos custo no worker).",
+    )
 
 
 class GenerateImageResponse(BaseModel):
@@ -1795,6 +1805,14 @@ def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) ->
     if storage_available():
         try:
             raw_bytes, ext = data_url_to_bytes(data_url)
+            if request_data.normalize_to_video_frame:
+                ar = (request_data.aspect_ratio or "16:9").strip().replace(" ", "")
+                target = video_frame_pixel_size(request_data.video_resolution, ar)
+                if target:
+                    tw, th = target
+                    raw_bytes, ext = normalize_scene_image_bytes_for_video(
+                        raw_bytes, tw, th, extension_hint=ext
+                    )
             image_id = save_generated_image(
                 raw_bytes,
                 user_id,

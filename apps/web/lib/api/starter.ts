@@ -1853,16 +1853,22 @@ export async function generateImage(params: {
   aspect_ratio?: '16:9' | '9:16' | '1:1';
   /** ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0) */
   project_id?: string;
+  /** Alinhado ao JSON de vídeo (grupo). Default full-hd. */
+  video_resolution?: 'full-hd' | 'hd' | 'sd';
+  /** Se false, envia ao R2 os bytes crus do worker (sem redimensionar ao frame). Default true na API. */
+  normalize_to_video_frame?: boolean;
 }): Promise<{ image_url: string; download_url?: string | null }> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
-  const body: { prompt: string; model?: string; aspect_ratio?: string; project_id?: string } = {
+  const body: Record<string, string | boolean> = {
     prompt: params.prompt,
   };
   if (params.model?.trim()) body.model = params.model.trim();
   if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio))
     body.aspect_ratio = params.aspect_ratio;
   if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.video_resolution) body.video_resolution = params.video_resolution;
+  if (params.normalize_to_video_frame === false) body.normalize_to_video_frame = false;
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

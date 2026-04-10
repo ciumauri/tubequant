@@ -7,6 +7,12 @@ Responsável por:
 - Concatenar cenas e grupos
 - Escrever vídeos MP4 (libx264) e retornar paths gerados
 
+Performance: convém que os assets no R2 já estejam exactamente na resolução do grupo (largura
+e altura iguais ao tuple usado no render, ver RESOLUTION_MAP — ex. 1920×1080 em full-hd, ou
+1080×1920 se o vosso pipeline usar vertical com as mesmas chaves). Quando coincidem, o pipeline
+omite o resize inicial no MoviePy; imagens maiores forçam reamostragem até aos efeitos zoom/pan,
+o que aumenta muito o custo de CPU no write_videofile.
+
 Esta camada deve ser chamada pelos use cases, que não conhecem MoviePy diretamente.
 """
 
@@ -23,6 +29,7 @@ from typing import Iterable, List, Optional
 
 import httpx
 import numpy as np
+from PIL import Image
 
 # Proglog (dependency of MoviePy): progress logger para atualizar VideoGenerationTask no DB
 try:
@@ -100,6 +107,32 @@ RESOLUTION_MAP = {
     "hd": (1280, 720),
     "sd": (640, 480),
 }
+
+
+def _image_pixel_size(path: str) -> tuple[int, int] | None:
+    """Lê (largura, altura) do ficheiro sem carregar pixels inteiros quando possível."""
+    try:
+        with Image.open(path) as im:
+            return int(im.size[0]), int(im.size[1])
+    except Exception:
+        return None
+
+
+def _image_clip_at_output_size(
+    image_path: str,
+    duration_f: float,
+    resolution: tuple[int, int],
+) -> ImageClip:
+    """
+    ImageClip ancorado na resolução de saída. Se a imagem já tiver esse tamanho em pixels,
+    não chama resize(resolution) — evita reamostragem desnecessária em cada frame até aos efeitos.
+    """
+    w_out, h_out = resolution
+    clip = ImageClip(image_path).set_duration(duration_f)
+    sz = _image_pixel_size(image_path)
+    if sz is not None and sz[0] == w_out and sz[1] == h_out:
+        return clip
+    return clip.resize(resolution)
 
 
 def _validate_position(position: str) -> tuple[str, str] | str:
@@ -195,7 +228,7 @@ def _make_effect_clip(
     zoom_min = 1.05
     zoom_max = max(zoom_min, zoom_factor)
 
-    base_clip = ImageClip(image_path).set_duration(duration_f).resize(resolution)
+    base_clip = _image_clip_at_output_size(image_path, duration_f, resolution)
 
     if effect_type == "zoom_in":
         zoom_clip = _make_zoom_range(base_clip, start_zoom=1.0, end_zoom=zoom_max, duration=duration_f)
