@@ -13,6 +13,11 @@ from typing import Any, Dict, List
 
 from celery import Celery
 
+try:
+    from billiard.exceptions import SoftTimeLimitExceeded as _SoftTimeLimitExceeded
+except ImportError:
+    _SoftTimeLimitExceeded = None  # type: ignore[misc, assignment]
+
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.video_generation_task import VideoGenerationTask
@@ -27,26 +32,28 @@ from app.video.infrastructure.subtitle_timing import (
 
 logger = logging.getLogger(__name__)
 
+_VIDEO_SOFT = max(60, int(settings.video_generation_soft_time_limit_seconds))
+_VIDEO_HARD = max(_VIDEO_SOFT + 60, int(settings.video_generation_time_limit_seconds))
 
 celery_app = Celery(
     "tubequant_video_worker",
     broker=(settings.redis_url or "redis://localhost:6379/0"),
 )
 
-# Vídeos longos (10min+): render pode levar 20–40 min. Timeout 60 min.
-# Em VPS com pouca RAM (2–4GB): configurar Swap de 8GB para evitar OOM (sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile).
+# Limites também em env: VIDEO_GENERATION_SOFT_TIME_LIMIT_SECONDS, VIDEO_GENERATION_TIME_LIMIT_SECONDS
+# Em VPS com pouca RAM (2–4GB): swap ajuda a evitar OOM durante encode.
 celery_app.conf.update(
     task_track_started=True,
-    task_time_limit=60 * 60,  # 60 min (hard limit)
-    task_soft_time_limit=60 * 55,  # 55 min (SoftTimeLimitExceeded para cleanup antes do hard kill)
+    task_time_limit=_VIDEO_HARD,
+    task_soft_time_limit=_VIDEO_SOFT,
 )
 
 
 @celery_app.task(
     bind=True,
     name="tubequant.video.generate_from_json",
-    time_limit=60 * 60,  # 60 min hard (sobrescreve conf global no worker)
-    soft_time_limit=60 * 55,  # 55 min soft
+    time_limit=_VIDEO_HARD,
+    soft_time_limit=_VIDEO_SOFT,
 )
 def generate_video_from_json_task(
     self,
@@ -218,6 +225,13 @@ def generate_video_from_json_task(
 
     except Exception as exc:  # noqa: BLE001
         logger.exception("Falha ao gerar vídeo: %s", exc)
+        err_text = str(exc)
+        if _SoftTimeLimitExceeded is not None and isinstance(exc, _SoftTimeLimitExceeded):
+            err_text = (
+                f"Tempo máximo de renderização excedido (soft limit {_VIDEO_SOFT}s). "
+                "Aumente VIDEO_GENERATION_SOFT_TIME_LIMIT_SECONDS e VIDEO_GENERATION_TIME_LIMIT_SECONDS no .env da API "
+                "e reinicie o video_worker, ou reduza duração/cenas do vídeo."
+            )
         try:
             # best-effort update
             task_uuid = uuid.UUID(task_id)
@@ -225,7 +239,7 @@ def generate_video_from_json_task(
             if task:
                 task.status = "failed"
                 task.current_step = "Falhou"
-                task.error_message = str(exc)
+                task.error_message = err_text
                 db.commit()
         except Exception:
             pass

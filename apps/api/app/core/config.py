@@ -95,6 +95,11 @@ class Settings(BaseSettings):
     generated_images_storage_path: str = ""
     generated_videos_storage_path: str = ""
 
+    # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
+    # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).
+    video_generation_soft_time_limit_seconds: int = 7200  # 2h
+    video_generation_time_limit_seconds: int = 8100  # 2h15 hard
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):
