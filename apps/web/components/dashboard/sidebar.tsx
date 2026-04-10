@@ -28,6 +28,7 @@ import {
   Rocket,
   CreditCard,
   Wrench,
+  Film,
   LayoutList,
 } from 'lucide-react';
 import { Link } from '@/components/link';
@@ -87,6 +88,7 @@ const adminNavGroupBase: NavGroupBase = {
   items: [
     { icon: Shield, page: 'admin-users' },
     { icon: LayoutList, page: 'admin-modules' },
+    { icon: Film, page: 'admin-video' },
   ],
 };
 
@@ -115,6 +117,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'admin-scrapers': '/dashboard/admin-scrapers',
   'admin-users': '/dashboard/admin-users',
   'admin-modules': '/dashboard/admin-modules',
+  'admin-video': '/dashboard/admin-video',
   settings: '/dashboard/settings',
   'llm-configs': '/dashboard/settings',
   billing: '/dashboard/billing',

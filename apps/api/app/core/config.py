@@ -100,6 +100,24 @@ class Settings(BaseSettings):
     video_generation_soft_time_limit_seconds: int = 7200  # 2h
     video_generation_time_limit_seconds: int = 8100  # 2h15 hard
 
+    # Render: local (Celery/MoviePy CPU) | runpod_serverless (API v2 /run + webhook) | runpod_pod (REST pods + HTTP worker no pod)
+    video_render_strategy: str = "local"
+    # URL pública da API (sem barra final), ex.: https://api.seudominio.com — usada para montar o webhook do RunPod
+    api_public_base_url: str = ""
+    # RunPod — https://docs.runpod.io/
+    runpod_api_key: str = ""
+    runpod_serverless_endpoint_id: str = ""
+    runpod_rest_base_url: str = "https://rest.runpod.io/v1"
+    runpod_serverless_api_base_url: str = "https://api.runpod.ai/v2"
+    # Pod on-demand: template no console RunPod; porta HTTP do worker (proxy https://{pod_id}-{port}.proxy.runpod.net)
+    runpod_pod_template_id: str = ""
+    runpod_pod_http_port: int = 8000
+    runpod_pod_render_path: str = "/render"
+    runpod_pod_poll_interval_seconds: float = 3.0
+    runpod_pod_startup_timeout_seconds: int = 600
+    # Segredo para webhook (query ?token= ou header X-TubeQuant-Webhook-Token). Se vazio, o webhook aceita sem token (apenas dev)
+    video_runpod_webhook_secret: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

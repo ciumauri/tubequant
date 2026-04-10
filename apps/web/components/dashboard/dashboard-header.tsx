@@ -22,6 +22,8 @@ import {
   RefreshCw,
   Rocket,
   CreditCard,
+  Film,
+  ScanSearch,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
@@ -52,10 +54,12 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'admin-scrapers': RefreshCw,
   'admin-users': Shield,
   'admin-modules': LayoutDashboard,
+  'admin-video': Film,
   help: HelpCircle,
   settings: Settings,
   'llm-configs': Settings,
   billing: CreditCard,
+  'seo-extractor': ScanSearch,
 }
 
 export function DashboardHeader() {
