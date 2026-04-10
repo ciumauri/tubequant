@@ -331,3 +331,30 @@ def get_generated_image_content(image_id: str, user_id: Union[int, str]) -> Opti
 def storage_available() -> bool:
     """True se R2 ou filesystem estiver configurado."""
     return _r2_configured() or _storage_dir() is not None
+
+
+def log_generated_images_backend_on_startup() -> None:
+    """
+    Uma linha no startup para evitar confusão: R2 e disco são backends distintos.
+    Apagar o bucket R2 não remove ficheiros em GENERATED_IMAGES_STORAGE_PATH.
+    """
+    if _r2_configured():
+        bucket = (settings.r2_bucket_name or "").strip() or "?"
+        logger.info(
+            "Imagens geradas: R2 ativo (bucket=%s). GET /api/llm/generated-image lê só do R2; "
+            "ficheiros em GENERATED_IMAGES_STORAGE_PATH não são usados para esse GET.",
+            bucket,
+        )
+        return
+    base = _storage_dir()
+    if base:
+        logger.info(
+            "Imagens geradas: R2 não configurado — GET /api/llm/generated-image lê só do disco: %s. "
+            "Isto é independente do bucket R2; apagar o bucket não apaga esta pasta.",
+            base,
+        )
+    else:
+        logger.info(
+            "Imagens geradas: sem R2 e sem GENERATED_IMAGES_STORAGE_PATH — "
+            "não há persistência em nuvem/disco (só data URL na resposta, se aplicável)."
+        )

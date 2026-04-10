@@ -20,6 +20,7 @@ from app.shared.exceptions import (
 )
 from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music, audio, sidebar_modules, thumbnail, video, script_modeling
 from app.api.webhooks import runpod_video as webhook_runpod_video
+from app.services.generated_image_storage import log_generated_images_backend_on_startup
 from app.api.v1 import scripts as scripts_v1, seo_extractor
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError
 
@@ -166,6 +167,7 @@ app.include_router(seo_extractor.router)
 @app.on_event("startup")
 def startup_import_starter_niches():
     """Importa nichos do Starter (app/data) para o banco na subida da API."""
+    log_generated_images_backend_on_startup()
     try:
         from app.scripts.seed_starter_data import seed_niches_and_subniches
         db = SessionLocal()
