@@ -3,11 +3,12 @@
 Responsabilidade:
 - Validar o payload (DTOs do domínio)
 - Criar VideoGenerationTask (pending)
-- Enfileirar job para o worker (Celery/Redis)
+- Enfileirar render local (Celery), RunPod Serverless (HTTP) ou orquestração Pod (Celery leve)
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
@@ -15,7 +16,11 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.models.video_generation_task import VideoGenerationTask
+from app.services.platform_settings_service import get_effective_video_render_strategy
 from app.video.domain.video_spec import parse_video_config
+from app.video.infrastructure.video_render_strategy import VideoRenderStrategy
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -53,9 +58,29 @@ def enqueue_video_generation_from_json(
     db.commit()
     db.refresh(task)
 
-    # Lazy import: a API não deve falhar ao subir caso o Celery não esteja instalado
+    strategy = get_effective_video_render_strategy(db)
+    logger.info("VIDEO_RENDER_STRATEGY=%s task_id=%s", strategy.value, task.id)
+
+    if strategy == VideoRenderStrategy.RUNPOD_SERVERLESS:
+        from app.video.infrastructure.runpod_dispatch import dispatch_runpod_serverless
+
+        dispatch_runpod_serverless(
+            db,
+            task,
+            user_id=str(task.user_id),
+            config=config,
+            project_id=project_id,
+            narration_path=(narration_path or "").strip() or None,
+            subtitles_paragraphs=subtitles_paragraphs or None,
+        )
+        return EnqueueVideoGenerationResult(
+            task_id=str(task.id),
+            status_url=f"/api/video/generation-status/{task.id}",
+        )
+
+    # LOCAL e RUNPOD_POD precisam do worker Celery (Redis)
     try:
-        from app.video.worker.video_tasks import generate_video_from_json_task
+        from app.video.worker import video_tasks as video_worker_tasks
     except ModuleNotFoundError as e:
         missing = getattr(e, "name", None) or "dependência"
         raise RuntimeError(
@@ -64,14 +89,24 @@ def enqueue_video_generation_from_json(
             "e suba o serviço `video_worker` (Celery) no Docker Compose."
         ) from e
 
-    generate_video_from_json_task.delay(
-        task_id=str(task.id),
-        user_id=str(task.user_id),
-        config=config,
-        project_id=project_id,
-        narration_path=(narration_path or "").strip() or None,
-        subtitles_paragraphs=subtitles_paragraphs or None,
-    )
+    if strategy == VideoRenderStrategy.RUNPOD_POD:
+        video_worker_tasks.runpod_pod_orchestrate_video_task.delay(
+            task_id=str(task.id),
+            user_id=str(task.user_id),
+            config=config,
+            project_id=project_id,
+            narration_path=(narration_path or "").strip() or None,
+            subtitles_paragraphs=subtitles_paragraphs or None,
+        )
+    else:
+        video_worker_tasks.generate_video_from_json_task.delay(
+            task_id=str(task.id),
+            user_id=str(task.user_id),
+            config=config,
+            project_id=project_id,
+            narration_path=(narration_path or "").strip() or None,
+            subtitles_paragraphs=subtitles_paragraphs or None,
+        )
 
     return EnqueueVideoGenerationResult(
         task_id=str(task.id),

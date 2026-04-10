@@ -18,6 +18,7 @@ from app.services.generated_video_storage import get_generated_video_content
 from app.video.application.use_cases.generate_video_from_json_use_case import (
     enqueue_video_generation_from_json,
 )
+from app.video.infrastructure.runpod_client import RunPodClientError
 
 router = APIRouter(prefix="/api/video", tags=["video"])
 
@@ -64,6 +65,8 @@ def generate_from_json(
         return VideoGenerateFromJsonResponse(task_id=result.task_id, status_url=result.status_url)
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except RunPodClientError as rpe:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(rpe))
 
 
 @router.get("/generation-status/{task_id}", response_model=VideoTaskStatusResponse)

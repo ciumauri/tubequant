@@ -1104,6 +1104,10 @@
         "subtitle": "Estado y ejecución manual de scrapers"
       },
       "admin-users": { "title": "Admin – Usuarios", "subtitle": "Gestión de usuarios del sistema" },
+      "admin-video": {
+        "title": "Admin – Vídeo",
+        "subtitle": "Dónde renderizar vídeos (local, RunPod Serverless o Pod)"
+      },
       "ajuda": {
         "title": "Centro de Ayuda",
         "subtitle": "Todo lo que necesitas para usar TubeQuant"
@@ -1353,6 +1357,55 @@
     "searchByEmail": "Buscar por email",
     "allOption": "Todos",
     "deleteUserTitle": "Eliminar usuario"
+  },
+  "adminVideoRender": {
+    "title": "Renderizado de vídeo (JSON → MP4)",
+    "description": "Elige dónde se ejecuta el pipeline: servidor local (MoviePy), RunPod Serverless o Pod bajo demanda desde plantilla. El valor guardado anula VIDEO_RENDER_STRATEGY del .env hasta que quites el override.",
+    "strategyLabel": "Estrategia",
+    "strategyLocal": "Local (Celery / CPU)",
+    "strategyServerless": "RunPod Serverless (GPU)",
+    "strategyPod": "RunPod Pod bajo demanda",
+    "sourceDatabase": "Origen: base de datos (override activo).",
+    "sourceEnvironment": "Origen: variable de entorno (sin fila en la base).",
+    "saveButton": "Guardar en la base",
+    "clearButton": "Usar solo .env",
+    "saving": "Guardando…",
+    "loading": "Cargando…",
+    "saveSuccess": "Estrategia guardada en la base de datos.",
+    "saveError": "Error al guardar",
+    "loadError": "Error al cargar la configuración",
+    "clearSuccess": "Override eliminado. Solo aplica VIDEO_RENDER_STRATEGY del servidor.",
+    "clearError": "Error al quitar el override",
+    "hintRunpod": "Para RunPod, configura URL pública, claves y endpoints en el bloque siguiente o en el .env de la API."
+  },
+  "adminVideoRunpod": {
+    "title": "Integración RunPod y webhook",
+    "description": "Los valores guardados en la base anulan el .env. Déjalos vacíos para heredar del entorno. La URL pública es la base que RunPod usa para llamar a /api/webhooks/runpod-video (sin barra final).",
+    "saveButton": "Guardar integración",
+    "clearAll": "Borrar todo de la base",
+    "saveSuccess": "Integración RunPod guardada.",
+    "saveError": "Error al guardar la integración",
+    "loadError": "Error al cargar la integración RunPod",
+    "clearAllSuccess": "Integración RunPod eliminada de la base.",
+    "clearAllError": "Error al limpiar la integración",
+    "secretCleared": "Secreto eliminado de la base (vuelve al .env).",
+    "apiPublicUrl": "URL pública de la API (webhook)",
+    "serverlessEndpoint": "ID del endpoint Serverless",
+    "podTemplate": "ID de plantilla del Pod",
+    "restBase": "Base REST RunPod (opcional)",
+    "serverlessBase": "Base API Serverless (opcional)",
+    "renderPath": "Ruta HTTP en el pod",
+    "httpPort": "Puerto HTTP en el pod",
+    "pollSec": "Intervalo de poll (s)",
+    "bootTimeout": "Timeout de arranque del pod (s)",
+    "secretsTitle": "Secretos",
+    "apiKey": "RUNPOD_API_KEY",
+    "webhookSecret": "Secreto del webhook",
+    "removeStored": "Quitar de la base",
+    "apiKeyPlaceholder": "Nueva clave (opcional)",
+    "apiKeyPlaceholderNew": "Pega la API key",
+    "secretPlaceholder": "Nuevo secreto (opcional)",
+    "secretPlaceholderNew": "Define un token para validar el webhook"
   },
   "adminModules": {
     "title": "Módulos del menú (sidebar)",

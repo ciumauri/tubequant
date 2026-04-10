@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import time
 import uuid
 from typing import Any, Dict, List
 
@@ -243,6 +244,178 @@ def generate_video_from_json_task(
                 db.commit()
         except Exception:
             pass
+        raise
+    finally:
+        db.close()
+
+
+@celery_app.task(
+    bind=True,
+    name="tubequant.video.runpod_pod_orchestrate",
+    time_limit=1200,
+    soft_time_limit=1100,
+)
+def runpod_pod_orchestrate_video_task(
+    self,
+    *,
+    task_id: str,
+    user_id: str,
+    config: List[Dict[str, Any]],
+    project_id: str | None = None,
+    narration_path: str | None = None,
+    subtitles_paragraphs: list[str] | None = None,
+) -> Dict[str, Any]:
+    """
+    Orquestra Pod RunPod: cria a partir do template, aguarda RUNNING, POST no worker HTTP
+    (deve responder rápido; render longo via webhook). Encerra o pod no webhook ou em erro aqui.
+    """
+    import httpx
+
+    from app.video.infrastructure.runpod_client import RunPodClient, RunPodClientError
+    from app.services.video_runpod_integration_service import resolve_runpod_integration
+    from app.video.infrastructure.runpod_dispatch import (
+        build_runpod_render_input,
+        build_runpod_webhook_url,
+    )
+    from app.video.infrastructure.runpod_webhook_logic import (
+        apply_runpod_completion_to_task,
+        parse_runpod_style_payload,
+    )
+
+    db = SessionLocal()
+    pod_id: str | None = None
+
+    def _fail(msg: str) -> None:
+        try:
+            tu = uuid.UUID(task_id)
+            t = db.query(VideoGenerationTask).filter(VideoGenerationTask.id == tu).first()
+            if t:
+                t.status = "failed"
+                t.current_step = "Falhou"
+                t.error_message = msg[:8000]
+                db.commit()
+        except Exception:
+            pass
+
+    try:
+        task_uuid = uuid.UUID(task_id)
+        task = (
+            db.query(VideoGenerationTask)
+            .filter(VideoGenerationTask.id == task_uuid, VideoGenerationTask.user_id == uuid.UUID(user_id))
+            .first()
+        )
+        if not task:
+            raise RuntimeError("VideoGenerationTask não encontrada.")
+
+        task.status = "processing"
+        task.progress = 5
+        task.current_step = "RunPod Pod: provisionando"
+        db.commit()
+
+        rp = resolve_runpod_integration(db)
+        client = RunPodClient(
+            api_key=rp.runpod_api_key,
+            rest_base_url=rp.runpod_rest_base_url,
+            serverless_base_url=rp.runpod_serverless_api_base_url,
+        )
+
+        pod = client.create_pod_from_template(rp.runpod_pod_template_id)
+        pod_id = str(pod.get("id") or "").strip()
+        if not pod_id:
+            raise RunPodClientError("Resposta RunPod POST /pods sem id.")
+
+        task.runpod_pod_id = pod_id
+        task.current_step = "RunPod Pod: iniciando"
+        db.commit()
+        logger.info("VIDEO_RENDER_STRATEGY=runpod_pod task_id=%s pod_id=%s", task_id, pod_id)
+
+        client.start_pod(pod_id)
+
+        deadline = time.monotonic() + max(60, int(rp.runpod_pod_startup_timeout_seconds))
+        poll = max(1.0, float(rp.runpod_pod_poll_interval_seconds))
+        while time.monotonic() < deadline:
+            info = client.get_pod(pod_id)
+            ds = str(info.get("desiredStatus") or "").upper()
+            if ds == "RUNNING":
+                break
+            time.sleep(poll)
+        else:
+            raise RuntimeError("Timeout aguardando pod RunPod em estado RUNNING.")
+
+        task.progress = 15
+        task.current_step = "RunPod Pod: enviando job"
+        db.commit()
+
+        webhook_url = build_runpod_webhook_url(db, task_id=task_id, rp=rp)
+        body = build_runpod_render_input(
+            task_id=task_id,
+            user_id=user_id,
+            config=config,
+            project_id=project_id,
+            narration_path=narration_path,
+            subtitles_paragraphs=subtitles_paragraphs,
+            tubequant_webhook_url=webhook_url,
+        )
+        port = int(rp.runpod_pod_http_port)
+        path = (rp.runpod_pod_render_path or "/render").strip()
+        if not path.startswith("/"):
+            path = "/" + path
+        worker_url = f"https://{pod_id}-{port}.proxy.runpod.net{path}"
+
+        with httpx.Client(timeout=httpx.Timeout(120.0, connect=30.0)) as h:
+            r = h.post(worker_url, json=body, headers={"Content-Type": "application/json"})
+
+        if r.status_code >= 400:
+            raise RuntimeError(f"Worker Pod HTTP {r.status_code}: {r.text[:500]}")
+
+        if r.status_code == 202:
+            task.current_step = "RunPod Pod: renderizando (webhook)"
+            task.progress = 20
+            db.commit()
+            return {"status": "accepted", "pod_id": pod_id}
+
+        if r.headers.get("content-type", "").startswith("application/json"):
+            try:
+                data = r.json()
+            except Exception:
+                data = {}
+            st, files, err = parse_runpod_style_payload(data if isinstance(data, dict) else {})
+            if st in ("FAILED", "FAILURE") or err:
+                apply_runpod_completion_to_task(
+                    db,
+                    task_id=task_uuid,
+                    output_files=None,
+                    error_message=err or "Worker Pod retornou falha.",
+                )
+                return {"status": "failed", "pod_id": pod_id}
+            if files:
+                apply_runpod_completion_to_task(
+                    db,
+                    task_id=task_uuid,
+                    output_files=files,
+                    error_message=None,
+                )
+                return {"status": "completed", "pod_id": pod_id}
+
+        raise RuntimeError(
+            "Resposta inesperada do worker no Pod (esperado 202 ou JSON com output). "
+            "Garanta que o container responde rápido e conclui via webhook."
+        )
+
+    except Exception as exc:
+        logger.exception("runpod_pod_orchestrate_video_task: %s", exc)
+        _fail(str(exc))
+        if pod_id:
+            try:
+                rp2 = resolve_runpod_integration(db)
+                c2 = RunPodClient(
+                    api_key=rp2.runpod_api_key,
+                    rest_base_url=rp2.runpod_rest_base_url,
+                    serverless_base_url=rp2.runpod_serverless_api_base_url,
+                )
+                c2.delete_pod(pod_id)
+            except Exception:
+                pass
         raise
     finally:
         db.close()

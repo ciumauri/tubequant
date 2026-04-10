@@ -26,6 +26,7 @@ export type PageId =
   | 'admin-scrapers'
   | 'admin-users'
   | 'admin-modules'
+  | 'admin-video'
   | 'help'
   | 'settings'
   | 'llm-configs'
@@ -55,6 +56,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/admin-scrapers': 'admin-scrapers',
   '/dashboard/admin-users': 'admin-users',
   '/dashboard/admin-modules': 'admin-modules',
+  '/dashboard/admin-video': 'admin-video',
   '/dashboard/help': 'help',
   '/dashboard/settings': 'settings',
   '/dashboard/llm-configs': 'llm-configs',
@@ -123,6 +125,10 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'admin-modules': {
     title: 'Admin – Módulos do menu',
     subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
+  },
+  'admin-video': {
+    title: 'Admin – Vídeo',
+    subtitle: 'Onde renderizar vídeos (local, RunPod Serverless ou Pod)',
   },
   help: {
     title: 'Central de Ajuda',
