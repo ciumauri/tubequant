@@ -230,7 +230,11 @@ async function persistKitToPlan(
       narration_ready_text:
         kit.narration_ready_text ?? kit.script ?? existing.narration_ready_text ?? existing.script,
       title: titleToStore ?? existing.title,
-      final_video_urls: kit.final_video_urls ?? existing.final_video_urls,
+      // Sempre gravar quando o kit traz o campo (ex.: vídeo final recém-renderizado); [] limpa links antigos.
+      final_video_urls:
+        kit.final_video_urls !== undefined && kit.final_video_urls !== null
+          ? kit.final_video_urls
+          : (existing.final_video_urls as string[] | undefined),
       generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
       generated_image_download_url:
         kit.generated_image_download_url ?? existing.generated_image_download_url,
@@ -2325,16 +2329,16 @@ export function KitViralDashboard() {
         });
         if (st.status === 'completed') {
           const newUrls = Array.isArray(st.output_files) ? [...st.output_files] : [];
-          setKit((prev) => ({
-            ...prev,
-            final_video_urls: newUrls,
-            updated_at: new Date().toISOString(),
-          }));
-          persistKitToPlan(
-            { ...kit, final_video_urls: newUrls, updated_at: new Date().toISOString() },
-            planContext,
-            contentPlanIdRef
-          );
+          const updatedAt = new Date().toISOString();
+          let mergedForPlan: KitViralPayload | null = null;
+          setKit((prev) => {
+            if (!prev) return prev;
+            mergedForPlan = { ...prev, final_video_urls: newUrls, updated_at: updatedAt };
+            return mergedForPlan;
+          });
+          if (mergedForPlan && planContext) {
+            await persistKitToPlan(mergedForPlan, planContext, contentPlanIdRef);
+          }
           toast.success(t('kitViral.finalVideoReady', 'Vídeo final renderizado!'));
           return;
         }
