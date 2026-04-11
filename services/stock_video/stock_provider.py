@@ -1,6 +1,7 @@
 """
-Stock Video Provider — Pexels, Pixabay e Freepik (cascata).
-Ordem: Pexels → Pixabay → Freepik. Ver https://docs.freepik.com/api-reference/videos/videos-api
+Stock Video Provider — Pexels, Pixabay e Freepik.
+Ordem aleatória entre as fontes configuradas; se uma não devolver clipe, tenta as outras.
+Freepik: https://docs.freepik.com/api-reference/videos/videos-api
 """
 
 import os
@@ -29,6 +30,10 @@ def _parse_freepik_duration(raw: Optional[str]) -> float:
     return 0.0
 
 
+def _env_flag_true(name: str) -> bool:
+    return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _default_max_source_duration() -> float:
     raw = (os.getenv("STOCK_BROLL_MAX_SOURCE_DURATION_SECONDS") or "").strip()
     if raw:
@@ -51,6 +56,12 @@ def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
     return (tier, width * height)
 
 
+def _pick_random_best_tier(candidates: List[tuple]) -> tuple:
+    best = min(c[0] for c in candidates)
+    tier = [c for c in candidates if c[0] == best]
+    return random.choice(tier)
+
+
 class StockVideoProvider:
     """URLs de vídeo stock: Pexels, Pixabay, Freepik."""
 
@@ -64,12 +75,14 @@ class StockVideoProvider:
         self.pixabay_key = pixabay_key or os.getenv("PIXABAY_API_KEY")
         self.freepik_key = freepik_key or os.getenv("FREEPIK_API_KEY")
         self._http = requests.Session()
+        if _env_flag_true("STOCK_BROLL_DISABLE_FREEPIK"):
+            self.freepik_key = None
 
         if not self.pexels_key and not self.pixabay_key and not self.freepik_key:
             raise ValueError(
                 "At least one API key (Pexels, Pixabay or Freepik) must be provided"
             )
-    
+
     def search_video(
         self,
         query: str,
@@ -183,7 +196,7 @@ class StockVideoProvider:
                 if not candidates:
                     return None
 
-                _, best_video, best_file, best_duration = min(candidates, key=lambda item: item[0])
+                _, best_video, best_file, best_duration = _pick_random_best_tier(candidates)
                 return {
                     "source": "pexels",
                     "url": best_file['link'],
@@ -249,7 +262,7 @@ class StockVideoProvider:
                 if not candidates:
                     return None
 
-                _, best_video, best_variant, best_duration = min(candidates, key=lambda item: item[0])
+                _, best_video, best_variant, best_duration = _pick_random_best_tier(candidates)
                 return {
                     "source": "pixabay",
                     "url": best_variant['url'],
@@ -272,10 +285,11 @@ class StockVideoProvider:
         *,
         min_width: int,
         min_height: int,
-    ) -> Optional[str]:
+    ) -> tuple[Optional[str], bool]:
+        """(url | None, abortar restantes ids nesta pesquisa Freepik)."""
         r = self._http.get(f"{FREEPIK_BASE}/v1/videos/{video_id}", headers=headers, timeout=30)
         if r.status_code >= 400:
-            return None
+            return None, False
         data = (r.json() or {}).get("data") or {}
         options = data.get("options") or []
         best: Optional[Dict[str, Any]] = None
@@ -298,27 +312,40 @@ class StockVideoProvider:
                     best = opt
                     break
         if not best or best.get("id") is None:
-            return None
+            return None, False
         opt_id = best["id"]
         r2 = self._http.get(
             f"{FREEPIK_BASE}/v1/videos/{video_id}/options/{opt_id}/download",
             headers=headers,
             timeout=90,
         )
+        if r2.status_code == 403:
+            logger.debug(
+                "Freepik download 403 (opção) video_id=%s — a tentar outro provedor.",
+                video_id,
+            )
+            return None, True
         if r2.status_code < 400:
             dl = (r2.json() or {}).get("data") or {}
             url = (dl.get("url") or "").strip()
             if url:
-                return url
+                return url, False
         r3 = self._http.get(
             f"{FREEPIK_BASE}/v1/videos/{video_id}/download",
             headers=headers,
             timeout=90,
         )
+        if r3.status_code == 403:
+            logger.debug(
+                "Freepik download 403 (agregado) video_id=%s — a tentar outro provedor.",
+                video_id,
+            )
+            return None, True
         if r3.status_code >= 400:
-            return None
+            return None, False
         dl2 = (r3.json() or {}).get("data") or {}
-        return (dl2.get("url") or "").strip() or None
+        u = (dl2.get("url") or "").strip() or None
+        return u, False
 
     def _search_freepik(
         self,
@@ -350,7 +377,7 @@ class StockVideoProvider:
                     continue
                 if dur > 0 and dur > max_source_duration:
                     continue
-                url = self._freepik_resolve_download_url(
+                url, abort_rest = self._freepik_resolve_download_url(
                     int(vid), headers, min_width=min_width, min_height=min_height
                 )
                 if url:
@@ -364,6 +391,8 @@ class StockVideoProvider:
                         "fps": None,
                         "query": query,
                     }
+                if abort_rest:
+                    break
         except Exception as e:
             logger.error("Error searching Freepik: %s", e)
         return None

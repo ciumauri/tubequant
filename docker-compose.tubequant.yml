@@ -141,6 +141,8 @@ services:
     image: tubequant-api
     container_name: tubequant-video-worker
     restart: always
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - REDIS_URL=redis://redis:6379/0

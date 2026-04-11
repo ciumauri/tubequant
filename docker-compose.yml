@@ -211,6 +211,9 @@ services:
       dockerfile: Dockerfile
     image: tubequant-api
     container_name: tubequant-video-worker
+    # Mesmo padrão da api: .env na raiz do projeto entra no container; `environment` abaixo sobrepõe.
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - REDIS_URL=redis://redis:6379/0
@@ -244,6 +247,8 @@ services:
       dockerfile: Dockerfile
     image: tubequant-api
     container_name: tubequant-stock-video-worker
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - PEXELS_API_KEY=${PEXELS_API_KEY}

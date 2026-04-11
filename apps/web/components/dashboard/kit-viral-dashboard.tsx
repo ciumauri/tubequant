@@ -670,11 +670,15 @@ function normalizeVisualScenesFromApi(scenes: unknown[] | null | undefined): Vis
     const audio = r.audio_segment ?? r.audioSegment;
     const desc = r.scene_description_pt ?? r.sceneDescriptionPt;
     const prompt = r.scene_prompt_en ?? r.scenePromptEn;
+    const stockQ =
+      r.stock_video_query ?? r.stockVideoQuery ?? r.video_stock_query ?? r.stock_search_query;
     return {
       timestamp_estimated: typeof ts === 'string' ? ts : String(ts ?? ''),
       audio_segment: typeof audio === 'string' ? audio : String(audio ?? ''),
       scene_description_pt: typeof desc === 'string' ? desc : String(desc ?? ''),
       scene_prompt_en: typeof prompt === 'string' ? prompt : String(prompt ?? ''),
+      stock_video_query:
+        typeof stockQ === 'string' ? stockQ : stockQ != null ? String(stockQ) : undefined,
     };
   });
 }
@@ -750,7 +754,10 @@ export interface ViralProductionGuideRow {
   narrationText: string;
   /** Plano de cena em português (o que aparece na tela). */
   sceneDescriptionPt: string;
+  /** Prompt EN para imagem (IA). */
   suggestedVisual: string;
+  /** Frase curta EN para busca em stock de vídeo (não é o prompt de imagem). */
+  stockVideoQuery: string;
 }
 
 const WPM = 155;
@@ -811,7 +818,11 @@ function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
  */
 function calculateSyncGuide(
   cleanScript: string,
-  visualScenes: Array<{ scene_prompt_en?: string; scene_description_pt?: string }>,
+  visualScenes: Array<{
+    scene_prompt_en?: string;
+    scene_description_pt?: string;
+    stock_video_query?: string;
+  }>,
   wpm = WPM
 ): ViralProductionGuideRow[] {
   if (!cleanScript?.trim() || !visualScenes?.length) return [];
@@ -852,6 +863,7 @@ function calculateSyncGuide(
       narrationText: sceneText,
       sceneDescriptionPt: (visualScenes[slot]?.scene_description_pt || '').trim(),
       suggestedVisual: visualScenes[slot]?.scene_prompt_en ?? '',
+      stockVideoQuery: (visualScenes[slot]?.stock_video_query ?? '').trim(),
     });
     currentTime = endTime;
   }
@@ -882,6 +894,7 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
       narrationText: seg,
       sceneDescriptionPt: '',
       suggestedVisual: '',
+      stockVideoQuery: '',
     });
     startSec = endSec;
   }
@@ -2273,19 +2286,23 @@ export function KitViralDashboard() {
       ),
     });
     try {
-      // Uma cena por linha do guia, duração sincronizada com o tempo da narração (timeLabel)
+      // Stock de vídeo: stock_video_query (Motor F), não o prompt de imagem scene_prompt_en.
       const count = Math.min(guide.length, srcs.length);
-      const scenes = Array.from({ length: count }, (_, i) => ({
-        elements: [
-          {
-            type: 'image' as const,
-            src: srcs[i]!,
-            position: 'center-center' as const,
-            duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
-            zoom: 1.7,
-          },
-        ],
-      }));
+      const scenes = Array.from({ length: count }, (_, i) => {
+        const bRoll = guide[i]!.stockVideoQuery?.trim();
+        return {
+          ...(bRoll ? { b_roll_prompt: bRoll } : {}),
+          elements: [
+            {
+              type: 'image' as const,
+              src: srcs[i]!,
+              position: 'center-center' as const,
+              duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
+              zoom: 1.7,
+            },
+          ],
+        };
+      });
       const config = [{ resolution: 'full-hd' as const, scenes }];
       const projectId =
         planContext?.type === 'launch'
@@ -3367,7 +3384,7 @@ export function KitViralDashboard() {
               </div>
             ) : null}
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[720px] text-left text-sm sm:min-w-[800px]">
+              <table className="w-full min-w-[860px] text-left text-sm sm:min-w-[960px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
                     <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
@@ -3377,7 +3394,10 @@ export function KitViralDashboard() {
                       {t('kitViral.viralProductionNarration', 'Narração (roteiro)')}
                     </th>
                     <th className="min-w-[180px] px-2 py-2 font-medium text-foreground sm:min-w-[240px] sm:px-3">
-                      {t('kitViral.viralProductionBroll', 'Prompt B-Roll (EN)')}
+                      {t('kitViral.viralProductionBroll', 'Prompt imagem (EN)')}
+                    </th>
+                    <th className="min-w-[140px] px-2 py-2 font-medium text-foreground sm:min-w-[180px] sm:px-3">
+                      {t('kitViral.viralProductionStockVideo', 'Busca vídeo stock (EN)')}
                     </th>
                     <th className="w-20 shrink-0 px-2 py-2 font-medium text-foreground sm:w-24">
                       {t('kitViral.scenePreview', 'Preview')}
@@ -3398,6 +3418,9 @@ export function KitViralDashboard() {
                       </td>
                       <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
                         {row.suggestedVisual || '—'}
+                      </td>
+                      <td className="max-w-[240px] px-3 py-2 text-xs text-muted-foreground">
+                        {row.stockVideoQuery || '—'}
                       </td>
                       <td className="w-24 px-2 py-2 align-middle">
                         <div className="flex min-h-14 items-center justify-center">

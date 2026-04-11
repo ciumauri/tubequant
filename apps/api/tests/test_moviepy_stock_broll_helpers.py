@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.video.domain.video_spec import ImageElement
 from app.video.infrastructure.moviepy_stock_broll import (
     _FALLBACK_STOCK_QUERY,
+    compact_stock_query_for_api,
     max_source_duration_for_scene,
     stock_search_query_for_element,
 )
@@ -13,14 +14,25 @@ from app.video.infrastructure.moviepy_stock_broll import (
 def test_max_source_duration_for_scene_caps_by_global_and_scene(monkeypatch):
     monkeypatch.setenv("STOCK_BROLL_MAX_SOURCE_DURATION_SECONDS", "18")
     monkeypatch.setenv("STOCK_BROLL_SOURCE_DURATION_BUFFER_SECONDS", "4")
-    assert max_source_duration_for_scene(5.0) == 9.0
+    monkeypatch.setenv("STOCK_BROLL_MIN_SEARCH_MAX_DURATION_SECONDS", "12")
+    # 5+4=9 < piso 12 → teto na pesquisa 12 (evita filtrar todos os clipes stock típicos).
+    assert max_source_duration_for_scene(5.0) == 12.0
     assert max_source_duration_for_scene(20.0) == 18.0
+
+
+def test_max_source_duration_for_scene_above_search_floor_uses_need(monkeypatch):
+    monkeypatch.setenv("STOCK_BROLL_MAX_SOURCE_DURATION_SECONDS", "18")
+    monkeypatch.setenv("STOCK_BROLL_SOURCE_DURATION_BUFFER_SECONDS", "4")
+    monkeypatch.setenv("STOCK_BROLL_MIN_SEARCH_MAX_DURATION_SECONDS", "12")
+    # 10+4=14 > piso → min(18,14)=14
+    assert max_source_duration_for_scene(10.0) == 14.0
 
 
 def test_max_source_duration_for_scene_minimum_floor(monkeypatch):
     monkeypatch.setenv("STOCK_BROLL_MAX_SOURCE_DURATION_SECONDS", "18")
     monkeypatch.setenv("STOCK_BROLL_SOURCE_DURATION_BUFFER_SECONDS", "0")
-    assert max_source_duration_for_scene(0.1) >= 2.0
+    monkeypatch.setenv("STOCK_BROLL_MIN_SEARCH_MAX_DURATION_SECONDS", "12")
+    assert max_source_duration_for_scene(0.1) == 12.0
 
 
 def test_stock_search_query_uses_explicit_stock_query():
@@ -38,6 +50,27 @@ def test_stock_search_query_uuid_slug_uses_fallback():
         position="center-center",
     )
     assert stock_search_query_for_element(el) == _FALLBACK_STOCK_QUERY
+
+
+def test_compact_stock_query_strips_image_prompt_fluff():
+    raw = (
+        "A person walking in rain. 8k resolution, cinematic lighting, "
+        "dramatic contrast, photorealistic, dark tech aesthetic."
+    )
+    out = compact_stock_query_for_api(raw)
+    assert "walking" in out.lower()
+    assert "8k" not in out.lower()
+
+
+def test_stock_search_query_compacts_long_stock_query():
+    el = ImageElement(
+        src="https://x.com/a.png",
+        stock_query="Close-up of hands on keyboard. 8k resolution, cinematic lighting, photorealistic.",
+        position="center-center",
+    )
+    q = stock_search_query_for_element(el)
+    assert "hands" in q.lower() or "keyboard" in q.lower()
+    assert len(q) <= 230
 
 
 def test_stock_search_query_from_url_path_slug():

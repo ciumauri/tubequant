@@ -1157,7 +1157,12 @@ export interface VisualSceneItem {
   audio_segment: string;
   /** Nota em português: o que mostrar na cena (plano / foco). */
   scene_description_pt?: string;
+  /** Prompt EN para geração de imagem (IA). */
   scene_prompt_en: string;
+  /**
+   * Busca EN para stock de vídeo (Pexels/Pixabay): curta, palavras-chave — não é o mesmo texto que scene_prompt_en.
+   */
+  stock_video_query?: string;
 }
 
 export interface VisualScriptResponse {

@@ -342,6 +342,14 @@ class VisualSceneItem(BaseModel):
     timestamp_estimated: str = Field(..., description="Ex.: 0:00-0:15 ou 00:30-00:45")
     audio_segment: str = Field(..., description="Resumo do que a voz diz nesse trecho")
     scene_prompt_en: str = Field(..., description="Prompt em inglês para Midjourney/DALL-E (cena a exibir)")
+    stock_video_query: str = Field(
+        default="",
+        description=(
+            "Frase CURTA em inglês só para busca em stock (Pexels/Pixabay):4–12 palavras, "
+            "assunto concreto. NÃO copiar scene_prompt_en; sem '8k', 'cinematic lighting', "
+            "photorealistic — pense na caixa de pesquisa do site de stock."
+        ),
+    )
     scene_description_pt: str = Field(
         default="",
         description="Opcional; não preenchido neste modo (compat UI).",
@@ -1317,7 +1325,8 @@ PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
 Rules:
 - timestamp_estimated: "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
 - audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
-- scene_prompt_en: ONE compact English B-roll line (Midjourney/DALL-E); must match the beat. Include: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood when it fits.
+- scene_prompt_en: ONE English line for IMAGE generation (Midjourney/DALL-E); must match the beat. Include: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood when it fits.
+- stock_video_query: SEPARATE field — short English STOCK FOOTAGE search (what you would type in Pexels/Pixabay). 4–12 words max. Concrete subject + setting (e.g. "businessman stressed at desk with laptop", "aerial drone city night traffic"). NO artistic fluff, NO "8k", NO "cinematic lighting", NO copying scene_prompt_en verbatim. Must reflect the same beat as the image prompt but as a keyword-style search.
 
 Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no preamble or meta commentary.
 
@@ -1361,8 +1370,8 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: prompts compactos (~85 tok/cena) para caber mais cenas por resposta."""
-    return min(32768, max(6144, target_scenes * 85))
+    """Orçamento de saída: scene_prompt_en + stock_video_query (~95 tok/cena)."""
+    return min(32768, max(6144, target_scenes * 95))
 
 
 def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
@@ -1457,6 +1466,21 @@ def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
     return scanned
 
 
+def _stock_fallback_from_image_prompt(prompt_en: str) -> str:
+    """Kits antigos / JSON sem stock_video_query: termos pesquisáveis (remove ruído típico de prompt MJ)."""
+    s = re.sub(r"\s+", " ", (prompt_en or "").strip())
+    if not s:
+        return ""
+    noise = (
+        r"\b8k\b|\b4k\b|\buhd\b|photorealistic|cinematic\s+lighting|dramatic\s+contrast|"
+        r"dark\s+tech\s+aesthetic|highly\s+detailed|masterpiece|ultra\s+realistic"
+    )
+    s = re.sub(noise, " ", s, flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip(" ,.")
+    words = s.split()[:12]
+    return " ".join(words)
+
+
 def _normalize_visual_scene_dict(item: dict) -> dict:
     """Aceita aliases comuns de modelo (prompt, scene_prompt) para scene_prompt_en."""
     if not isinstance(item, dict):
@@ -1466,7 +1490,23 @@ def _normalize_visual_scene_dict(item: dict) -> dict:
     en = (str(raw_en).strip() if raw_en is not None else "")
     if en:
         out["scene_prompt_en"] = en
+    raw_sv = (
+        out.get("stock_video_query")
+        or out.get("stockVideoQuery")
+        or out.get("video_stock_query")
+        or out.get("stock_search_query")
+        or out.get("pexels_query")
+    )
+    if raw_sv is not None and str(raw_sv).strip():
+        out["stock_video_query"] = str(raw_sv).strip()
     return out
+
+
+def _resolved_stock_video_query(item: dict, prompt_en: str) -> str:
+    v = (item.get("stock_video_query") or "").strip()
+    if v:
+        return v
+    return _stock_fallback_from_image_prompt(prompt_en)
 
 
 def _build_visual_scene_items_from_parsed(
@@ -1488,6 +1528,7 @@ def _build_visual_scene_items_from_parsed(
                     timestamp_estimated=ts,
                     audio_segment=audio,
                     scene_prompt_en=prompt_en,
+                    stock_video_query=_resolved_stock_video_query(item, prompt_en),
                 )
             )
     if not scenes and parsed:
@@ -1501,6 +1542,9 @@ def _build_visual_scene_items_from_parsed(
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
+                        stock_video_query=_resolved_stock_video_query(
+                            item, str(item.get("scene_prompt_en") or "")
+                        ),
                     )
                 )
     return scenes

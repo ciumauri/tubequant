@@ -34,15 +34,22 @@ logger = logging.getLogger(__name__)
 
 def max_source_duration_for_scene(scene_seconds: float) -> float:
     """
-    Teto para a duração do clipe nos metadados da API (s): min(teto global, cena + margem).
-    Evita escolher assets de 50s+ quando só se usa ~10s no timeline (menos MB e RAM).
+    Teto para a duração do clipe nos metadados da API (s): min(teto global, max(cena+buffer, piso)).
+
+    Cenas curtas: sem piso, ``min(cap, cena+buffer)`` fica tão baixo (ex. 6s) que o Pexels/Pixabay
+    devolvem 200 mas **todos** os hits são descartados (durações típicas 10–60s no JSON).
+    No timeline usa-se só o troço da cena (subclip no MoviePy); o teto serve para não preferir
+    assets de 50s+ quando o cap global é baixo.
     """
     cap = float(os.getenv("STOCK_BROLL_MAX_SOURCE_DURATION_SECONDS") or 18.0)
     buf = float(os.getenv("STOCK_BROLL_SOURCE_DURATION_BUFFER_SECONDS") or 4.0)
+    search_floor = float(os.getenv("STOCK_BROLL_MIN_SEARCH_MAX_DURATION_SECONDS") or 12.0)
     cap = max(3.0, cap)
     buf = max(0.0, buf)
+    search_floor = max(2.0, min(search_floor, cap))
     need = float(scene_seconds) + buf
-    return max(2.0, min(cap, need))
+    effective = max(need, search_floor)
+    return max(2.0, min(cap, effective))
 
 
 _FALLBACK_STOCK_QUERY = "cinematic nature documentary b-roll"
@@ -53,6 +60,18 @@ _UUID_IN_TEXT_RE = re.compile(
     re.I,
 )
 _HEX_WORD_RE = re.compile(r"^[0-9a-f]{8,}$", re.I)
+
+# Remove sufixos típicos de prompts de imagem (stock APIs funcionam melhor com frases curtas).
+_FLUFF_TAIL_RE = re.compile(
+    r"[,\s]+(?:8k|4k|uhd)\s+resolution[.\s,]*|"
+    r"[,\s]+cinematic\s+lighting[.\s,]*|"
+    r"[,\s]+dramatic\s+contrast[.\s,]*|"
+    r"[,\s]+photorealistic[.\s,]*|"
+    r"[,\s]+dark\s+tech\s+aesthetic[.\s,]*|"
+    r"[,\s]+balanced\s+cool\s+blue\s+and\s+cyan\s+accent\s+lighting[.\s,]*|"
+    r"[,\s]+subtle\s+emerald\s+green\s+neon\s+accents[^.]*",
+    re.I,
+)
 
 
 def _slug_is_id_garbage(slug: str) -> bool:
@@ -74,13 +93,35 @@ def _slug_is_id_garbage(slug: str) -> bool:
     return False
 
 
+def compact_stock_query_for_api(text: str, max_len: int = 220) -> str:
+    """Encurta e limpa prompt B-roll longo para termos de pesquisa nas APIs stock."""
+    s = re.sub(r"\s+", " ", (text or "").strip())
+    if not s:
+        return s
+    for _ in range(6):
+        t = _FLUFF_TAIL_RE.sub(" ", s)
+        t = re.sub(r"\s+", " ", t).strip(" ,.")
+        if t == s:
+            break
+        s = t
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return (cut.strip(" ,.") or s[:max_len]).strip()
+
+
 def stock_search_query_for_element(element: ImageElement) -> str:
     if (element.stock_query or "").strip():
-        return element.stock_query.strip()
+        raw = element.stock_query.strip()
+        return compact_stock_query_for_api(raw)
     src = (element.src or "").strip()
     if src and not src.startswith("http") and not src.startswith("/api/"):
         chunk = src[:200]
-        return chunk if not _slug_is_id_garbage(chunk) else _FALLBACK_STOCK_QUERY
+        if _slug_is_id_garbage(chunk):
+            return _FALLBACK_STOCK_QUERY
+        return compact_stock_query_for_api(chunk)
     if "/" in src:
         base = src.rstrip("/").split("/")[-1]
         base = (base.split("?")[0] or "").strip()
@@ -88,7 +129,7 @@ def stock_search_query_for_element(element: ImageElement) -> str:
             base = base.rsplit(".", 1)[0]
         slug = re.sub(r"[-_]+", " ", base).strip()
         if len(slug) > 2 and not _slug_is_id_garbage(slug):
-            return slug[:120]
+            return compact_stock_query_for_api(slug[:400])
     return _FALLBACK_STOCK_QUERY
 
 

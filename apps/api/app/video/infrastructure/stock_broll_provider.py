@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import re
 from typing import Any, Optional
 
 import httpx
@@ -46,6 +47,15 @@ def _parse_freepik_duration(raw: str | None) -> float:
     return 0.0
 
 
+def _pick_random_best_tier(candidates: list[tuple[tuple[int, int], Any, Any, float]]) -> tuple[tuple[int, int], Any, Any, float]:
+    """Entre candidatos com o mesmo melhor tier/resolução, escolhe um ao acaso (evita sempre o mesmo vídeo)."""
+    if not candidates:
+        raise ValueError("candidates vazio")
+    best_key = min(c[0] for c in candidates)
+    tier = [c for c in candidates if c[0] == best_key]
+    return random.choice(tier)
+
+
 def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
     """
     Escolha do ficheiro a baixar: prioriza ≤1920px no lado maior (menos RAM/tempo), depois ≤2560, depois o resto;
@@ -61,6 +71,78 @@ def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
     return (tier, width * height)
 
 
+def _env_flag_true(name: str) -> bool:
+    return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _sanitize_stock_api_query(q: str) -> str:
+    """Normaliza espaços e remove aspas/apóstrofos — mesmo texto, mais compatível com APIs (evita 400/403)."""
+    s = re.sub(r"\s+", " ", (q or "").strip())
+    if not s:
+        return s
+    for ch in ("\u2018", "\u2019", "\u201c", "\u201d", "\u00ab", "\u00bb"):
+        s = s.replace(ch, " ")
+    s = re.sub(r"['\"`]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,.")
+    return s
+
+
+def _clip_query_word_boundary(s: str, max_len: int) -> str:
+    if max_len < 8:
+        max_len = 8
+    s = (s or "").strip()
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return (cut.strip(" ,.") or s[:max_len]).strip()
+
+
+def _pixabay_query_max_len() -> int:
+    raw = (os.getenv("STOCK_BROLL_PIXABAY_MAX_QUERY_LENGTH") or "").strip()
+    if raw:
+        try:
+            return max(20, min(200, int(raw)))
+        except ValueError:
+            pass
+    return 100
+
+
+def _pexels_query_max_len() -> int:
+    raw = (os.getenv("STOCK_BROLL_PEXELS_MAX_QUERY_LENGTH") or "").strip()
+    if raw:
+        try:
+            return max(40, min(500, int(raw)))
+        except ValueError:
+            pass
+    return 280
+
+
+def _freepik_query_max_len() -> int:
+    raw = (os.getenv("STOCK_BROLL_FREEPIK_MAX_QUERY_LENGTH") or "").strip()
+    if raw:
+        try:
+            return max(40, min(400, int(raw)))
+        except ValueError:
+            pass
+    return 200
+
+
+def _pexels_try_queries(sanitized: str) -> list[str]:
+    """Variações do **mesmo** prompt: mais longa primeiro; se a API recusar (403), tenta mais curta."""
+    cap = _pexels_query_max_len()
+    full = _clip_query_word_boundary(sanitized, cap)
+    out: list[str] = []
+    if full:
+        out.append(full)
+    if len(sanitized) > 90:
+        short = _clip_query_word_boundary(sanitized, min(100, cap))
+        if short and short not in out:
+            out.append(short)
+    return out
+
+
 class StockBrollProvider:
     """Por pedido: ordem aleatória entre Pexels / Pixabay / Freepik (só os configurados), com fallback."""
 
@@ -68,6 +150,8 @@ class StockBrollProvider:
         self.pexels_key = (os.getenv("PEXELS_API_KEY") or "").strip()
         self.pixabay_key = (os.getenv("PIXABAY_API_KEY") or "").strip()
         self.freepik_key = (os.getenv("FREEPIK_API_KEY") or "").strip()
+        if _env_flag_true("STOCK_BROLL_DISABLE_FREEPIK"):
+            self.freepik_key = ""
 
     def any_configured(self) -> bool:
         return bool(self.pexels_key or self.pixabay_key or self.freepik_key)
@@ -132,14 +216,37 @@ class StockBrollProvider:
     ) -> Optional[dict[str, Any]]:
         if not self.pexels_key:
             return None
-        r = await client.get(
-            "https://api.pexels.com/videos/search",
-            headers={"Authorization": self.pexels_key},
-            params={"query": query, "per_page": 15, "orientation": orientation},
-            timeout=30.0,
-        )
-        r.raise_for_status()
-        data = r.json()
+        try_list = _pexels_try_queries(_sanitize_stock_api_query(query))
+        if not try_list:
+            return None
+        last_http: httpx.HTTPStatusError | None = None
+        data: dict[str, Any] | None = None
+        qa_used = ""
+        for qa in try_list:
+            try:
+                r = await client.get(
+                    "https://api.pexels.com/videos/search",
+                    headers={"Authorization": self.pexels_key},
+                    params={"query": qa, "per_page": 15, "orientation": orientation},
+                    timeout=30.0,
+                )
+                r.raise_for_status()
+                data = r.json()
+                qa_used = qa
+                last_http = None
+                break
+            except httpx.HTTPStatusError as e:
+                last_http = e
+                if e.response.status_code == 403 and qa != try_list[-1]:
+                    logger.debug(
+                        "Pexels 403 com query longa; a repetir com termo mais curto do mesmo prompt."
+                    )
+                    continue
+                raise
+        if last_http is not None:
+            raise last_http
+        if not data:
+            return None
         videos = data.get("videos") or []
         candidates: list[tuple[tuple[int, int], dict, dict, float]] = []
         for video_data in videos:
@@ -168,7 +275,7 @@ class StockBrollProvider:
             "duration": best_duration,
             "width": best_file.get("width"),
             "height": best_file.get("height"),
-            "query": query,
+            "query": qa_used,
         }
 
     async def _search_pixabay(
@@ -184,11 +291,16 @@ class StockBrollProvider:
     ) -> Optional[dict[str, Any]]:
         if not self.pixabay_key:
             return None
+        qb = _clip_query_word_boundary(
+            _sanitize_stock_api_query(query), _pixabay_query_max_len()
+        )
+        if not qb:
+            return None
         r = await client.get(
             "https://pixabay.com/api/videos/",
             params={
                 "key": self.pixabay_key,
-                "q": query,
+                "q": qb,
                 "per_page": 10,
                 "orientation": orientation,
                 "safesearch": "true",
@@ -218,7 +330,7 @@ class StockBrollProvider:
                 candidates.append((pick, video_data, variant, duration))
         if not candidates:
             return None
-        _, best_video, best_variant, best_duration = min(candidates, key=lambda x: x[0])
+        _, best_video, best_variant, best_duration = _pick_random_best_tier(candidates)
         url = (best_variant.get("url") or "").strip()
         if not url:
             return None
@@ -229,7 +341,7 @@ class StockBrollProvider:
             "duration": best_duration,
             "width": best_variant.get("width"),
             "height": best_variant.get("height"),
-            "query": query,
+            "query": qb,
         }
 
     async def _search_freepik(
@@ -245,13 +357,18 @@ class StockBrollProvider:
     ) -> Optional[dict[str, Any]]:
         if not self.freepik_key:
             return None
+        qf = _clip_query_word_boundary(
+            _sanitize_stock_api_query(query), _freepik_query_max_len()
+        )
+        if not qf:
+            return None
         headers = {
             "x-freepik-api-key": self.freepik_key,
             "Accept-Language": "en-US",
         }
         ar = "16:9" if orientation == "landscape" else "9:16" if orientation == "portrait" else "16:9"
         params = [
-            ("term", query),
+            ("term", qf),
             ("page", "1"),
             ("order", "relevance"),
             ("filters[aspect_ratio][]", ar),
@@ -274,7 +391,7 @@ class StockBrollProvider:
                 continue
             if dur > 0 and dur > max_source_duration:
                 continue
-            url = await self._freepik_resolve_download_url(
+            url, abort_rest = await self._freepik_resolve_download_url(
                 client, int(vid), headers, min_width=min_width, min_height=min_height
             )
             if url:
@@ -283,8 +400,10 @@ class StockBrollProvider:
                     "url": url,
                     "id": vid,
                     "duration": dur or min_duration,
-                    "query": query,
+                    "query": qf,
                 }
+            if abort_rest:
+                break
         return None
 
     async def _freepik_resolve_download_url(
@@ -295,10 +414,11 @@ class StockBrollProvider:
         *,
         min_width: int,
         min_height: int,
-    ) -> Optional[str]:
+    ) -> tuple[Optional[str], bool]:
+        """Devolve (url ou None, abortar_restantes). abortar_restantes=True em 403 no download (não percorrer mais ids nesta pesquisa)."""
         r = await client.get(f"{FREEPIK_BASE}/v1/videos/{video_id}", headers=headers, timeout=30.0)
         if r.status_code >= 400:
-            return None
+            return None, False
         data = (r.json() or {}).get("data") or {}
         options = data.get("options") or []
         best: dict[str, Any] | None = None
@@ -321,20 +441,26 @@ class StockBrollProvider:
                     best = opt
                     break
         if not best:
-            return None
+            return None, False
         opt_id = best.get("id")
         if opt_id is None:
-            return None
+            return None, False
         r2 = await client.get(
             f"{FREEPIK_BASE}/v1/videos/{video_id}/options/{opt_id}/download",
             headers=headers,
             timeout=90.0,
         )
+        if r2.status_code == 403:
+            logger.debug(
+                "Freepik download 403 (opção) video_id=%s — a tentar outro provedor; próxima cena volta a baralhar.",
+                video_id,
+            )
+            return None, True
         if r2.status_code < 400:
             dl = (r2.json() or {}).get("data") or {}
             url = (dl.get("url") or "").strip()
             if url:
-                return url
+                return url, False
 
         # Fallback: endpoint agregado documentado em https://docs.freepik.com/api-reference/videos/videos-api
         r3 = await client.get(
@@ -342,8 +468,15 @@ class StockBrollProvider:
             headers=headers,
             timeout=90.0,
         )
+        if r3.status_code == 403:
+            logger.debug(
+                "Freepik download 403 (agregado) video_id=%s — a tentar outro provedor; próxima cena volta a baralhar.",
+                video_id,
+            )
+            return None, True
         if r3.status_code >= 400:
             logger.debug("Freepik download (fallback) HTTP %s", r3.status_code)
-            return None
+            return None, False
         dl2 = (r3.json() or {}).get("data") or {}
-        return (dl2.get("url") or "").strip() or None
+        u = (dl2.get("url") or "").strip() or None
+        return u, False

@@ -72,6 +72,8 @@ O payload é um **array de grupos**. Cada grupo define resolução e cenas; cada
 | **Elemento** | `position` | Sim | Posição no frame (ver tabela abaixo) |
 | **Elemento** | `duration` | Não | Segundos por imagem (default: 10) |
 | **Elemento** | `zoom` | Não | Fator de zoom progressivo (default: 2.0) |
+| **Elemento** | `stock_query` | Não | Termos para stock (`local_stock`). Aliases aceites: `b_roll_prompt`, `prompt_b_roll`, `visual_prompt`, `what_to_show`, `scene_prompt_en`, `b_roll`, etc. |
+| **Cena** | `b_roll_prompt` | Não | Prompt B-roll para **toda** a cena: copiado para elementos que não tenham `stock_query`. Mesmos aliases que em `stock_query` (nível cena). |
 
 ### 2.3 Valores de `position`
 
