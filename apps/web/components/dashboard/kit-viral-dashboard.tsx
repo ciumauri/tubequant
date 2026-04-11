@@ -761,10 +761,7 @@ export interface ViralProductionGuideRow {
 }
 
 const WPM = 155;
-const WORDS_PER_SEC = WPM / 60;
-/**
- * Batida visual ~4–6 s no corpo (~10–15 estímulos/min a 155 wpm). Alinha tabela ao ritmo canal dark.
- */
+/** Batida ~5s de fala no guia (alinhado ao Motor F / llm.py _WORDS_PER_GUIDE_ROW). */
 const GUIDE_SECONDS_PER_BEAT = 5;
 const GUIDE_MAX_WORDS_PER_ROW = Math.max(10, Math.round((WPM * GUIDE_SECONDS_PER_BEAT) / 60));
 const GUIDE_MAX_ROWS = 260;
@@ -813,8 +810,10 @@ function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
 }
 
 /**
- * Divide o roteiro em batidas ~GUIDE_SECONDS_PER_BEAT s (~GUIDE_MAX_WORDS_PER_ROW palavras a 155 wpm).
- * Poucas cenas da API → mais linhas e o mesmo B-roll estende-se por vários trechos; muitas cenas → 1:1.
+ * Linhas do guia por batida (~5s de fala): dinamismo no vídeo (cortes frequentes).
+ * Mapeia cada linha à cena do Motor F de forma monótona (progressão do roteiro);
+ * o Motor F deve devolver cenas suficientes (ver llm.py min_for_pacing) para raramente
+ * repetir o mesmo prompt em blocos longos.
  */
 function calculateSyncGuide(
   cleanScript: string,
@@ -858,12 +857,13 @@ function calculateSyncGuide(
     const durationSec = wordCount / wordsPerSec;
     const endTime = currentTime + durationSec;
     const slot = sceneSlotForRow(i);
+    const scene = visualScenes[slot]!;
     guide.push({
       timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
       narrationText: sceneText,
-      sceneDescriptionPt: (visualScenes[slot]?.scene_description_pt || '').trim(),
-      suggestedVisual: visualScenes[slot]?.scene_prompt_en ?? '',
-      stockVideoQuery: (visualScenes[slot]?.stock_video_query ?? '').trim(),
+      sceneDescriptionPt: (scene.scene_description_pt || '').trim(),
+      suggestedVisual: scene.scene_prompt_en ?? '',
+      stockVideoQuery: (scene.stock_video_query ?? '').trim(),
     });
     currentTime = endTime;
   }

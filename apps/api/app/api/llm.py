@@ -1303,30 +1303,31 @@ def generate_video_script(
 
 
 # Motor F: Scene Visualizer — canal dark (retenção + monetização)
-VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
+VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
 
-OBJECTIVE: retention + RPM — the edit must sustain ~40–50%+ retention on longform; constant visual rhythm beats aesthetics alone.
+OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET BEAT DENSITY (voice ~155 wpm on the AUDIO SCRIPT you receive):
-- ~10–15 visual stimuli per minute (image swap, zoom, cut, motion graphic, chart, text-on-screen, transition — not only new images).
-- Reference total scene counts (optimize for retention, not minimal cuts):
-  • ~5 min spoken → about 50–75 scenes (main body ~4–6 s per beat)
-  • ~8 min → about 80–110
-  • ~10 min → about 100–140
-  • ~15 min → about 130–180 (slightly longer beats ~5–7 s on average)
-  • ~20 min → about 150–220 (~5–8 s on longer beats)
-You will be given TARGET_SCENE_COUNT derived from this; output that many scenes (±8% OK), full script in order.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~5s of voice at ~155 wpm). One scene = one UNIQUE image prompt + one UNIQUE stock search query.
 
 PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
-- 0:00–0:30 HOOK: fastest — ~2–3 s per scene, strong visuals.
-- ~0:30 to ~80% runtime: MAIN — ~4–6 s per scene (default).
-- Last ~20%: CLOSE — ~5–7 s per scene, slightly slower.
+- Early hook: faster beats; still ONE distinct visual per scene.
+- Main body: ~4–6 s per scene in timestamps.
+- Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
-Rules:
-- timestamp_estimated: "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
+Rules — timestamp_estimated, audio_segment:
+- "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
 - audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
-- scene_prompt_en: ONE English line for IMAGE generation (Midjourney/DALL-E); must match the beat. Include: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood when it fits.
-- stock_video_query: SEPARATE field — short English STOCK FOOTAGE search (what you would type in Pexels/Pixabay). 4–12 words max. Concrete subject + setting (e.g. "businessman stressed at desk with laptop", "aerial drone city night traffic"). NO artistic fluff, NO "8k", NO "cinematic lighting", NO copying scene_prompt_en verbatim. Must reflect the same beat as the image prompt but as a keyword-style search.
+
+Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
+- ONE English line per scene; must match THAT beat only.
+- FORBIDDEN: copying the same line as the previous scene. If the topic continues, CHANGE camera angle, framing, or focal object (examples: wide shot → close-up → top-down → hands only → silhouette → environment insert).
+- Include when fitting: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood.
+- Decompose long ideas into steps: e.g. theme "financial future" → scene A clock blur, scene B chart line rising, scene C person horizon — not the same clock four times.
+
+Rules — stock_video_query (Pexels/Pixabay search; NOT the image prompt):
+- 4–12 words; concrete nouns and actions; NO "8k", NO "cinematic lighting", NO copying scene_prompt_en verbatim.
+- FORBIDDEN: repeating the same stock_video_query as the previous scene (case-insensitive near-duplicate). If the theme persists, shift focus: action vs object vs environment vs B-roll insert (e.g. "man typing laptop office" then "mechanical keyboard close up" then "open plan office wide").
+- Prefer searchable phrases: "silver coins stacking slow motion", "stock ticker red numbers night", not abstract words like "success" alone.
 
 Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no preamble or meta commentary.
 
@@ -1334,38 +1335,23 @@ CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT 
 
 # Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
 _VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
+# Alinhado ao Kit Viral (~5s de fala a ~155 wpm → ~13 palavras por linha do guia).
+_VISUAL_SCRIPT_WPM = 155.0
+_WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * 5 / 60))
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
-    Meta de cenas alinhada a canal dark (retenção + monetização): tabela por duração estimada (~155 wpm).
-    Retorna (target_scenes, duration_minutes, duration_seconds).
+    Número de cenas = batidas do guia Kit Viral (~5s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
+    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
     """
     wpm = 155.0
     if word_count <= 0:
-        return 20, 0.0, 0.0
+        return 8, 0.0, 0.0
     duration_min = word_count / wpm
     duration_sec = duration_min * 60.0
-
-    if duration_min < 5.0:
-        target = int(round(duration_sec / 5.0))
-        target = max(16, min(75, target))
-    elif duration_min <= 5.5:
-        target = int(round(duration_sec / 5.0))
-        target = max(50, min(75, target))
-    elif duration_min <= 8.0:
-        target = int(round(duration_sec / 5.0))
-        target = max(80, min(110, target))
-    elif duration_min <= 10.0:
-        target = int(round(duration_sec / 5.0))
-        target = max(100, min(140, target))
-    elif duration_min <= 15.0:
-        target = int(round(duration_sec / 5.5))
-        target = max(130, min(180, target))
-    else:
-        target = int(round(duration_sec / 6.0))
-        target = max(150, min(220, target))
-
+    beats = max(1, (word_count + _WORDS_PER_GUIDE_ROW - 1) // _WORDS_PER_GUIDE_ROW)
+    target = min(260, max(8, beats))
     return target, duration_min, duration_sec
 
 
@@ -1566,7 +1552,7 @@ def _run_visual_script_llm_chunk(
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes (stay within ±8% if needed for clean word boundaries)
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~5s beats).
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---

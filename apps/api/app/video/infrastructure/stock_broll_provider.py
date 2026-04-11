@@ -47,15 +47,6 @@ def _parse_freepik_duration(raw: str | None) -> float:
     return 0.0
 
 
-def _pick_random_best_tier(candidates: list[tuple[tuple[int, int], Any, Any, float]]) -> tuple[tuple[int, int], Any, Any, float]:
-    """Entre candidatos com o mesmo melhor tier/resolução, escolhe um ao acaso (evita sempre o mesmo vídeo)."""
-    if not candidates:
-        raise ValueError("candidates vazio")
-    best_key = min(c[0] for c in candidates)
-    tier = [c for c in candidates if c[0] == best_key]
-    return random.choice(tier)
-
-
 def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
     """
     Escolha do ficheiro a baixar: prioriza ≤1920px no lado maior (menos RAM/tempo), depois ≤2560, depois o resto;
@@ -166,6 +157,7 @@ class StockBrollProvider:
         min_height: int = 720,
         min_duration: float = 2.0,
         max_source_duration: float | None = None,
+        stock_pick_offset: int = 0,
     ) -> Optional[dict[str, Any]]:
         q = (query or "").strip()
         if not q:
@@ -193,6 +185,7 @@ class StockBrollProvider:
                     min_height=min_height,
                     min_duration=min_duration,
                     max_source_duration=max_src,
+                    stock_pick_offset=stock_pick_offset,
                 )
                 if hit:
                     logger.info("Stock B-roll: fonte=%s query=%r", name, q[:80])
@@ -213,6 +206,7 @@ class StockBrollProvider:
         min_height: int,
         min_duration: float,
         max_source_duration: float,
+        stock_pick_offset: int = 0,
     ) -> Optional[dict[str, Any]]:
         if not self.pexels_key:
             return None
@@ -248,11 +242,12 @@ class StockBrollProvider:
         if not data:
             return None
         videos = data.get("videos") or []
-        candidates: list[tuple[tuple[int, int], dict, dict, float]] = []
+        per_video: list[list[tuple[tuple[int, int], dict, dict, float]]] = []
         for video_data in videos:
             video_duration = float(video_data.get("duration") or 0)
             if video_duration < min_duration or video_duration > max_source_duration:
                 continue
+            row: list[tuple[tuple[int, int], dict, dict, float]] = []
             for video_file in video_data.get("video_files", []) or []:
                 width = int(video_file.get("width") or 0)
                 height = int(video_file.get("height") or 0)
@@ -261,10 +256,14 @@ class StockBrollProvider:
                 if orientation == "landscape" and width < height:
                     continue
                 key = _variant_pick_key(width, height)
-                candidates.append((key, video_data, video_file, video_duration))
-        if not candidates:
+                row.append((key, video_data, video_file, video_duration))
+            if row:
+                per_video.append(row)
+        if not per_video:
             return None
-        _, best_video, best_file, best_duration = min(candidates, key=lambda x: x[0])
+        vidx = max(0, int(stock_pick_offset)) % len(per_video)
+        pool = per_video[vidx]
+        _, best_video, best_file, best_duration = min(pool, key=lambda x: x[0])
         link = (best_file.get("link") or "").strip()
         if not link:
             return None
@@ -288,6 +287,7 @@ class StockBrollProvider:
         min_height: int,
         min_duration: float,
         max_source_duration: float,
+        stock_pick_offset: int = 0,
     ) -> Optional[dict[str, Any]]:
         if not self.pixabay_key:
             return None
@@ -310,12 +310,13 @@ class StockBrollProvider:
         r.raise_for_status()
         data = r.json()
         hits = data.get("hits") or []
-        candidates: list[tuple[tuple[int, int], dict, dict, float]] = []
+        per_hit_best: list[tuple[tuple[int, int], dict, dict, float]] = []
         for video_data in hits:
             duration = float(video_data.get("duration") or 0)
             if duration < min_duration or duration > max_source_duration:
                 continue
             videos = video_data.get("videos", {}) or {}
+            row: list[tuple[tuple[int, int], dict, dict, float]] = []
             for key in ("large", "medium", "small", "tiny"):
                 variant = videos.get(key)
                 if not variant:
@@ -327,10 +328,13 @@ class StockBrollProvider:
                 if orientation == "landscape" and width < height:
                     continue
                 pick = _variant_pick_key(width, height)
-                candidates.append((pick, video_data, variant, duration))
-        if not candidates:
+                row.append((pick, video_data, variant, duration))
+            if row:
+                per_hit_best.append(min(row, key=lambda x: x[0]))
+        if not per_hit_best:
             return None
-        _, best_video, best_variant, best_duration = _pick_random_best_tier(candidates)
+        hidx = max(0, int(stock_pick_offset)) % len(per_hit_best)
+        _, best_video, best_variant, best_duration = per_hit_best[hidx]
         url = (best_variant.get("url") or "").strip()
         if not url:
             return None
@@ -354,6 +358,7 @@ class StockBrollProvider:
         min_height: int,
         min_duration: float,
         max_source_duration: float,
+        stock_pick_offset: int = 0,
     ) -> Optional[dict[str, Any]]:
         if not self.freepik_key:
             return None
@@ -382,7 +387,8 @@ class StockBrollProvider:
         if not isinstance(items, list):
             return None
 
-        for item in items[:8]:
+        eligible: list[Any] = []
+        for item in items[:12]:
             vid = item.get("id")
             if vid is None:
                 continue
@@ -391,6 +397,14 @@ class StockBrollProvider:
                 continue
             if dur > 0 and dur > max_source_duration:
                 continue
+            eligible.append(item)
+        if not eligible:
+            return None
+        rot = max(0, int(stock_pick_offset)) % len(eligible)
+        ordered = eligible[rot:] + eligible[:rot]
+        for item in ordered:
+            vid = item.get("id")
+            dur = _parse_freepik_duration(item.get("duration"))
             url, abort_rest = await self._freepik_resolve_download_url(
                 client, int(vid), headers, min_width=min_width, min_height=min_height
             )

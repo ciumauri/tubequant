@@ -216,6 +216,7 @@ async def build_videos_from_groups_stock(
     output_files: List[str] = []
 
     async with httpx.AsyncClient() as client:
+        stock_pick_seq = 0
         for group_idx, group in enumerate(groups, start=1):
             resolution = RESOLUTION_MAP.get(group.resolution, (1920, 1080))
             orientation = _orientation_for_resolution(resolution)
@@ -237,7 +238,9 @@ async def build_videos_from_groups_stock(
                             min_height=min(720, resolution[1]),
                             min_duration=2.0,
                             max_source_duration=max_source_duration_for_scene(float(element.duration)),
+                            stock_pick_offset=stock_pick_seq,
                         )
+                        stock_pick_seq += 1
                         if not meta or not meta.get("url"):
                             raise RuntimeError(
                                 f"Sem clipe de stock para a busca {query!r}. "
@@ -310,6 +313,7 @@ async def build_videos_from_groups_stock_synced_audio(
     try:
         async with httpx.AsyncClient() as client:
             global_start_sec = 0.0
+            stock_pick_seq = 0
             for group_idx, group in enumerate(groups, start=1):
                 resolution = RESOLUTION_MAP.get(group.resolution, (1920, 1080))
                 orientation = _orientation_for_resolution(resolution)
@@ -344,7 +348,9 @@ async def build_videos_from_groups_stock_synced_audio(
                             min_height=min(720, resolution[1]),
                             min_duration=1.5,
                             max_source_duration=max_source_duration_for_scene(duration_actual),
+                            stock_pick_offset=stock_pick_seq,
                         )
+                        stock_pick_seq += 1
                         if not meta or not meta.get("url"):
                             segment.close()
                             raise RuntimeError(
