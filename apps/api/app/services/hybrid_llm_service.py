@@ -637,22 +637,28 @@ class HybridLLMService:
                 return cfg["api_key"]
         return None
 
-    def generate_content(self, user_id: str, prompt: str, request_type: str = "general",
-                        provider: Optional[str] = None, model: Optional[str] = None,
-                        max_tokens: Optional[int] = None, temperature: float = 0.7) -> Dict[str, Any]:
+    def generate_content(
+        self,
+        user_id: str,
+        prompt: str,
+        request_type: str = "general",
+        provider: Optional[str] = None,
+        model: Optional[str] = None,
+        max_tokens: Optional[int] = None,
+        temperature: float = 0.7,
+        *,
+        connection_test_filter: bool = False,
+    ) -> Dict[str, Any]:
         """
         Gera conteúdo usando as LLMs BYOK do usuário.
 
-        Percorre as configs BYOK **na ordem definida pelo usuário** (sort_order); configs desativadas são ignoradas.
-        Se uma falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
-        Para rate limits, implementa retry com backoff exponencial antes de tentar o próximo provider.
+        A fila segue **sempre** a ordem guardada (sort_order): 1ª = favorita, depois as demais.
+        `provider` / `model` nos argumentos **não** alteram essa ordem (não há “pulo” para Groq/Gemini).
+
+        `connection_test_filter=True` (endpoint “Testar conexão”): mantém a ordem, mas só entre configs
+        que coincidem com esse provedor+modelo (para testar o cartão certo).
 
         Args:
-            user_id: ID do usuário
-            prompt: Prompt para geração
-            request_type: Tipo de requisição (script_generation, title_generation, etc.)
-            provider: Provedor específico (opcional) — se existir, essa combinação é tentada primeiro
-            model: Modelo específico (opcional)
             max_tokens: Tokens máximos (opcional)
             temperature: Temperatura de geração
 
@@ -727,17 +733,23 @@ class HybridLLMService:
             raise Exception(f"All retry attempts failed for {cfg.get('provider')} / {cfg.get('model')}")
 
         try:
-            # Fila: BYOK habilitadas na ordem persistida (sort_order).
-            queue: List[Dict[str, Any]] = self._get_ordered_full_configs_for_generation(user_id)
-            if provider and model:
-                specific = self._get_specific_config(user_id, provider, model)
-                if specific:
-                    rest = [
-                        c for c in queue
-                        if c.get("config_id") != specific.get("config_id")
-                    ]
-                    queue = [specific] + rest
-                # Se pediu provedor/modelo fixo mas não há essa combinação, ainda percorre o resto da fila
+            # Ordem fixa: sort_order do utilizador (favorita primeiro). Sem reordenar por provider/model.
+            queue = self._get_ordered_full_configs_for_generation(user_id)
+            if connection_test_filter:
+                if not (provider and model):
+                    raise ValueError(
+                        "Teste de conexão requer provedor e modelo para escolher a config certa."
+                    )
+                p, m = str(provider).strip(), str(model).strip()
+                filtered = [
+                    c for c in queue if c.get("provider") == p and c.get("model") == m
+                ]
+                if not filtered:
+                    raise ValueError(
+                        f"Nenhuma configuração ativa para {p} / {m}. "
+                        "Guarde e ative a chave em Configurações antes de testar."
+                    )
+                queue = filtered
 
             if not queue:
                 raise ValueError(

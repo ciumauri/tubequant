@@ -13,23 +13,22 @@ class LLMGateway:
     Ambos são injetados pelo caso de uso que instancia esta classe.
     """
 
-    def __init__(self, db: Session, user_id: str, default_provider: str = "groq"):
+    def __init__(self, db: Session, user_id: str):
         self.db = db
         self.user_id = user_id
-        self.default_provider = default_provider
 
     def ask(self, prompt: str, temperature: float = 0.3, provider: Optional[str] = None) -> str:
-        """Envia prompt para LLM e retorna resposta."""
+        """Envia prompt para LLM e retorna resposta (ordem = fila BYOK nas Configurações)."""
         try:
             from app.api.llm import get_llm_service
 
-            current_provider = provider or self.default_provider
             llm_service = get_llm_service(self.db)
             result = llm_service.generate_content(
                 user_id=self.user_id,
                 prompt=prompt,
                 request_type="outlier_processing",
-                provider=current_provider,
+                provider=provider,
+                model=None,
                 temperature=temperature,
                 max_tokens=4000,
             )

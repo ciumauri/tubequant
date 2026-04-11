@@ -66,7 +66,11 @@ async def extract_seo(request: SeoExtractionRequest, current_user: User = Depend
         
         # Execute SEO extraction
         logger.info(f"Starting SEO extraction for user {current_user.id}")
-        result = await use_case.execute(request.video_text, str(current_user.id))
+        result = await use_case.execute(
+            request.video_text,
+            str(current_user.id),
+            video_duration_seconds=request.video_duration_seconds,
+        )
         logger.info(f"SEO extraction completed successfully for user {current_user.id}")
         return result
         

@@ -81,6 +81,8 @@ interface SeoExtractorProps {
   kitBound?: boolean;
   /** SEO já salvo no vídeo do plano; ignorado se `kitBound` for false. */
   persistedSeo?: SeoExtractionResponse | null;
+  /** Duração estimada em segundos (ex.: fim do último trecho do guia viral). */
+  videoDurationSeconds?: number;
 }
 
 export function SeoExtractor({
@@ -89,6 +91,7 @@ export function SeoExtractor({
   compact = false,
   kitBound = false,
   persistedSeo = null,
+  videoDurationSeconds,
 }: SeoExtractorProps) {
   const [videoText, setVideoText] = useState(initialContent);
   const [seoData, setSeoData] = useState<SeoExtractionResponse | null>(null);
@@ -128,7 +131,15 @@ export function SeoExtractor({
 
     try {
       console.log('=== Enviando requisição SEO ===');
-      const result = await extractSeoElements({ video_text: videoText });
+      const payload: Parameters<typeof extractSeoElements>[0] = { video_text: videoText };
+      if (
+        videoDurationSeconds != null &&
+        Number.isFinite(videoDurationSeconds) &&
+        videoDurationSeconds >= 5
+      ) {
+        payload.video_duration_seconds = videoDurationSeconds;
+      }
+      const result = await extractSeoElements(payload);
       console.log('=== Resposta SEO recebida ===', result);
       if (!result) {
         throw new Error(t('pages.seoExtractor.errorInvalidResponse', 'Resposta inválida do servidor SEO'));
@@ -344,9 +355,30 @@ export function SeoExtractor({
                 </div>
 
                 <div>
-                  <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {t('pages.seoExtractor.sectionTags', 'Tags')}
-                  </p>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      {t('pages.seoExtractor.sectionTags', 'Tags')}
+                    </p>
+                    {(seoData.tags ?? '').trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(seoData.tags ?? '', 'tags')}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-brand/10 hover:border-brand/40 hover:text-brand"
+                      >
+                        {copiedField === 'tags' ? (
+                          <>
+                            <CheckCircle className="size-3.5 text-brand" />
+                            {t('pages.seoExtractor.copiedShort', 'Copiado')}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3.5" />
+                            {t('pages.seoExtractor.copyTags', 'Copiar tags')}
+                          </>
+                        )}
+                      </button>
+                    ) : null}
+                  </div>
                   <p className="rounded-md border border-border bg-background/50 px-3 py-2 text-xs leading-relaxed text-foreground">
                     {seoData.tags?.trim() || '—'}
                   </p>

@@ -2,112 +2,127 @@
 
 import json
 import logging
-from typing import Dict, Any
+from typing import Any, Dict, Optional
 
 from app.services.llm_ai_service import LLMService
 from app.core.entities.seo_kit import SeoKit
 from app.infrastructure.prompt_repository import SeoPrompts
+from app.services.seo_chapters_normalize import (
+    estimate_duration_seconds_from_script,
+    normalize_chapters_for_video_duration,
+)
 
 logger = logging.getLogger(__name__)
 
+
 class SeoExpertService:
     """Specialized service for extracting viral SEO elements from video content"""
-    
+
     def __init__(self, ai_service: LLMService):
         self.ai_service = ai_service
-    
-    async def analyze_video_content(self, text: str) -> SeoKit:
+
+    async def analyze_video_content(
+        self,
+        text: str,
+        video_duration_seconds: Optional[float] = None,
+    ) -> SeoKit:
         """
-        Analyze video content and extract viral SEO elements
-        
+        Analyze video content and extract viral SEO elements.
+
         Args:
             text: Video script or raw transcription
-            
+            video_duration_seconds: When set, chapter timestamps are clamped/scaled to this length.
+
         Returns:
             SeoKit: Complete SEO kit with viral elements
         """
-        # Get specialized prompt
-        prompt = SeoPrompts.get_seo_extraction_prompt(text)
-        
-        # Generate SEO analysis
+        prompt = SeoPrompts.get_seo_extraction_prompt(
+            text, video_duration_seconds=video_duration_seconds
+        )
+
         result = await self.ai_service.generate_json(
             prompt=prompt,
             temperature=0.3,
-            max_tokens=800  # Reduzido de 2000 para economizar tokens
+            max_tokens=1200,
         )
-        
-        # Validate and create SEO kit
-        return self._create_seo_kit_from_result(result)
-    
-    def _create_seo_kit_from_result(self, result: Dict[str, Any]) -> SeoKit:
+
+        return self._create_seo_kit_from_result(
+            result,
+            script_text=text,
+            video_duration_seconds=video_duration_seconds,
+        )
+
+    def _create_seo_kit_from_result(
+        self,
+        result: Dict[str, Any],
+        script_text: str = "",
+        video_duration_seconds: Optional[float] = None,
+    ) -> SeoKit:
         """Create SeoKit from AI result with validation"""
         try:
-            # Extract and validate data
             primary_keyword = result.get("primary_keyword", "").strip()
             viral_titles = result.get("viral_titles", [])
             youtube_description = result.get("youtube_description", "").strip()
             tags = result.get("tags", "").strip()
             chapters = result.get("chapters", "").strip()
             hashtags = result.get("hashtags", [])
-            
-            # Apply Wealth-Building template if description is missing structure
+
             if not youtube_description or "you'll learn" not in youtube_description.lower():
                 youtube_description = self._apply_wealth_building_template(
                     youtube_description, primary_keyword
                 )
-            
-            # Ensure we have exactly 3 titles
+
             if len(viral_titles) < 3:
-                # Generate fallback titles if needed
                 viral_titles = self._generate_fallback_titles(primary_keyword)
             elif len(viral_titles) > 3:
                 viral_titles = viral_titles[:3]
-            
-            # Ensure hashtags
+
             if not hashtags:
                 hashtags = self._generate_hashtags(primary_keyword)
-            
+
+            effective_duration: Optional[float] = None
+            if video_duration_seconds is not None and video_duration_seconds > 0:
+                effective_duration = float(video_duration_seconds)
+            if effective_duration is None or effective_duration <= 0:
+                effective_duration = estimate_duration_seconds_from_script(script_text)
+            chapters = normalize_chapters_for_video_duration(chapters, float(effective_duration))
+
             return SeoKit(
                 primary_keyword=primary_keyword,
                 viral_titles=viral_titles,
                 youtube_description=youtube_description,
                 tags=tags,
                 chapters=chapters,
-                hashtags=hashtags
+                hashtags=hashtags,
             )
-            
+
         except Exception as e:
             logger.error(f"Error creating SEO kit: {e}")
             raise ValueError(f"Invalid SEO data format: {e}")
-    
+
     def _apply_wealth_building_template(self, description: str, keyword: str) -> str:
         """Apply Wealth-Building template to description"""
-        template = SeoPrompts.get_wealth_building_template()
-        
-        # If description is empty, create basic one
         if not description:
             description = f"In this comprehensive guide about {keyword}, we'll explore the key strategies and techniques you need to succeed."
-        
-        # Check if already has Wealth-Building structure
+
         if "you'll learn" in description.lower():
             return description
-        
-        # Add Wealth-Building intro
+
         return f"In this video, you'll learn:\n• How to master {keyword}\n• Key strategies for success\n• Common mistakes to avoid\n• Advanced techniques\n\n{description}\n\nComment below what you found most helpful and subscribe for more content like this!"
-    
+
     def _generate_fallback_titles(self, keyword: str) -> list:
         """Generate fallback titles if AI fails"""
         return [
             f"The SHOCKING Truth About {keyword}",
             f"5 {keyword} Secrets You Need to Know",
-            f"How to Master {keyword} (Complete Guide)"
+            f"How to Master {keyword} (Complete Guide)",
         ]
-    
+
     def _generate_hashtags(self, keyword: str) -> list:
         """Generate fallback hashtags"""
         keyword_clean = keyword.replace(" ", "").replace("-", "")
         return [
             f"#{keyword_clean}",
             f"#{keyword_clean}tips",
-            f"#{keyword_clean}guide"
+            f"#{keyword_clean}guide",
         ]

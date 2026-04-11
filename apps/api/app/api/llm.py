@@ -1169,7 +1169,8 @@ def test_llm_connection(
             provider=config_data.provider,
             model=config_data.model,
             max_tokens=50,
-            temperature=0.1
+            temperature=0.1,
+            connection_test_filter=True,
         )
         
         return {

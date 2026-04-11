@@ -793,6 +793,14 @@ function parseDurationFromTimeLabel(timeLabel: string): number {
   return duration;
 }
 
+/** Fim do último intervalo "MM:SS - MM:SS" do guia → duração total em segundos (SEO / capítulos). */
+function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
+  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!match) return undefined;
+  const endSec = parseInt(match[3]!, 10) * 60 + parseInt(match[4]!, 10);
+  return Number.isFinite(endSec) && endSec >= 0 ? endSec : undefined;
+}
+
 /**
  * Divide o roteiro em batidas ~GUIDE_SECONDS_PER_BEAT s (~GUIDE_MAX_WORDS_PER_ROW palavras a 155 wpm).
  * Poucas cenas da API → mais linhas e o mesmo B-roll estende-se por vários trechos; muitas cenas → 1:1.
@@ -2122,6 +2130,13 @@ export function KitViralDashboard() {
       return calculateSyncGuide(guideNarrationText, kit.visual_scenes, WPM);
     return getEditingGuideFallback(guideNarrationText, WPM);
   }, [guideNarrationText, kit?.visual_scenes]);
+
+  const seoEstimatedDurationSeconds = useMemo(() => {
+    const rows = viralProductionGuide;
+    if (!rows.length) return undefined;
+    const end = parseEndSecondsFromTimeLabel(rows[rows.length - 1]!.timeLabel);
+    return end != null && end >= 5 ? end : undefined;
+  }, [viralProductionGuide]);
 
   const sceneImageBatchTaskCount = useMemo(
     () => viralProductionGuide.filter((row) => row.suggestedVisual?.trim()).length,
@@ -3536,6 +3551,7 @@ export function KitViralDashboard() {
               initialContent={scriptDisplay}
               kitBound={!!planContext}
               persistedSeo={kit?.seo_extraction ?? null}
+              videoDurationSeconds={seoEstimatedDurationSeconds}
               onSeoExtracted={(seoData) => {
                 if (seoData.success && planContext) {
                   setKit((prev) => {
