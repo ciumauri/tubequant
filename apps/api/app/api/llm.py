@@ -1536,6 +1536,43 @@ def _build_visual_scene_items_from_parsed(
     return scenes
 
 
+def _normalize_scene_prompt_fingerprint(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").lower().strip())[:240]
+
+
+def _visual_scenes_degenerate(scenes: List[VisualSceneItem], target_scenes: int) -> bool:
+    """Poucas cenas vs. meta, ou o mesmo prompt copiado em todas as linhas."""
+    if not scenes:
+        return False
+    min_ok = max(6, min(target_scenes, max(6, target_scenes // 3)))
+    if len(scenes) < min_ok:
+        return True
+    prompts = [
+        _normalize_scene_prompt_fingerprint(s.scene_prompt_en)
+        for s in scenes
+        if (s.scene_prompt_en or "").strip() not in ("", "—")
+    ]
+    if len(prompts) >= 3 and len(set(prompts)) == 1:
+        return True
+    return False
+
+
+def _pick_better_visual_scenes(
+    a: List[VisualSceneItem],
+    b: List[VisualSceneItem],
+    target_scenes: int,
+) -> List[VisualSceneItem]:
+    if not b:
+        return a
+
+    def score(xs: List[VisualSceneItem]) -> tuple[int, int, int]:
+        uf = len({_normalize_scene_prompt_fingerprint(s.scene_prompt_en) for s in xs})
+        ok = 0 if _visual_scenes_degenerate(xs, target_scenes) else 1
+        return (ok, len(xs), uf)
+
+    return b if score(b) > score(a) else a
+
+
 def _run_visual_script_llm_chunk(
     llm_service: HybridLLMService,
     user_id: str,
@@ -1545,8 +1582,12 @@ def _run_visual_script_llm_chunk(
     est_min_c: float,
     est_sec_c: float,
     scene_index_offset: int,
+    *,
+    prompt_suffix: str = "",
+    temperature: float = 0.35,
 ) -> tuple[List[VisualSceneItem], str]:
     max_out = _visual_script_max_tokens(target_scenes)
+    suffix = f"\n{prompt_suffix.strip()}\n" if prompt_suffix.strip() else ""
     prompt = f"""{VISUAL_SCRIPT_SYSTEM}
 
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
@@ -1558,7 +1599,7 @@ AUDIO SCRIPT (this segment only — cover it fully in order):
 ---
 {script_chunk}
 ---
-
+{suffix}
 Output valid JSON now (array or object with "scenes"), about {target_scenes} scenes:"""
 
     result = llm_service.generate_content(
@@ -1566,7 +1607,7 @@ Output valid JSON now (array or object with "scenes"), about {target_scenes} sce
         prompt=prompt,
         request_type="script_generation",
         max_tokens=max_out,
-        temperature=0.35,
+        temperature=temperature,
     )
     raw = result.get("content") or ""
     parsed = _parse_visual_scenes_from_llm(raw)
@@ -1611,6 +1652,25 @@ def generate_visual_script(
                 base_idx,
             )
             scenes.extend(part)
+            if _visual_scenes_degenerate(scenes, target_scenes):
+                retry_suffix = (
+                    f"CRITICAL: Output EXACTLY {target_scenes} scenes. Each row MUST have a DISTINCT "
+                    "scene_prompt_en (different subject/camera every row) and a DISTINCT stock_video_query. "
+                    "Do NOT copy scene 1's English prompt or stock phrase into scenes 2, 3, …"
+                )
+                part2, last_raw = _run_visual_script_llm_chunk(
+                    llm_service,
+                    str(current_user.id),
+                    script_body,
+                    target_scenes,
+                    wc,
+                    est_min,
+                    est_sec,
+                    base_idx,
+                    prompt_suffix=retry_suffix,
+                    temperature=0.55,
+                )
+                scenes = _pick_better_visual_scenes(scenes, part2, target_scenes)
         else:
             n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
             for ci in range(n_chunks):
@@ -1670,17 +1730,24 @@ def export_production_guide(
     Usa dados unificados do SyncEngine (tempo | narração | B-Roll) e inclui
     seção final com Estratégia de Thumbnail (prompt + texto de impacto).
     """
-    from app.services.script_sync import calculate_sync_guide
+    from app.services.script_sync import calculate_sync_guide, calculate_sync_guide_from_aligned_scenes
     from app.services.production_guide_pdf import build_production_guide_pdf
 
     clean_script = (request_data.script or "").strip()
-    visual_prompts = [s.scene_prompt_en for s in request_data.scenes]
+    scenes = request_data.scenes
+    visual_prompts = [s.scene_prompt_en for s in scenes]
     if not clean_script or not visual_prompts:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="script e scenes (com scene_prompt_en) são obrigatórios.",
         )
-    sync_guide = calculate_sync_guide(clean_script, visual_prompts)
+    use_aligned = all(
+        (s.audio_segment or "").strip() and (s.scene_prompt_en or "").strip() for s in scenes
+    )
+    if use_aligned:
+        sync_guide = calculate_sync_guide_from_aligned_scenes([s.model_dump() for s in scenes])
+    else:
+        sync_guide = calculate_sync_guide(clean_script, visual_prompts)
     pdf_bytes = build_production_guide_pdf(
         sync_guide=sync_guide,
         thumbnail_concept=request_data.thumbnail_concept or "",

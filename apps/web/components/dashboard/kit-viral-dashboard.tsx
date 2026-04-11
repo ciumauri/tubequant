@@ -790,6 +790,44 @@ function formatMMSS(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+/** Normaliza `0:00-0:05` / `0:00 - 0:05` para o rótulo do guia `00:00 - 00:05`. */
+function formatTimestampEstimatedForDisplay(ts: string): string {
+  const raw = (ts || '').trim().replace(/[–—]/g, '-');
+  const m = raw.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!m) return raw || `${formatMMSS(0)} - ${formatMMSS(5)}`;
+  const p2 = (x: string) => x.padStart(2, '0');
+  return `${p2(m[1]!)}:${p2(m[2]!)} - ${p2(m[3]!)}:${p2(m[4]!)}`;
+}
+
+type VisualSceneLike = {
+  timestamp_estimated?: string;
+  audio_segment?: string;
+  scene_description_pt?: string;
+  scene_prompt_en?: string;
+  stock_video_query?: string;
+};
+
+/**
+ * Uma linha do guia por cena do Motor F (áudio + prompt já alinhados).
+ * Evita calculateSyncGuide, que com poucas cenas vs. muitas linhas repetia o prompt da 1.ª cena.
+ */
+function buildGuideFromAlignedVisualScenes(visualScenes: VisualSceneLike[]): ViralProductionGuideRow[] {
+  const rows: ViralProductionGuideRow[] = [];
+  for (const s of visualScenes) {
+    const nar = (s.audio_segment || '').trim();
+    const pr = (s.scene_prompt_en || '').trim();
+    if (!nar || !pr) continue;
+    rows.push({
+      timeLabel: formatTimestampEstimatedForDisplay(s.timestamp_estimated || ''),
+      narrationText: nar,
+      sceneDescriptionPt: (s.scene_description_pt || '').trim(),
+      suggestedVisual: pr,
+      stockVideoQuery: (s.stock_video_query || '').trim(),
+    });
+  }
+  return rows;
+}
+
 /** Converte timeLabel "00:00 - 00:10" em duração em segundos (ex.: 10). Sincronizado com o guia. */
 function parseDurationFromTimeLabel(timeLabel: string): number {
   const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
@@ -811,9 +849,8 @@ function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
 
 /**
  * Linhas do guia por batida (~5s de fala): dinamismo no vídeo (cortes frequentes).
- * Mapeia cada linha à cena do Motor F de forma monótona (progressão do roteiro);
- * o Motor F deve devolver cenas suficientes (ver llm.py min_for_pacing) para raramente
- * repetir o mesmo prompt em blocos longos.
+ * Usado só quando o Motor F não traz todas as cenas com narração+preenchidas — senão prefira
+ * `buildGuideFromAlignedVisualScenes` (uma linha por cena, sem repetir o prompt da 1.ª linha).
  */
 function calculateSyncGuide(
   cleanScript: string,
@@ -838,9 +875,12 @@ function calculateSyncGuide(
   let currentTime = 0;
   let wordIdx = 0;
 
+  /** Distribui índices de cena ao longo de todas as linhas (evita blocos enormes na 1.ª cena). */
   const sceneSlotForRow = (rowIndex: number) => {
     if (numScenes <= 1) return 0;
-    return Math.min(numScenes - 1, Math.floor((rowIndex * numScenes) / numRows));
+    if (numRows <= 1) return 0;
+    const t = (rowIndex + 0.5) / numRows;
+    return Math.min(numScenes - 1, Math.floor(t * numScenes));
   };
 
   const baseWordsPerRow = Math.floor(totalWords / numRows);
@@ -2143,8 +2183,18 @@ export function KitViralDashboard() {
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt;
   /** Guia Viral de Produção: como na main — sync por N cenas (palavras do roteiro + prompts da API) ou fallback por frase. */
   const viralProductionGuide = useMemo(() => {
-    if (kit?.visual_scenes?.length)
-      return calculateSyncGuide(guideNarrationText, kit.visual_scenes, WPM);
+    const vs = kit?.visual_scenes;
+    if (vs?.length) {
+      const motorAligned = vs.every(
+        (s) =>
+          (s.audio_segment || '').trim().length > 0 && (s.scene_prompt_en || '').trim().length > 0
+      );
+      if (motorAligned) {
+        const aligned = buildGuideFromAlignedVisualScenes(vs);
+        if (aligned.length > 0) return aligned;
+      }
+      return calculateSyncGuide(guideNarrationText, vs, WPM);
+    }
     return getEditingGuideFallback(guideNarrationText, WPM);
   }, [guideNarrationText, kit?.visual_scenes]);
 
@@ -2208,6 +2258,7 @@ export function KitViralDashboard() {
       audio_segment: row.narrationText,
       scene_description_pt: row.sceneDescriptionPt || '',
       scene_prompt_en: row.suggestedVisual || '—',
+      stock_video_query: row.stockVideoQuery || '',
     }));
   }, [kit?.visual_scenes, viralProductionGuide]);
 
