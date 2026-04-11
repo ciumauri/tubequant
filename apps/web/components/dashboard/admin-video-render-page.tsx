@@ -43,7 +43,7 @@ const STRATEGY_OPTIONS: { value: VideoRenderStrategy; labelKey: string; fallback
   {
     value: 'local_stock',
     labelKey: 'adminVideoRender.strategyLocalStock',
-    fallback: 'Local (Celery) + clipes stock (Pexels/Pixabay/Freepik)',
+    fallback: 'Local (Celery) + clipes stock (Pexels/Pixabay)',
   },
   {
     value: 'runpod_serverless',
@@ -413,14 +413,6 @@ export function AdminVideoRenderPage() {
                 <span className="text-foreground-subtle">{t('adminStockPipeline.pixabay', 'Pixabay API')}: </span>
                 <span className={stockInfo.pixabay_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
                   {stockInfo.pixabay_configured
-                    ? t('adminStockPipeline.configured', 'configurada')
-                    : t('adminStockPipeline.notConfigured', 'não configurada')}
-                </span>
-              </span>
-              <span className="rounded-md border border-border bg-muted/20 px-3 py-1.5">
-                <span className="text-foreground-subtle">{t('adminStockPipeline.freepik', 'Freepik API')}: </span>
-                <span className={stockInfo.freepik_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
-                  {stockInfo.freepik_configured
                     ? t('adminStockPipeline.configured', 'configurada')
                     : t('adminStockPipeline.notConfigured', 'não configurada')}
                 </span>

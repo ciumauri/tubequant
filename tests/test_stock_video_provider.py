@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
-from urllib.parse import urlparse
-
 import pytest
 
 from services.stock_video.stock_provider import StockVideoProvider
@@ -23,11 +21,11 @@ def _pexels_video(vid: int, duration: int, files: list[dict]) -> dict:
 
 
 @pytest.fixture
-def shuffle_pexels_pixabay_freepik():
-    """Ordem estável: pexels → pixabay → freepik (fallback previsível)."""
+def shuffle_pexels_pixabay():
+    """Ordem estável: pexels → pixabay (fallback previsível)."""
 
     def _sort(steps: list) -> None:
-        order = {"pexels": 0, "pixabay": 1, "freepik": 2}
+        order = {"pexels": 0, "pixabay": 1}
         steps.sort(key=lambda t: order.get(t[0], 9))
 
     with patch("services.stock_video.stock_provider.random.shuffle", _sort):
@@ -37,7 +35,7 @@ def shuffle_pexels_pixabay_freepik():
 def test_init_requires_at_least_one_key():
     with patch.dict("os.environ", {}, clear=True):
         with pytest.raises(ValueError, match="At least one API key"):
-            StockVideoProvider(pexels_key=None, pixabay_key=None, freepik_key=None)
+            StockVideoProvider(pexels_key=None, pixabay_key=None)
 
 
 def test_search_video_empty_query_returns_none():
@@ -84,7 +82,7 @@ def test_pexels_prefers_hd_tier_over_uhd():
     assert out["width"] == 1920
 
 
-def test_fallback_when_pexels_empty_then_pixabay(shuffle_pexels_pixabay_freepik):
+def test_fallback_when_pexels_empty_then_pixabay(shuffle_pexels_pixabay):
     p = StockVideoProvider(pexels_key="pk", pixabay_key="xb")
 
     pixabay_body = {
@@ -142,7 +140,7 @@ def test_pixabay_filters_long_duration():
     assert p.search_video("test", max_source_duration=18.0) is None
 
 
-def test_search_video_cascade_uses_second_query(shuffle_pexels_pixabay_freepik):
+def test_search_video_cascade_uses_second_query(shuffle_pexels_pixabay):
     p = StockVideoProvider(pexels_key="pk", pixabay_key="xb")
 
     def side_effect(url, **kwargs):
@@ -204,47 +202,3 @@ def test_extract_keywords_includes_bigrams_within_cap():
     assert "quick" in kw
     assert "quick brown" in kw
     assert len(kw) <= 8
-
-
-def test_freepik_search_resolves_download_url(shuffle_pexels_pixabay_freepik):
-    p = StockVideoProvider(
-        pexels_key="pk",
-        pixabay_key="xb",
-        freepik_key="fk",
-    )
-
-    def side_effect(url, **kwargs):
-        u = str(url)
-        if "api.pexels.com" in u:
-            return _ok_json({"videos": []})
-        if "pixabay.com" in u:
-            return _ok_json({"hits": []})
-        if "api.freepik.com" in u:
-            path = urlparse(u).path.rstrip("/")
-            if path == "/v1/videos":
-                return _ok_json({"data": [{"id": 501, "duration": "0:00:09"}]})
-            if path == "/v1/videos/501/options/9/download":
-                return _ok_json({"data": {"url": "https://dl.freepik/example.mp4"}})
-            if path == "/v1/videos/501":
-                return _ok_json(
-                    {
-                        "data": {
-                            "options": [
-                                {
-                                    "active": True,
-                                    "container": "mp4",
-                                    "width": 1920,
-                                    "height": 1080,
-                                    "id": 9,
-                                }
-                            ]
-                        }
-                    }
-                )
-        raise AssertionError(f"unexpected {u}")
-
-    p._http.get = MagicMock(side_effect=side_effect)
-    out = p.search_video("office", max_source_duration=18.0)
-    assert out is not None
-    assert out["source"] == "freepik"
-    assert out["url"] == "https://dl.freepik/example.mp4"

@@ -54,7 +54,7 @@ def enqueue_video_generation_from_json(
         if not StockBrollProvider().any_configured():
             raise ValueError(
                 "Para a estratégia local_stock configure pelo menos uma variável: "
-                "PEXELS_API_KEY, PIXABAY_API_KEY ou FREEPIK_API_KEY."
+                "PEXELS_API_KEY ou PIXABAY_API_KEY."
             )
 
     task = VideoGenerationTask(

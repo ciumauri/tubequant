@@ -1,7 +1,6 @@
 """
-Stock Video Provider — Pexels, Pixabay e Freepik.
-Ordem aleatória entre as fontes configuradas; se uma não devolver clipe, tenta as outras.
-Freepik: https://docs.freepik.com/api-reference/videos/videos-api
+Stock Video Provider — Pexels e Pixabay.
+Ordem aleatória entre as fontes configuradas; se uma não devolver clipe, tenta a outra.
 """
 
 import os
@@ -12,26 +11,6 @@ from typing import Optional, Dict, Any, List, Iterable
 import logging
 
 logger = logging.getLogger(__name__)
-
-FREEPIK_BASE = "https://api.freepik.com"
-
-
-def _parse_freepik_duration(raw: Optional[str]) -> float:
-    if not raw or not isinstance(raw, str):
-        return 0.0
-    parts = raw.strip().split(":")
-    try:
-        if len(parts) == 3:
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-        if len(parts) == 2:
-            return int(parts[0]) * 60 + int(parts[1])
-    except (TypeError, ValueError):
-        return 0.0
-    return 0.0
-
-
-def _env_flag_true(name: str) -> bool:
-    return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _default_max_source_duration() -> float:
@@ -63,24 +42,20 @@ def _pick_random_best_tier(candidates: List[tuple]) -> tuple:
 
 
 class StockVideoProvider:
-    """URLs de vídeo stock: Pexels, Pixabay, Freepik."""
+    """URLs de vídeo stock: Pexels e Pixabay."""
 
     def __init__(
         self,
         pexels_key: Optional[str] = None,
         pixabay_key: Optional[str] = None,
-        freepik_key: Optional[str] = None,
     ):
         self.pexels_key = pexels_key or os.getenv("PEXELS_API_KEY")
         self.pixabay_key = pixabay_key or os.getenv("PIXABAY_API_KEY")
-        self.freepik_key = freepik_key or os.getenv("FREEPIK_API_KEY")
         self._http = requests.Session()
-        if _env_flag_true("STOCK_BROLL_DISABLE_FREEPIK"):
-            self.freepik_key = None
 
-        if not self.pexels_key and not self.pixabay_key and not self.freepik_key:
+        if not self.pexels_key and not self.pixabay_key:
             raise ValueError(
-                "At least one API key (Pexels, Pixabay or Freepik) must be provided"
+                "At least one API key (Pexels or Pixabay) must be provided"
             )
 
     def search_video(
@@ -108,8 +83,6 @@ class StockVideoProvider:
             steps.append(("pexels", self._search_pexels))
         if self.pixabay_key:
             steps.append(("pixabay", self._search_pixabay))
-        if self.freepik_key:
-            steps.append(("freepik", self._search_freepik))
         random.shuffle(steps)
 
         for name, fn in steps:
@@ -276,125 +249,6 @@ class StockVideoProvider:
         except Exception as e:
             logger.error(f"Error searching Pixabay: {e}")
             
-        return None
-
-    def _freepik_resolve_download_url(
-        self,
-        video_id: int,
-        headers: Dict[str, str],
-        *,
-        min_width: int,
-        min_height: int,
-    ) -> tuple[Optional[str], bool]:
-        """(url | None, abortar restantes ids nesta pesquisa Freepik)."""
-        r = self._http.get(f"{FREEPIK_BASE}/v1/videos/{video_id}", headers=headers, timeout=30)
-        if r.status_code >= 400:
-            return None, False
-        data = (r.json() or {}).get("data") or {}
-        options = data.get("options") or []
-        best: Optional[Dict[str, Any]] = None
-        best_key: Optional[tuple[int, int]] = None
-        for opt in options:
-            if not opt.get("active", True):
-                continue
-            if str(opt.get("container", "")).lower() != "mp4":
-                continue
-            w = int(opt.get("width") or 0)
-            h = int(opt.get("height") or 0)
-            if w >= min_width and h >= min_height:
-                key = _variant_pick_key(w, h)
-                if best_key is None or key < best_key:
-                    best_key = key
-                    best = opt
-        if not best:
-            for opt in options:
-                if str(opt.get("container", "")).lower() == "mp4" and opt.get("id") is not None:
-                    best = opt
-                    break
-        if not best or best.get("id") is None:
-            return None, False
-        opt_id = best["id"]
-        r2 = self._http.get(
-            f"{FREEPIK_BASE}/v1/videos/{video_id}/options/{opt_id}/download",
-            headers=headers,
-            timeout=90,
-        )
-        if r2.status_code == 403:
-            logger.debug(
-                "Freepik download 403 (opção) video_id=%s — a tentar outro provedor.",
-                video_id,
-            )
-            return None, True
-        if r2.status_code < 400:
-            dl = (r2.json() or {}).get("data") or {}
-            url = (dl.get("url") or "").strip()
-            if url:
-                return url, False
-        r3 = self._http.get(
-            f"{FREEPIK_BASE}/v1/videos/{video_id}/download",
-            headers=headers,
-            timeout=90,
-        )
-        if r3.status_code == 403:
-            logger.debug(
-                "Freepik download 403 (agregado) video_id=%s — a tentar outro provedor.",
-                video_id,
-            )
-            return None, True
-        if r3.status_code >= 400:
-            return None, False
-        dl2 = (r3.json() or {}).get("data") or {}
-        u = (dl2.get("url") or "").strip() or None
-        return u, False
-
-    def _search_freepik(
-        self,
-        query: str,
-        orientation: str,
-        min_width: int,
-        min_height: int,
-        min_duration: float,
-        max_source_duration: float,
-    ) -> Optional[Dict[str, Any]]:
-        if not self.freepik_key:
-            return None
-        headers = {"x-freepik-api-key": self.freepik_key, "Accept-Language": "en-US"}
-        ar = "16:9" if orientation == "landscape" else "9:16" if orientation == "portrait" else "16:9"
-        params = [("term", query), ("page", "1"), ("order", "relevance"), ("filters[aspect_ratio][]", ar)]
-        try:
-            r = self._http.get(f"{FREEPIK_BASE}/v1/videos", headers=headers, params=params, timeout=30)
-            if r.status_code >= 400:
-                return None
-            items = (r.json() or {}).get("data")
-            if not isinstance(items, list):
-                return None
-            for item in items[:8]:
-                vid = item.get("id")
-                if vid is None:
-                    continue
-                dur = _parse_freepik_duration(item.get("duration"))
-                if dur > 0 and dur < min_duration:
-                    continue
-                if dur > 0 and dur > max_source_duration:
-                    continue
-                url, abort_rest = self._freepik_resolve_download_url(
-                    int(vid), headers, min_width=min_width, min_height=min_height
-                )
-                if url:
-                    return {
-                        "source": "freepik",
-                        "url": url,
-                        "id": vid,
-                        "duration": dur or min_duration,
-                        "width": None,
-                        "height": None,
-                        "fps": None,
-                        "query": query,
-                    }
-                if abort_rest:
-                    break
-        except Exception as e:
-            logger.error("Error searching Freepik: %s", e)
         return None
 
     def extract_keywords_from_text(self, text: str) -> List[str]:

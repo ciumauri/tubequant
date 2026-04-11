@@ -1,8 +1,8 @@
-"""Pesquisa e URL de download em Pexels, Pixabay e Freepik.
+"""Pesquisa e URL de download em Pexels e Pixabay.
 
-Ordem **aleatória** entre as fontes que têm chave; se uma não devolver clipe, tenta as outras.
+Ordem **aleatória** entre as fontes que têm chave; se uma não devolver clipe, tenta a outra.
 Usado pelo worker Celery quando VIDEO_RENDER_STRATEGY=local_stock.
-Autenticação: PEXELS_API_KEY, PIXABAY_API_KEY, FREEPIK_API_KEY (pelo menos uma obrigatória).
+Autenticação: PEXELS_API_KEY e/ou PIXABAY_API_KEY (pelo menos uma obrigatória).
 """
 
 from __future__ import annotations
@@ -16,8 +16,6 @@ from typing import Any, Optional
 import httpx
 
 logger = logging.getLogger(__name__)
-
-FREEPIK_BASE = "https://api.freepik.com"
 
 # Duração máxima do asset stock (metadados API) — evita baixar vídeos de 50s+ quando só se usa ~10s.
 _DEFAULT_MAX_SOURCE_DURATION = 18.0
@@ -33,20 +31,6 @@ def _default_max_source_duration() -> float:
     return _DEFAULT_MAX_SOURCE_DURATION
 
 
-def _parse_freepik_duration(raw: str | None) -> float:
-    if not raw or not isinstance(raw, str):
-        return 0.0
-    parts = raw.strip().split(":")
-    try:
-        if len(parts) == 3:
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
-        if len(parts) == 2:
-            return int(parts[0]) * 60 + int(parts[1])
-    except (TypeError, ValueError):
-        return 0.0
-    return 0.0
-
-
 def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
     """
     Escolha do ficheiro a baixar: prioriza ≤1920px no lado maior (menos RAM/tempo), depois ≤2560, depois o resto;
@@ -60,10 +44,6 @@ def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
     else:
         tier = 2
     return (tier, width * height)
-
-
-def _env_flag_true(name: str) -> bool:
-    return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _sanitize_stock_api_query(q: str) -> str:
@@ -110,16 +90,6 @@ def _pexels_query_max_len() -> int:
     return 280
 
 
-def _freepik_query_max_len() -> int:
-    raw = (os.getenv("STOCK_BROLL_FREEPIK_MAX_QUERY_LENGTH") or "").strip()
-    if raw:
-        try:
-            return max(40, min(400, int(raw)))
-        except ValueError:
-            pass
-    return 200
-
-
 def _pexels_try_queries(sanitized: str) -> list[str]:
     """Variações do **mesmo** prompt: mais longa primeiro; se a API recusar (403), tenta mais curta."""
     cap = _pexels_query_max_len()
@@ -135,17 +105,14 @@ def _pexels_try_queries(sanitized: str) -> list[str]:
 
 
 class StockBrollProvider:
-    """Por pedido: ordem aleatória entre Pexels / Pixabay / Freepik (só os configurados), com fallback."""
+    """Por pedido: ordem aleatória entre Pexels / Pixabay (só os configurados), com fallback."""
 
     def __init__(self) -> None:
         self.pexels_key = (os.getenv("PEXELS_API_KEY") or "").strip()
         self.pixabay_key = (os.getenv("PIXABAY_API_KEY") or "").strip()
-        self.freepik_key = (os.getenv("FREEPIK_API_KEY") or "").strip()
-        if _env_flag_true("STOCK_BROLL_DISABLE_FREEPIK"):
-            self.freepik_key = ""
 
     def any_configured(self) -> bool:
-        return bool(self.pexels_key or self.pixabay_key or self.freepik_key)
+        return bool(self.pexels_key or self.pixabay_key)
 
     async def find_download_url(
         self,
@@ -171,8 +138,6 @@ class StockBrollProvider:
             providers.append(("pexels", self._search_pexels))
         if self.pixabay_key:
             providers.append(("pixabay", self._search_pixabay))
-        if self.freepik_key:
-            providers.append(("freepik", self._search_freepik))
         random.shuffle(providers)
 
         for name, fn in providers:
@@ -347,150 +312,3 @@ class StockBrollProvider:
             "height": best_variant.get("height"),
             "query": qb,
         }
-
-    async def _search_freepik(
-        self,
-        client: httpx.AsyncClient,
-        query: str,
-        *,
-        orientation: str,
-        min_width: int,
-        min_height: int,
-        min_duration: float,
-        max_source_duration: float,
-        stock_pick_offset: int = 0,
-    ) -> Optional[dict[str, Any]]:
-        if not self.freepik_key:
-            return None
-        qf = _clip_query_word_boundary(
-            _sanitize_stock_api_query(query), _freepik_query_max_len()
-        )
-        if not qf:
-            return None
-        headers = {
-            "x-freepik-api-key": self.freepik_key,
-            "Accept-Language": "en-US",
-        }
-        ar = "16:9" if orientation == "landscape" else "9:16" if orientation == "portrait" else "16:9"
-        params = [
-            ("term", qf),
-            ("page", "1"),
-            ("order", "relevance"),
-            ("filters[aspect_ratio][]", ar),
-        ]
-        r = await client.get(f"{FREEPIK_BASE}/v1/videos", headers=headers, params=params, timeout=30.0)
-        if r.status_code >= 400:
-            logger.debug("Freepik search HTTP %s: %s", r.status_code, r.text[:200])
-            return None
-        payload = r.json()
-        items = payload.get("data")
-        if not isinstance(items, list):
-            return None
-
-        eligible: list[Any] = []
-        for item in items[:12]:
-            vid = item.get("id")
-            if vid is None:
-                continue
-            dur = _parse_freepik_duration(item.get("duration"))
-            if dur > 0 and dur < min_duration:
-                continue
-            if dur > 0 and dur > max_source_duration:
-                continue
-            eligible.append(item)
-        if not eligible:
-            return None
-        rot = max(0, int(stock_pick_offset)) % len(eligible)
-        ordered = eligible[rot:] + eligible[:rot]
-        for item in ordered:
-            vid = item.get("id")
-            dur = _parse_freepik_duration(item.get("duration"))
-            url, abort_rest = await self._freepik_resolve_download_url(
-                client, int(vid), headers, min_width=min_width, min_height=min_height
-            )
-            if url:
-                return {
-                    "source": "freepik",
-                    "url": url,
-                    "id": vid,
-                    "duration": dur or min_duration,
-                    "query": qf,
-                }
-            if abort_rest:
-                break
-        return None
-
-    async def _freepik_resolve_download_url(
-        self,
-        client: httpx.AsyncClient,
-        video_id: int,
-        headers: dict[str, str],
-        *,
-        min_width: int,
-        min_height: int,
-    ) -> tuple[Optional[str], bool]:
-        """Devolve (url ou None, abortar_restantes). abortar_restantes=True em 403 no download (não percorrer mais ids nesta pesquisa)."""
-        r = await client.get(f"{FREEPIK_BASE}/v1/videos/{video_id}", headers=headers, timeout=30.0)
-        if r.status_code >= 400:
-            return None, False
-        data = (r.json() or {}).get("data") or {}
-        options = data.get("options") or []
-        best: dict[str, Any] | None = None
-        best_key: tuple[int, int] | None = None
-        for opt in options:
-            if not opt.get("active", True):
-                continue
-            if str(opt.get("container", "")).lower() != "mp4":
-                continue
-            w = int(opt.get("width") or 0)
-            h = int(opt.get("height") or 0)
-            if w >= min_width and h >= min_height:
-                key = _variant_pick_key(w, h)
-                if best_key is None or key < best_key:
-                    best_key = key
-                    best = opt
-        if not best:
-            for opt in options:
-                if str(opt.get("container", "")).lower() == "mp4" and opt.get("id") is not None:
-                    best = opt
-                    break
-        if not best:
-            return None, False
-        opt_id = best.get("id")
-        if opt_id is None:
-            return None, False
-        r2 = await client.get(
-            f"{FREEPIK_BASE}/v1/videos/{video_id}/options/{opt_id}/download",
-            headers=headers,
-            timeout=90.0,
-        )
-        if r2.status_code == 403:
-            logger.debug(
-                "Freepik download 403 (opção) video_id=%s — a tentar outro provedor; próxima cena volta a baralhar.",
-                video_id,
-            )
-            return None, True
-        if r2.status_code < 400:
-            dl = (r2.json() or {}).get("data") or {}
-            url = (dl.get("url") or "").strip()
-            if url:
-                return url, False
-
-        # Fallback: endpoint agregado documentado em https://docs.freepik.com/api-reference/videos/videos-api
-        r3 = await client.get(
-            f"{FREEPIK_BASE}/v1/videos/{video_id}/download",
-            headers=headers,
-            timeout=90.0,
-        )
-        if r3.status_code == 403:
-            logger.debug(
-                "Freepik download 403 (agregado) video_id=%s — a tentar outro provedor; próxima cena volta a baralhar.",
-                video_id,
-            )
-            return None, True
-        if r3.status_code >= 400:
-            logger.debug("Freepik download (fallback) HTTP %s", r3.status_code)
-            return None, False
-        dl2 = (r3.json() or {}).get("data") or {}
-        u = (dl2.get("url") or "").strip() or None
-        return u, False

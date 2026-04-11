@@ -9,7 +9,6 @@ import { getStoredToken } from './auth';
 export interface StockVideoPipelineInfo {
   pexels_configured: boolean;
   pixabay_configured: boolean;
-  freepik_configured: boolean;
   documentation_repo_path: string;
   worker_script: string;
   docker_compose_service: string;

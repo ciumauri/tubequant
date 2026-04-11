@@ -247,17 +247,16 @@ def delete_video_runpod_integration(
 
 
 class StockVideoPipelineInfoResponse(BaseModel):
-    """Estado das chaves stock (Pexels/Pixabay/Freepik) no processo da API — só metadados, sem segredos."""
+    """Estado das chaves stock (Pexels/Pixabay) no processo da API — só metadados, sem segredos."""
 
     pexels_configured: bool
     pixabay_configured: bool
-    freepik_configured: bool
     documentation_repo_path: str = "docs/STOCK_VIDEO_PIPELINE.md"
     worker_script: str = "workers/stock_video_worker.py"
     docker_compose_service: str = "stock_video_worker"
     kit_viral_note: str = (
         "Com VIDEO_RENDER_STRATEGY=local_stock o POST /api/video/generate-from-json usa clipes de stock no Celery: "
-        "ordem aleatória entre Pexels, Pixabay e Freepik (só os com chave), com fallback se uma fonte não tiver resultado."
+        "ordem aleatória entre Pexels e Pixabay (só os com chave), com fallback se uma fonte não tiver resultado."
     )
 
 
@@ -270,5 +269,4 @@ def get_stock_video_pipeline_info(current_user: User = Depends(get_current_admin
     return StockVideoPipelineInfoResponse(
         pexels_configured=bool((os.getenv("PEXELS_API_KEY") or "").strip()),
         pixabay_configured=bool((os.getenv("PIXABAY_API_KEY") or "").strip()),
-        freepik_configured=bool((os.getenv("FREEPIK_API_KEY") or "").strip()),
     )

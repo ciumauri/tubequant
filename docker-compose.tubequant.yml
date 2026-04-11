@@ -53,7 +53,6 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - PEXELS_API_KEY=${PEXELS_API_KEY:-}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY:-}
-      - FREEPIK_API_KEY=${FREEPIK_API_KEY:-}
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images
@@ -154,7 +153,6 @@ services:
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
       - PEXELS_API_KEY=${PEXELS_API_KEY:-}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY:-}
-      - FREEPIK_API_KEY=${FREEPIK_API_KEY:-}
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images

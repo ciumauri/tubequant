@@ -225,7 +225,6 @@ services:
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
-      - FREEPIK_API_KEY=${FREEPIK_API_KEY}
     volumes:
       - ./apps/api:/app
       - ./generated_videos:/app/generated_videos
@@ -240,7 +239,7 @@ services:
       - tubequant-network
     mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
-  # Worker de Stock Videos (Pexels + Pixabay + FFmpeg)
+  # Worker de Stock Videos (Pexels + Pixabay + FFmpeg; sem Freepik)
   stock_video_worker:
     build:
       context: ./apps/api
@@ -253,7 +252,6 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
-      - FREEPIK_API_KEY=${FREEPIK_API_KEY}
       - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
     volumes:

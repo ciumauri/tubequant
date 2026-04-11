@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 class VideoRenderStrategy(str, Enum):
-    # local: imagens do JSON (Ken Burns). local_stock: Pexels → Pixabay → Freepik por cena.
+    # local: imagens do JSON (Ken Burns). local_stock: Pexels e Pixabay por cena (ordem aleatória).
     LOCAL = "local"
     LOCAL_STOCK = "local_stock"
     RUNPOD_SERVERLESS = "runpod_serverless"

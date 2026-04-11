@@ -1,6 +1,6 @@
 # Pipeline de vídeo com stock (B-roll real)
 
-Este documento descreve o módulo **`services/stock_video`** e o worker **`stock_video_worker`**: geração de um **vídeo final a partir de clipes de vídeo** (Pexels, Pixabay, Freepik — ordem **aleatória** entre as chaves configuradas, com fallback) + **narração em áudio**, usando **FFmpeg** na montagem.
+Este documento descreve o módulo **`services/stock_video`** e o worker **`stock_video_worker`**: geração de um **vídeo final a partir de clipes de vídeo** (Pexels e Pixabay — ordem **aleatória** entre as chaves configuradas, com fallback) + **narração em áudio**, usando **FFmpeg** na montagem.
 
 > **Não confundir** com [`VIDEO_GENERATION_JSON.md`](./VIDEO_GENERATION_JSON.md): esse fluxo é o **Kit Viral / API** `POST /api/video/generate-from-json`, que monta MP4 a partir de **imagens** (URLs) + zoom Ken Burns + MoviePy, com fila Celery/RunPod.
 
@@ -23,7 +23,7 @@ Este documento descreve o módulo **`services/stock_video`** e o worker **`stock
 ```
 services/stock_video/
 ├── scene_generator.py      # Roteiro → cenas; keywords; stock vs fallback
-├── stock_provider.py       # Pexels / Pixabay / Freepik (ordem aleatória + fallback)
+├── stock_provider.py       # Pexels / Pixabay (ordem aleatória + fallback)
 ├── stock_video_service.py  # Facade de pesquisa
 ├── video_downloader.py     # Download dos clipes
 ├── video_assembler.py      # FFmpeg: concat / crossfade + mux áudio

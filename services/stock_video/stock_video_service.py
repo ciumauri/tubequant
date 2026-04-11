@@ -1,5 +1,5 @@
 """
-StockVideoService facade for stock providers (Pexels / Pixabay / Freepik).
+StockVideoService facade for stock providers (Pexels / Pixabay).
 """
 
 from typing import Dict, Any, List, Optional
@@ -14,12 +14,10 @@ class StockVideoService:
         self,
         pexels_key: Optional[str] = None,
         pixabay_key: Optional[str] = None,
-        freepik_key: Optional[str] = None,
     ):
         self.provider = StockVideoProvider(
             pexels_key=pexels_key,
             pixabay_key=pixabay_key,
-            freepik_key=freepik_key,
         )
 
     def search_by_narration(

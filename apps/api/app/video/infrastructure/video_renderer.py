@@ -40,7 +40,7 @@ class VideoRenderer(ABC):
         - `audio_path=None`: usa durações declaradas no JSON (engine padrão).
         - `audio_path!=None`: usa engine sincronizada com áudio, onde a narração é o mestre.
         - `subtitles_path`: caminho para arquivo .srt opcional a ser queimado no MP4 final.
-        - `stock_broll=True`: baixa clipes (Pexels/Pixabay/Freepik) por cena em vez de imagens.
+        - `stock_broll=True`: baixa clipes (Pexels/Pixabay) por cena em vez de imagens.
         """
 
 

@@ -53,7 +53,7 @@ class ImageElement(BaseModel):
             "what_to_show",
             "whatToShow",
         ),
-        description="Termos / prompt B-roll para stock (Pexels/Pixabay/Freepik) em local_stock.",
+        description="Termos / prompt B-roll para stock (Pexels/Pixabay) em local_stock.",
     )
     position: PositionKind = Field(..., description="Posição no frame")
     duration: float = Field(
