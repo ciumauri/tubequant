@@ -1778,6 +1778,8 @@
     "finalVideoFailed": "Error al renderizar el vídeo.",
     "finalVideoTimeout": "Tiempo de espera agotado al renderizar. Inténtalo de nuevo.",
     "finalVideoNoAssets": "Genera vistas previas de escenas (imágenes) antes de renderizar el vídeo final.",
+    "finalVideoNoStockQuery": "Con la estrategia de clips stock, cada fila de la guía necesita búsqueda stock (EN) o prompt de imagen para el B-roll.",
+    "finalVideoStrategyError": "No se pudo confirmar la estrategia de renderizado. Inténtalo de nuevo.",
     "finalVideoNoGuide": "La guía de producción está vacía. Genera primero el guion y las escenas.",
     "finalVideoQueue": "Tu vídeo (hasta 20 min) se está procesando en nuestra granja de renderizado. Recibirás un correo cuando esté listo.",
     "seoExtractorTitle": "SEO Extractor Plus",

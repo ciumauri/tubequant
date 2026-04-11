@@ -1735,6 +1735,8 @@
     "finalVideoFailed": "Falha ao renderizar vídeo.",
     "finalVideoTimeout": "Tempo excedido ao renderizar vídeo. Tente novamente.",
     "finalVideoNoAssets": "Gere previews das cenas (imagens) antes de renderizar o vídeo final.",
+    "finalVideoNoStockQuery": "Na estratégia com clipes stock, cada linha do guia precisa de busca stock (EN) ou prompt de imagem para o B-roll.",
+    "finalVideoStrategyError": "Não foi possível confirmar a estratégia de vídeo. Tente de novo.",
     "finalVideoNoGuide": "Guia de produção vazio. Gere o roteiro e as cenas primeiro.",
     "finalVideoQueue": "Seu vídeo de até 20 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.",
     "seoExtractorTitle": "SEO Extractor Plus",

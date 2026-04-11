@@ -53,6 +53,7 @@ import {
   listLaunches,
   thumbnailPivotAsync,
   generateFinalVideoFromJson,
+  getEffectiveVideoRenderStrategy,
   getVideoTaskStatus,
   downloadGeneratedVideo,
   type VisualSceneItem,
@@ -2297,22 +2298,6 @@ export function KitViralDashboard() {
   const handleGenerateFinalVideo = async () => {
     if (!kit) return;
     const guide = viralProductionGuide;
-    const previews = (kit.scene_previews ?? []).filter(Boolean) as Array<{
-      image_url?: string;
-      download_url?: string | null;
-    }>;
-    const srcs = previews
-      .map((p) => (p.download_url ?? p.image_url ?? '').trim())
-      .filter((s) => s.length > 0);
-    if (srcs.length === 0) {
-      toast.error(
-        t(
-          'kitViral.finalVideoNoAssets',
-          'Gere previews das cenas (imagens) antes de renderizar o vídeo final.'
-        )
-      );
-      return;
-    }
     if (guide.length === 0) {
       toast.error(
         t(
@@ -2322,6 +2307,54 @@ export function KitViralDashboard() {
       );
       return;
     }
+
+    let isLocalStock = false;
+    try {
+      const strat = await getEffectiveVideoRenderStrategy();
+      isLocalStock = strat.video_render_strategy === 'local_stock';
+    } catch {
+      toast.error(
+        t(
+          'kitViral.finalVideoStrategyError',
+          'Não foi possível confirmar a estratégia de vídeo. Tente de novo.'
+        )
+      );
+      return;
+    }
+
+    const previews = (kit.scene_previews ?? []).filter(Boolean) as Array<{
+      image_url?: string;
+      download_url?: string | null;
+    }>;
+    const srcs = previews
+      .map((p) => (p.download_url ?? p.image_url ?? '').trim())
+      .filter((s) => s.length > 0);
+
+    if (!isLocalStock && srcs.length === 0) {
+      toast.error(
+        t(
+          'kitViral.finalVideoNoAssets',
+          'Gere previews das cenas (imagens) antes de renderizar o vídeo final.'
+        )
+      );
+      return;
+    }
+
+    if (isLocalStock) {
+      const bad = guide.findIndex(
+        (row) => !(row.stockVideoQuery?.trim() || row.suggestedVisual?.trim())
+      );
+      if (bad >= 0) {
+        toast.error(
+          t(
+            'kitViral.finalVideoNoStockQuery',
+            'Na estratégia com clipes stock, cada linha do guia precisa de busca stock (EN) ou prompt de imagem para o B-roll.'
+          )
+        );
+        return;
+      }
+    }
+
     setGeneratingFinalVideo(true);
     setFinalVideoProgress({
       progress: 0,
@@ -2337,23 +2370,42 @@ export function KitViralDashboard() {
       ),
     });
     try {
-      // Stock de vídeo: stock_video_query (Motor F), não o prompt de imagem scene_prompt_en.
-      const count = Math.min(guide.length, srcs.length);
-      const scenes = Array.from({ length: count }, (_, i) => {
-        const bRoll = guide[i]!.stockVideoQuery?.trim();
-        return {
-          ...(bRoll ? { b_roll_prompt: bRoll } : {}),
-          elements: [
-            {
-              type: 'image' as const,
-              src: srcs[i]!,
-              position: 'center-center' as const,
-              duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
-              zoom: 1.7,
-            },
-          ],
-        };
-      });
+      // local_stock: worker usa Pexels/Pixabay; src é só placeholder (stock_query vem do guia).
+      // local / outros: uma imagem gerada por linha (preview).
+      const scenes = isLocalStock
+        ? guide.map((row) => {
+            const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
+            return {
+              b_roll_prompt: q,
+              elements: [
+                {
+                  type: 'image' as const,
+                  src: 'stock-broll-placeholder',
+                  position: 'center-center' as const,
+                  duration: parseDurationFromTimeLabel(row.timeLabel),
+                  zoom: 1.7,
+                },
+              ],
+            };
+          })
+        : (() => {
+            const count = Math.min(guide.length, srcs.length);
+            return Array.from({ length: count }, (_, i) => {
+              const bRoll = guide[i]!.stockVideoQuery?.trim();
+              return {
+                ...(bRoll ? { b_roll_prompt: bRoll } : {}),
+                elements: [
+                  {
+                    type: 'image' as const,
+                    src: srcs[i]!,
+                    position: 'center-center' as const,
+                    duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
+                    zoom: 1.7,
+                  },
+                ],
+              };
+            });
+          })();
       const config = [{ resolution: 'full-hd' as const, scenes }];
       const projectId =
         planContext?.type === 'launch'

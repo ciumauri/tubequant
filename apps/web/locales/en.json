@@ -1750,6 +1750,8 @@
     "finalVideoFailed": "Failed to render video.",
     "finalVideoTimeout": "Video render timed out. Try again.",
     "finalVideoNoAssets": "Generate scene previews (images) before rendering the final video.",
+    "finalVideoNoStockQuery": "With the stock-clips strategy, each guide row needs a stock search (EN) or image prompt for B-roll.",
+    "finalVideoStrategyError": "Could not confirm the video render strategy. Try again.",
     "finalVideoNoGuide": "Production guide is empty. Generate the script and scenes first.",
     "finalVideoQueue": "Your video (up to 20 min) is being processed on our render farm. You will receive an email when it is ready.",
     "seoExtractorTitle": "SEO Extractor Plus",

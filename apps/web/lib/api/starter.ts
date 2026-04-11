@@ -1648,6 +1648,22 @@ export interface VideoTaskStatusResponse {
  * Dispara geração de vídeo final a partir do JSON de grupos/cenas/elementos.
  * narration_path: path relativo do áudio já salvo no backend (ex.: narration_async_xxx.mp3). Worker lê de storage/audio.
  */
+/** Estratégia efetiva de render (DB/admin + env); alinha validação do Kit com o worker. */
+export async function getEffectiveVideoRenderStrategy(): Promise<{ video_render_strategy: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/video/effective-render-strategy`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(
+      (err as { detail?: string }).detail ?? 'Falha ao obter estratégia de renderização'
+    );
+  }
+  return response.json();
+}
+
 export async function generateFinalVideoFromJson(params: {
   config: unknown[];
   project_id?: string;
