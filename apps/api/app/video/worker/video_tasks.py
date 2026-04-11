@@ -5,6 +5,7 @@ Executa o render com MoviePy/ffmpeg, faz upload do MP4 para R2 e atualiza VideoG
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import tempfile
@@ -13,6 +14,7 @@ import uuid
 from typing import Any, Dict, List
 
 from celery import Celery
+from celery.signals import task_postrun
 
 try:
     from billiard.exceptions import SoftTimeLimitExceeded as _SoftTimeLimitExceeded
@@ -51,6 +53,12 @@ celery_app.conf.update(
 )
 
 
+@task_postrun.connect
+def _gc_after_video_task(**_kwargs: Any) -> None:
+    """Libera referências retidas por MoviePy/ffmpeg/OpenCV após cada job."""
+    gc.collect()
+
+
 @celery_app.task(
     bind=True,
     name="tubequant.video.generate_from_json",
@@ -66,6 +74,7 @@ def generate_video_from_json_task(
     project_id: str | None = None,
     narration_path: str | None = None,
     subtitles_paragraphs: list[str] | None = None,
+    use_stock_broll: bool = False,
 ) -> Dict[str, Any]:
     """
     Worker: consome job e gera MP4(s).
@@ -205,6 +214,7 @@ def generate_video_from_json_task(
                 audio_path=audio_path,
                 subtitles_path=subtitles_path,
                 progress_callback=_progress_callback,
+                stock_broll=use_stock_broll,
             )
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}

@@ -32,6 +32,7 @@ class VideoRenderer(ABC):
         audio_path: Optional[str] = None,
         subtitles_path: Optional[str] = None,
         progress_callback: ProgressCallback = None,
+        stock_broll: bool = False,
     ) -> List[str]:
         """
         Renderiza um ou mais vídeos MP4 a partir dos grupos de cenas.
@@ -39,6 +40,7 @@ class VideoRenderer(ABC):
         - `audio_path=None`: usa durações declaradas no JSON (engine padrão).
         - `audio_path!=None`: usa engine sincronizada com áudio, onde a narração é o mestre.
         - `subtitles_path`: caminho para arquivo .srt opcional a ser queimado no MP4 final.
+        - `stock_broll=True`: baixa clipes (Pexels/Pixabay/Freepik) por cena em vez de imagens.
         """
 
 
@@ -83,10 +85,39 @@ class FFmpegCPURenderer(VideoRenderer):
         user_id: str,
         audio_path: Optional[str],
         progress_callback: ProgressCallback,
+        stock_broll: bool = False,
     ) -> List[str]:
         os.makedirs(output_dir, exist_ok=True)
 
         async def _go() -> List[str]:
+            if stock_broll:
+                from app.video.infrastructure.moviepy_stock_broll import (
+                    build_videos_from_groups_stock,
+                    build_videos_from_groups_stock_synced_audio,
+                )
+                from app.video.infrastructure.stock_broll_provider import StockBrollProvider
+
+                prov = StockBrollProvider()
+                if audio_path:
+                    return await build_videos_from_groups_stock_synced_audio(
+                        groups,
+                        output_dir=output_dir,
+                        audio_path=audio_path,
+                        provider=prov,
+                        output_file_base="tubequant_video",
+                        fps=24,
+                        crossfade=False,
+                        progress_callback=progress_callback,
+                    )
+                return await build_videos_from_groups_stock(
+                    groups,
+                    output_dir=output_dir,
+                    provider=prov,
+                    output_file_base="tubequant_video",
+                    fps=24,
+                    progress_callback=progress_callback,
+                )
+
             def _fetcher(client: httpx.AsyncClient, src: str) -> Any:
                 return self._image_fetcher(client, src, user_id)
 
@@ -120,6 +151,7 @@ class FFmpegCPURenderer(VideoRenderer):
         audio_path: Optional[str] = None,
         subtitles_path: Optional[str] = None,
         progress_callback: ProgressCallback = None,
+        stock_broll: bool = False,
     ) -> List[str]:
         output_dir = os.path.join(tmpdir, "rendered")
         base_paths = self._render_base_videos(
@@ -128,6 +160,7 @@ class FFmpegCPURenderer(VideoRenderer):
             user_id=user_id,
             audio_path=audio_path,
             progress_callback=progress_callback,
+            stock_broll=stock_broll,
         )
 
         # Se não houver legendas configuradas, retornamos os paths base.

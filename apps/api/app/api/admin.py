@@ -3,6 +3,8 @@ API de administração: listagem e exclusão de usuários, configuração de mó
 Acesso restrito a role ADMIN.
 """
 
+import os
+
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -242,3 +244,31 @@ def delete_video_runpod_integration(
     clear_runpod_integration(db)
     data = get_runpod_integration_for_admin(db)
     return VideoRunpodIntegrationResponse.model_validate(data)
+
+
+class StockVideoPipelineInfoResponse(BaseModel):
+    """Estado das chaves stock (Pexels/Pixabay/Freepik) no processo da API — só metadados, sem segredos."""
+
+    pexels_configured: bool
+    pixabay_configured: bool
+    freepik_configured: bool
+    documentation_repo_path: str = "docs/STOCK_VIDEO_PIPELINE.md"
+    worker_script: str = "workers/stock_video_worker.py"
+    docker_compose_service: str = "stock_video_worker"
+    kit_viral_note: str = (
+        "Com VIDEO_RENDER_STRATEGY=local_stock o POST /api/video/generate-from-json usa clipes de stock no Celery: "
+        "ordem aleatória entre Pexels, Pixabay e Freepik (só os com chave), com fallback se uma fonte não tiver resultado."
+    )
+
+
+@router.get("/stock-video-pipeline", response_model=StockVideoPipelineInfoResponse)
+def get_stock_video_pipeline_info(current_user: User = Depends(get_current_admin_user)):
+    """
+    Informação para o painel Admin Vídeo: chaves stock configuradas no processo da API e ponteiros para doc/worker.
+    Não expõe valores de API keys.
+    """
+    return StockVideoPipelineInfoResponse(
+        pexels_configured=bool((os.getenv("PEXELS_API_KEY") or "").strip()),
+        pixabay_configured=bool((os.getenv("PIXABAY_API_KEY") or "").strip()),
+        freepik_configured=bool((os.getenv("FREEPIK_API_KEY") or "").strip()),
+    )

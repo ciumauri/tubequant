@@ -61,10 +61,11 @@ class SceneGenerator:
         self,
         pexels_key: Optional[str] = None,
         pixabay_key: Optional[str] = None,
+        freepik_key: Optional[str] = None,
         output_dir: str = "assets/scenes",
-        temp_dir: Optional[str] = None
+        temp_dir: Optional[str] = None,
     ):
-        self.stock_provider = StockVideoProvider(pexels_key, pixabay_key)
+        self.stock_provider = StockVideoProvider(pexels_key, pixabay_key, freepik_key)
         self.video_downloader = VideoDownloader(output_dir, temp_dir)
         self.video_assembler = VideoAssembler()
         

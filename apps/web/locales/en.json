@@ -1335,6 +1335,7 @@
     "description": "Choose where the pipeline runs: local server (MoviePy), RunPod Serverless, or on-demand Pod from a template. The saved value overrides VIDEO_RENDER_STRATEGY in .env until you clear the override.",
     "strategyLabel": "Strategy",
     "strategyLocal": "Local (Celery / CPU)",
+    "strategyLocalStock": "Local (Celery) + stock clips (Pexels/Pixabay/Freepik)",
     "strategyServerless": "RunPod Serverless (GPU)",
     "strategyPod": "RunPod on-demand Pod",
     "sourceDatabase": "Source: database (override active).",
@@ -1378,6 +1379,25 @@
     "apiKeyPlaceholderNew": "Paste API key",
     "secretPlaceholder": "New secret (optional)",
     "secretPlaceholderNew": "Set a token to validate webhooks"
+  },
+  "adminStockPipeline": {
+    "title": "Stock pipeline (video clips + narration)",
+    "description": "services/stock_video module and local_stock strategy: B-roll via Pexels, Pixabay and Freepik (cascade). With local_stock the Celery worker downloads clips per scene; the separate CLI worker remains optional.",
+    "loadError": "Failed to load stock pipeline status",
+    "retry": "Try again",
+    "pexels": "Pexels API",
+    "pixabay": "Pixabay API",
+    "freepik": "Freepik API",
+    "configured": "configured",
+    "notConfigured": "not configured",
+    "docPath": "Documentation (repo)",
+    "worker": "Worker",
+    "compose": "Docker Compose service",
+    "kitNoteLabel": "Kit Viral",
+    "commandsTitle": "Commands (on server)",
+    "cmdTest": "Test stock APIs",
+    "cmdProcess": "Process task JSON",
+    "scriptHint": "Script: JSON with segments[].text and duration; see docs/STOCK_VIDEO_PIPELINE.md."
   },
   "adminModules": {
     "title": "Menu modules (sidebar)",

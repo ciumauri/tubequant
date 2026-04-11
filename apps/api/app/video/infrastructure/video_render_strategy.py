@@ -9,7 +9,9 @@ logger = logging.getLogger(__name__)
 
 
 class VideoRenderStrategy(str, Enum):
+    # local: imagens do JSON (Ken Burns). local_stock: Pexels → Pixabay → Freepik por cena.
     LOCAL = "local"
+    LOCAL_STOCK = "local_stock"
     RUNPOD_SERVERLESS = "runpod_serverless"
     RUNPOD_POD = "runpod_pod"
 
@@ -19,6 +21,10 @@ def resolve_video_render_strategy(raw: str | None) -> VideoRenderStrategy:
     aliases: dict[str, VideoRenderStrategy] = {
         "local": VideoRenderStrategy.LOCAL,
         "cpu": VideoRenderStrategy.LOCAL,
+        "local_stock": VideoRenderStrategy.LOCAL_STOCK,
+        "stock": VideoRenderStrategy.LOCAL_STOCK,
+        "local_broll": VideoRenderStrategy.LOCAL_STOCK,
+        "celery_stock": VideoRenderStrategy.LOCAL_STOCK,
         "runpod_serverless": VideoRenderStrategy.RUNPOD_SERVERLESS,
         "serverless": VideoRenderStrategy.RUNPOD_SERVERLESS,
         "runpod_gpu_serverless": VideoRenderStrategy.RUNPOD_SERVERLESS,

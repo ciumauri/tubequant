@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     video_generation_soft_time_limit_seconds: int = 7200  # 2h
     video_generation_time_limit_seconds: int = 8100  # 2h15 hard
 
-    # Render: local (Celery/MoviePy CPU) | runpod_serverless (API v2 /run + webhook) | runpod_pod (REST pods + HTTP worker no pod)
+    # Render: local | local_stock (Celery + clipes Pexels/Pixabay/Freepik) | runpod_serverless | runpod_pod
     video_render_strategy: str = "local"
     # URL pública da API (sem barra final), ex.: https://api.seudominio.com — usada para montar o webhook do RunPod
     api_public_base_url: str = ""

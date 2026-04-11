@@ -1,9 +1,10 @@
 """
-Stock Video Provider - Integration with Pexels and Pixabay APIs
-Tries Pexels first (cinematic quality) then falls back to Pixabay
+Stock Video Provider — Pexels, Pixabay e Freepik (cascata).
+Ordem: Pexels → Pixabay → Freepik. Ver https://docs.freepik.com/api-reference/videos/videos-api
 """
 
 import os
+import random
 import re
 import requests
 from typing import Optional, Dict, Any, List, Iterable
@@ -11,17 +12,63 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+FREEPIK_BASE = "https://api.freepik.com"
+
+
+def _parse_freepik_duration(raw: Optional[str]) -> float:
+    if not raw or not isinstance(raw, str):
+        return 0.0
+    parts = raw.strip().split(":")
+    try:
+        if len(parts) == 3:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+        if len(parts) == 2:
+            return int(parts[0]) * 60 + int(parts[1])
+    except (TypeError, ValueError):
+        return 0.0
+    return 0.0
+
+
+def _default_max_source_duration() -> float:
+    raw = (os.getenv("STOCK_BROLL_MAX_SOURCE_DURATION_SECONDS") or "").strip()
+    if raw:
+        try:
+            return max(3.0, float(raw))
+        except ValueError:
+            pass
+    return 18.0
+
+
+def _variant_pick_key(width: int, height: int) -> tuple[int, int]:
+    """Menor tier (HD primeiro) e menos pixels — alinha com stock_broll na API."""
+    max_side = max(int(width), int(height))
+    if max_side <= 1920:
+        tier = 0
+    elif max_side <= 2560:
+        tier = 1
+    else:
+        tier = 2
+    return (tier, width * height)
+
 
 class StockVideoProvider:
-    """Provides stock video URLs from Pexels and Pixabay APIs"""
-    
-    def __init__(self, pexels_key: Optional[str] = None, pixabay_key: Optional[str] = None):
-        self.pexels_key = pexels_key or os.getenv('PEXELS_API_KEY')
-        self.pixabay_key = pixabay_key or os.getenv('PIXABAY_API_KEY')
+    """URLs de vídeo stock: Pexels, Pixabay, Freepik."""
+
+    def __init__(
+        self,
+        pexels_key: Optional[str] = None,
+        pixabay_key: Optional[str] = None,
+        freepik_key: Optional[str] = None,
+    ):
+        self.pexels_key = pexels_key or os.getenv("PEXELS_API_KEY")
+        self.pixabay_key = pixabay_key or os.getenv("PIXABAY_API_KEY")
+        self.freepik_key = freepik_key or os.getenv("FREEPIK_API_KEY")
         self._http = requests.Session()
-        
-        if not self.pexels_key and not self.pixabay_key:
-            raise ValueError("At least one API key (Pexels or Pixabay) must be provided")
+
+        if not self.pexels_key and not self.pixabay_key and not self.freepik_key:
+            raise ValueError(
+                "At least one API key (Pexels, Pixabay or Freepik) must be provided"
+            )
     
     def search_video(
         self,
@@ -29,48 +76,43 @@ class StockVideoProvider:
         orientation: str = "landscape",
         min_width: int = 1280,
         min_height: int = 720,
-        min_duration: float = 2.0
+        min_duration: float = 2.0,
+        max_source_duration: Optional[float] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Search for a video using the query.
-        Tries Pexels first, then Pixabay as backup.
-        
-        Args:
-            query: Search terms for the video
-            orientation: Video orientation (landscape, portrait, square)
-            
-        Returns:
-            Dict with source, url, and id, or None if no video found
+        Random order among configured providers; if one returns nothing, tries the next.
         """
         normalized_query = (query or "").strip()
         if not normalized_query:
             return None
 
-        # Try Pexels first (better quality, more cinematic)
-        result = self._search_pexels(
-            query=normalized_query,
-            orientation=orientation,
-            min_width=min_width,
-            min_height=min_height,
-            min_duration=min_duration
-        )
-        if result:
-            logger.info(f"Found video on Pexels for query: {normalized_query}")
-            return result
-        
-        # Fallback to Pixabay
-        result = self._search_pixabay(
-            query=normalized_query,
-            orientation=orientation,
-            min_width=min_width,
-            min_height=min_height,
-            min_duration=min_duration
-        )
-        if result:
-            logger.info(f"Found video on Pixabay for query: {normalized_query}")
-            return result
-        
-        logger.warning(f"No video found for query: {normalized_query}")
+        max_src = float(max_source_duration) if max_source_duration is not None else _default_max_source_duration()
+        max_src = max(float(min_duration) + 0.01, max_src)
+
+        steps: List[tuple[str, Any]] = []
+        if self.pexels_key:
+            steps.append(("pexels", self._search_pexels))
+        if self.pixabay_key:
+            steps.append(("pixabay", self._search_pixabay))
+        if self.freepik_key:
+            steps.append(("freepik", self._search_freepik))
+        random.shuffle(steps)
+
+        for name, fn in steps:
+            result = fn(
+                query=normalized_query,
+                orientation=orientation,
+                min_width=min_width,
+                min_height=min_height,
+                min_duration=min_duration,
+                max_source_duration=max_src,
+            )
+            if result:
+                logger.info("Found video on %s for query: %s", name, normalized_query)
+                return result
+
+        logger.warning("No video found for query: %s", normalized_query)
         return None
     
     def search_video_cascade(
@@ -79,7 +121,8 @@ class StockVideoProvider:
         orientation: str = "landscape",
         min_width: int = 1280,
         min_height: int = 720,
-        min_duration: float = 2.0
+        min_duration: float = 2.0,
+        max_source_duration: Optional[float] = None,
     ) -> Optional[Dict[str, Any]]:
         """Try multiple queries in order and return the first good result."""
         for query in queries:
@@ -88,7 +131,8 @@ class StockVideoProvider:
                 orientation=orientation,
                 min_width=min_width,
                 min_height=min_height,
-                min_duration=min_duration
+                min_duration=min_duration,
+                max_source_duration=max_source_duration,
             )
             if result:
                 return result
@@ -100,7 +144,8 @@ class StockVideoProvider:
         orientation: str,
         min_width: int,
         min_height: int,
-        min_duration: float
+        min_duration: float,
+        max_source_duration: float,
     ) -> Optional[Dict[str, Any]]:
         """Search Pexels API for videos"""
         if not self.pexels_key:
@@ -109,8 +154,8 @@ class StockVideoProvider:
         url = f"https://api.pexels.com/videos/search"
         params = {
             "query": query,
-            "per_page": 10,
-            "orientation": orientation
+            "per_page": 15,
+            "orientation": orientation,
         }
         headers = {"Authorization": self.pexels_key}
         
@@ -123,7 +168,7 @@ class StockVideoProvider:
                 candidates = []
                 for video_data in data['videos']:
                     video_duration = float(video_data.get('duration') or 0)
-                    if video_duration < min_duration:
+                    if video_duration < min_duration or video_duration > max_source_duration:
                         continue
                     for video_file in video_data.get('video_files', []):
                         width = int(video_file.get('width') or 0)
@@ -132,15 +177,13 @@ class StockVideoProvider:
                             continue
                         if orientation == "landscape" and width < height:
                             continue
-                        score = self._score_candidate(width=width, height=height)
-                        candidates.append(
-                            (score, video_data, video_file, video_duration)
-                        )
+                        key = _variant_pick_key(width, height)
+                        candidates.append((key, video_data, video_file, video_duration))
 
                 if not candidates:
                     return None
 
-                _, best_video, best_file, best_duration = max(candidates, key=lambda item: item[0])
+                _, best_video, best_file, best_duration = min(candidates, key=lambda item: item[0])
                 return {
                     "source": "pexels",
                     "url": best_file['link'],
@@ -162,7 +205,8 @@ class StockVideoProvider:
         orientation: str,
         min_width: int,
         min_height: int,
-        min_duration: float
+        min_duration: float,
+        max_source_duration: float,
     ) -> Optional[Dict[str, Any]]:
         """Search Pixabay API for videos"""
         if not self.pixabay_key:
@@ -186,7 +230,7 @@ class StockVideoProvider:
                 candidates = []
                 for video_data in data['hits']:
                     duration = float(video_data.get('duration') or 0)
-                    if duration < min_duration:
+                    if duration < min_duration or duration > max_source_duration:
                         continue
                     videos = video_data.get('videos', {})
                     for key in ("large", "medium", "small", "tiny"):
@@ -199,13 +243,13 @@ class StockVideoProvider:
                             continue
                         if orientation == "landscape" and width < height:
                             continue
-                        score = self._score_candidate(width=width, height=height)
-                        candidates.append((score, video_data, variant, duration))
+                        pick = _variant_pick_key(width, height)
+                        candidates.append((pick, video_data, variant, duration))
 
                 if not candidates:
                     return None
 
-                _, best_video, best_variant, best_duration = max(candidates, key=lambda item: item[0])
+                _, best_video, best_variant, best_duration = min(candidates, key=lambda item: item[0])
                 return {
                     "source": "pixabay",
                     "url": best_variant['url'],
@@ -220,7 +264,110 @@ class StockVideoProvider:
             logger.error(f"Error searching Pixabay: {e}")
             
         return None
-    
+
+    def _freepik_resolve_download_url(
+        self,
+        video_id: int,
+        headers: Dict[str, str],
+        *,
+        min_width: int,
+        min_height: int,
+    ) -> Optional[str]:
+        r = self._http.get(f"{FREEPIK_BASE}/v1/videos/{video_id}", headers=headers, timeout=30)
+        if r.status_code >= 400:
+            return None
+        data = (r.json() or {}).get("data") or {}
+        options = data.get("options") or []
+        best: Optional[Dict[str, Any]] = None
+        best_key: Optional[tuple[int, int]] = None
+        for opt in options:
+            if not opt.get("active", True):
+                continue
+            if str(opt.get("container", "")).lower() != "mp4":
+                continue
+            w = int(opt.get("width") or 0)
+            h = int(opt.get("height") or 0)
+            if w >= min_width and h >= min_height:
+                key = _variant_pick_key(w, h)
+                if best_key is None or key < best_key:
+                    best_key = key
+                    best = opt
+        if not best:
+            for opt in options:
+                if str(opt.get("container", "")).lower() == "mp4" and opt.get("id") is not None:
+                    best = opt
+                    break
+        if not best or best.get("id") is None:
+            return None
+        opt_id = best["id"]
+        r2 = self._http.get(
+            f"{FREEPIK_BASE}/v1/videos/{video_id}/options/{opt_id}/download",
+            headers=headers,
+            timeout=90,
+        )
+        if r2.status_code < 400:
+            dl = (r2.json() or {}).get("data") or {}
+            url = (dl.get("url") or "").strip()
+            if url:
+                return url
+        r3 = self._http.get(
+            f"{FREEPIK_BASE}/v1/videos/{video_id}/download",
+            headers=headers,
+            timeout=90,
+        )
+        if r3.status_code >= 400:
+            return None
+        dl2 = (r3.json() or {}).get("data") or {}
+        return (dl2.get("url") or "").strip() or None
+
+    def _search_freepik(
+        self,
+        query: str,
+        orientation: str,
+        min_width: int,
+        min_height: int,
+        min_duration: float,
+        max_source_duration: float,
+    ) -> Optional[Dict[str, Any]]:
+        if not self.freepik_key:
+            return None
+        headers = {"x-freepik-api-key": self.freepik_key, "Accept-Language": "en-US"}
+        ar = "16:9" if orientation == "landscape" else "9:16" if orientation == "portrait" else "16:9"
+        params = [("term", query), ("page", "1"), ("order", "relevance"), ("filters[aspect_ratio][]", ar)]
+        try:
+            r = self._http.get(f"{FREEPIK_BASE}/v1/videos", headers=headers, params=params, timeout=30)
+            if r.status_code >= 400:
+                return None
+            items = (r.json() or {}).get("data")
+            if not isinstance(items, list):
+                return None
+            for item in items[:8]:
+                vid = item.get("id")
+                if vid is None:
+                    continue
+                dur = _parse_freepik_duration(item.get("duration"))
+                if dur > 0 and dur < min_duration:
+                    continue
+                if dur > 0 and dur > max_source_duration:
+                    continue
+                url = self._freepik_resolve_download_url(
+                    int(vid), headers, min_width=min_width, min_height=min_height
+                )
+                if url:
+                    return {
+                        "source": "freepik",
+                        "url": url,
+                        "id": vid,
+                        "duration": dur or min_duration,
+                        "width": None,
+                        "height": None,
+                        "fps": None,
+                        "query": query,
+                    }
+        except Exception as e:
+            logger.error("Error searching Freepik: %s", e)
+        return None
+
     def extract_keywords_from_text(self, text: str) -> List[str]:
         """
         Extract relevant keywords from narration text for video search
@@ -254,11 +401,3 @@ class StockVideoProvider:
 
         return ordered[:8]
 
-    @staticmethod
-    def _score_candidate(width: int, height: int) -> int:
-        """Favor landscape clips and higher resolutions (HD/4K first)."""
-        pixels = width * height
-        landscape_bonus = 300_000 if width >= height else 0
-        hd_bonus = 500_000 if width >= 1280 and height >= 720 else 0
-        uhd_bonus = 1_000_000 if width >= 3840 and height >= 2160 else 0
-        return pixels + landscape_bonus + hd_bonus + uhd_bonus

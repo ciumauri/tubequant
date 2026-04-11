@@ -30,7 +30,11 @@ class ImageElement(BaseModel):
     """Elemento do tipo imagem em uma cena."""
 
     type: Literal["image"] = "image"
-    src: str = Field(..., description="URL da imagem (GET público)")
+    src: str = Field(..., description="URL da imagem (GET público); em modo stock usada como fallback para termos de busca")
+    stock_query: str | None = Field(
+        default=None,
+        description="Termos para Pexels/Pixabay/Freepik quando VIDEO_RENDER_STRATEGY=local_stock (opcional).",
+    )
     position: PositionKind = Field(..., description="Posição no frame")
     duration: float = Field(
         default=10.0, ge=0.1, le=MAX_TOTAL_VIDEO_SECONDS, description="Segundos por imagem"

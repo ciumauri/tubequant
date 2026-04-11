@@ -1,5 +1,7 @@
 # TubeQuant — Geração de Vídeo a partir de JSON
 
+> **Outro pipeline:** vídeo final a partir de **clipes de stock** (Pexels/Pixabay) + narração — módulo `services/stock_video`, worker `workers/stock_video_worker.py`. Documentação: [`STOCK_VIDEO_PIPELINE.md`](./STOCK_VIDEO_PIPELINE.md).
+
 Especificação para implementar no TubeQuant a **criação de vídeos a partir de um payload JSON**. O sistema é **independente**: toda a lógica (validação, geração com moviepy/ffmpeg) fica dentro do TubeQuant, sem depender de serviços externos como o video_editing_api. O fluxo é assíncrono: o cliente envia o JSON, recebe um `task_id`, e faz polling até o vídeo estar pronto.
 
 ---

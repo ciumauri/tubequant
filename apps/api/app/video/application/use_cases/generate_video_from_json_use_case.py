@@ -47,6 +47,16 @@ def enqueue_video_generation_from_json(
     # Validação forte: limites em video_spec (ex.: 1200s total, 260 cenas/grupo)
     parse_video_config(config)
 
+    strategy = get_effective_video_render_strategy(db)
+    if strategy == VideoRenderStrategy.LOCAL_STOCK:
+        from app.video.infrastructure.stock_broll_provider import StockBrollProvider
+
+        if not StockBrollProvider().any_configured():
+            raise ValueError(
+                "Para a estratégia local_stock configure pelo menos uma variável: "
+                "PEXELS_API_KEY, PIXABAY_API_KEY ou FREEPIK_API_KEY."
+            )
+
     task = VideoGenerationTask(
         id=uuid.uuid4(),
         user_id=uuid.UUID(user_id),
@@ -58,7 +68,6 @@ def enqueue_video_generation_from_json(
     db.commit()
     db.refresh(task)
 
-    strategy = get_effective_video_render_strategy(db)
     logger.info("VIDEO_RENDER_STRATEGY=%s task_id=%s", strategy.value, task.id)
 
     if strategy == VideoRenderStrategy.RUNPOD_SERVERLESS:
@@ -89,6 +98,8 @@ def enqueue_video_generation_from_json(
             "e suba o serviço `video_worker` (Celery) no Docker Compose."
         ) from e
 
+    use_stock_broll = strategy == VideoRenderStrategy.LOCAL_STOCK
+
     if strategy == VideoRenderStrategy.RUNPOD_POD:
         video_worker_tasks.runpod_pod_orchestrate_video_task.delay(
             task_id=str(task.id),
@@ -106,6 +117,7 @@ def enqueue_video_generation_from_json(
             project_id=project_id,
             narration_path=(narration_path or "").strip() or None,
             subtitles_paragraphs=subtitles_paragraphs or None,
+            use_stock_broll=use_stock_broll,
         )
 
     return EnqueueVideoGenerationResult(

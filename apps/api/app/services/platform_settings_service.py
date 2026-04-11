@@ -47,6 +47,10 @@ def normalize_video_render_strategy_for_admin(strategy_value: str) -> str:
     aliases = {
         "local": "local",
         "cpu": "local",
+        "local_stock": "local_stock",
+        "stock": "local_stock",
+        "local_broll": "local_stock",
+        "celery_stock": "local_stock",
         "runpod_serverless": "runpod_serverless",
         "serverless": "runpod_serverless",
         "runpod_gpu_serverless": "runpod_serverless",
@@ -56,7 +60,7 @@ def normalize_video_render_strategy_for_admin(strategy_value: str) -> str:
     }
     if s not in aliases:
         raise ValueError(
-            "Estratégia inválida. Use: local, runpod_serverless ou runpod_pod."
+            "Estratégia inválida. Use: local, local_stock, runpod_serverless ou runpod_pod."
         )
     return aliases[s]
 

@@ -5,6 +5,7 @@ services:
     container_name: tubequant-redis
     ports: ['6379:6379']
     networks: [tubequant-network]
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
 
   postgres:
     image: postgres:15-alpine
@@ -24,6 +25,7 @@ services:
       retries: 5
     networks:
       - tubequant-network
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
 
   api:
     build:
@@ -66,6 +68,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 10s
+    mem_limit: ${API_MEM_LIMIT:-1536m}
 
   web:
     build:
@@ -91,6 +94,7 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+    mem_limit: ${WEB_MEM_LIMIT:-2560m}
 
   # Workers: scraper (coleta vídeos + métricas), analyzer (VPH + outliers),
   # recommender (cálculo de scores de nichos) e content_planner (otimização de planos).
@@ -132,6 +136,7 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${WORKERS_MEM_LIMIT:-1024m}
 
   # Worker diário: executa scrapers agendados (ex: youtube_trending) 1x a cada X dias (configurável).
   # Roda o loop todo dia; o scheduler só executa o scraping se passou run_interval_days desde last_run_at.
@@ -166,6 +171,7 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${WORKER_DAILY_MEM_LIMIT:-512m}
 
   # Job opcional: atualiza snapshots de canais uma vez por dia (2h da manhã, aproximadamente).
   # Requer JOBS_TOKEN no .env. Para desativar: docker-compose up -d postgres api web (sem snapshots-job).
@@ -194,6 +200,7 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${SNAPSHOTS_JOB_MEM_LIMIT:-128m}
 
   # Worker de renderização de vídeo (MoviePy + FFmpeg na CPU, Celery). Sem GPU/SVD.
   # --concurrency=1: um processo só — vários workers multiplicam RAM (Whisper + MoviePy) e causam OOM/SIGTERM.
@@ -215,6 +222,7 @@ services:
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - FREEPIK_API_KEY=${FREEPIK_API_KEY}
     volumes:
       - ./apps/api:/app
       - ./generated_videos:/app/generated_videos
@@ -224,9 +232,10 @@ services:
       redis:
         condition: service_started
     stop_grace_period: 600s
-    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1 --max-tasks-per-child=5
     networks:
       - tubequant-network
+    mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
   # Worker de Stock Videos (Pexels + Pixabay + FFmpeg)
   stock_video_worker:
@@ -239,6 +248,7 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - FREEPIK_API_KEY=${FREEPIK_API_KEY}
       - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
     volumes:
@@ -262,6 +272,7 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${STOCK_VIDEO_WORKER_MEM_LIMIT:-2048m}
 
 volumes:
   postgres_data:

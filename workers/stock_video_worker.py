@@ -48,12 +48,14 @@ class StockVideoWorker:
         self.scene_generator = SceneGenerator(
             pexels_key=os.getenv('PEXELS_API_KEY'),
             pixabay_key=os.getenv('PIXABAY_API_KEY'),
+            freepik_key=os.getenv('FREEPIK_API_KEY'),
             output_dir="assets/scenes",
-            temp_dir="/tmp/tubequant_videos"
+            temp_dir="/tmp/tubequant_videos',
         )
         self.stock_video_service = StockVideoService(
             pexels_key=os.getenv('PEXELS_API_KEY'),
-            pixabay_key=os.getenv('PIXABAY_API_KEY')
+            pixabay_key=os.getenv('PIXABAY_API_KEY'),
+            freepik_key=os.getenv('FREEPIK_API_KEY'),
         )
         self.video_assembler_service = VideoAssemblerService(output_dir="generated_videos")
     

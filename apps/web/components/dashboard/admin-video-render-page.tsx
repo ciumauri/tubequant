@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Film, Loader2, CheckCircle, RotateCcw, Server } from 'lucide-react';
+import { Film, Loader2, CheckCircle, RotateCcw, Server, Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -27,6 +27,10 @@ import {
   type VideoRunpodIntegration,
   type VideoRunpodIntegrationPatch,
 } from '@/lib/api/admin-video-runpod';
+import {
+  getStockVideoPipelineInfo,
+  type StockVideoPipelineInfo,
+} from '@/lib/api/admin-stock-video-pipeline';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 
@@ -35,6 +39,11 @@ const STRATEGY_OPTIONS: { value: VideoRenderStrategy; labelKey: string; fallback
     value: 'local',
     labelKey: 'adminVideoRender.strategyLocal',
     fallback: 'Local (Celery / CPU)',
+  },
+  {
+    value: 'local_stock',
+    labelKey: 'adminVideoRender.strategyLocalStock',
+    fallback: 'Local (Celery) + clipes stock (Pexels/Pixabay/Freepik)',
   },
   {
     value: 'runpod_serverless',
@@ -128,6 +137,7 @@ export function AdminVideoRenderPage() {
   const [clearing, setClearing] = useState(false);
   const [savingRp, setSavingRp] = useState(false);
   const [clearingRp, setClearingRp] = useState(false);
+  const [stockInfo, setStockInfo] = useState<StockVideoPipelineInfo | null>(null);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -149,7 +159,22 @@ export function AdminVideoRenderPage() {
           toast.error(t('adminVideoRunpod.loadError', 'Erro ao carregar integração RunPod'));
           setRpMeta(null);
         }),
+      getStockVideoPipelineInfo()
+        .then((s) => setStockInfo(s))
+        .catch(() => {
+          toast.error(t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock'));
+          setStockInfo(null);
+        }),
     ]);
+  }, []);
+
+  const reloadStockPipeline = useCallback(() => {
+    getStockVideoPipelineInfo()
+      .then((s) => setStockInfo(s))
+      .catch(() => {
+        toast.error(t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock'));
+        setStockInfo(null);
+      });
   }, []);
 
   useEffect(() => {
@@ -351,6 +376,104 @@ export function AdminVideoRenderPage() {
             )}
           </p>
         </div>
+      </div>
+
+      <div className="card-neon rounded-xl border bg-surface-raised p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Clapperboard className="size-4" />
+              {t('adminStockPipeline.title', 'Pipeline de stock (clipes de vídeo + narração)')}
+            </h3>
+            <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+              {t(
+                'adminStockPipeline.description',
+                'Módulo em services/stock_video: baixa B-roll (Pexels/Pixabay), monta MP4 com FFmpeg e áudio. Execução hoje é por CLI/worker no servidor, não pelo botão do Kit Viral.'
+              )}
+            </p>
+          </div>
+          {stockInfo ? null : (
+            <Button type="button" variant="outline" size="sm" onClick={reloadStockPipeline}>
+              {t('adminStockPipeline.retry', 'Tentar de novo')}
+            </Button>
+          )}
+        </div>
+        {stockInfo ? (
+          <div className="mt-6 space-y-4">
+            <div className="flex flex-wrap gap-3 text-xs">
+              <span className="rounded-md border border-border bg-muted/20 px-3 py-1.5">
+                <span className="text-foreground-subtle">{t('adminStockPipeline.pexels', 'Pexels API')}: </span>
+                <span className={stockInfo.pexels_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                  {stockInfo.pexels_configured
+                    ? t('adminStockPipeline.configured', 'configurada')
+                    : t('adminStockPipeline.notConfigured', 'não configurada')}
+                </span>
+              </span>
+              <span className="rounded-md border border-border bg-muted/20 px-3 py-1.5">
+                <span className="text-foreground-subtle">{t('adminStockPipeline.pixabay', 'Pixabay API')}: </span>
+                <span className={stockInfo.pixabay_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                  {stockInfo.pixabay_configured
+                    ? t('adminStockPipeline.configured', 'configurada')
+                    : t('adminStockPipeline.notConfigured', 'não configurada')}
+                </span>
+              </span>
+              <span className="rounded-md border border-border bg-muted/20 px-3 py-1.5">
+                <span className="text-foreground-subtle">{t('adminStockPipeline.freepik', 'Freepik API')}: </span>
+                <span className={stockInfo.freepik_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                  {stockInfo.freepik_configured
+                    ? t('adminStockPipeline.configured', 'configurada')
+                    : t('adminStockPipeline.notConfigured', 'não configurada')}
+                </span>
+              </span>
+            </div>
+            <dl className="grid gap-2 text-xs sm:grid-cols-2">
+              <div>
+                <dt className="text-foreground-subtle">{t('adminStockPipeline.docPath', 'Documentação (repositório)')}</dt>
+                <dd>
+                  <code className="mt-0.5 block rounded bg-muted/40 px-2 py-1 font-mono text-[11px]">
+                    {stockInfo.documentation_repo_path}
+                  </code>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-foreground-subtle">{t('adminStockPipeline.worker', 'Worker')}</dt>
+                <dd>
+                  <code className="mt-0.5 block rounded bg-muted/40 px-2 py-1 font-mono text-[11px]">
+                    {stockInfo.worker_script}
+                  </code>
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-foreground-subtle">{t('adminStockPipeline.compose', 'Serviço Docker Compose')}</dt>
+                <dd>
+                  <code className="mt-0.5 block rounded bg-muted/40 px-2 py-1 font-mono text-[11px]">
+                    {stockInfo.docker_compose_service}
+                  </code>
+                </dd>
+              </div>
+            </dl>
+            <div className="rounded-lg border border-border bg-muted/15 p-3">
+              <p className="text-xs font-medium text-foreground">{t('adminStockPipeline.kitNoteLabel', 'Kit Viral')}</p>
+              <p className="mt-1 text-xs text-foreground-subtle">{stockInfo.kit_viral_note}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-foreground">{t('adminStockPipeline.commandsTitle', 'Comandos (no servidor)')}</p>
+              <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                {`python ${stockInfo.worker_script} test-apis\npython ${stockInfo.worker_script} process <task.json>`}
+              </pre>
+              <p className="mt-2 text-xs text-foreground-subtle">
+                {t(
+                  'adminStockPipeline.scriptHint',
+                  'Roteiro: JSON com segments[].text e duration; ver docs/STOCK_VIDEO_PIPELINE.md.'
+                )}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-4 text-xs text-muted-foreground">
+            {t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock')}
+          </p>
+        )}
       </div>
 
       <div className="card-neon rounded-xl border bg-surface-raised p-6">
