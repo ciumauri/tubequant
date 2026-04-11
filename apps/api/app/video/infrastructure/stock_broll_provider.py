@@ -201,7 +201,7 @@ class StockBrollProvider:
         candidates: list[tuple[tuple[int, int], dict, dict, float]] = []
         for video_data in hits:
             duration = float(video_data.get("duration") or 0)
-            if duration < min_duration:
+            if duration < min_duration or duration > max_source_duration:
                 continue
             videos = video_data.get("videos", {}) or {}
             for key in ("large", "medium", "small", "tiny"):
@@ -265,15 +265,15 @@ class StockBrollProvider:
         if not isinstance(items, list):
             return None
 
-            for item in items[:8]:
-                vid = item.get("id")
-                if vid is None:
-                    continue
-                dur = _parse_freepik_duration(item.get("duration"))
-                if dur > 0 and dur < min_duration:
-                    continue
-                if dur > 0 and dur > max_source_duration:
-                    continue
+        for item in items[:8]:
+            vid = item.get("id")
+            if vid is None:
+                continue
+            dur = _parse_freepik_duration(item.get("duration"))
+            if dur > 0 and dur < min_duration:
+                continue
+            if dur > 0 and dur > max_source_duration:
+                continue
             url = await self._freepik_resolve_download_url(
                 client, int(vid), headers, min_width=min_width, min_height=min_height
             )
