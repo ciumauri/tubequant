@@ -48,6 +48,7 @@ def build_runpod_render_input(
     narration_path: Optional[str] = None,
     subtitles_paragraphs: Optional[List[str]] = None,
     tubequant_webhook_url: Optional[str] = None,
+    embed_subtitles: bool = True,
 ) -> Dict[str, Any]:
     r2: Dict[str, str] = {}
     if (settings.r2_account_id or "").strip():
@@ -57,6 +58,8 @@ def build_runpod_render_input(
             "secret_access_key": (settings.r2_secret_access_key or "").strip(),
             "bucket_name": (settings.r2_bucket_name or "").strip(),
         }
+    if not embed_subtitles:
+        subtitles_paragraphs = None
     payload: Dict[str, Any] = {
         "tubequant_task_id": task_id,
         "tubequant_user_id": user_id,
@@ -64,6 +67,7 @@ def build_runpod_render_input(
         "project_id": project_id,
         "narration_path": narration_path,
         "subtitles_paragraphs": subtitles_paragraphs,
+        "embed_subtitles": embed_subtitles,
         "r2": r2,
     }
     if tubequant_webhook_url:
@@ -80,6 +84,7 @@ def dispatch_runpod_serverless(
     project_id: Optional[str] = None,
     narration_path: Optional[str] = None,
     subtitles_paragraphs: Optional[List[str]] = None,
+    embed_subtitles: bool = True,
 ) -> None:
     try:
         rp = resolve_runpod_integration(db)
@@ -92,6 +97,7 @@ def dispatch_runpod_serverless(
             narration_path=narration_path,
             subtitles_paragraphs=subtitles_paragraphs,
             tubequant_webhook_url=webhook,
+            embed_subtitles=embed_subtitles,
         )
         client = RunPodClient(
             api_key=rp.runpod_api_key,

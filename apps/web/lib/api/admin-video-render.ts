@@ -13,6 +13,8 @@ export type VideoRenderSettingsSource = 'database' | 'environment'
 export interface VideoRenderSettings {
   video_render_strategy: VideoRenderStrategy
   source: VideoRenderSettingsSource
+  embed_subtitles: boolean
+  embed_subtitles_source: VideoRenderSettingsSource
 }
 
 const base = () => `${getApiBaseUrl()}/api/admin/video-render-settings`
@@ -46,10 +48,11 @@ export async function getVideoRenderSettings(): Promise<VideoRenderSettings> {
 }
 
 export async function updateVideoRenderSettings(
-  video_render_strategy: VideoRenderStrategy
+  video_render_strategy: VideoRenderStrategy,
+  embed_subtitles: boolean
 ): Promise<VideoRenderSettings> {
   return adminFetch<VideoRenderSettings>(base(), {
     method: 'PUT',
-    body: JSON.stringify({ video_render_strategy }),
+    body: JSON.stringify({ video_render_strategy, embed_subtitles }),
   })
 }

@@ -1649,7 +1649,10 @@ export interface VideoTaskStatusResponse {
  * narration_path: path relativo do áudio já salvo no backend (ex.: narration_async_xxx.mp3). Worker lê de storage/audio.
  */
 /** Estratégia efetiva de render (DB/admin + env); alinha validação do Kit com o worker. */
-export async function getEffectiveVideoRenderStrategy(): Promise<{ video_render_strategy: string }> {
+export async function getEffectiveVideoRenderStrategy(): Promise<{
+  video_render_strategy: string
+  embed_subtitles: boolean
+}> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/video/effective-render-strategy`, {

@@ -77,6 +77,7 @@ def generate_video_from_json_task(
     narration_path: str | None = None,
     subtitles_paragraphs: list[str] | None = None,
     use_stock_broll: bool = False,
+    embed_subtitles: bool = True,
 ) -> Dict[str, Any]:
     """
     Worker: consome job e gera MP4(s).
@@ -127,10 +128,15 @@ def generate_video_from_json_task(
                     pass
 
             # Geração de legendas: com áudio usa Whisper (transcreve o .mp3 = fonte da verdade); senão heurística com roteiro.
-            logger.info("=== INICIANDO GERAÇÃO DE LEGENDAS ===")
-            logger.info("audio_path=%s, subtitles_paragraphs=%s", bool(audio_path), bool(subtitles_paragraphs))
+            if embed_subtitles:
+                logger.info("=== INICIANDO GERAÇÃO DE LEGENDAS ===")
+                logger.info("audio_path=%s, subtitles_paragraphs=%s", bool(audio_path), bool(subtitles_paragraphs))
+            else:
+                logger.info(
+                    "Legendas desativadas (embed_subtitles=false); sem Whisper/heurística — render mais rápido."
+                )
 
-            if audio_path or subtitles_paragraphs:
+            if embed_subtitles and (audio_path or subtitles_paragraphs):
                 # Duração base: preferir duração real do áudio; fallback soma do config.
                 total_duration = 0.0
                 if audio_path:
@@ -281,6 +287,7 @@ def runpod_pod_orchestrate_video_task(
     project_id: str | None = None,
     narration_path: str | None = None,
     subtitles_paragraphs: list[str] | None = None,
+    embed_subtitles: bool = True,
 ) -> Dict[str, Any]:
     """
     Orquestra Pod RunPod: cria a partir do template, aguarda RUNNING, POST no worker HTTP
@@ -372,6 +379,7 @@ def runpod_pod_orchestrate_video_task(
             narration_path=narration_path,
             subtitles_paragraphs=subtitles_paragraphs,
             tubequant_webhook_url=webhook_url,
+            embed_subtitles=embed_subtitles,
         )
         port = int(rp.runpod_pod_http_port)
         path = (rp.runpod_pod_render_path or "/render").strip()

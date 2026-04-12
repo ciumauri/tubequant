@@ -12,6 +12,14 @@ from app.video.infrastructure.video_render_strategy import (
 )
 
 VIDEO_RENDER_STRATEGY_KEY = "video_render_strategy"
+VIDEO_EMBED_SUBTITLES_KEY = "video_embed_subtitles"
+
+
+def _parse_bool_setting(raw: str | None) -> bool:
+    x = (raw or "").strip().lower()
+    if x in ("0", "false", "no", "off"):
+        return False
+    return True
 
 
 def get_effective_video_render_strategy(db: Session) -> VideoRenderStrategy:
@@ -78,3 +86,40 @@ def set_video_render_strategy(db: Session, strategy_value: str) -> str:
         db.add(PlatformSetting(key=VIDEO_RENDER_STRATEGY_KEY, value=s))
     db.commit()
     return s
+
+
+def get_effective_video_embed_subtitles(db: Session) -> bool:
+    row = (
+        db.query(PlatformSetting)
+        .filter(PlatformSetting.key == VIDEO_EMBED_SUBTITLES_KEY)
+        .first()
+    )
+    if row and (row.value or "").strip():
+        return _parse_bool_setting(row.value)
+    return bool(settings.video_embed_subtitles)
+
+
+def get_video_embed_subtitles_admin_view(db: Session) -> tuple[bool, str]:
+    row = (
+        db.query(PlatformSetting)
+        .filter(PlatformSetting.key == VIDEO_EMBED_SUBTITLES_KEY)
+        .first()
+    )
+    if row and (row.value or "").strip():
+        return _parse_bool_setting(row.value), "database"
+    return bool(settings.video_embed_subtitles), "environment"
+
+
+def set_video_embed_subtitles(db: Session, embed: bool) -> bool:
+    val = "true" if embed else "false"
+    row = (
+        db.query(PlatformSetting)
+        .filter(PlatformSetting.key == VIDEO_EMBED_SUBTITLES_KEY)
+        .first()
+    )
+    if row:
+        row.value = val
+    else:
+        db.add(PlatformSetting(key=VIDEO_EMBED_SUBTITLES_KEY, value=val))
+    db.commit()
+    return embed

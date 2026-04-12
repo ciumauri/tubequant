@@ -1377,7 +1377,11 @@
     "loadError": "Error al cargar la configuración",
     "clearSuccess": "Override eliminado. Solo aplica VIDEO_RENDER_STRATEGY del servidor.",
     "clearError": "Error al quitar el override",
-    "hintRunpod": "Para RunPod, configura URL pública, claves y endpoints en el bloque siguiente."
+    "hintRunpod": "Para RunPod, configura URL pública, claves y endpoints en el bloque siguiente.",
+    "embedSubtitlesLabel": "Incluir subtítulos en el vídeo final",
+    "embedSubtitlesHint": "Desactivar evita Whisper y la heurística del guion: MP4 sin subtítulos incrustados y render más rápido. El audio de narración se mantiene.",
+    "embedSubtitlesSourceDatabase": "Subtítulos: valor guardado en la base de datos.",
+    "embedSubtitlesSourceEnvironment": "Subtítulos: variable de entorno VIDEO_EMBED_SUBTITLES (sin fila en la base)."
   },
   "adminVideoRunpod": {
     "title": "Integración RunPod y webhook",

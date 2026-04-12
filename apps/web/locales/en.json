@@ -1349,7 +1349,11 @@
     "loadError": "Failed to load settings",
     "clearSuccess": "Override removed. Only VIDEO_RENDER_STRATEGY from the server applies now.",
     "clearError": "Failed to remove override",
-    "hintRunpod": "For RunPod, set public URL, keys, and endpoints in the section below."
+    "hintRunpod": "For RunPod, set public URL, keys, and endpoints in the section below.",
+    "embedSubtitlesLabel": "Burn subtitles into the final video",
+    "embedSubtitlesHint": "Turn off to skip Whisper and script-based captions: faster renders with no burned-in subtitles. Narration audio is still used.",
+    "embedSubtitlesSourceDatabase": "Subtitles: value stored in the database.",
+    "embedSubtitlesSourceEnvironment": "Subtitles: VIDEO_EMBED_SUBTITLES env var (no database row)."
   },
   "adminVideoRunpod": {
     "title": "RunPod integration and webhook",

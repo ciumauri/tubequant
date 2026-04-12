@@ -104,6 +104,8 @@ class Settings(BaseSettings):
 
     # Render: local | local_stock (Celery + clipes Pexels/Pixabay) | runpod_serverless | runpod_pod
     video_render_strategy: str = "local"
+    # False = não gera .srt nem queima legendas (pula Whisper/heurística; render mais rápido). Admin pode sobrescrever na BD.
+    video_embed_subtitles: bool = True
     # URL pública da API (sem barra final), ex.: https://api.seudominio.com — usada para montar o webhook do RunPod
     api_public_base_url: str = ""
     # RunPod — https://docs.runpod.io/

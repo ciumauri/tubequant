@@ -15,7 +15,10 @@ from app.core.database import get_db
 from app.models.user import User
 from app.models.video_generation_task import VideoGenerationTask
 from app.services.generated_video_storage import get_generated_video_content
-from app.services.platform_settings_service import get_effective_video_render_strategy
+from app.services.platform_settings_service import (
+    get_effective_video_embed_subtitles,
+    get_effective_video_render_strategy,
+)
 from app.video.application.use_cases.generate_video_from_json_use_case import (
     enqueue_video_generation_from_json,
 )
@@ -49,9 +52,10 @@ class VideoTaskStatusResponse(BaseModel):
 
 
 class EffectiveVideoRenderStrategyResponse(BaseModel):
-    """Mesma chave usada no admin; o worker aplica isto em generate-from-json."""
+    """Mesmas chaves que o admin; o worker aplica em generate-from-json."""
 
     video_render_strategy: str
+    embed_subtitles: bool
 
 
 @router.get("/effective-render-strategy", response_model=EffectiveVideoRenderStrategyResponse)
@@ -61,7 +65,11 @@ def get_effective_render_strategy(
 ):
     """Permite ao Kit Viral alinhar validação (previews vs. stock) com o que o backend vai usar."""
     strategy = get_effective_video_render_strategy(db)
-    return EffectiveVideoRenderStrategyResponse(video_render_strategy=strategy.value)
+    embed = get_effective_video_embed_subtitles(db)
+    return EffectiveVideoRenderStrategyResponse(
+        video_render_strategy=strategy.value,
+        embed_subtitles=embed,
+    )
 
 
 @router.post("/generate-from-json", response_model=VideoGenerateFromJsonResponse, status_code=status.HTTP_202_ACCEPTED)

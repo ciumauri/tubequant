@@ -128,6 +128,7 @@ export function AdminVideoRenderPage() {
   useLocale();
   const [data, setData] = useState<VideoRenderSettings | null>(null);
   const [draft, setDraft] = useState<VideoRenderStrategy>('local');
+  const [embedSubtitlesDraft, setEmbedSubtitlesDraft] = useState(true);
   const [rpForm, setRpForm] = useState<RpForm>(emptyRpForm);
   const [rpRunpodApiKey, setRpRunpodApiKey] = useState('');
   const [rpWebhookSecret, setRpWebhookSecret] = useState('');
@@ -158,6 +159,7 @@ export function AdminVideoRenderPage() {
         .then((d) => {
           setData(d);
           setDraft(d.video_render_strategy);
+          setEmbedSubtitlesDraft(d.embed_subtitles);
         })
         .catch(() => {
           toast.error(t('adminVideoRender.loadError', 'Erro ao carregar configuração'));
@@ -264,9 +266,10 @@ export function AdminVideoRenderPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const next = await updateVideoRenderSettings(draft);
+      const next = await updateVideoRenderSettings(draft, embedSubtitlesDraft);
       setData(next);
       setDraft(next.video_render_strategy);
+      setEmbedSubtitlesDraft(next.embed_subtitles);
       toast.success(t('adminVideoRender.saveSuccess', 'Estratégia salva no banco de dados.'));
     } catch (err) {
       toast.error(t('adminVideoRender.saveError', 'Erro ao salvar'), {
@@ -326,14 +329,27 @@ export function AdminVideoRenderPage() {
               )}
             </p>
             {data && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {data.source === 'database'
-                  ? t('adminVideoRender.sourceDatabase', 'Origem: banco de dados (override ativo).')
-                  : t(
-                      'adminVideoRender.sourceEnvironment',
-                      'Origem: variável de ambiente (sem registro no banco).'
-                    )}
-              </p>
+              <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                <p>
+                  {data.source === 'database'
+                    ? t('adminVideoRender.sourceDatabase', 'Origem: banco de dados (override ativo).')
+                    : t(
+                        'adminVideoRender.sourceEnvironment',
+                        'Origem: variável de ambiente (sem registro no banco).'
+                      )}
+                </p>
+                <p>
+                  {data.embed_subtitles_source === 'database'
+                    ? t(
+                        'adminVideoRender.embedSubtitlesSourceDatabase',
+                        'Legendas: valor guardado no banco de dados.'
+                      )
+                    : t(
+                        'adminVideoRender.embedSubtitlesSourceEnvironment',
+                        'Legendas: variável de ambiente VIDEO_EMBED_SUBTITLES (sem registro no banco).'
+                      )}
+                </p>
+              </div>
             )}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -370,6 +386,20 @@ export function AdminVideoRenderPage() {
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+            <div className="min-w-0 pr-2">
+              <Label className="text-sm font-medium text-foreground">
+                {t('adminVideoRender.embedSubtitlesLabel', 'Incluir legendas no vídeo final')}
+              </Label>
+              <p className="mt-1 text-xs text-foreground-subtle max-w-xl">
+                {t(
+                  'adminVideoRender.embedSubtitlesHint',
+                  'Desligar evita Whisper e heurística de roteiro: MP4 sem legendas queimadas e geração mais rápida. O áudio da narração mantém-se.'
+                )}
+              </p>
+            </div>
+            <Switch checked={embedSubtitlesDraft} onCheckedChange={setEmbedSubtitlesDraft} />
           </div>
           <p className="text-xs text-foreground-subtle px-1">
             {t(

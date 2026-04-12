@@ -16,7 +16,10 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.models.video_generation_task import VideoGenerationTask
-from app.services.platform_settings_service import get_effective_video_render_strategy
+from app.services.platform_settings_service import (
+    get_effective_video_embed_subtitles,
+    get_effective_video_render_strategy,
+)
 from app.video.domain.video_spec import parse_video_config
 from app.video.infrastructure.video_render_strategy import VideoRenderStrategy
 
@@ -48,6 +51,9 @@ def enqueue_video_generation_from_json(
     parse_video_config(config)
 
     strategy = get_effective_video_render_strategy(db)
+    embed_subtitles = get_effective_video_embed_subtitles(db)
+    eff_subtitles_paragraphs = (subtitles_paragraphs or None) if embed_subtitles else None
+
     if strategy == VideoRenderStrategy.LOCAL_STOCK:
         from app.services.stock_video_platform_settings_service import stock_broll_any_configured
 
@@ -71,7 +77,12 @@ def enqueue_video_generation_from_json(
     db.commit()
     db.refresh(task)
 
-    logger.info("VIDEO_RENDER_STRATEGY=%s task_id=%s", strategy.value, task.id)
+    logger.info(
+        "VIDEO_RENDER_STRATEGY=%s embed_subtitles=%s task_id=%s",
+        strategy.value,
+        embed_subtitles,
+        task.id,
+    )
 
     if strategy == VideoRenderStrategy.RUNPOD_SERVERLESS:
         from app.video.infrastructure.runpod_dispatch import dispatch_runpod_serverless
@@ -83,7 +94,8 @@ def enqueue_video_generation_from_json(
             config=config,
             project_id=project_id,
             narration_path=(narration_path or "").strip() or None,
-            subtitles_paragraphs=subtitles_paragraphs or None,
+            subtitles_paragraphs=eff_subtitles_paragraphs,
+            embed_subtitles=embed_subtitles,
         )
         return EnqueueVideoGenerationResult(
             task_id=str(task.id),
@@ -110,7 +122,8 @@ def enqueue_video_generation_from_json(
             config=config,
             project_id=project_id,
             narration_path=(narration_path or "").strip() or None,
-            subtitles_paragraphs=subtitles_paragraphs or None,
+            subtitles_paragraphs=eff_subtitles_paragraphs,
+            embed_subtitles=embed_subtitles,
         )
     else:
         video_worker_tasks.generate_video_from_json_task.delay(
@@ -119,8 +132,9 @@ def enqueue_video_generation_from_json(
             config=config,
             project_id=project_id,
             narration_path=(narration_path or "").strip() or None,
-            subtitles_paragraphs=subtitles_paragraphs or None,
+            subtitles_paragraphs=eff_subtitles_paragraphs,
             use_stock_broll=use_stock_broll,
+            embed_subtitles=embed_subtitles,
         )
 
     return EnqueueVideoGenerationResult(

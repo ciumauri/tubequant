@@ -15,7 +15,9 @@ from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
 from app.services.platform_settings_service import (
+    get_video_embed_subtitles_admin_view,
     get_video_render_strategy_admin_view,
+    set_video_embed_subtitles,
     set_video_render_strategy,
 )
 from app.services.stock_video_platform_settings_service import (
@@ -140,10 +142,13 @@ class VideoRenderSettingsResponse(BaseModel):
 
     video_render_strategy: str
     source: str  # database | environment
+    embed_subtitles: bool
+    embed_subtitles_source: str  # database | environment
 
 
 class VideoRenderSettingsUpdate(BaseModel):
     video_render_strategy: str
+    embed_subtitles: bool | None = None
 
 
 @router.get("/video-render-settings", response_model=VideoRenderSettingsResponse)
@@ -151,9 +156,15 @@ def get_video_render_settings(
     current_user: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ):
-    """Lê a estratégia de renderização de vídeo (admin)."""
+    """Lê a estratégia de renderização de vídeo e opção de legendas (admin)."""
     eff, src = get_video_render_strategy_admin_view(db)
-    return VideoRenderSettingsResponse(video_render_strategy=eff, source=src)
+    emb, emb_src = get_video_embed_subtitles_admin_view(db)
+    return VideoRenderSettingsResponse(
+        video_render_strategy=eff,
+        source=src,
+        embed_subtitles=emb,
+        embed_subtitles_source=emb_src,
+    )
 
 
 @router.put("/video-render-settings", response_model=VideoRenderSettingsResponse)
@@ -162,12 +173,21 @@ def put_video_render_settings(
     current_user: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ):
-    """Persiste a estratégia em platform_settings."""
+    """Persiste estratégia e, se enviado, embed_subtitles em platform_settings."""
     try:
         eff = set_video_render_strategy(db, body.video_render_strategy)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    return VideoRenderSettingsResponse(video_render_strategy=eff, source="database")
+    if body.embed_subtitles is not None:
+        set_video_embed_subtitles(db, body.embed_subtitles)
+    strat_src = get_video_render_strategy_admin_view(db)[1]
+    emb, emb_src = get_video_embed_subtitles_admin_view(db)
+    return VideoRenderSettingsResponse(
+        video_render_strategy=eff,
+        source=strat_src,
+        embed_subtitles=emb,
+        embed_subtitles_source=emb_src,
+    )
 
 
 class VideoRunpodIntegrationResponse(BaseModel):
