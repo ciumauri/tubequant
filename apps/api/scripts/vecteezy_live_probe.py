@@ -74,13 +74,15 @@ def main() -> int:
             },
         ),
         (
-            "2) vídeo + ai_generated=true (pipeline só-IA, sem duration — igual worker)",
+            "2) vídeo + ai_generated + duration=2_120 + horizontal (defeito worker landscape)",
             {
                 "term": args.term,
                 "content_type": "video",
                 "per_page": args.per_page,
                 "page": 1,
+                "duration": "2_120",
                 "ai_generated": True,
+                "orientation": "horizontal",
             },
         ),
         (
@@ -126,7 +128,7 @@ def main() -> int:
         f'  export VECTEEZY_ACCOUNT_ID="{aid}"\n'
         f'  export VECTEEZY_API_KEY="***"\n'
         f'  curl -sS -H "Authorization: Bearer $VECTEEZY_API_KEY" \\\n'
-        f'    "{base}?term={args.term}&content_type=video&per_page={args.per_page}&page=1&ai_generated=true"'
+        f'    "{base}?term={args.term}&content_type=video&per_page={args.per_page}&page=1&duration=2_120&ai_generated=true&orientation=horizontal"'
     )
     return 0
 

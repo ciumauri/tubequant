@@ -3,7 +3,7 @@ Stock Video Provider — Pexels, Pixabay e Vecteezy.
 Ordem aleatória entre as fontes configuradas; se uma não devolver clipe, tenta a outra.
 
 Filtro IA (`STOCK_BROLL_AI_ONLY`, predefinição ativa): Pixabay (`content_type=ai`) e Vecteezy
-(filtro no JSON; pesquisa com teto de duração alargado — clipes IA costumam ser 4K e mais longos).
+(`ai_generated` + listagem com `duration=2_120` e `orientation` landscape/portrait por defeito).
 Pexels não tem filtro de IA na API.
 """
 
@@ -97,6 +97,15 @@ def _vecteezy_account_id_from_env() -> Optional[int]:
     except ValueError:
         logger.warning("VECTEEZY_ACCOUNT_ID inválido: %r", raw)
         return None
+
+
+def _vecteezy_list_duration_param() -> Optional[str]:
+    raw = (os.getenv("STOCK_BROLL_VECTEEZY_SEARCH_DURATION") or "").strip()
+    if raw.lower() in ("omit", "none", "off"):
+        return None
+    if not raw:
+        return "2_120"
+    return raw
 
 
 def _vecteezy_passes_ai_only_client_filter(res: Dict[str, Any]) -> bool:
@@ -425,11 +434,16 @@ class StockVideoProvider:
             "per_page": min(30, 100),
             "page": 1,
         }
-        dur = (os.getenv("STOCK_BROLL_VECTEEZY_SEARCH_DURATION") or "").strip()
+        dur = _vecteezy_list_duration_param()
         if dur:
             base["duration"] = dur
         if ai_only:
             base["ai_generated"] = True
+        o = (orientation or "").strip().lower()
+        if o == "landscape":
+            base["orientation"] = "horizontal"
+        elif o == "portrait":
+            base["orientation"] = "vertical"
 
         def _ok_dim(res: Dict[str, Any]) -> bool:
             dim = res.get("dimensions") or {}

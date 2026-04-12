@@ -355,9 +355,9 @@ async def build_videos_from_groups_stock_synced_audio(
                             segment.close()
                             raise RuntimeError(
                                 f"Sem clipe de stock para a pesquisa {query!r}. "
-                                "Com «só vídeo IA», Pixabay e Vecteezy filtram por IA. Na Vecteezy a listagem **não** usa "
-                                "``duration`` por defeito (alinhado ao site); opcional: ``STOCK_BROLL_VECTEEZY_SEARCH_DURATION`` "
-                                "(ex. ``2_60``) no worker se quiseres restringir. "
+                                "Com «só vídeo IA», Pixabay e Vecteezy filtram por IA. Na Vecteezy a listagem usa por defeito "
+                                "``duration=2_120`` e ``orientation=horizontal`` (como o site 0:02–2:00 e 16:9); "
+                                "``STOCK_BROLL_VECTEEZY_SEARCH_DURATION=omit`` remove o filtro de duração. "
                                 "Use um stock_query mais curto ou genérico, ou desative o filtro só-IA no admin. "
                                 "Confira chaves no admin (Stock / Vídeo) e variáveis do Celery."
                             )

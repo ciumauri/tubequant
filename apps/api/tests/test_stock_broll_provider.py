@@ -315,7 +315,8 @@ async def test_vecteezy_ai_only_list_ai_generated_no_duration_default(monkeypatc
         )
 
     assert len(seen) == 1
-    assert seen[0].params.get("duration") is None
+    assert seen[0].params.get("duration") == "2_120"
+    assert seen[0].params.get("orientation") == "horizontal"
     assert seen[0].params.get("ai_generated") in ("true", "True", "1")
 
 
@@ -352,10 +353,47 @@ async def test_vecteezy_search_duration_from_env(monkeypatch):
 
     assert len(seen) == 1
     assert seen[0].params.get("duration") == "5_90"
+    assert seen[0].params.get("orientation") == "horizontal"
 
 
 @pytest.mark.asyncio
-async def test_vecteezy_not_ai_only_single_request_no_duration_by_default(monkeypatch):
+async def test_vecteezy_search_duration_omit_skips_duration_param(monkeypatch):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
+    monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "1")
+    monkeypatch.setenv("VECTEEZY_API_KEY", "vk")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY", "1")
+    monkeypatch.setenv("STOCK_BROLL_VECTEEZY_SEARCH_DURATION", "omit")
+
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = request.url
+        if u.host == "api.vecteezy.com" and str(u.path).rstrip("/").endswith("/resources"):
+            seen.append(u)
+            return httpx.Response(200, json={"resources": []})
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        prov = StockBrollProvider.from_env()
+        await prov._search_vecteezy(
+            client,
+            "test",
+            orientation="landscape",
+            min_width=1280,
+            min_height=720,
+            min_duration=2.0,
+            max_source_duration=12.0,
+        )
+
+    assert len(seen) == 1
+    assert seen[0].params.get("duration") is None
+    assert seen[0].params.get("orientation") == "horizontal"
+
+
+@pytest.mark.asyncio
+async def test_vecteezy_not_ai_only_default_duration_orientation(monkeypatch):
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
     monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
     monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "1")
@@ -386,7 +424,9 @@ async def test_vecteezy_not_ai_only_single_request_no_duration_by_default(monkey
         )
 
     assert len(seen) == 1
-    assert seen[0].params.get("duration") is None
+    assert seen[0].params.get("duration") == "2_120"
+    assert seen[0].params.get("orientation") == "horizontal"
+    assert seen[0].params.get("ai_generated") is None
 
 
 def test_stock_query_variants_truncates_and_adds_fallbacks():

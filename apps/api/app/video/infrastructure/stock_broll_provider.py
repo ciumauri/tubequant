@@ -176,6 +176,21 @@ def _pixabay_api_orientation(orientation: str) -> str:
     return "all"
 
 
+def _vecteezy_list_duration_param() -> str | None:
+    """
+    Intervalo ``lo_hi`` (s) para o query param ``duration`` na listagem Vecteezy.
+
+    O site usa sliders como [0:02–2:00] ≈ ``duration=2_120`` (ver pesquisa web). ``omit`` / ``none``
+    / ``off`` = não enviar o param (catálogo mais largo).
+    """
+    raw = (os.getenv("STOCK_BROLL_VECTEEZY_SEARCH_DURATION") or "").strip()
+    if raw.lower() in ("omit", "none", "off"):
+        return None
+    if not raw:
+        return "2_120"
+    return raw
+
+
 def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
     """
     Só usado quando o GET já inclui ``ai_generated=true`` (sem fallback sem esse param).
@@ -586,20 +601,24 @@ class StockBrollProvider:
             return None
         headers = {"Authorization": f"Bearer {self.vecteezy_key}"}
         aid = self.vecteezy_account_id
-        # O site da Vecteezy não aplica o filtro ``duration`` da API na pesquisa típica; enviar
-        # ``duration=2_12`` (derivado da cena) esvaziava resultados onde o catálogo tem dezenas
-        # de hits (ex.: prompts longos + só IA). Só enviamos ``duration`` se definir explicitamente.
         base: dict[str, Any] = {
             "term": term,
             "content_type": "video",
             "per_page": min(30, 100),
             "page": 1,
         }
-        dur = (os.getenv("STOCK_BROLL_VECTEEZY_SEARCH_DURATION") or "").strip()
+        dur = _vecteezy_list_duration_param()
         if dur:
             base["duration"] = dur
         if self.stock_broll_ai_only:
             base["ai_generated"] = True
+        # Espelha filtro 16:9 do site (``aspect_ratio`` na UI). OpenAPI diz orientation para photos;
+        # na prática a API costuma aceitar e restringe resultados úteis para landscape.
+        o = (orientation or "").strip().lower()
+        if o == "landscape":
+            base["orientation"] = "horizontal"
+        elif o == "portrait":
+            base["orientation"] = "vertical"
 
         def _ok_dim(res: dict[str, Any]) -> bool:
             dim = res.get("dimensions") or {}
