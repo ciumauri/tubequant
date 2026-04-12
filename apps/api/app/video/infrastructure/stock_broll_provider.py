@@ -176,26 +176,6 @@ def _pixabay_api_orientation(orientation: str) -> str:
     return "all"
 
 
-def _vecteezy_api_duration_hi_for_search(*, stock_broll_ai_only: bool, hi_from_scene: int) -> int:
-    """
-    Teto superior (s) do parâmetro ``duration`` na listagem Vecteezy (ex.: ``2_120``).
-
-    Vídeos IA na Vecteezy costumam ser 4K e **mais longos**; com só-IA, o teto derivado da cena
-    (ex. 12s) produz ``duration=2_12`` e a API devolve lista vazia. Alargamos só o intervalo da
-    **pesquisa** — o uso no timeline continua limitado pelo MoviePy.
-    """
-    hi_from_scene = max(1, int(hi_from_scene))
-    if not stock_broll_ai_only:
-        return hi_from_scene
-    raw = (os.getenv("STOCK_BROLL_VECTEEZY_AI_SEARCH_MAX_SECONDS") or "120").strip()
-    try:
-        floor = int(raw)
-    except ValueError:
-        floor = 120
-    floor = max(30, min(floor, 600))
-    return max(hi_from_scene, floor)
-
-
 def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
     """
     Só usado quando o GET já inclui ``ai_generated=true`` (sem fallback sem esse param).
@@ -606,20 +586,18 @@ class StockBrollProvider:
             return None
         headers = {"Authorization": f"Bearer {self.vecteezy_key}"}
         aid = self.vecteezy_account_id
-        lo = int(max(1, round(float(min_duration))))
-        hi_scene = int(max(lo, round(float(max_source_duration))))
-        hi = _vecteezy_api_duration_hi_for_search(
-            stock_broll_ai_only=self.stock_broll_ai_only,
-            hi_from_scene=hi_scene,
-        )
-        duration_param = f"{lo}_{hi}" if lo < hi else str(lo)
+        # O site da Vecteezy não aplica o filtro ``duration`` da API na pesquisa típica; enviar
+        # ``duration=2_12`` (derivado da cena) esvaziava resultados onde o catálogo tem dezenas
+        # de hits (ex.: prompts longos + só IA). Só enviamos ``duration`` se definir explicitamente.
         base: dict[str, Any] = {
             "term": term,
             "content_type": "video",
             "per_page": min(30, 100),
             "page": 1,
-            "duration": duration_param,
         }
+        dur = (os.getenv("STOCK_BROLL_VECTEEZY_SEARCH_DURATION") or "").strip()
+        if dur:
+            base["duration"] = dur
         if self.stock_broll_ai_only:
             base["ai_generated"] = True
 

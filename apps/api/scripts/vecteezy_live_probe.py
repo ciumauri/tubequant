@@ -65,33 +65,32 @@ def main() -> int:
 
     probes: list[tuple[str, dict]] = [
         (
-            "1) vídeo (sem ai_generated na query)",
+            "1) vídeo (sem ai_generated) — igual pipeline antigo parcial",
             {
                 "term": args.term,
                 "content_type": "video",
                 "per_page": args.per_page,
                 "page": 1,
-                "duration": "2_120",
             },
         ),
         (
-            "2) vídeo + ai_generated=true",
+            "2) vídeo + ai_generated=true (pipeline só-IA, sem duration — igual worker)",
             {
                 "term": args.term,
                 "content_type": "video",
                 "per_page": args.per_page,
                 "page": 1,
-                "duration": "2_120",
                 "ai_generated": True,
             },
         ),
         (
-            "3) vídeo + ai_generated=true sem duration",
+            "3) vídeo + ai_generated=true + duration=2_120 (legado; pode esvaziar)",
             {
                 "term": args.term,
                 "content_type": "video",
                 "per_page": args.per_page,
                 "page": 1,
+                "duration": "2_120",
                 "ai_generated": True,
             },
         ),
@@ -127,7 +126,7 @@ def main() -> int:
         f'  export VECTEEZY_ACCOUNT_ID="{aid}"\n'
         f'  export VECTEEZY_API_KEY="***"\n'
         f'  curl -sS -H "Authorization: Bearer $VECTEEZY_API_KEY" \\\n'
-        f'    "{base}?term={args.term}&content_type=video&per_page={args.per_page}&page=1&duration=2_120&ai_generated=true"'
+        f'    "{base}?term={args.term}&content_type=video&per_page={args.per_page}&page=1&ai_generated=true"'
     )
     return 0
 
