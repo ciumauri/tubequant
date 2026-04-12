@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Compara parâmetros da API REST Vecteezy v2 com o filtro "Only AI" do site.
-# O site usa URLs próprias (ex.: is_ai_generated-...); o OpenAPI só documenta ``ai_generated``.
 #
-# Uso (na raiz do repo):
+# **Credenciais no banco (merge com .env):** use antes (recomendado)
+#   cd apps/api && python scripts/vecteezy_live_probe.py
+#
+# Este shell só com variáveis de ambiente:
 #   export VECTEEZY_ACCOUNT_ID=12345
 #   export VECTEEZY_API_KEY='sua_chave'
 #   ./scripts/vecteezy-api-probe.sh

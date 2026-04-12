@@ -2,8 +2,9 @@
 Stock Video Provider — Pexels, Pixabay e Vecteezy.
 Ordem aleatória entre as fontes configuradas; se uma não devolver clipe, tenta a outra.
 
-Filtro IA (`STOCK_BROLL_AI_ONLY`, predefinição ativa): só Pixabay (`content_type=ai`) e Vecteezy
-(query `ai_generated=true` + filtro leve no JSON). Pexels não tem filtro de IA na API.
+Filtro IA (`STOCK_BROLL_AI_ONLY`, predefinição ativa): Pixabay (`content_type=ai`) e Vecteezy
+(filtro no JSON; pesquisa com teto de duração alargado — clipes IA costumam ser 4K e mais longos).
+Pexels não tem filtro de IA na API.
 """
 
 import os
@@ -98,7 +99,22 @@ def _vecteezy_account_id_from_env() -> Optional[int]:
         return None
 
 
+def _vecteezy_api_duration_hi_for_search(*, stock_broll_ai_only: bool, hi_from_scene: int) -> int:
+    hi_from_scene = max(1, int(hi_from_scene))
+    if not stock_broll_ai_only:
+        return hi_from_scene
+    raw = (os.getenv("STOCK_BROLL_VECTEEZY_AI_SEARCH_MAX_SECONDS") or "120").strip()
+    try:
+        floor = int(raw)
+    except ValueError:
+        floor = 120
+    floor = max(30, min(floor, 600))
+    return max(hi_from_scene, floor)
+
+
 def _vecteezy_passes_ai_only_client_filter(res: Dict[str, Any]) -> bool:
+    if not isinstance(res, dict):
+        return False
     if "ai_generated" not in res:
         return True
     ag = res.get("ai_generated")
@@ -116,7 +132,7 @@ def _vecteezy_passes_ai_only_client_filter(res: Dict[str, Any]) -> bool:
             return True
         return True
     if isinstance(ag, (int, float)):
-        return ag != 0
+        return int(ag) != 0
     return True
 
 
@@ -416,47 +432,53 @@ class StockVideoProvider:
         headers = {"Authorization": f"Bearer {self.vecteezy_api_key}"}
         aid = self.vecteezy_account_id
         lo = int(max(1, round(float(min_duration))))
-        hi = int(max(lo, round(float(max_source_duration))))
+        hi_scene = int(max(lo, round(float(max_source_duration))))
+        ai_only = _stock_broll_ai_only()
+        hi = _vecteezy_api_duration_hi_for_search(
+            stock_broll_ai_only=ai_only,
+            hi_from_scene=hi_scene,
+        )
         duration_param = f"{lo}_{hi}" if lo < hi else str(lo)
-        params: Dict[str, Any] = {
+        base: Dict[str, Any] = {
             "term": term,
             "content_type": "video",
             "per_page": min(30, 100),
             "page": 1,
             "duration": duration_param,
         }
-        if _stock_broll_ai_only():
-            params["ai_generated"] = True
+        if ai_only:
+            base["ai_generated"] = True
+
+        def _ok_dim(res: Dict[str, Any]) -> bool:
+            dim = res.get("dimensions") or {}
+            w = int(dim.get("width") or 0)
+            h = int(dim.get("height") or 0)
+            if not w or not h:
+                return True
+            if w < min_width or h < min_height:
+                return False
+            if orientation == "landscape" and w < h:
+                return False
+            return True
+
+        resources: List[Dict[str, Any]] = []
         try:
             r = self._http.get(
                 f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
                 headers=headers,
-                params=params,
+                params=base,
                 timeout=30,
             )
             r.raise_for_status()
             data = r.json()
-            resources = list(data.get("resources") or [])
-            if _stock_broll_ai_only():
-                resources = [
+            raw_list = list(data.get("resources") or [])
+            if ai_only:
+                raw_list = [
                     x
-                    for x in resources
+                    for x in raw_list
                     if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
                 ]
-
-            def _ok_dim(res: Dict[str, Any]) -> bool:
-                dim = res.get("dimensions") or {}
-                w = int(dim.get("width") or 0)
-                h = int(dim.get("height") or 0)
-                if not w or not h:
-                    return True
-                if w < min_width or h < min_height:
-                    return False
-                if orientation == "landscape" and w < h:
-                    return False
-                return True
-
-            resources = [x for x in resources if isinstance(x, dict) and _ok_dim(x)]
+            resources = [x for x in raw_list if isinstance(x, dict) and _ok_dim(x)]
             if not resources:
                 return None
             chosen = random.choice(resources)

@@ -114,7 +114,7 @@ def _vecteezy_term_max_len() -> int:
 def _stock_query_variants(primary: str) -> list[str]:
     """
     Várias tentativas de pesquisa: prompts longos ou muito específicos devolvem 0 hits,
-    sobretudo com só-vídeo-IA (Pixabay ``content_type=ai``, filtro ``ai_generated`` na Vecteezy).
+    sobretudo com só-vídeo-IA (Pixabay ``content_type=ai``; Vecteezy ``ai_generated=true`` + JSON estrito).
     """
     p = (primary or "").strip()
     seen: set[str] = set()
@@ -198,12 +198,14 @@ def _vecteezy_api_duration_hi_for_search(*, stock_broll_ai_only: bool, hi_from_s
 
 def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
     """
-    Modo só-IA na Vecteezy: o OpenAPI (https://api.vecteezy.com/api-docs/api/v2/swagger.json) diz que
-    o query param ``ai_generated`` é para photos/pngs; o site usa URLs diferentes para vídeo. Não
-    assumimos que o filtro da UI = mesmo comportamento no ``GET /v2/.../resources`` — ver
-    ``scripts/vecteezy-api-probe.sh``. Aqui filtramos no JSON por recurso; campo ausente = aceitar
-    (muitos planos omitem); excluímos só não-IA explícito.
+    Só usado quando o GET já inclui ``ai_generated=true`` (sem fallback sem esse param).
+
+    ``scripts/vecteezy_live_probe.py`` com credenciais reais: a listagem devolve IDs diferentes
+    com/sem o param, mas ``ai_generated`` vem omitido ou null em cada item. Confiamos no filtro
+    do servidor; excluímos só não-IA explícito no JSON.
     """
+    if not isinstance(res, dict):
+        return False
     if "ai_generated" not in res:
         return True
     ag = res.get("ai_generated")
@@ -221,7 +223,7 @@ def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
             return True
         return True
     if isinstance(ag, (int, float)):
-        return ag != 0
+        return int(ag) != 0
     return True
 
 
@@ -616,11 +618,10 @@ class StockBrollProvider:
             "content_type": "video",
             "per_page": min(30, 100),
             "page": 1,
+            "duration": duration_param,
         }
-        # Sem ``duration``: último recurso se o intervalo ainda não devolver hits (catálogo IA).
-        duration_attempts: list[dict[str, Any]] = [{"duration": duration_param}]
         if self.stock_broll_ai_only:
-            duration_attempts.append({})
+            base["ai_generated"] = True
 
         def _ok_dim(res: dict[str, Any]) -> bool:
             dim = res.get("dimensions") or {}
@@ -634,27 +635,22 @@ class StockBrollProvider:
                 return False
             return True
 
-        resources: list[dict[str, Any]] = []
-        for extra in duration_attempts:
-            params = {**base, **extra}
-            r = await client.get(
-                f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
-                headers=headers,
-                params=params,
-                timeout=30.0,
-            )
-            r.raise_for_status()
-            data = r.json()
-            raw_list = list(data.get("resources") or [])
-            if self.stock_broll_ai_only:
-                raw_list = [
-                    x
-                    for x in raw_list
-                    if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
-                ]
-            resources = [x for x in raw_list if isinstance(x, dict) and _ok_dim(x)]
-            if resources:
-                break
+        r = await client.get(
+            f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
+            headers=headers,
+            params=base,
+            timeout=30.0,
+        )
+        r.raise_for_status()
+        data = r.json()
+        raw_list = list(data.get("resources") or [])
+        if self.stock_broll_ai_only:
+            raw_list = [
+                x
+                for x in raw_list
+                if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
+            ]
+        resources = [x for x in raw_list if isinstance(x, dict) and _ok_dim(x)]
         if not resources:
             return None
         idx = max(0, int(stock_pick_offset)) % len(resources)
