@@ -244,7 +244,7 @@ async def build_videos_from_groups_stock(
                         if not meta or not meta.get("url"):
                             raise RuntimeError(
                                 f"Sem clipe de stock para a busca {query!r}. "
-                                "Verifique PEXELS_API_KEY / PIXABAY_API_KEY."
+                                "Verifique PEXELS_API_KEY, PIXABAY_API_KEY ou Vecteezy (VECTEEZY_ACCOUNT_ID + VECTEEZY_API_KEY)."
                             )
                         dest = os.path.join(
                             output_dir,
@@ -355,7 +355,7 @@ async def build_videos_from_groups_stock_synced_audio(
                             segment.close()
                             raise RuntimeError(
                                 f"Sem clipe de stock para {query!r}. "
-                                "Verifique chaves Pexels/Pixabay."
+                                "Verifique Pexels, Pixabay ou Vecteezy (variáveis de ambiente)."
                             )
                         dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
                         try:

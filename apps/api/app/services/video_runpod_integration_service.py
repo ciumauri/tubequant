@@ -1,8 +1,7 @@
 """
 Integração RunPod + URL pública da API para webhooks.
 
-Valores guardados em platform_settings (chave JSON) sobrescrevem o .env quando preenchidos.
-Assim o admin pode configurar tudo no painel; o .env continua como fallback e para ambientes sem BD editável.
+Valores em platform_settings (JSON) fazem merge com as definições da API na resolução em tempo de execução.
 """
 
 from __future__ import annotations
@@ -113,35 +112,21 @@ def resolve_runpod_integration(db: Session) -> ResolvedRunPodIntegration:
 
 
 def get_runpod_integration_for_admin(db: Session) -> Dict[str, Any]:
-    """Campos gravados no banco (vazio = herdar .env na hora do job). Segredos só como flags."""
+    """Valores efetivos (merge BD + config) para o painel admin; chaves em claro só para admin autenticado."""
     s = _load_stored_dict(db)
-
-    def _opt_int(k: str) -> Optional[int]:
-        if k not in s or s[k] is None or s[k] == "":
-            return None
-        try:
-            return int(s[k])
-        except (TypeError, ValueError):
-            return None
-
-    def _opt_float(k: str) -> Optional[float]:
-        if k not in s or s[k] is None or s[k] == "":
-            return None
-        try:
-            return float(s[k])
-        except (TypeError, ValueError):
-            return None
-
+    r = resolve_runpod_integration(db)
     return {
-        "api_public_base_url": _s(s.get("api_public_base_url")),
-        "runpod_serverless_endpoint_id": _s(s.get("runpod_serverless_endpoint_id")),
-        "runpod_pod_template_id": _s(s.get("runpod_pod_template_id")),
-        "runpod_rest_base_url": _s(s.get("runpod_rest_base_url")),
-        "runpod_serverless_api_base_url": _s(s.get("runpod_serverless_api_base_url")),
-        "runpod_pod_render_path": _s(s.get("runpod_pod_render_path")),
-        "runpod_pod_http_port": _opt_int("runpod_pod_http_port"),
-        "runpod_pod_poll_interval_seconds": _opt_float("runpod_pod_poll_interval_seconds"),
-        "runpod_pod_startup_timeout_seconds": _opt_int("runpod_pod_startup_timeout_seconds"),
+        "api_public_base_url": r.api_public_base_url,
+        "runpod_serverless_endpoint_id": r.runpod_serverless_endpoint_id,
+        "runpod_pod_template_id": r.runpod_pod_template_id,
+        "runpod_rest_base_url": r.runpod_rest_base_url,
+        "runpod_serverless_api_base_url": r.runpod_serverless_api_base_url,
+        "runpod_pod_render_path": r.runpod_pod_render_path,
+        "runpod_pod_http_port": r.runpod_pod_http_port,
+        "runpod_pod_poll_interval_seconds": r.runpod_pod_poll_interval_seconds,
+        "runpod_pod_startup_timeout_seconds": r.runpod_pod_startup_timeout_seconds,
+        "runpod_api_key": r.runpod_api_key,
+        "video_runpod_webhook_secret": r.video_runpod_webhook_secret,
         "runpod_api_key_configured": bool(_s(s.get("runpod_api_key"))),
         "video_runpod_webhook_secret_configured": bool(_s(s.get("video_runpod_webhook_secret"))),
     }
@@ -150,7 +135,7 @@ def get_runpod_integration_for_admin(db: Session) -> Dict[str, Any]:
 def merge_runpod_integration_patch(db: Session, patch: Dict[str, Any]) -> None:
     """
     Atualiza JSON no banco. Campos omitidos ou null não alteram.
-    Para limpar um campo de texto: envie string vazia "".
+    String vazia "" remove esse campo do JSON guardado.
     runpod_api_key / video_runpod_webhook_secret: omit = manter; "" = remover do banco; valor = gravar.
     """
     current = _load_stored_dict(db)
@@ -222,9 +207,4 @@ def merge_runpod_integration_patch(db: Session, patch: Dict[str, Any]) -> None:
         row.value = payload
     else:
         db.add(PlatformSetting(key=VIDEO_RUNPOD_INTEGRATION_KEY, value=payload))
-    db.commit()
-
-
-def clear_runpod_integration(db: Session) -> None:
-    db.query(PlatformSetting).filter(PlatformSetting.key == VIDEO_RUNPOD_INTEGRATION_KEY).delete()
     db.commit()

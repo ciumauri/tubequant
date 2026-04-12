@@ -21,6 +21,7 @@ from app.core.database import Base, get_db
 from app.main import app
 from fastapi.testclient import TestClient
 
+from app.models.platform_setting import PlatformSetting  # noqa: F401 - platform_settings em testes
 from app.models import (  # noqa: F401 - registra modelos no Base
     User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory,
     YouTubeCache, Niche, Subniche, NicheScore, SubnicheScore, VideoFormat,

@@ -27,6 +27,8 @@ from app.models.video_generation_task import VideoGenerationTask
 from app.services.generated_narration_storage import get_narration_bytes_from_r2
 from app.services.generated_video_storage import save_generated_video_from_path
 from app.video.domain.video_spec import parse_video_config
+from app.services.stock_video_platform_settings_service import resolve_stock_video_config
+from app.video.infrastructure.stock_broll_provider import StockBrollProvider
 from app.video.infrastructure.video_renderer import get_video_renderer
 from app.video.infrastructure.subtitle_timing import (
     build_subtitle_segments_from_paragraphs,
@@ -207,6 +209,9 @@ def generate_video_from_json_task(
                         logger.warning("Sem roteiro/duração para fallback; legendas não geradas")
 
             renderer = get_video_renderer()
+            stock_prov = None
+            if use_stock_broll:
+                stock_prov = StockBrollProvider.from_resolved(resolve_stock_video_config(db))
             output_paths = renderer.render(
                 groups,
                 tmpdir,
@@ -215,6 +220,7 @@ def generate_video_from_json_task(
                 subtitles_path=subtitles_path,
                 progress_callback=_progress_callback,
                 stock_broll=use_stock_broll,
+                stock_broll_provider=stock_prov,
             )
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}

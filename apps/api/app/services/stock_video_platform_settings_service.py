@@ -1,0 +1,210 @@
+"""
+Configuração global de stock de vídeo (Pexels / Pixabay / Vecteezy) em platform_settings.
+
+Valores no banco sobrescrevem o .env quando preenchidos. Toggles `*_enabled` desligam a fonte
+mesmo que a chave exista no .env.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from dataclasses import dataclass
+from typing import Any, Dict, Optional
+
+from sqlalchemy.orm import Session
+
+from app.models.platform_setting import PlatformSetting
+
+logger = logging.getLogger(__name__)
+
+STOCK_VIDEO_PROVIDERS_KEY = "stock_video_providers"
+
+
+def _s(v: Any) -> str:
+    if v is None:
+        return ""
+    return str(v).strip()
+
+
+def _load_stored_dict(db: Session) -> Dict[str, Any]:
+    row = (
+        db.query(PlatformSetting)
+        .filter(PlatformSetting.key == STOCK_VIDEO_PROVIDERS_KEY)
+        .first()
+    )
+    if not row or not (row.value or "").strip():
+        return {}
+    try:
+        data = json.loads(row.value)
+        return data if isinstance(data, dict) else {}
+    except json.JSONDecodeError:
+        logger.warning("stock_video_providers JSON inválido no banco; ignorando.")
+        return {}
+
+
+def _env_stock_broll_ai_only() -> bool:
+    v = (os.getenv("STOCK_BROLL_AI_ONLY") or "1").strip().lower()
+    return v not in ("0", "false", "no", "off")
+
+
+def _bool_from_stored(stored: Dict[str, Any], key: str, *, default: bool) -> bool:
+    if key not in stored:
+        return default
+    return bool(stored[key])
+
+
+def _parse_vecteezy_account_id(raw: str) -> Optional[int]:
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class ResolvedStockVideoConfig:
+    pexels_key: str
+    pexels_enabled: bool
+    pixabay_key: str
+    pixabay_enabled: bool
+    vecteezy_account_id: Optional[int]
+    vecteezy_api_key: str
+    vecteezy_enabled: bool
+    stock_broll_ai_only: bool
+
+
+def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
+    """Merge DB + .env para o worker e StockBrollProvider."""
+    s = _load_stored_dict(db)
+    pe_en = _bool_from_stored(s, "pexels_enabled", default=True)
+    pi_en = _bool_from_stored(s, "pixabay_enabled", default=True)
+    vz_en = _bool_from_stored(s, "vecteezy_enabled", default=True)
+    if "stock_broll_ai_only" in s:
+        ai_only = bool(s["stock_broll_ai_only"])
+    else:
+        ai_only = _env_stock_broll_ai_only()
+
+    pk = _s(s.get("pexels_api_key")) or _s(os.getenv("PEXELS_API_KEY"))
+    xk = _s(s.get("pixabay_api_key")) or _s(os.getenv("PIXABAY_API_KEY"))
+    vk = _s(s.get("vecteezy_api_key")) or _s(os.getenv("VECTEEZY_API_KEY"))
+    acc_stored = _s(s.get("vecteezy_account_id"))
+    acc = _parse_vecteezy_account_id(acc_stored) if acc_stored else None
+    if acc is None:
+        acc = _parse_vecteezy_account_id(_s(os.getenv("VECTEEZY_ACCOUNT_ID")))
+
+    return ResolvedStockVideoConfig(
+        pexels_key=pk,
+        pexels_enabled=pe_en,
+        pixabay_key=xk,
+        pixabay_enabled=pi_en,
+        vecteezy_account_id=acc,
+        vecteezy_api_key=vk,
+        vecteezy_enabled=vz_en,
+        stock_broll_ai_only=ai_only,
+    )
+
+
+def stock_broll_any_configured(db: Session) -> bool:
+    r = resolve_stock_video_config(db)
+    if r.pexels_enabled and r.pexels_key:
+        return True
+    if r.pixabay_enabled and r.pixabay_key:
+        return True
+    if r.vecteezy_enabled and r.vecteezy_account_id is not None and r.vecteezy_api_key:
+        return True
+    return False
+
+
+def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
+    """Painel admin: toggles, chaves efetivas (BD + .env), flags de origem no BD.
+
+    As chaves são devolvidas em texto claro só neste endpoint (protegido por admin).
+    """
+    s = _load_stored_dict(db)
+    r = resolve_stock_video_config(db)
+
+    # Badges no admin: credenciais presentes (chave / ID+chave), independentemente do toggle de cada fonte.
+    # O runtime continua a usar stock_broll_any_configured (fonte ativa + credenciais).
+    def _eff_pexels() -> bool:
+        return bool(r.pexels_key)
+
+    def _eff_pix() -> bool:
+        return bool(r.pixabay_key)
+
+    def _eff_vz() -> bool:
+        return r.vecteezy_account_id is not None and bool(r.vecteezy_api_key)
+
+    vz_id_display = _s(s.get("vecteezy_account_id")) or _s(os.getenv("VECTEEZY_ACCOUNT_ID"))
+
+    return {
+        "pexels_enabled": _bool_from_stored(s, "pexels_enabled", default=True),
+        "pixabay_enabled": _bool_from_stored(s, "pixabay_enabled", default=True),
+        "vecteezy_enabled": _bool_from_stored(s, "vecteezy_enabled", default=True),
+        "stock_broll_ai_only": r.stock_broll_ai_only,
+        "vecteezy_account_id": vz_id_display,
+        "pexels_api_key": r.pexels_key,
+        "pixabay_api_key": r.pixabay_key,
+        "vecteezy_api_key": r.vecteezy_api_key,
+        "pexels_configured": _eff_pexels(),
+        "pixabay_configured": _eff_pix(),
+        "vecteezy_configured": _eff_vz(),
+        "any_source_configured": stock_broll_any_configured(db),
+        "pexels_api_key_set_in_db": bool(_s(s.get("pexels_api_key"))),
+        "pixabay_api_key_set_in_db": bool(_s(s.get("pixabay_api_key"))),
+        "vecteezy_api_key_set_in_db": bool(_s(s.get("vecteezy_api_key"))),
+        "vecteezy_account_id_set_in_db": bool(_s(s.get("vecteezy_account_id"))),
+    }
+
+
+def merge_stock_video_providers_patch(db: Session, patch: Dict[str, Any]) -> None:
+    current = _load_stored_dict(db)
+    bool_keys = (
+        "pexels_enabled",
+        "pixabay_enabled",
+        "vecteezy_enabled",
+        "stock_broll_ai_only",
+    )
+    secret_keys = ("pexels_api_key", "pixabay_api_key", "vecteezy_api_key")
+
+    for k in bool_keys:
+        if k not in patch:
+            continue
+        v = patch[k]
+        if v is None:
+            current.pop(k, None)
+            continue
+        current[k] = bool(v)
+
+    for k in secret_keys:
+        if k not in patch:
+            continue
+        v = patch[k]
+        if v is None:
+            current.pop(k, None)
+            continue
+        if isinstance(v, str) and v.strip() == "":
+            current.pop(k, None)
+        else:
+            current[k] = str(v).strip()
+
+    if "vecteezy_account_id" in patch:
+        v = patch["vecteezy_account_id"]
+        if v is None or (isinstance(v, str) and str(v).strip() == ""):
+            current.pop("vecteezy_account_id", None)
+        else:
+            current["vecteezy_account_id"] = str(v).strip()
+
+    row = (
+        db.query(PlatformSetting)
+        .filter(PlatformSetting.key == STOCK_VIDEO_PROVIDERS_KEY)
+        .first()
+    )
+    payload = json.dumps(current, ensure_ascii=False)
+    if row:
+        row.value = payload
+    else:
+        db.add(PlatformSetting(key=STOCK_VIDEO_PROVIDERS_KEY, value=payload))
+    db.commit()

@@ -3,8 +3,6 @@ API de administração: listagem e exclusão de usuários, configuração de mó
 Acesso restrito a role ADMIN.
 """
 
-import os
-
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -17,12 +15,14 @@ from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
 from app.services.platform_settings_service import (
-    clear_video_render_strategy,
     get_video_render_strategy_admin_view,
     set_video_render_strategy,
 )
+from app.services.stock_video_platform_settings_service import (
+    get_stock_video_providers_admin_view,
+    merge_stock_video_providers_patch,
+)
 from app.services.video_runpod_integration_service import (
-    clear_runpod_integration,
     get_runpod_integration_for_admin,
     merge_runpod_integration_patch,
 )
@@ -136,7 +136,7 @@ def update_sidebar_modules(
 
 
 class VideoRenderSettingsResponse(BaseModel):
-    """Estratégia efetiva e se veio da tabela platform_settings ou só do .env."""
+    """Estratégia efetiva e se existe valor persistido em platform_settings."""
 
     video_render_strategy: str
     source: str  # database | environment
@@ -151,7 +151,7 @@ def get_video_render_settings(
     current_user: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ):
-    """Lê a estratégia de renderização de vídeo (admin). Valor na BD sobrescreve VIDEO_RENDER_STRATEGY do .env."""
+    """Lê a estratégia de renderização de vídeo (admin)."""
     eff, src = get_video_render_strategy_admin_view(db)
     return VideoRenderSettingsResponse(video_render_strategy=eff, source=src)
 
@@ -170,19 +170,8 @@ def put_video_render_settings(
     return VideoRenderSettingsResponse(video_render_strategy=eff, source="database")
 
 
-@router.delete("/video-render-settings", response_model=VideoRenderSettingsResponse)
-def delete_video_render_settings_override(
-    current_user: User = Depends(get_current_admin_user),
-    db: Session = Depends(get_db),
-):
-    """Remove o override na BD; volta a usar apenas VIDEO_RENDER_STRATEGY do ambiente."""
-    clear_video_render_strategy(db)
-    eff, src = get_video_render_strategy_admin_view(db)
-    return VideoRenderSettingsResponse(video_render_strategy=eff, source=src)
-
-
 class VideoRunpodIntegrationResponse(BaseModel):
-    """Campos salvos no banco (vazios = usar .env). Segredos só indicam se estão definidos."""
+    """Valores efetivos (merge) para o admin; segredos em claro só neste endpoint autenticado."""
 
     api_public_base_url: str = ""
     runpod_serverless_endpoint_id: str = ""
@@ -193,12 +182,14 @@ class VideoRunpodIntegrationResponse(BaseModel):
     runpod_pod_http_port: int | None = None
     runpod_pod_poll_interval_seconds: float | None = None
     runpod_pod_startup_timeout_seconds: int | None = None
+    runpod_api_key: str = ""
+    video_runpod_webhook_secret: str = ""
     runpod_api_key_configured: bool = False
     video_runpod_webhook_secret_configured: bool = False
 
 
 class VideoRunpodIntegrationUpdate(BaseModel):
-    """Campos omitidos não alteram. String vazia ou null remove o valor do banco (volta ao .env)."""
+    """Campos omitidos não alteram. String vazia ou null remove o valor guardado no banco para esse campo."""
 
     api_public_base_url: str | None = Field(default=None)
     runpod_serverless_endpoint_id: str | None = None
@@ -218,7 +209,7 @@ def get_video_runpod_integration(
     current_user: User = Depends(get_current_admin_user),
     db: Session = Depends(get_db),
 ):
-    """Integração RunPod + URL pública (webhook). Valores no banco sobrescrevem o .env."""
+    """Integração RunPod + URL pública (webhook)."""
     data = get_runpod_integration_for_admin(db)
     return VideoRunpodIntegrationResponse.model_validate(data)
 
@@ -235,38 +226,68 @@ def put_video_runpod_integration(
     return VideoRunpodIntegrationResponse.model_validate(data)
 
 
-@router.delete("/video-runpod-integration", response_model=VideoRunpodIntegrationResponse)
-def delete_video_runpod_integration(
-    current_user: User = Depends(get_current_admin_user),
-    db: Session = Depends(get_db),
-):
-    """Remove toda a integração RunPod gravada no banco (volta 100% ao .env)."""
-    clear_runpod_integration(db)
-    data = get_runpod_integration_for_admin(db)
-    return VideoRunpodIntegrationResponse.model_validate(data)
+class StockVideoPipelineSettingsResponse(BaseModel):
+    """Stock no admin: toggles, chaves efetivas (só GET para utilizador admin autenticado).
 
+    pexels_configured / pixabay_configured / vecteezy_configured: credenciais definidas (chave ou ID+chave),
+    mesmo com a fonte desligada no painel. any_source_configured: pelo menos uma fonte ativa com credenciais.
+    """
 
-class StockVideoPipelineInfoResponse(BaseModel):
-    """Estado das chaves stock (Pexels/Pixabay) no processo da API — só metadados, sem segredos."""
-
+    pexels_enabled: bool
+    pixabay_enabled: bool
+    vecteezy_enabled: bool
+    stock_broll_ai_only: bool
+    vecteezy_account_id: str = ""
+    pexels_api_key: str = ""
+    pixabay_api_key: str = ""
+    vecteezy_api_key: str = ""
     pexels_configured: bool
     pixabay_configured: bool
+    vecteezy_configured: bool
+    any_source_configured: bool
+    pexels_api_key_set_in_db: bool
+    pixabay_api_key_set_in_db: bool
+    vecteezy_api_key_set_in_db: bool
+    vecteezy_account_id_set_in_db: bool
     documentation_repo_path: str = "docs/STOCK_VIDEO_PIPELINE.md"
     worker_script: str = "workers/stock_video_worker.py"
     docker_compose_service: str = "stock_video_worker"
     kit_viral_note: str = (
-        "Com VIDEO_RENDER_STRATEGY=local_stock o POST /api/video/generate-from-json usa clipes de stock no Celery: "
-        "ordem aleatória entre Pexels e Pixabay (só os com chave), com fallback se uma fonte não tiver resultado."
+        "Com VIDEO_RENDER_STRATEGY=local_stock o Celery usa clipes conforme esta secção: ajuste fontes e chaves aqui. "
+        "Filtro só vídeo IA aplica-se a Pixabay e Vecteezy."
     )
 
 
-@router.get("/stock-video-pipeline", response_model=StockVideoPipelineInfoResponse)
-def get_stock_video_pipeline_info(current_user: User = Depends(get_current_admin_user)):
-    """
-    Informação para o painel Admin Vídeo: chaves stock configuradas no processo da API e ponteiros para doc/worker.
-    Não expõe valores de API keys.
-    """
-    return StockVideoPipelineInfoResponse(
-        pexels_configured=bool((os.getenv("PEXELS_API_KEY") or "").strip()),
-        pixabay_configured=bool((os.getenv("PIXABAY_API_KEY") or "").strip()),
-    )
+class StockVideoProvidersUpdate(BaseModel):
+    """omit = manter; string vazia em chave ou ID = remover esse valor do banco."""
+
+    pexels_enabled: bool | None = None
+    pixabay_enabled: bool | None = None
+    vecteezy_enabled: bool | None = None
+    stock_broll_ai_only: bool | None = None
+    pexels_api_key: str | None = None
+    pixabay_api_key: str | None = None
+    vecteezy_api_key: str | None = None
+    vecteezy_account_id: str | None = None
+
+
+@router.get("/stock-video-pipeline", response_model=StockVideoPipelineSettingsResponse)
+def get_stock_video_pipeline_info(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Config efetiva (merge). Chaves em claro só para admin (ver UI com olhinho)."""
+    data = get_stock_video_providers_admin_view(db)
+    return StockVideoPipelineSettingsResponse(**data)
+
+
+@router.put("/stock-video-pipeline", response_model=StockVideoPipelineSettingsResponse)
+def put_stock_video_pipeline_info(
+    body: StockVideoProvidersUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    patch = body.model_dump(exclude_unset=True)
+    merge_stock_video_providers_patch(db, patch)
+    data = get_stock_video_providers_admin_view(db)
+    return StockVideoPipelineSettingsResponse(**data)

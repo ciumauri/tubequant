@@ -1,24 +1,33 @@
-"""Pesquisa e URL de download em Pexels e Pixabay.
+"""Pesquisa e URL de download em Pexels, Pixabay e Vecteezy.
 
-Ordem **aleatória** entre as fontes que têm chave; se uma não devolver clipe, tenta a outra.
-Usado pelo worker Celery quando VIDEO_RENDER_STRATEGY=local_stock.
-Autenticação: PEXELS_API_KEY e/ou PIXABAY_API_KEY (pelo menos uma obrigatória).
+Ordem **aleatória** entre as fontes configuradas; se uma não devolver clipe, tenta a seguinte.
+
+**Filtro “só vídeo gerado por IA”** (`STOCK_BROLL_AI_ONLY`, predefinição ativa): a API **Pexels**
+não expõe filtro de IA para vídeo — o Pexels **nunca** aplica esse critério. O filtro aplica-se
+apenas a **Pixabay** (`content_type=ai`, alinhado ao site) e **Vecteezy** (campo `ai_generated`
+nos resultados, quando a conta devolve esse metadado).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import random
 import re
+import time
 from typing import Any, Optional
 
 import httpx
+
+from app.services.stock_video_platform_settings_service import ResolvedStockVideoConfig
 
 logger = logging.getLogger(__name__)
 
 # Duração máxima do asset stock (metadados API) — evita baixar vídeos de 50s+ quando só se usa ~10s.
 _DEFAULT_MAX_SOURCE_DURATION = 18.0
+
+VECTEEZY_API_BASE = "https://api.vecteezy.com"
 
 
 def _default_max_source_duration() -> float:
@@ -90,6 +99,16 @@ def _pexels_query_max_len() -> int:
     return 280
 
 
+def _vecteezy_term_max_len() -> int:
+    raw = (os.getenv("STOCK_BROLL_VECTEEZY_MAX_QUERY_LENGTH") or "").strip()
+    if raw:
+        try:
+            return max(20, min(300, int(raw)))
+        except ValueError:
+            pass
+    return 200
+
+
 def _pexels_try_queries(sanitized: str) -> list[str]:
     """Variações do **mesmo** prompt: mais longa primeiro; se a API recusar (403), tenta mais curta."""
     cap = _pexels_query_max_len()
@@ -104,15 +123,129 @@ def _pexels_try_queries(sanitized: str) -> list[str]:
     return out
 
 
-class StockBrollProvider:
-    """Por pedido: ordem aleatória entre Pexels / Pixabay (só os configurados), com fallback."""
+def _pixabay_api_orientation(orientation: str) -> str:
+    """Pexels usa landscape/portrait; Pixabay na API de vídeo usa horizontal/vertical."""
+    o = (orientation or "").strip().lower()
+    if o == "landscape":
+        return "horizontal"
+    if o == "portrait":
+        return "vertical"
+    if o in ("horizontal", "vertical", "all"):
+        return o
+    return "all"
 
-    def __init__(self) -> None:
-        self.pexels_key = (os.getenv("PEXELS_API_KEY") or "").strip()
-        self.pixabay_key = (os.getenv("PIXABAY_API_KEY") or "").strip()
+
+def _vecteezy_pick_file_size(sizes: list[Any], min_w: int, min_h: int) -> str:
+    eligible: list[tuple[int, str]] = []
+    for s in sizes or []:
+        if not isinstance(s, dict):
+            continue
+        w = int(s.get("width") or 0)
+        h = int(s.get("height") or 0)
+        sid = (s.get("id") or "").strip()
+        if not sid:
+            continue
+        if w >= min_w and h >= min_h:
+            eligible.append((w * h, sid))
+    if eligible:
+        return min(eligible, key=lambda x: x[0])[1]
+    order_pref = ("small", "medium", "large", "x-large", "original", "compressed")
+    ids = {(str(s.get("id") or "")).strip() for s in (sizes or []) if isinstance(s, dict)}
+    for pref in order_pref:
+        if pref in ids:
+            return pref
+    return "medium"
+
+
+async def _vecteezy_wait_download_url(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    status_url: str,
+    *,
+    timeout: float = 120.0,
+) -> str | None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        r = await client.get(status_url, headers=headers, timeout=60.0)
+        r.raise_for_status()
+        body = r.json()
+        url = (body.get("url") or "").strip()
+        if url:
+            return url
+        await asyncio.sleep(1.0)
+    return None
+
+
+class StockBrollProvider:
+    """Ordem aleatória entre Pexels / Pixabay / Vecteezy (só os configurados e ativos), com fallback."""
+
+    def __init__(
+        self,
+        *,
+        pexels_key: str = "",
+        pexels_enabled: bool = True,
+        pixabay_key: str = "",
+        pixabay_enabled: bool = True,
+        vecteezy_account_id: Optional[int] = None,
+        vecteezy_key: str = "",
+        vecteezy_enabled: bool = True,
+        stock_broll_ai_only: bool = True,
+    ) -> None:
+        self.pexels_enabled = pexels_enabled
+        self.pixabay_enabled = pixabay_enabled
+        self.vecteezy_enabled = vecteezy_enabled
+        self.stock_broll_ai_only = stock_broll_ai_only
+        self.pexels_key = (pexels_key or "").strip() if pexels_enabled else ""
+        self.pixabay_key = (pixabay_key or "").strip() if pixabay_enabled else ""
+        self.vecteezy_key = (vecteezy_key or "").strip() if vecteezy_enabled else ""
+        self.vecteezy_account_id = vecteezy_account_id if vecteezy_enabled else None
+
+    @classmethod
+    def from_env(cls) -> StockBrollProvider:
+        """Apenas variáveis de ambiente (ex.: worker sem sessão DB ou testes)."""
+        raw_acc = (os.getenv("VECTEEZY_ACCOUNT_ID") or "").strip()
+        acc: Optional[int] = None
+        if raw_acc:
+            try:
+                acc = int(raw_acc)
+            except ValueError:
+                logger.warning("VECTEEZY_ACCOUNT_ID inválido: %r", raw_acc)
+        v = (os.getenv("STOCK_BROLL_AI_ONLY") or "1").strip().lower()
+        ai = v not in ("0", "false", "no", "off")
+        return cls(
+            pexels_key=os.getenv("PEXELS_API_KEY") or "",
+            pexels_enabled=True,
+            pixabay_key=os.getenv("PIXABAY_API_KEY") or "",
+            pixabay_enabled=True,
+            vecteezy_account_id=acc,
+            vecteezy_key=os.getenv("VECTEEZY_API_KEY") or "",
+            vecteezy_enabled=True,
+            stock_broll_ai_only=ai,
+        )
+
+    @classmethod
+    def from_resolved(cls, r: ResolvedStockVideoConfig) -> StockBrollProvider:
+        """Config efetiva (platform_settings + .env), usada pelo Celery com DB."""
+        return cls(
+            pexels_key=r.pexels_key,
+            pexels_enabled=r.pexels_enabled,
+            pixabay_key=r.pixabay_key,
+            pixabay_enabled=r.pixabay_enabled,
+            vecteezy_account_id=r.vecteezy_account_id,
+            vecteezy_key=r.vecteezy_api_key,
+            vecteezy_enabled=r.vecteezy_enabled,
+            stock_broll_ai_only=r.stock_broll_ai_only,
+        )
 
     def any_configured(self) -> bool:
-        return bool(self.pexels_key or self.pixabay_key)
+        vz = (
+            self.vecteezy_enabled
+            and self.vecteezy_account_id is not None
+            and bool(self.vecteezy_key)
+        )
+        pe = self.pexels_enabled and bool(self.pexels_key)
+        pi = self.pixabay_enabled and bool(self.pixabay_key)
+        return pe or pi or vz
 
     async def find_download_url(
         self,
@@ -138,6 +271,8 @@ class StockBrollProvider:
             providers.append(("pexels", self._search_pexels))
         if self.pixabay_key:
             providers.append(("pixabay", self._search_pixabay))
+        if self.vecteezy_account_id is not None and self.vecteezy_key:
+            providers.append(("vecteezy", self._search_vecteezy))
         random.shuffle(providers)
 
         for name, fn in providers:
@@ -173,6 +308,7 @@ class StockBrollProvider:
         max_source_duration: float,
         stock_pick_offset: int = 0,
     ) -> Optional[dict[str, Any]]:
+        # API Pexels: sem parâmetro de “só IA” para vídeo — não aplicar STOCK_BROLL_AI_ONLY aqui.
         if not self.pexels_key:
             return None
         try_list = _pexels_try_queries(_sanitize_stock_api_query(query))
@@ -261,17 +397,27 @@ class StockBrollProvider:
         )
         if not qb:
             return None
+        params: dict[str, Any] = {
+            "key": self.pixabay_key,
+            "q": qb,
+            "per_page": 10,
+            "orientation": _pixabay_api_orientation(orientation),
+            "safesearch": "true",
+        }
+        if self.stock_broll_ai_only:
+            params["content_type"] = "ai"
+
         r = await client.get(
             "https://pixabay.com/api/videos/",
-            params={
-                "key": self.pixabay_key,
-                "q": qb,
-                "per_page": 10,
-                "orientation": orientation,
-                "safesearch": "true",
-            },
+            params=params,
             timeout=30.0,
         )
+        if r.status_code == 400 and params.get("content_type") == "ai":
+            logger.warning(
+                "Pixabay rejeitou content_type=ai; nova tentativa sem filtro IA (API pode não suportar este parâmetro)."
+            )
+            params = {k: v for k, v in params.items() if k != "content_type"}
+            r = await client.get("https://pixabay.com/api/videos/", params=params, timeout=30.0)
         r.raise_for_status()
         data = r.json()
         hits = data.get("hits") or []
@@ -311,4 +457,116 @@ class StockBrollProvider:
             "width": best_variant.get("width"),
             "height": best_variant.get("height"),
             "query": qb,
+        }
+
+    async def _search_vecteezy(
+        self,
+        client: httpx.AsyncClient,
+        query: str,
+        *,
+        orientation: str,
+        min_width: int,
+        min_height: int,
+        min_duration: float,
+        max_source_duration: float,
+        stock_pick_offset: int = 0,
+    ) -> Optional[dict[str, Any]]:
+        if self.vecteezy_account_id is None or not self.vecteezy_key:
+            return None
+        term = _clip_query_word_boundary(
+            _sanitize_stock_api_query(query), _vecteezy_term_max_len()
+        )
+        if not term:
+            return None
+        headers = {"Authorization": f"Bearer {self.vecteezy_key}"}
+        aid = self.vecteezy_account_id
+        lo = int(max(1, round(float(min_duration))))
+        hi = int(max(lo, round(float(max_source_duration))))
+        duration_param = f"{lo}_{hi}" if lo < hi else str(lo)
+        params: dict[str, Any] = {
+            "term": term,
+            "content_type": "video",
+            "per_page": min(30, 100),
+            "page": 1,
+            "duration": duration_param,
+        }
+        r = await client.get(
+            f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
+            headers=headers,
+            params=params,
+            timeout=30.0,
+        )
+        r.raise_for_status()
+        data = r.json()
+        resources = list(data.get("resources") or [])
+        if self.stock_broll_ai_only:
+            resources = [x for x in resources if isinstance(x, dict) and x.get("ai_generated") is True]
+
+        def _ok_dim(res: dict[str, Any]) -> bool:
+            dim = res.get("dimensions") or {}
+            w = int(dim.get("width") or 0)
+            h = int(dim.get("height") or 0)
+            if not w or not h:
+                return True
+            if w < min_width or h < min_height:
+                return False
+            if orientation == "landscape" and w < h:
+                return False
+            return True
+
+        resources = [x for x in resources if isinstance(x, dict) and _ok_dim(x)]
+        if not resources:
+            return None
+        idx = max(0, int(stock_pick_offset)) % len(resources)
+        chosen = resources[idx]
+        rid = int(chosen["id"])
+        detail: dict[str, Any] = chosen
+        fm = (chosen.get("file_metadata") or {}) if isinstance(chosen, dict) else {}
+        sizes = fm.get("available_download_sizes") or []
+        if not sizes:
+            dr = await client.get(
+                f"{VECTEEZY_API_BASE}/v2/{aid}/resources/{rid}",
+                headers=headers,
+                timeout=30.0,
+            )
+            dr.raise_for_status()
+            detail = dr.json()
+            fm = detail.get("file_metadata") or {}
+            sizes = fm.get("available_download_sizes") or []
+        file_types = fm.get("available_file_types") or []
+        ext = "mp4"
+        for ft in file_types:
+            if isinstance(ft, dict):
+                e = (ft.get("extension") or "").lower()
+                if e == "mp4":
+                    ext = "mp4"
+                    break
+        else:
+            if file_types and isinstance(file_types[0], dict):
+                ext = (file_types[0].get("extension") or "mp4").lower() or "mp4"
+        file_size = _vecteezy_pick_file_size(sizes, min_width, min_height)
+        dl_r = await client.get(
+            f"{VECTEEZY_API_BASE}/v2/{aid}/resources/{rid}/download",
+            headers=headers,
+            params={"file_type": ext, "file_size": file_size},
+            timeout=60.0,
+        )
+        dl_r.raise_for_status()
+        dl_body = dl_r.json()
+        url = (dl_body.get("url") or "").strip()
+        st_url = (dl_body.get("download_status_url") or "").strip()
+        if st_url:
+            polled = await _vecteezy_wait_download_url(client, headers, st_url)
+            if polled:
+                url = polled
+        if not url:
+            return None
+        return {
+            "source": "vecteezy",
+            "url": url,
+            "id": rid,
+            "duration": None,
+            "width": None,
+            "height": None,
+            "query": term,
         }

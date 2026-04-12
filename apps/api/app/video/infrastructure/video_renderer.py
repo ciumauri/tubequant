@@ -5,11 +5,14 @@ import os
 import tempfile
 from abc import ABC, abstractmethod
 from io import BytesIO
-from typing import Any, Callable, Iterable, List, Optional
+from typing import Any, Callable, Iterable, List, Optional, TYPE_CHECKING
 
 import httpx
 
 from app.services.generated_image_storage import get_generated_image_content
+
+if TYPE_CHECKING:
+    from app.video.infrastructure.stock_broll_provider import StockBrollProvider
 from app.video.domain import Group
 from app.video.infrastructure.ffmpeg_subtitles import apply_subtitles_ffmpeg, safe_cleanup_srt
 from app.video.infrastructure.moviepy_video_builder import (
@@ -33,6 +36,7 @@ class VideoRenderer(ABC):
         subtitles_path: Optional[str] = None,
         progress_callback: ProgressCallback = None,
         stock_broll: bool = False,
+        stock_broll_provider: Optional["StockBrollProvider"] = None,
     ) -> List[str]:
         """
         Renderiza um ou mais vídeos MP4 a partir dos grupos de cenas.
@@ -41,6 +45,7 @@ class VideoRenderer(ABC):
         - `audio_path!=None`: usa engine sincronizada com áudio, onde a narração é o mestre.
         - `subtitles_path`: caminho para arquivo .srt opcional a ser queimado no MP4 final.
         - `stock_broll=True`: baixa clipes (Pexels/Pixabay) por cena em vez de imagens.
+        - `stock_broll_provider`: opcional; se None com stock_broll, usa env via StockBrollProvider.from_env().
         """
 
 
@@ -86,6 +91,7 @@ class FFmpegCPURenderer(VideoRenderer):
         audio_path: Optional[str],
         progress_callback: ProgressCallback,
         stock_broll: bool = False,
+        stock_broll_provider: Optional["StockBrollProvider"] = None,
     ) -> List[str]:
         os.makedirs(output_dir, exist_ok=True)
 
@@ -97,7 +103,7 @@ class FFmpegCPURenderer(VideoRenderer):
                 )
                 from app.video.infrastructure.stock_broll_provider import StockBrollProvider
 
-                prov = StockBrollProvider()
+                prov = stock_broll_provider or StockBrollProvider.from_env()
                 if audio_path:
                     return await build_videos_from_groups_stock_synced_audio(
                         groups,
@@ -152,6 +158,7 @@ class FFmpegCPURenderer(VideoRenderer):
         subtitles_path: Optional[str] = None,
         progress_callback: ProgressCallback = None,
         stock_broll: bool = False,
+        stock_broll_provider: Optional["StockBrollProvider"] = None,
     ) -> List[str]:
         output_dir = os.path.join(tmpdir, "rendered")
         base_paths = self._render_base_videos(
@@ -161,6 +168,7 @@ class FFmpegCPURenderer(VideoRenderer):
             audio_path=audio_path,
             progress_callback=progress_callback,
             stock_broll=stock_broll,
+            stock_broll_provider=stock_broll_provider,
         )
 
         # Se não houver legendas configuradas, retornamos os paths base.

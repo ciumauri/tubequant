@@ -49,12 +49,13 @@ def enqueue_video_generation_from_json(
 
     strategy = get_effective_video_render_strategy(db)
     if strategy == VideoRenderStrategy.LOCAL_STOCK:
-        from app.video.infrastructure.stock_broll_provider import StockBrollProvider
+        from app.services.stock_video_platform_settings_service import stock_broll_any_configured
 
-        if not StockBrollProvider().any_configured():
+        if not stock_broll_any_configured(db):
             raise ValueError(
-                "Para a estratégia local_stock configure pelo menos uma variável: "
-                "PEXELS_API_KEY ou PIXABAY_API_KEY."
+                "Para a estratégia local_stock configure pelo menos uma fonte ativa com credenciais: "
+                "admin (Stock / Vídeo) ou variáveis PEXELS_API_KEY, PIXABAY_API_KEY, "
+                "VECTEEZY_ACCOUNT_ID + VECTEEZY_API_KEY no .env."
             )
 
     task = VideoGenerationTask(

@@ -1,5 +1,5 @@
 /**
- * Admin: integração RunPod + URL pública (webhook). Valores no banco sobrescrevem o .env.
+ * Admin: integração RunPod + URL pública (webhook).
  */
 
 import { getApiBaseUrl } from './config'
@@ -15,6 +15,8 @@ export interface VideoRunpodIntegration {
   runpod_pod_http_port: number | null
   runpod_pod_poll_interval_seconds: number | null
   runpod_pod_startup_timeout_seconds: number | null
+  runpod_api_key: string
+  video_runpod_webhook_secret: string
   runpod_api_key_configured: boolean
   video_runpod_webhook_secret_configured: boolean
 }
@@ -70,8 +72,4 @@ export async function updateVideoRunpodIntegration(
     method: 'PUT',
     body: JSON.stringify(patch),
   })
-}
-
-export async function clearVideoRunpodIntegration(): Promise<VideoRunpodIntegration> {
-  return adminFetch<VideoRunpodIntegration>(url(), { method: 'DELETE' })
 }

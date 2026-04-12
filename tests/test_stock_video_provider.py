@@ -34,8 +34,24 @@ def shuffle_pexels_pixabay():
 
 def test_init_requires_at_least_one_key():
     with patch.dict("os.environ", {}, clear=True):
-        with pytest.raises(ValueError, match="At least one API key"):
-            StockVideoProvider(pexels_key=None, pixabay_key=None)
+        with pytest.raises(ValueError, match="At least one source"):
+            StockVideoProvider(
+                pexels_key=None,
+                pixabay_key=None,
+                vecteezy_account_id=None,
+                vecteezy_api_key=None,
+            )
+
+
+def test_init_accepts_vecteezy_only():
+    with patch.dict("os.environ", {}, clear=True):
+        p = StockVideoProvider(
+            pexels_key=None,
+            pixabay_key=None,
+            vecteezy_account_id=1,
+            vecteezy_api_key="vk",
+        )
+        assert p.vecteezy_account_id == 1
 
 
 def test_search_video_empty_query_returns_none():

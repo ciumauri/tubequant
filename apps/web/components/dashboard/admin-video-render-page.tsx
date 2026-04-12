@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Film, Loader2, CheckCircle, RotateCcw, Server, Clapperboard } from 'lucide-react';
+import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -16,20 +16,20 @@ import { toast } from '@/lib/utils/toast';
 import {
   getVideoRenderSettings,
   updateVideoRenderSettings,
-  clearVideoRenderSettingsOverride,
   type VideoRenderStrategy,
   type VideoRenderSettings,
 } from '@/lib/api/admin-video-render';
 import {
   getVideoRunpodIntegration,
   updateVideoRunpodIntegration,
-  clearVideoRunpodIntegration,
   type VideoRunpodIntegration,
   type VideoRunpodIntegrationPatch,
 } from '@/lib/api/admin-video-runpod';
+import { Switch } from '@/components/ui/switch';
 import {
   getStockVideoPipelineInfo,
-  type StockVideoPipelineInfo,
+  updateStockVideoPipelineSettings,
+  type StockVideoPipelineSettings,
 } from '@/lib/api/admin-stock-video-pipeline';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
@@ -128,16 +128,29 @@ export function AdminVideoRenderPage() {
   useLocale();
   const [data, setData] = useState<VideoRenderSettings | null>(null);
   const [draft, setDraft] = useState<VideoRenderStrategy>('local');
-  const [rpMeta, setRpMeta] = useState<VideoRunpodIntegration | null>(null);
   const [rpForm, setRpForm] = useState<RpForm>(emptyRpForm);
-  const [newApiKey, setNewApiKey] = useState('');
-  const [newWebhookSecret, setNewWebhookSecret] = useState('');
+  const [rpRunpodApiKey, setRpRunpodApiKey] = useState('');
+  const [rpWebhookSecret, setRpWebhookSecret] = useState('');
+  const [showRpApiKey, setShowRpApiKey] = useState(false);
+  const [showRpWebhookSecret, setShowRpWebhookSecret] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const [savingRp, setSavingRp] = useState(false);
-  const [clearingRp, setClearingRp] = useState(false);
-  const [stockInfo, setStockInfo] = useState<StockVideoPipelineInfo | null>(null);
+  const [stockInfo, setStockInfo] = useState<StockVideoPipelineSettings | null>(null);
+  const [stockDraft, setStockDraft] = useState({
+    pexels_enabled: true,
+    pixabay_enabled: true,
+    vecteezy_enabled: true,
+    stock_broll_ai_only: true,
+    vecteezy_account_id: '',
+  });
+  const [stockPexelsKey, setStockPexelsKey] = useState('');
+  const [stockPixabayKey, setStockPixabayKey] = useState('');
+  const [stockVecteezyKey, setStockVecteezyKey] = useState('');
+  const [showStockPexelsKey, setShowStockPexelsKey] = useState(false);
+  const [showStockPixabayKey, setShowStockPixabayKey] = useState(false);
+  const [showStockVecteezyKey, setShowStockVecteezyKey] = useState(false);
+  const [savingStock, setSavingStock] = useState(false);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -152,15 +165,27 @@ export function AdminVideoRenderPage() {
         }),
       getVideoRunpodIntegration()
         .then((r) => {
-          setRpMeta(r);
           setRpForm(integrationToForm(r));
+          setRpRunpodApiKey(r.runpod_api_key ?? '');
+          setRpWebhookSecret(r.video_runpod_webhook_secret ?? '');
         })
         .catch(() => {
           toast.error(t('adminVideoRunpod.loadError', 'Erro ao carregar integração RunPod'));
-          setRpMeta(null);
         }),
       getStockVideoPipelineInfo()
-        .then((s) => setStockInfo(s))
+        .then((s) => {
+          setStockInfo(s);
+          setStockDraft({
+            pexels_enabled: s.pexels_enabled,
+            pixabay_enabled: s.pixabay_enabled,
+            vecteezy_enabled: s.vecteezy_enabled,
+            stock_broll_ai_only: s.stock_broll_ai_only,
+            vecteezy_account_id: s.vecteezy_account_id ?? '',
+          });
+          setStockPexelsKey(s.pexels_api_key ?? '');
+          setStockPixabayKey(s.pixabay_api_key ?? '');
+          setStockVecteezyKey(s.vecteezy_api_key ?? '');
+        })
         .catch(() => {
           toast.error(t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock'));
           setStockInfo(null);
@@ -170,12 +195,60 @@ export function AdminVideoRenderPage() {
 
   const reloadStockPipeline = useCallback(() => {
     getStockVideoPipelineInfo()
-      .then((s) => setStockInfo(s))
+      .then((s) => {
+        setStockInfo(s);
+        setStockDraft({
+          pexels_enabled: s.pexels_enabled,
+          pixabay_enabled: s.pixabay_enabled,
+          vecteezy_enabled: s.vecteezy_enabled,
+          stock_broll_ai_only: s.stock_broll_ai_only,
+          vecteezy_account_id: s.vecteezy_account_id ?? '',
+        });
+        setStockPexelsKey(s.pexels_api_key ?? '');
+        setStockPixabayKey(s.pixabay_api_key ?? '');
+        setStockVecteezyKey(s.vecteezy_api_key ?? '');
+      })
       .catch(() => {
         toast.error(t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock'));
         setStockInfo(null);
       });
   }, []);
+
+  const handleSaveStock = async () => {
+    if (!stockInfo) return;
+    setSavingStock(true);
+    try {
+      const patch: Parameters<typeof updateStockVideoPipelineSettings>[0] = {
+        pexels_enabled: stockDraft.pexels_enabled,
+        pixabay_enabled: stockDraft.pixabay_enabled,
+        vecteezy_enabled: stockDraft.vecteezy_enabled,
+        stock_broll_ai_only: stockDraft.stock_broll_ai_only,
+        vecteezy_account_id: stockDraft.vecteezy_account_id.trim(),
+        pexels_api_key: stockPexelsKey.trim(),
+        pixabay_api_key: stockPixabayKey.trim(),
+        vecteezy_api_key: stockVecteezyKey.trim(),
+      };
+      const next = await updateStockVideoPipelineSettings(patch);
+      setStockInfo(next);
+      setStockDraft({
+        pexels_enabled: next.pexels_enabled,
+        pixabay_enabled: next.pixabay_enabled,
+        vecteezy_enabled: next.vecteezy_enabled,
+        stock_broll_ai_only: next.stock_broll_ai_only,
+        vecteezy_account_id: next.vecteezy_account_id ?? '',
+      });
+      setStockPexelsKey(next.pexels_api_key ?? '');
+      setStockPixabayKey(next.pixabay_api_key ?? '');
+      setStockVecteezyKey(next.vecteezy_api_key ?? '');
+      toast.success(t('adminStockPipeline.saveSuccess', 'Configuração de stock guardada.'));
+    } catch (err) {
+      toast.error(t('adminStockPipeline.saveError', 'Erro ao guardar'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingStock(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -204,38 +277,16 @@ export function AdminVideoRenderPage() {
     }
   };
 
-  const handleClearOverride = async () => {
-    setClearing(true);
-    try {
-      const next = await clearVideoRenderSettingsOverride();
-      setData(next);
-      setDraft(next.video_render_strategy);
-      toast.success(
-        t(
-          'adminVideoRender.clearSuccess',
-          'Override removido. Passa a valer apenas VIDEO_RENDER_STRATEGY do servidor.'
-        )
-      );
-    } catch (err) {
-      toast.error(t('adminVideoRender.clearError', 'Erro ao remover override'), {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    } finally {
-      setClearing(false);
-    }
-  };
-
   const handleSaveRunpod = async () => {
     setSavingRp(true);
     try {
       const patch = formToPatch(rpForm);
-      if (newApiKey.trim()) patch.runpod_api_key = newApiKey.trim();
-      if (newWebhookSecret.trim()) patch.video_runpod_webhook_secret = newWebhookSecret.trim();
+      patch.runpod_api_key = rpRunpodApiKey.trim();
+      patch.video_runpod_webhook_secret = rpWebhookSecret.trim();
       const next = await updateVideoRunpodIntegration(patch);
-      setRpMeta(next);
       setRpForm(integrationToForm(next));
-      setNewApiKey('');
-      setNewWebhookSecret('');
+      setRpRunpodApiKey(next.runpod_api_key ?? '');
+      setRpWebhookSecret(next.video_runpod_webhook_secret ?? '');
       toast.success(t('adminVideoRunpod.saveSuccess', 'Integração RunPod salva.'));
     } catch (err) {
       toast.error(t('adminVideoRunpod.saveError', 'Erro ao salvar integração'), {
@@ -243,40 +294,6 @@ export function AdminVideoRenderPage() {
       });
     } finally {
       setSavingRp(false);
-    }
-  };
-
-  const handleClearRunpodKey = async (field: 'runpod_api_key' | 'video_runpod_webhook_secret') => {
-    setSavingRp(true);
-    try {
-      const next = await updateVideoRunpodIntegration({ [field]: '' });
-      setRpMeta(next);
-      setRpForm(integrationToForm(next));
-      toast.success(t('adminVideoRunpod.secretCleared', 'Segredo removido do banco (volta ao .env).'));
-    } catch (err) {
-      toast.error(t('adminVideoRunpod.saveError', 'Erro ao salvar integração'), {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    } finally {
-      setSavingRp(false);
-    }
-  };
-
-  const handleClearAllRunpod = async () => {
-    setClearingRp(true);
-    try {
-      const next = await clearVideoRunpodIntegration();
-      setRpMeta(next);
-      setRpForm(emptyRpForm);
-      setNewApiKey('');
-      setNewWebhookSecret('');
-      toast.success(t('adminVideoRunpod.clearAllSuccess', 'Integração RunPod apagada do banco.'));
-    } catch (err) {
-      toast.error(t('adminVideoRunpod.clearAllError', 'Erro ao limpar integração'), {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    } finally {
-      setClearingRp(false);
     }
   };
 
@@ -305,7 +322,7 @@ export function AdminVideoRenderPage() {
             <p className="mt-0.5 text-xs text-foreground-subtle max-w-xl">
               {t(
                 'adminVideoRender.description',
-                'Define onde o pipeline roda: servidor local (MoviePy), RunPod Serverless ou Pod criado por template. O valor salvo aqui sobrescreve VIDEO_RENDER_STRATEGY do .env até você remover o override.'
+                'Define onde o pipeline roda: servidor local (MoviePy), RunPod Serverless ou Pod criado por template. O valor é guardado no banco de dados.'
               )}
             </p>
             {data && (
@@ -320,22 +337,7 @@ export function AdminVideoRenderPage() {
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleClearOverride}
-              disabled={clearing || saving || data?.source !== 'database'}
-              className="gap-2"
-            >
-              {clearing ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <RotateCcw className="size-4" />
-              )}
-              {t('adminVideoRender.clearButton', 'Usar só .env')}
-            </Button>
-            <Button onClick={handleSave} disabled={saving || clearing} size="sm" className="shrink-0 gap-2">
+            <Button onClick={handleSave} disabled={saving} size="sm" className="shrink-0 gap-2">
               {saving ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
@@ -372,7 +374,7 @@ export function AdminVideoRenderPage() {
           <p className="text-xs text-foreground-subtle px-1">
             {t(
               'adminVideoRender.hintRunpod',
-              'Para RunPod, configure URL pública, chaves e endpoints no bloco abaixo ou no .env da API.'
+              'Para RunPod, configure URL pública, chaves e endpoints no bloco abaixo.'
             )}
           </p>
         </div>
@@ -400,6 +402,165 @@ export function AdminVideoRenderPage() {
         </div>
         {stockInfo ? (
           <div className="mt-6 space-y-4">
+            <div className="rounded-lg border border-border bg-muted/10 p-4 space-y-4">
+              <div>
+                <p className="text-xs font-medium text-foreground">
+                  {t('adminStockPipeline.formTitle', 'Fontes e chaves (gravadas no servidor)')}
+                </p>
+                <p className="mt-1 text-xs text-foreground-subtle">
+                  {t(
+                    'adminStockPipeline.formHint',
+                    'Edite e guarde as chaves e opções abaixo. Desligue uma fonte para não a usar. Campo de chave vazio ao guardar remove a chave do banco para essa fonte.'
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs text-foreground">{t('adminStockPipeline.enablePexels', 'Usar Pexels')}</Label>
+                <Switch
+                  checked={stockDraft.pexels_enabled}
+                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, pexels_enabled: v }))}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs text-foreground">{t('adminStockPipeline.enablePixabay', 'Usar Pixabay')}</Label>
+                <Switch
+                  checked={stockDraft.pixabay_enabled}
+                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, pixabay_enabled: v }))}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs text-foreground">{t('adminStockPipeline.enableVecteezy', 'Usar Vecteezy')}</Label>
+                <Switch
+                  checked={stockDraft.vecteezy_enabled}
+                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, vecteezy_enabled: v }))}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs text-foreground">
+                  {t('adminStockPipeline.aiOnlyLabel', 'Só vídeo gerado por IA (Pixabay + Vecteezy)')}
+                </Label>
+                <Switch
+                  checked={stockDraft.stock_broll_ai_only}
+                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, stock_broll_ai_only: v }))}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('adminStockPipeline.pexelsKey', 'Chave Pexels')}</Label>
+                <div className="relative">
+                  <Input
+                    type={showStockPexelsKey ? 'text' : 'password'}
+                    autoComplete="off"
+                    placeholder={t('adminStockPipeline.keyPlaceholder', 'Chave da API')}
+                    value={stockPexelsKey}
+                    onChange={(e) => setStockPexelsKey(e.target.value)}
+                    className="font-mono text-xs pr-10"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+                    onClick={() => setShowStockPexelsKey((v) => !v)}
+                    aria-pressed={showStockPexelsKey}
+                    aria-label={
+                      showStockPexelsKey
+                        ? t('adminStockPipeline.hideKey', 'Ocultar chave')
+                        : t('adminStockPipeline.showKey', 'Mostrar chave')
+                    }
+                  >
+                    {showStockPexelsKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('adminStockPipeline.pixabayKey', 'Chave Pixabay')}</Label>
+                <div className="relative">
+                  <Input
+                    type={showStockPixabayKey ? 'text' : 'password'}
+                    autoComplete="off"
+                    placeholder={t('adminStockPipeline.keyPlaceholder', 'Chave da API')}
+                    value={stockPixabayKey}
+                    onChange={(e) => setStockPixabayKey(e.target.value)}
+                    className="font-mono text-xs pr-10"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+                    onClick={() => setShowStockPixabayKey((v) => !v)}
+                    aria-pressed={showStockPixabayKey}
+                    aria-label={
+                      showStockPixabayKey
+                        ? t('adminStockPipeline.hideKey', 'Ocultar chave')
+                        : t('adminStockPipeline.showKey', 'Mostrar chave')
+                    }
+                  >
+                    {showStockPixabayKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('adminStockPipeline.vecteezyAccountId', 'ID da conta Vecteezy')}</Label>
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="12345"
+                  value={stockDraft.vecteezy_account_id}
+                  onChange={(e) =>
+                    setStockDraft((d) => ({ ...d, vecteezy_account_id: e.target.value }))
+                  }
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('adminStockPipeline.vecteezyKey', 'Chave API Vecteezy (Bearer)')}</Label>
+                <div className="relative">
+                  <Input
+                    type={showStockVecteezyKey ? 'text' : 'password'}
+                    autoComplete="off"
+                    placeholder={t('adminStockPipeline.keyPlaceholder', 'Chave da API')}
+                    value={stockVecteezyKey}
+                    onChange={(e) => setStockVecteezyKey(e.target.value)}
+                    className="font-mono text-xs pr-10"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+                    onClick={() => setShowStockVecteezyKey((v) => !v)}
+                    aria-pressed={showStockVecteezyKey}
+                    aria-label={
+                      showStockVecteezyKey
+                        ? t('adminStockPipeline.hideKey', 'Ocultar chave')
+                        : t('adminStockPipeline.showKey', 'Mostrar chave')
+                    }
+                  >
+                    {showStockVecteezyKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <Button type="button" size="sm" disabled={savingStock} onClick={() => void handleSaveStock()}>
+                  {savingStock ? (
+                    <>
+                      <Loader2 className="mr-2 size-4 animate-spin" />
+                      {t('adminStockPipeline.saving', 'A guardar…')}
+                    </>
+                  ) : (
+                    t('adminStockPipeline.save', 'Guardar configuração')
+                  )}
+                </Button>
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-3 text-xs">
               <span className="rounded-md border border-border bg-muted/20 px-3 py-1.5">
                 <span className="text-foreground-subtle">{t('adminStockPipeline.pexels', 'Pexels API')}: </span>
@@ -413,6 +574,14 @@ export function AdminVideoRenderPage() {
                 <span className="text-foreground-subtle">{t('adminStockPipeline.pixabay', 'Pixabay API')}: </span>
                 <span className={stockInfo.pixabay_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
                   {stockInfo.pixabay_configured
+                    ? t('adminStockPipeline.configured', 'configurada')
+                    : t('adminStockPipeline.notConfigured', 'não configurada')}
+                </span>
+              </span>
+              <span className="rounded-md border border-border bg-muted/20 px-3 py-1.5">
+                <span className="text-foreground-subtle">{t('adminStockPipeline.vecteezy', 'Vecteezy API')}: </span>
+                <span className={stockInfo.vecteezy_configured ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                  {stockInfo.vecteezy_configured
                     ? t('adminStockPipeline.configured', 'configurada')
                     : t('adminStockPipeline.notConfigured', 'não configurada')}
                 </span>
@@ -478,22 +647,12 @@ export function AdminVideoRenderPage() {
             <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
               {t(
                 'adminVideoRunpod.description',
-                'Valores preenchidos aqui são gravados no banco e sobrescrevem o .env. Deixe vazio para herdar variáveis de ambiente. A URL pública é a base que o RunPod usa para chamar /api/webhooks/runpod-video (sem barra final).'
+                'Valores gravados no banco; campo vazio ao guardar remove esse valor do banco. A URL pública é a base que o RunPod usa para chamar /api/webhooks/runpod-video (sem barra final).'
               )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleClearAllRunpod}
-              disabled={clearingRp || savingRp}
-            >
-              {clearingRp ? <Loader2 className="size-4 animate-spin" /> : null}
-              {t('adminVideoRunpod.clearAll', 'Apagar tudo do banco')}
-            </Button>
-            <Button type="button" size="sm" className="gap-2" onClick={handleSaveRunpod} disabled={savingRp || clearingRp}>
+            <Button type="button" size="sm" className="gap-2" onClick={handleSaveRunpod} disabled={savingRp}>
               {savingRp ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle className="size-4" />}
               {t('adminVideoRunpod.saveButton', 'Salvar integração')}
             </Button>
@@ -597,62 +756,62 @@ export function AdminVideoRenderPage() {
         <div className="mt-6 space-y-4 rounded-lg border border-border bg-muted/15 p-4">
           <p className="text-xs font-medium text-foreground">{t('adminVideoRunpod.secretsTitle', 'Segredos')}</p>
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label htmlFor="runpod_key">{t('adminVideoRunpod.apiKey', 'RUNPOD_API_KEY')}</Label>
-              {rpMeta?.runpod_api_key_configured ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={() => handleClearRunpodKey('runpod_api_key')}
-                  disabled={savingRp}
-                >
-                  {t('adminVideoRunpod.removeStored', 'Remover do banco')}
-                </Button>
-              ) : null}
+            <Label htmlFor="runpod_key">{t('adminVideoRunpod.apiKey', 'RUNPOD_API_KEY')}</Label>
+            <div className="relative">
+              <Input
+                id="runpod_key"
+                type={showRpApiKey ? 'text' : 'password'}
+                placeholder={t('adminVideoRunpod.apiKeyPlaceholder', 'Chave da API')}
+                value={rpRunpodApiKey}
+                onChange={(e) => setRpRunpodApiKey(e.target.value)}
+                autoComplete="new-password"
+                className="pr-10 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+                onClick={() => setShowRpApiKey((v) => !v)}
+                aria-pressed={showRpApiKey}
+                aria-label={
+                  showRpApiKey
+                    ? t('adminStockPipeline.hideKey', 'Ocultar chave')
+                    : t('adminStockPipeline.showKey', 'Mostrar chave')
+                }
+              >
+                {showRpApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </Button>
             </div>
-            <Input
-              id="runpod_key"
-              type="password"
-              placeholder={
-                rpMeta?.runpod_api_key_configured
-                  ? t('adminVideoRunpod.apiKeyPlaceholder', 'Nova chave (opcional)')
-                  : t('adminVideoRunpod.apiKeyPlaceholderNew', 'Cole a API key')
-              }
-              value={newApiKey}
-              onChange={(e) => setNewApiKey(e.target.value)}
-              autoComplete="new-password"
-            />
           </div>
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label htmlFor="wh_sec">{t('adminVideoRunpod.webhookSecret', 'Segredo do webhook')}</Label>
-              {rpMeta?.video_runpod_webhook_secret_configured ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={() => handleClearRunpodKey('video_runpod_webhook_secret')}
-                  disabled={savingRp}
-                >
-                  {t('adminVideoRunpod.removeStored', 'Remover do banco')}
-                </Button>
-              ) : null}
+            <Label htmlFor="wh_sec">{t('adminVideoRunpod.webhookSecret', 'Segredo do webhook')}</Label>
+            <div className="relative">
+              <Input
+                id="wh_sec"
+                type={showRpWebhookSecret ? 'text' : 'password'}
+                placeholder={t('adminVideoRunpod.secretPlaceholder', 'Token do webhook')}
+                value={rpWebhookSecret}
+                onChange={(e) => setRpWebhookSecret(e.target.value)}
+                autoComplete="new-password"
+                className="pr-10 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+                onClick={() => setShowRpWebhookSecret((v) => !v)}
+                aria-pressed={showRpWebhookSecret}
+                aria-label={
+                  showRpWebhookSecret
+                    ? t('adminStockPipeline.hideKey', 'Ocultar chave')
+                    : t('adminStockPipeline.showKey', 'Mostrar chave')
+                }
+              >
+                {showRpWebhookSecret ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </Button>
             </div>
-            <Input
-              id="wh_sec"
-              type="password"
-              placeholder={
-                rpMeta?.video_runpod_webhook_secret_configured
-                  ? t('adminVideoRunpod.secretPlaceholder', 'Novo segredo (opcional)')
-                  : t('adminVideoRunpod.secretPlaceholderNew', 'Defina um token para validar o webhook')
-              }
-              value={newWebhookSecret}
-              onChange={(e) => setNewWebhookSecret(e.target.value)}
-              autoComplete="new-password"
-            />
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
 /**
  * Admin: estratégia de renderização de vídeo (CPU local vs RunPod).
- * GET/PUT/DELETE em /api/admin/video-render-settings
+ * GET/PUT em /api/admin/video-render-settings
  */
 
 import { getApiBaseUrl } from './config'
@@ -52,9 +52,4 @@ export async function updateVideoRenderSettings(
     method: 'PUT',
     body: JSON.stringify({ video_render_strategy }),
   })
-}
-
-/** Remove override na BD; volta a valer VIDEO_RENDER_STRATEGY do .env. */
-export async function clearVideoRenderSettingsOverride(): Promise<VideoRenderSettings> {
-  return adminFetch<VideoRenderSettings>(base(), { method: 'DELETE' })
 }

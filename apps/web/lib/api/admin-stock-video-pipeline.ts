@@ -1,35 +1,88 @@
 /**
- * Admin: metadados do pipeline de vídeo stock (services/stock_video + worker CLI).
- * GET /api/admin/stock-video-pipeline
+ * Admin: pipeline stock (B-roll) — GET/PUT /api/admin/stock-video-pipeline
  */
 
 import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
 
-export interface StockVideoPipelineInfo {
+export interface StockVideoPipelineSettings {
+  pexels_enabled: boolean;
+  pixabay_enabled: boolean;
+  vecteezy_enabled: boolean;
+  stock_broll_ai_only: boolean;
+  vecteezy_account_id: string;
+  /** Valores efetivos (merge); só admin. */
+  pexels_api_key: string;
+  pixabay_api_key: string;
+  vecteezy_api_key: string;
+  /** Credencial definida (chave/ID), mesmo com a fonte desligada no painel */
   pexels_configured: boolean;
   pixabay_configured: boolean;
+  vecteezy_configured: boolean;
+  /** Pelo menos uma fonte ativa com credenciais (pipeline pode usar stock) */
+  any_source_configured: boolean;
+  pexels_api_key_set_in_db: boolean;
+  pixabay_api_key_set_in_db: boolean;
+  vecteezy_api_key_set_in_db: boolean;
+  vecteezy_account_id_set_in_db: boolean;
   documentation_repo_path: string;
   worker_script: string;
   docker_compose_service: string;
   kit_viral_note: string;
 }
 
-export async function getStockVideoPipelineInfo(): Promise<StockVideoPipelineInfo> {
+/** Alias para código legado */
+export type StockVideoPipelineInfo = StockVideoPipelineSettings;
+
+export type StockVideoProvidersPatch = {
+  pexels_enabled?: boolean;
+  pixabay_enabled?: boolean;
+  vecteezy_enabled?: boolean;
+  stock_broll_ai_only?: boolean;
+  pexels_api_key?: string;
+  pixabay_api_key?: string;
+  vecteezy_api_key?: string;
+  vecteezy_account_id?: string;
+};
+
+async function parseError(response: Response): Promise<string> {
+  let message = response.statusText;
+  try {
+    const data = await response.json();
+    message = typeof data.detail === 'string' ? data.detail : message;
+  } catch {
+    // ignore
+  }
+  return message;
+}
+
+export async function getStockVideoPipelineInfo(): Promise<StockVideoPipelineSettings> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
   const response = await fetch(`${getApiBaseUrl()}/api/admin/stock-video-pipeline`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) {
-    let message = response.statusText;
-    try {
-      const data = await response.json();
-      message = typeof data.detail === 'string' ? data.detail : message;
-    } catch {
-      // ignore
-    }
-    throw new Error(message);
+    throw new Error(await parseError(response));
+  }
+  return response.json();
+}
+
+export async function updateStockVideoPipelineSettings(
+  patch: StockVideoProvidersPatch
+): Promise<StockVideoPipelineSettings> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/admin/stock-video-pipeline`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
   }
   return response.json();
 }

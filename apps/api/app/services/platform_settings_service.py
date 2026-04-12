@@ -78,9 +78,3 @@ def set_video_render_strategy(db: Session, strategy_value: str) -> str:
         db.add(PlatformSetting(key=VIDEO_RENDER_STRATEGY_KEY, value=s))
     db.commit()
     return s
-
-
-def clear_video_render_strategy(db: Session) -> None:
-    """Remove override da BD; volta a valer só o .env."""
-    db.query(PlatformSetting).filter(PlatformSetting.key == VIDEO_RENDER_STRATEGY_KEY).delete()
-    db.commit()

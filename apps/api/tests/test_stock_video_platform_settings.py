@@ -1,0 +1,73 @@
+"""Merge de stock video (platform_settings + .env)."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.services.stock_video_platform_settings_service import (
+    get_stock_video_providers_admin_view,
+    merge_stock_video_providers_patch,
+    resolve_stock_video_config,
+    stock_broll_any_configured,
+)
+from app.video.infrastructure.stock_broll_provider import StockBrollProvider
+
+
+def test_db_api_key_overrides_env(db_session, monkeypatch):
+    monkeypatch.setenv("PEXELS_API_KEY", "from_env")
+    merge_stock_video_providers_patch(db_session, {"pexels_api_key": "from_db"})
+    r = resolve_stock_video_config(db_session)
+    assert r.pexels_key == "from_db"
+
+
+def test_disabled_source_clears_key_for_provider(db_session, monkeypatch):
+    monkeypatch.setenv("PEXELS_API_KEY", "envkey")
+    merge_stock_video_providers_patch(
+        db_session,
+        {"pexels_enabled": False},
+    )
+    r = resolve_stock_video_config(db_session)
+    assert r.pexels_enabled is False
+    prov = StockBrollProvider.from_resolved(r)
+    assert prov.pexels_key == ""
+    assert not prov.any_configured()
+
+
+def test_empty_api_key_patch_removes_from_db_uses_env(db_session, monkeypatch):
+    monkeypatch.setenv("PEXELS_API_KEY", "only_env")
+    merge_stock_video_providers_patch(db_session, {"pexels_api_key": "db"})
+    merge_stock_video_providers_patch(db_session, {"pexels_api_key": ""})
+    r = resolve_stock_video_config(db_session)
+    assert r.pexels_key == "only_env"
+
+
+def test_any_configured_respects_enabled(db_session, monkeypatch):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
+    monkeypatch.delenv("VECTEEZY_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("VECTEEZY_API_KEY", raising=False)
+    merge_stock_video_providers_patch(
+        db_session,
+        {"pexels_enabled": True, "pixabay_api_key": "xb"},
+    )
+    assert stock_broll_any_configured(db_session)
+
+
+def test_admin_view_configured_is_credentials_not_toggle(db_session, monkeypatch):
+    """Com fontes desligadas, os badges ainda devem refletir chaves/ID presentes."""
+    monkeypatch.setenv("PIXABAY_API_KEY", "pix_key")
+    monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "98682")
+    monkeypatch.setenv("VECTEEZY_API_KEY", "vz_key")
+    merge_stock_video_providers_patch(
+        db_session,
+        {
+            "pexels_enabled": False,
+            "pixabay_enabled": False,
+            "vecteezy_enabled": False,
+            "stock_broll_ai_only": True,
+        },
+    )
+    view = get_stock_video_providers_admin_view(db_session)
+    assert view["pixabay_configured"] is True
+    assert view["vecteezy_configured"] is True
+    assert view["any_source_configured"] is False

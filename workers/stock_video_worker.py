@@ -176,11 +176,20 @@ class StockVideoWorker:
                     'source': result.get('source') if result else None
                 }
             
+            vz_acc = (os.getenv("VECTEEZY_ACCOUNT_ID") or "").strip()
+            vz_ok = False
+            if vz_acc and (os.getenv("VECTEEZY_API_KEY") or "").strip():
+                try:
+                    int(vz_acc)
+                    vz_ok = True
+                except ValueError:
+                    vz_ok = False
             return {
                 'success': True,
                 'api_tests': results,
                 'pexels_configured': bool(os.getenv('PEXELS_API_KEY')),
-                'pixabay_configured': bool(os.getenv('PIXABAY_API_KEY'))
+                'pixabay_configured': bool(os.getenv('PIXABAY_API_KEY')),
+                'vecteezy_configured': vz_ok,
             }
             
         except Exception as e:

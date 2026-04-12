@@ -10,6 +10,12 @@ import pytest
 from app.video.infrastructure.stock_broll_provider import StockBrollProvider
 
 
+@pytest.fixture(autouse=True)
+def _no_vecteezy_env(monkeypatch):
+    monkeypatch.delenv("VECTEEZY_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("VECTEEZY_API_KEY", raising=False)
+
+
 @pytest.fixture
 def stable_provider_order():
     """pexels → pixabay para asserts de fallback previsíveis."""
@@ -51,7 +57,7 @@ async def test_find_download_url_pexels_success(monkeypatch, stable_provider_ord
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport) as client:
-        prov = StockBrollProvider()
+        prov = StockBrollProvider.from_env()
         hit = await prov.find_download_url(client, "sunset", max_source_duration=20.0)
 
     assert hit is not None
@@ -89,7 +95,7 @@ async def test_find_download_url_pixabay_respects_max_duration(monkeypatch, stab
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport) as client:
-        prov = StockBrollProvider()
+        prov = StockBrollProvider.from_env()
         hit = await prov.find_download_url(client, "city", max_source_duration=18.0)
 
     assert hit is None
@@ -127,7 +133,7 @@ async def test_find_download_url_fallback_pexels_to_pixabay(monkeypatch, stable_
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport) as client:
-        prov = StockBrollProvider()
+        prov = StockBrollProvider.from_env()
         hit = await prov.find_download_url(client, "waves", max_source_duration=30.0)
 
     assert hit is not None
@@ -139,4 +145,95 @@ async def test_find_download_url_fallback_pexels_to_pixabay(monkeypatch, stable_
 async def test_any_configured_false_without_env(monkeypatch):
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
     monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
-    assert StockBrollProvider().any_configured() is False
+    assert StockBrollProvider.from_env().any_configured() is False
+
+
+@pytest.mark.asyncio
+async def test_any_configured_true_with_vecteezy_only(monkeypatch):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
+    monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "12345")
+    monkeypatch.setenv("VECTEEZY_API_KEY", "vk")
+    assert StockBrollProvider.from_env().any_configured() is True
+
+
+@pytest.mark.asyncio
+async def test_pixabay_request_includes_content_type_ai_when_enabled(monkeypatch, stable_provider_order):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.setenv("PIXABAY_API_KEY", "xk")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY", "1")
+
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "pixabay.com" in str(request.url):
+            seen.append(request.url)
+            return httpx.Response(
+                200,
+                json={
+                    "hits": [
+                        {
+                            "id": 9,
+                            "duration": 8,
+                            "videos": {
+                                "large": {
+                                    "url": "https://cdn.pix/ai.mp4",
+                                    "width": 1920,
+                                    "height": 1080,
+                                }
+                            },
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        prov = StockBrollProvider.from_env()
+        hit = await prov.find_download_url(client, "clock", max_source_duration=30.0)
+
+    assert hit is not None
+    assert hit["source"] == "pixabay"
+    assert seen and seen[0].params.get("content_type") == "ai"
+    assert seen[0].params.get("orientation") == "horizontal"
+
+
+@pytest.mark.asyncio
+async def test_pixabay_omits_content_type_ai_when_disabled(monkeypatch, stable_provider_order):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.setenv("PIXABAY_API_KEY", "xk")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY", "0")
+
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "pixabay.com" in str(request.url):
+            seen.append(request.url)
+            return httpx.Response(
+                200,
+                json={
+                    "hits": [
+                        {
+                            "id": 10,
+                            "duration": 8,
+                            "videos": {
+                                "large": {
+                                    "url": "https://cdn.pix/all.mp4",
+                                    "width": 1920,
+                                    "height": 1080,
+                                }
+                            },
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        prov = StockBrollProvider.from_env()
+        hit = await prov.find_download_url(client, "ocean", max_source_duration=30.0)
+
+    assert hit is not None
+    assert seen and "content_type" not in seen[0].params
