@@ -355,9 +355,10 @@ async def build_videos_from_groups_stock_synced_audio(
                             segment.close()
                             raise RuntimeError(
                                 f"Sem clipe de stock para a pesquisa {query!r}. "
-                                "Com «só vídeo IA», Pixabay e Vecteezy só devolvem clipes marcados como gerados por IA — "
-                                "use um stock_query mais curto ou genérico na cena, ou desative o filtro só-IA no admin. "
-                                "Confira também chaves no admin (Stock / Vídeo) e variáveis no ambiente do worker Celery."
+                                "Com «só vídeo IA», Pixabay e Vecteezy filtram por IA; na Vecteezy clipes IA costumam ser 4K "
+                                "e mais longos — ajuste `STOCK_BROLL_VECTEEZY_AI_SEARCH_MAX_SECONDS` no worker se precisar. "
+                                "Use um stock_query mais curto ou genérico, ou desative o filtro só-IA no admin. "
+                                "Confira chaves no admin (Stock / Vídeo) e variáveis do Celery."
                             )
                         dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
                         try:
