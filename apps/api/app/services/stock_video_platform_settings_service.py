@@ -49,6 +49,31 @@ def _env_stock_broll_ai_only() -> bool:
     return v not in ("0", "false", "no", "off")
 
 
+def _env_ai_only_stock_sources() -> tuple[bool, bool]:
+    """Quais fontes entram na rotação em modo só-vídeo-IA (sem entrada na BD). Default: ambas."""
+    raw = (os.getenv("STOCK_BROLL_AI_ONLY_SOURCES") or "pixabay,vecteezy").strip().lower()
+    parts = {p.strip() for p in raw.split(",") if p.strip()}
+    if not parts:
+        return True, True
+    use_px = "pixabay" in parts
+    use_vz = "vecteezy" in parts
+    if not use_px and not use_vz:
+        return True, True
+    return use_px, use_vz
+
+
+def _resolve_ai_only_stock_sources(stored: Dict[str, Any]) -> tuple[bool, bool]:
+    """(usar_pixabay_para_ia, usar_vecteezy_para_ia) quando stock_broll_ai_only está ativo."""
+    raw = stored.get("ai_only_stock_sources")
+    if isinstance(raw, list):
+        allow = {str(x).strip().lower() for x in raw if str(x).strip()}
+        allow &= {"pixabay", "vecteezy"}
+        if not allow:
+            return True, True
+        return "pixabay" in allow, "vecteezy" in allow
+    return _env_ai_only_stock_sources()
+
+
 def _bool_from_stored(stored: Dict[str, Any], key: str, *, default: bool) -> bool:
     if key not in stored:
         return default
@@ -74,6 +99,9 @@ class ResolvedStockVideoConfig:
     vecteezy_api_key: str
     vecteezy_enabled: bool
     stock_broll_ai_only: bool
+    """Com só-vídeo-IA, se cada fonte entra na pesquisa (Pixabay content_type=ai, Vecteezy ai_generated)."""
+    ai_only_use_pixabay: bool
+    ai_only_use_vecteezy: bool
 
 
 def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
@@ -95,6 +123,8 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
     if acc is None:
         acc = _parse_vecteezy_account_id(_s(os.getenv("VECTEEZY_ACCOUNT_ID")))
 
+    apx, avz = _resolve_ai_only_stock_sources(s)
+
     return ResolvedStockVideoConfig(
         pexels_key=pk,
         pexels_enabled=pe_en,
@@ -104,6 +134,8 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
         vecteezy_api_key=vk,
         vecteezy_enabled=vz_en,
         stock_broll_ai_only=ai_only,
+        ai_only_use_pixabay=apx,
+        ai_only_use_vecteezy=avz,
     )
 
 
@@ -128,9 +160,9 @@ def apply_ai_only_implicit_enables(r: ResolvedStockVideoConfig) -> ResolvedStock
         return r
     new_pi = r.pixabay_enabled
     new_vz = r.vecteezy_enabled
-    if bool(r.pixabay_key):
+    if r.ai_only_use_pixabay and bool(r.pixabay_key):
         new_pi = True
-    if r.vecteezy_account_id is not None and bool(r.vecteezy_api_key):
+    if r.ai_only_use_vecteezy and r.vecteezy_account_id is not None and bool(r.vecteezy_api_key):
         new_vz = True
     if new_pi == r.pixabay_enabled and new_vz == r.vecteezy_enabled:
         return r
@@ -143,6 +175,8 @@ def apply_ai_only_implicit_enables(r: ResolvedStockVideoConfig) -> ResolvedStock
         vecteezy_api_key=r.vecteezy_api_key,
         vecteezy_enabled=new_vz,
         stock_broll_ai_only=r.stock_broll_ai_only,
+        ai_only_use_pixabay=r.ai_only_use_pixabay,
+        ai_only_use_vecteezy=r.ai_only_use_vecteezy,
     )
 
 
@@ -182,12 +216,23 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
         return r.vecteezy_account_id is not None and bool(r.vecteezy_api_key)
 
     vz_id_display = _s(s.get("vecteezy_account_id")) or _s(os.getenv("VECTEEZY_ACCOUNT_ID"))
+    ai_src = sorted(
+        x
+        for x, on in (
+            ("pixabay", r.ai_only_use_pixabay),
+            ("vecteezy", r.ai_only_use_vecteezy),
+        )
+        if on
+    )
+    if not ai_src:
+        ai_src = ["pixabay", "vecteezy"]
 
     return {
         "pexels_enabled": _bool_from_stored(s, "pexels_enabled", default=True),
         "pixabay_enabled": _bool_from_stored(s, "pixabay_enabled", default=True),
         "vecteezy_enabled": _bool_from_stored(s, "vecteezy_enabled", default=True),
         "stock_broll_ai_only": r.stock_broll_ai_only,
+        "ai_only_stock_sources": ai_src,
         "vecteezy_account_id": vz_id_display,
         "pexels_api_key": r.pexels_key,
         "pixabay_api_key": r.pixabay_key,
@@ -240,6 +285,19 @@ def merge_stock_video_providers_patch(db: Session, patch: Dict[str, Any]) -> Non
             current.pop("vecteezy_account_id", None)
         else:
             current["vecteezy_account_id"] = str(v).strip()
+
+    if "ai_only_stock_sources" in patch:
+        v = patch["ai_only_stock_sources"]
+        if v is None:
+            current.pop("ai_only_stock_sources", None)
+        elif isinstance(v, list):
+            allow = sorted(
+                {str(x).strip().lower() for x in v if str(x).strip()} & {"pixabay", "vecteezy"}
+            )
+            if not allow:
+                current.pop("ai_only_stock_sources", None)
+            else:
+                current["ai_only_stock_sources"] = allow
 
     row = (
         db.query(PlatformSetting)

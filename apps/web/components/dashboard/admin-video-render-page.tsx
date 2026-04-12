@@ -124,6 +124,18 @@ const emptyRpForm: RpForm = {
   runpod_pod_startup_timeout_seconds: '',
 };
 
+function defaultAiOnlyStockSources(): ('pixabay' | 'vecteezy')[] {
+  return ['pixabay', 'vecteezy'];
+}
+
+function normalizeAiOnlyStockSources(
+  src: ('pixabay' | 'vecteezy')[] | undefined
+): ('pixabay' | 'vecteezy')[] {
+  const allow = new Set(src ?? []);
+  const out = (['pixabay', 'vecteezy'] as const).filter((k) => allow.has(k));
+  return out.length ? [...out].sort() : defaultAiOnlyStockSources();
+}
+
 export function AdminVideoRenderPage() {
   useLocale();
   const [data, setData] = useState<VideoRenderSettings | null>(null);
@@ -143,6 +155,7 @@ export function AdminVideoRenderPage() {
     pixabay_enabled: true,
     vecteezy_enabled: true,
     stock_broll_ai_only: true,
+    ai_only_stock_sources: defaultAiOnlyStockSources(),
     vecteezy_account_id: '',
   });
   const [stockPexelsKey, setStockPexelsKey] = useState('');
@@ -182,6 +195,7 @@ export function AdminVideoRenderPage() {
             pixabay_enabled: s.pixabay_enabled,
             vecteezy_enabled: s.vecteezy_enabled,
             stock_broll_ai_only: s.stock_broll_ai_only,
+            ai_only_stock_sources: normalizeAiOnlyStockSources(s.ai_only_stock_sources),
             vecteezy_account_id: s.vecteezy_account_id ?? '',
           });
           setStockPexelsKey(s.pexels_api_key ?? '');
@@ -204,6 +218,7 @@ export function AdminVideoRenderPage() {
           pixabay_enabled: s.pixabay_enabled,
           vecteezy_enabled: s.vecteezy_enabled,
           stock_broll_ai_only: s.stock_broll_ai_only,
+          ai_only_stock_sources: normalizeAiOnlyStockSources(s.ai_only_stock_sources),
           vecteezy_account_id: s.vecteezy_account_id ?? '',
         });
         setStockPexelsKey(s.pexels_api_key ?? '');
@@ -225,6 +240,7 @@ export function AdminVideoRenderPage() {
         pixabay_enabled: stockDraft.pixabay_enabled,
         vecteezy_enabled: stockDraft.vecteezy_enabled,
         stock_broll_ai_only: stockDraft.stock_broll_ai_only,
+        ai_only_stock_sources: [...stockDraft.ai_only_stock_sources].sort(),
         vecteezy_account_id: stockDraft.vecteezy_account_id.trim(),
         pexels_api_key: stockPexelsKey.trim(),
         pixabay_api_key: stockPixabayKey.trim(),
@@ -237,6 +253,7 @@ export function AdminVideoRenderPage() {
         pixabay_enabled: next.pixabay_enabled,
         vecteezy_enabled: next.vecteezy_enabled,
         stock_broll_ai_only: next.stock_broll_ai_only,
+        ai_only_stock_sources: normalizeAiOnlyStockSources(next.ai_only_stock_sources),
         vecteezy_account_id: next.vecteezy_account_id ?? '',
       });
       setStockPexelsKey(next.pexels_api_key ?? '');
@@ -468,13 +485,71 @@ export function AdminVideoRenderPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-xs text-foreground">
-                  {t('adminStockPipeline.aiOnlyLabel', 'Só vídeo gerado por IA (Pixabay + Vecteezy)')}
+                  {t(
+                    'adminStockPipeline.aiOnlyLabel',
+                    'Só vídeo gerado por IA (filtro IA em Pixabay / Vecteezy; Pexels sem filtro de IA)'
+                  )}
                 </Label>
                 <Switch
                   checked={stockDraft.stock_broll_ai_only}
                   onCheckedChange={(v) => setStockDraft((d) => ({ ...d, stock_broll_ai_only: v }))}
                 />
               </div>
+
+              {stockDraft.stock_broll_ai_only ? (
+                <div className="space-y-2 rounded-md border border-border/60 bg-muted/5 p-3">
+                  <p className="text-xs text-foreground-subtle">
+                    {t(
+                      'adminStockPipeline.aiOnlySourcesHint',
+                      'Com esta opção ligada, escolha quais destas fontes entram na pesquisa com filtro de vídeo IA:'
+                    )}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="text-xs text-foreground">
+                      {t('adminStockPipeline.aiOnlyPixabay', 'Pixabay (content_type=ai)')}
+                    </Label>
+                    <Switch
+                      checked={stockDraft.ai_only_stock_sources.includes('pixabay')}
+                      disabled={
+                        stockDraft.ai_only_stock_sources.length === 1 &&
+                        stockDraft.ai_only_stock_sources.includes('pixabay')
+                      }
+                      onCheckedChange={(on) =>
+                        setStockDraft((d) => {
+                          const set = new Set(d.ai_only_stock_sources);
+                          if (on) set.add('pixabay');
+                          else set.delete('pixabay');
+                          let next = [...set].sort() as ('pixabay' | 'vecteezy')[];
+                          if (next.length === 0) next = defaultAiOnlyStockSources();
+                          return { ...d, ai_only_stock_sources: next };
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="text-xs text-foreground">
+                      {t('adminStockPipeline.aiOnlyVecteezy', 'Vecteezy (ai_generated)')}
+                    </Label>
+                    <Switch
+                      checked={stockDraft.ai_only_stock_sources.includes('vecteezy')}
+                      disabled={
+                        stockDraft.ai_only_stock_sources.length === 1 &&
+                        stockDraft.ai_only_stock_sources.includes('vecteezy')
+                      }
+                      onCheckedChange={(on) =>
+                        setStockDraft((d) => {
+                          const set = new Set(d.ai_only_stock_sources);
+                          if (on) set.add('vecteezy');
+                          else set.delete('vecteezy');
+                          let next = [...set].sort() as ('pixabay' | 'vecteezy')[];
+                          if (next.length === 0) next = defaultAiOnlyStockSources();
+                          return { ...d, ai_only_stock_sources: next };
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              ) : null}
 
               <div className="space-y-1.5">
                 <Label className="text-xs">{t('adminStockPipeline.pexelsKey', 'Chave Pexels')}</Label>

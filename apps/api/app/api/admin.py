@@ -9,6 +9,8 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, get_current_admin_user
+from typing import Literal
+
 from pydantic import BaseModel, Field
 from app.models.user import User, UserRole, SubscriptionPlan
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
@@ -258,6 +260,7 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     pixabay_enabled: bool
     vecteezy_enabled: bool
     stock_broll_ai_only: bool
+    ai_only_stock_sources: list[Literal["pixabay", "vecteezy"]]
     vecteezy_account_id: str = ""
     pexels_api_key: str = ""
     pixabay_api_key: str = ""
@@ -275,7 +278,7 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     docker_compose_service: str = "stock_video_worker"
     kit_viral_note: str = (
         "Com VIDEO_RENDER_STRATEGY=local_stock o Celery usa clipes conforme esta secção: ajuste fontes e chaves aqui. "
-        "Filtro só vídeo IA aplica-se a Pixabay e Vecteezy."
+        "Filtro só vídeo IA aplica-se a Pixabay e Vecteezy; em modo só-IA pode escolher quais destas duas fontes entram na pesquisa."
     )
 
 
@@ -286,6 +289,7 @@ class StockVideoProvidersUpdate(BaseModel):
     pixabay_enabled: bool | None = None
     vecteezy_enabled: bool | None = None
     stock_broll_ai_only: bool | None = None
+    ai_only_stock_sources: list[Literal["pixabay", "vecteezy"]] | None = None
     pexels_api_key: str | None = None
     pixabay_api_key: str | None = None
     vecteezy_api_key: str | None = None

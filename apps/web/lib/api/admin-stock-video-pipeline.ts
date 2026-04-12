@@ -10,6 +10,8 @@ export interface StockVideoPipelineSettings {
   pixabay_enabled: boolean;
   vecteezy_enabled: boolean;
   stock_broll_ai_only: boolean;
+  /** Em modo só-vídeo-IA, quais destas fontes entram na rotação (Pixabay e/ou Vecteezy). */
+  ai_only_stock_sources: ('pixabay' | 'vecteezy')[];
   vecteezy_account_id: string;
   /** Valores efetivos (merge); só admin. */
   pexels_api_key: string;
@@ -39,6 +41,7 @@ export type StockVideoProvidersPatch = {
   pixabay_enabled?: boolean;
   vecteezy_enabled?: boolean;
   stock_broll_ai_only?: boolean;
+  ai_only_stock_sources?: ('pixabay' | 'vecteezy')[];
   pexels_api_key?: string;
   pixabay_api_key?: string;
   vecteezy_api_key?: string;

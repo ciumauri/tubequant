@@ -90,3 +90,33 @@ def test_ai_only_implicit_enables_pixabay_vecteezy_when_toggles_off(db_session, 
     rt = resolve_stock_video_runtime_config(db_session)
     assert rt.pixabay_enabled is True
     assert stock_broll_any_configured(db_session)
+
+
+def test_ai_only_implicit_only_vecteezy_skips_pixabay(db_session, monkeypatch):
+    monkeypatch.setenv("PIXABAY_API_KEY", "pk")
+    monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "1")
+    monkeypatch.setenv("VECTEEZY_API_KEY", "vk")
+    merge_stock_video_providers_patch(
+        db_session,
+        {
+            "pexels_enabled": False,
+            "pixabay_enabled": False,
+            "vecteezy_enabled": False,
+            "stock_broll_ai_only": True,
+            "ai_only_stock_sources": ["vecteezy"],
+        },
+    )
+    raw = resolve_stock_video_config(db_session)
+    assert raw.ai_only_use_pixabay is False
+    assert raw.ai_only_use_vecteezy is True
+    assert raw.pixabay_enabled is False
+    rt = resolve_stock_video_runtime_config(db_session)
+    assert rt.pixabay_enabled is False
+    assert rt.vecteezy_enabled is True
+    assert stock_broll_any_configured(db_session)
+
+
+def test_admin_view_ai_only_stock_sources(db_session):
+    merge_stock_video_providers_patch(db_session, {"ai_only_stock_sources": ["vecteezy"]})
+    view = get_stock_video_providers_admin_view(db_session)
+    assert view["ai_only_stock_sources"] == ["vecteezy"]

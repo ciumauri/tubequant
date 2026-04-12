@@ -5,7 +5,8 @@ Ordem **aleatória** entre as fontes configuradas; se uma não devolver clipe, t
 **Filtro “só vídeo gerado por IA”** (`STOCK_BROLL_AI_ONLY`, predefinição ativa): a API **Pexels**
 não expõe filtro de IA para vídeo — o Pexels **nunca** aplica esse critério. O filtro aplica-se
 apenas a **Pixabay** (`content_type=ai`, alinhado ao site) e **Vecteezy** (campo `ai_generated`
-nos resultados, quando a conta devolve esse metadado).
+nos resultados, quando a conta devolve esse metadado). Quais destas duas entram na rotação em modo
+só-IA vêm de `STOCK_BROLL_AI_ONLY_SOURCES` (env) ou de `ai_only_stock_sources` no admin / BD.
 """
 
 from __future__ import annotations
@@ -229,11 +230,15 @@ class StockBrollProvider:
         vecteezy_key: str = "",
         vecteezy_enabled: bool = True,
         stock_broll_ai_only: bool = True,
+        ai_only_use_pixabay: bool = True,
+        ai_only_use_vecteezy: bool = True,
     ) -> None:
         self.pexels_enabled = pexels_enabled
         self.pixabay_enabled = pixabay_enabled
         self.vecteezy_enabled = vecteezy_enabled
         self.stock_broll_ai_only = stock_broll_ai_only
+        self.ai_only_use_pixabay = ai_only_use_pixabay
+        self.ai_only_use_vecteezy = ai_only_use_vecteezy
         self.pexels_key = (pexels_key or "").strip() if pexels_enabled else ""
         self.pixabay_key = (pixabay_key or "").strip() if pixabay_enabled else ""
         self.vecteezy_key = (vecteezy_key or "").strip() if vecteezy_enabled else ""
@@ -251,6 +256,14 @@ class StockBrollProvider:
                 logger.warning("VECTEEZY_ACCOUNT_ID inválido: %r", raw_acc)
         v = (os.getenv("STOCK_BROLL_AI_ONLY") or "1").strip().lower()
         ai = v not in ("0", "false", "no", "off")
+        raw_src = (os.getenv("STOCK_BROLL_AI_ONLY_SOURCES") or "pixabay,vecteezy").strip().lower()
+        parts = {p.strip() for p in raw_src.split(",") if p.strip()}
+        apx = avz = True
+        if parts:
+            apx = "pixabay" in parts
+            avz = "vecteezy" in parts
+            if not apx and not avz:
+                apx = avz = True
         return cls(
             pexels_key=os.getenv("PEXELS_API_KEY") or "",
             pexels_enabled=True,
@@ -260,6 +273,8 @@ class StockBrollProvider:
             vecteezy_key=os.getenv("VECTEEZY_API_KEY") or "",
             vecteezy_enabled=True,
             stock_broll_ai_only=ai,
+            ai_only_use_pixabay=apx,
+            ai_only_use_vecteezy=avz,
         )
 
     @classmethod
@@ -274,6 +289,8 @@ class StockBrollProvider:
             vecteezy_key=r.vecteezy_api_key,
             vecteezy_enabled=r.vecteezy_enabled,
             stock_broll_ai_only=r.stock_broll_ai_only,
+            ai_only_use_pixabay=r.ai_only_use_pixabay,
+            ai_only_use_vecteezy=r.ai_only_use_vecteezy,
         )
 
     def any_configured(self) -> bool:
@@ -309,9 +326,11 @@ class StockBrollProvider:
         if self.pexels_key:
             providers.append(("pexels", self._search_pexels))
         if self.pixabay_key:
-            providers.append(("pixabay", self._search_pixabay))
+            if not self.stock_broll_ai_only or self.ai_only_use_pixabay:
+                providers.append(("pixabay", self._search_pixabay))
         if self.vecteezy_account_id is not None and self.vecteezy_key:
-            providers.append(("vecteezy", self._search_vecteezy))
+            if not self.stock_broll_ai_only or self.ai_only_use_vecteezy:
+                providers.append(("vecteezy", self._search_vecteezy))
         shuffled = list(providers)
         random.shuffle(shuffled)
 

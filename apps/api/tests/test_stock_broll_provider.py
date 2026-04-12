@@ -158,6 +158,29 @@ async def test_any_configured_true_with_vecteezy_only(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_ai_only_vecteezy_env_skips_pixabay_despite_key(monkeypatch):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.setenv("PIXABAY_API_KEY", "xk")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY", "1")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY_SOURCES", "vecteezy")
+
+    pix_calls: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "pixabay.com" in str(request.url):
+            pix_calls.append(request.url)
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        prov = StockBrollProvider.from_env()
+        hit = await prov.find_download_url(client, "sunset", max_source_duration=30.0)
+
+    assert hit is None
+    assert pix_calls == []
+
+
+@pytest.mark.asyncio
 async def test_pixabay_request_includes_content_type_ai_when_enabled(monkeypatch, stable_provider_order):
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
     monkeypatch.setenv("PIXABAY_API_KEY", "xk")
