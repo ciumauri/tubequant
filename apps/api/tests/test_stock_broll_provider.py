@@ -7,7 +7,10 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from app.video.infrastructure.stock_broll_provider import StockBrollProvider
+from app.video.infrastructure.stock_broll_provider import (
+    StockBrollProvider,
+    _vecteezy_passes_ai_only_client_filter,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -260,6 +263,56 @@ async def test_pixabay_omits_content_type_ai_when_disabled(monkeypatch, stable_p
 
     assert hit is not None
     assert seen and "content_type" not in seen[0].params
+
+
+@pytest.mark.parametrize(
+    ("res", "expected"),
+    [
+        ({}, True),
+        ({"id": 1}, True),
+        ({"ai_generated": True}, True),
+        ({"ai_generated": False}, False),
+        ({"ai_generated": None}, True),
+        ({"ai_generated": "true"}, True),
+        ({"ai_generated": "false"}, False),
+    ],
+)
+def test_vecteezy_ai_only_client_filter(res, expected):
+    assert _vecteezy_passes_ai_only_client_filter(res) is expected
+
+
+@pytest.mark.asyncio
+async def test_vecteezy_list_request_includes_ai_generated_param_when_ai_only(monkeypatch):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
+    monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "1")
+    monkeypatch.setenv("VECTEEZY_API_KEY", "vk")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY", "1")
+
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = request.url
+        if u.host == "api.vecteezy.com" and str(u.path).rstrip("/").endswith("/resources"):
+            seen.append(u)
+            return httpx.Response(200, json={"resources": []})
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        prov = StockBrollProvider.from_env()
+        await prov._search_vecteezy(
+            client,
+            "test",
+            orientation="landscape",
+            min_width=1280,
+            min_height=720,
+            min_duration=2.0,
+            max_source_duration=18.0,
+        )
+
+    assert len(seen) == 1
+    assert seen[0].params.get("ai_generated") in ("true", "True", "1")
 
 
 def test_stock_query_variants_truncates_and_adds_fallbacks():

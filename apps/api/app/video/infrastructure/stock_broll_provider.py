@@ -4,9 +4,10 @@ Ordem **aleatória** entre as fontes configuradas; se uma não devolver clipe, t
 
 **Filtro “só vídeo gerado por IA”** (`STOCK_BROLL_AI_ONLY`, predefinição ativa): a API **Pexels**
 não expõe filtro de IA para vídeo — o Pexels **nunca** aplica esse critério. O filtro aplica-se
-apenas a **Pixabay** (`content_type=ai`, alinhado ao site) e **Vecteezy** (campo `ai_generated`
-nos resultados, quando a conta devolve esse metadado). Quais destas duas entram na rotação em modo
-só-IA vêm de `STOCK_BROLL_AI_ONLY_SOURCES` (env) ou de `ai_only_stock_sources` no admin / BD.
+apenas a **Pixabay** (`content_type=ai`, alinhado ao site) e **Vecteezy** (query `ai_generated=true` na
+listagem; o campo por recurso pode faltar em alguns planos — aí confiamos no filtro da API). Quais
+destas duas entram na rotação em modo só-IA vêm de `STOCK_BROLL_AI_ONLY_SOURCES` (env) ou de
+`ai_only_stock_sources` no admin / BD.
 """
 
 from __future__ import annotations
@@ -173,6 +174,33 @@ def _pixabay_api_orientation(orientation: str) -> str:
     if o in ("horizontal", "vertical", "all"):
         return o
     return "all"
+
+
+def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
+    """
+    Com modo só-IA, o GET de recursos deve usar ``ai_generated=true`` na query; a Vecteezy pode omitir
+    o campo ``ai_generated`` em cada item (ex.: alguns planos). Aí confiamos no filtro do servidor.
+    Excluímos apenas itens explicitamente marcados como não-IA.
+    """
+    if "ai_generated" not in res:
+        return True
+    ag = res.get("ai_generated")
+    if ag is None:
+        return True
+    if ag is True:
+        return True
+    if ag is False:
+        return False
+    if isinstance(ag, str):
+        s = ag.strip().lower()
+        if s in ("false", "0", "no"):
+            return False
+        if s in ("true", "1", "yes"):
+            return True
+        return True
+    if isinstance(ag, (int, float)):
+        return ag != 0
+    return True
 
 
 def _vecteezy_pick_file_size(sizes: list[Any], min_w: int, min_h: int) -> str:
@@ -564,6 +592,8 @@ class StockBrollProvider:
             "page": 1,
             "duration": duration_param,
         }
+        if self.stock_broll_ai_only:
+            params["ai_generated"] = True
         r = await client.get(
             f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
             headers=headers,
@@ -574,7 +604,9 @@ class StockBrollProvider:
         data = r.json()
         resources = list(data.get("resources") or [])
         if self.stock_broll_ai_only:
-            resources = [x for x in resources if isinstance(x, dict) and x.get("ai_generated") is True]
+            resources = [
+                x for x in resources if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
+            ]
 
         def _ok_dim(res: dict[str, Any]) -> bool:
             dim = res.get("dimensions") or {}

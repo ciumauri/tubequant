@@ -3,7 +3,7 @@ Stock Video Provider — Pexels, Pixabay e Vecteezy.
 Ordem aleatória entre as fontes configuradas; se uma não devolver clipe, tenta a outra.
 
 Filtro IA (`STOCK_BROLL_AI_ONLY`, predefinição ativa): só Pixabay (`content_type=ai`) e Vecteezy
-(`ai_generated`). Pexels não tem filtro de IA na API — nunca aplicamos esse critério ao Pexels.
+(query `ai_generated=true` + filtro leve no JSON). Pexels não tem filtro de IA na API.
 """
 
 import os
@@ -96,6 +96,28 @@ def _vecteezy_account_id_from_env() -> Optional[int]:
     except ValueError:
         logger.warning("VECTEEZY_ACCOUNT_ID inválido: %r", raw)
         return None
+
+
+def _vecteezy_passes_ai_only_client_filter(res: Dict[str, Any]) -> bool:
+    if "ai_generated" not in res:
+        return True
+    ag = res.get("ai_generated")
+    if ag is None:
+        return True
+    if ag is True:
+        return True
+    if ag is False:
+        return False
+    if isinstance(ag, str):
+        s = ag.strip().lower()
+        if s in ("false", "0", "no"):
+            return False
+        if s in ("true", "1", "yes"):
+            return True
+        return True
+    if isinstance(ag, (int, float)):
+        return ag != 0
+    return True
 
 
 def _vecteezy_pick_file_size(sizes: List[Any], min_w: int, min_h: int) -> str:
@@ -396,13 +418,15 @@ class StockVideoProvider:
         lo = int(max(1, round(float(min_duration))))
         hi = int(max(lo, round(float(max_source_duration))))
         duration_param = f"{lo}_{hi}" if lo < hi else str(lo)
-        params = {
+        params: Dict[str, Any] = {
             "term": term,
             "content_type": "video",
             "per_page": min(30, 100),
             "page": 1,
             "duration": duration_param,
         }
+        if _stock_broll_ai_only():
+            params["ai_generated"] = True
         try:
             r = self._http.get(
                 f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
@@ -414,7 +438,11 @@ class StockVideoProvider:
             data = r.json()
             resources = list(data.get("resources") or [])
             if _stock_broll_ai_only():
-                resources = [x for x in resources if isinstance(x, dict) and x.get("ai_generated") is True]
+                resources = [
+                    x
+                    for x in resources
+                    if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
+                ]
 
             def _ok_dim(res: Dict[str, Any]) -> bool:
                 dim = res.get("dimensions") or {}
