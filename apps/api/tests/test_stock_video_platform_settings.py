@@ -8,6 +8,7 @@ from app.services.stock_video_platform_settings_service import (
     get_stock_video_providers_admin_view,
     merge_stock_video_providers_patch,
     resolve_stock_video_config,
+    resolve_stock_video_runtime_config,
     stock_broll_any_configured,
 )
 from app.video.infrastructure.stock_broll_provider import StockBrollProvider
@@ -70,4 +71,22 @@ def test_admin_view_configured_is_credentials_not_toggle(db_session, monkeypatch
     view = get_stock_video_providers_admin_view(db_session)
     assert view["pixabay_configured"] is True
     assert view["vecteezy_configured"] is True
-    assert view["any_source_configured"] is False
+    assert view["any_source_configured"] is True
+
+
+def test_ai_only_implicit_enables_pixabay_vecteezy_when_toggles_off(db_session, monkeypatch):
+    monkeypatch.setenv("PIXABAY_API_KEY", "pk")
+    merge_stock_video_providers_patch(
+        db_session,
+        {
+            "pexels_enabled": False,
+            "pixabay_enabled": False,
+            "vecteezy_enabled": False,
+            "stock_broll_ai_only": True,
+        },
+    )
+    raw = resolve_stock_video_config(db_session)
+    assert raw.pixabay_enabled is False
+    rt = resolve_stock_video_runtime_config(db_session)
+    assert rt.pixabay_enabled is True
+    assert stock_broll_any_configured(db_session)

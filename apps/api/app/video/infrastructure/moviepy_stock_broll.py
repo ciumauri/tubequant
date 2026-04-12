@@ -354,8 +354,10 @@ async def build_videos_from_groups_stock_synced_audio(
                         if not meta or not meta.get("url"):
                             segment.close()
                             raise RuntimeError(
-                                f"Sem clipe de stock para {query!r}. "
-                                "Verifique Pexels, Pixabay ou Vecteezy (variáveis de ambiente)."
+                                f"Sem clipe de stock para a pesquisa {query!r}. "
+                                "Com «só vídeo IA», Pixabay e Vecteezy só devolvem clipes marcados como gerados por IA — "
+                                "use um stock_query mais curto ou genérico na cena, ou desative o filtro só-IA no admin. "
+                                "Confira também chaves no admin (Stock / Vídeo) e variáveis no ambiente do worker Celery."
                             )
                         dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
                         try:

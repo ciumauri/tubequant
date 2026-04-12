@@ -19,7 +19,7 @@ export interface StockVideoPipelineSettings {
   pexels_configured: boolean;
   pixabay_configured: boolean;
   vecteezy_configured: boolean;
-  /** Pelo menos uma fonte ativa com credenciais (pipeline pode usar stock) */
+  /** Pelo menos uma fonte utilizável no runtime (inclui modo só-IA com Pixabay/Vecteezy implícitos) */
   any_source_configured: boolean;
   pexels_api_key_set_in_db: boolean;
   pixabay_api_key_set_in_db: boolean;

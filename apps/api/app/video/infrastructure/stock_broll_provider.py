@@ -109,6 +109,45 @@ def _vecteezy_term_max_len() -> int:
     return 200
 
 
+def _stock_query_variants(primary: str) -> list[str]:
+    """
+    Várias tentativas de pesquisa: prompts longos ou muito específicos devolvem 0 hits,
+    sobretudo com só-vídeo-IA (Pixabay ``content_type=ai``, filtro ``ai_generated`` na Vecteezy).
+    """
+    p = (primary or "").strip()
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def add(s: str) -> None:
+        t = (s or "").strip()
+        if len(t) < 2:
+            return
+        k = t.lower()
+        if k in seen:
+            return
+        seen.add(k)
+        out.append(t)
+
+    add(p)
+    san = _sanitize_stock_api_query(p)
+    words = [w for w in re.split(r"\s+", san) if len(w) > 2][:14]
+    if len(words) >= 6:
+        add(" ".join(words[:5]))
+    if len(words) >= 4:
+        add(" ".join(words[:3]))
+    if len(words) >= 3:
+        add(" ".join(words[:2]))
+    for fb in (
+        "abstract technology",
+        "business finance",
+        "office workspace",
+        "data visualization",
+        "cinematic background",
+    ):
+        add(fb)
+    return out[:8]
+
+
 def _pexels_try_queries(sanitized: str) -> list[str]:
     """Variações do **mesmo** prompt: mais longa primeiro; se a API recusar (403), tenta mais curta."""
     cap = _pexels_query_max_len()
@@ -273,27 +312,43 @@ class StockBrollProvider:
             providers.append(("pixabay", self._search_pixabay))
         if self.vecteezy_account_id is not None and self.vecteezy_key:
             providers.append(("vecteezy", self._search_vecteezy))
-        random.shuffle(providers)
+        shuffled = list(providers)
+        random.shuffle(shuffled)
 
-        for name, fn in providers:
-            try:
-                hit = await fn(
-                    client,
-                    q,
-                    orientation=orientation,
-                    min_width=min_width,
-                    min_height=min_height,
-                    min_duration=min_duration,
-                    max_source_duration=max_src,
-                    stock_pick_offset=stock_pick_offset,
+        variants = _stock_query_variants(q)
+        for i, variant in enumerate(variants):
+            if i > 0:
+                logger.info(
+                    "Stock B-roll: nova tentativa com termo alternativo (%s/%s) query=%r",
+                    i + 1,
+                    len(variants),
+                    variant[:80],
                 )
-                if hit:
-                    logger.info("Stock B-roll: fonte=%s query=%r", name, q[:80])
-                    return hit
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Stock B-roll %s falhou para %r: %s", name, q[:80], exc)
+            for name, fn in shuffled:
+                try:
+                    hit = await fn(
+                        client,
+                        variant,
+                        orientation=orientation,
+                        min_width=min_width,
+                        min_height=min_height,
+                        min_duration=min_duration,
+                        max_source_duration=max_src,
+                        stock_pick_offset=stock_pick_offset,
+                    )
+                    if hit:
+                        logger.info("Stock B-roll: fonte=%s query=%r", name, variant[:80])
+                        return hit
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Stock B-roll %s falhou para %r: %s", name, variant[:80], exc
+                    )
 
-        logger.warning("Stock B-roll: nenhum clipe para query=%r", q[:80])
+        logger.warning(
+            "Stock B-roll: nenhum clipe após %d variantes de pesquisa; original=%r",
+            len(variants),
+            q[:80],
+        )
         return None
 
     async def _search_pexels(

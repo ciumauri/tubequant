@@ -230,7 +230,8 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     """Stock no admin: toggles, chaves efetivas (só GET para utilizador admin autenticado).
 
     pexels_configured / pixabay_configured / vecteezy_configured: credenciais definidas (chave ou ID+chave),
-    mesmo com a fonte desligada no painel. any_source_configured: pelo menos uma fonte ativa com credenciais.
+    mesmo com a fonte desligada no painel. any_source_configured: pelo menos uma fonte utilizável no runtime
+    (inclui modo só vídeo IA com Pixabay/Vecteezy ativados implicitamente quando há credenciais e todos os toggles off).
     """
 
     pexels_enabled: bool

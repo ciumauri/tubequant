@@ -53,9 +53,11 @@ def enqueue_video_generation_from_json(
 
         if not stock_broll_any_configured(db):
             raise ValueError(
-                "Para a estratégia local_stock configure pelo menos uma fonte ativa com credenciais: "
-                "admin (Stock / Vídeo) ou variáveis PEXELS_API_KEY, PIXABAY_API_KEY, "
-                "VECTEEZY_ACCOUNT_ID + VECTEEZY_API_KEY no .env."
+                "Para a estratégia local_stock é necessário pelo menos uma fonte utilizável com credenciais. "
+                "No admin (Stock / Vídeo), active «Usar Pixabay» ou «Usar Vecteezy» se usar só vídeo IA, "
+                "ou deixe as chaves preenchidas (Pixabay e/ou Vecteezy são usadas automaticamente nesse modo "
+                "quando nenhum toggle está ligado). Alternativa: variáveis PEXELS_API_KEY, PIXABAY_API_KEY ou "
+                "VECTEEZY_ACCOUNT_ID + VECTEEZY_API_KEY no ambiente da API."
             )
 
     task = VideoGenerationTask(

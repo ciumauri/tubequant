@@ -107,8 +107,52 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
     )
 
 
+def apply_ai_only_implicit_enables(r: ResolvedStockVideoConfig) -> ResolvedStockVideoConfig:
+    """
+    Com «só vídeo IA», o Pexels não aplica o filtro de IA; muitos utilizadores desligam os três toggles
+    mas mantêm chaves Pixabay/Vecteezy. Se nenhuma fonte estiver explicitamente ativa com credenciais,
+    activamos Pixabay e/ou Vecteezy quando existirem credenciais (comportamento de runtime alinhado ao admin).
+    """
+    if not r.stock_broll_ai_only:
+        return r
+    has_explicit = (
+        (r.pexels_enabled and bool(r.pexels_key))
+        or (r.pixabay_enabled and bool(r.pixabay_key))
+        or (
+            r.vecteezy_enabled
+            and r.vecteezy_account_id is not None
+            and bool(r.vecteezy_api_key)
+        )
+    )
+    if has_explicit:
+        return r
+    new_pi = r.pixabay_enabled
+    new_vz = r.vecteezy_enabled
+    if bool(r.pixabay_key):
+        new_pi = True
+    if r.vecteezy_account_id is not None and bool(r.vecteezy_api_key):
+        new_vz = True
+    if new_pi == r.pixabay_enabled and new_vz == r.vecteezy_enabled:
+        return r
+    return ResolvedStockVideoConfig(
+        pexels_key=r.pexels_key,
+        pexels_enabled=r.pexels_enabled,
+        pixabay_key=r.pixabay_key,
+        pixabay_enabled=new_pi,
+        vecteezy_account_id=r.vecteezy_account_id,
+        vecteezy_api_key=r.vecteezy_api_key,
+        vecteezy_enabled=new_vz,
+        stock_broll_ai_only=r.stock_broll_ai_only,
+    )
+
+
+def resolve_stock_video_runtime_config(db: Session) -> ResolvedStockVideoConfig:
+    """Config usada pelo Celery e validações de enqueue (inclui regras só-IA)."""
+    return apply_ai_only_implicit_enables(resolve_stock_video_config(db))
+
+
 def stock_broll_any_configured(db: Session) -> bool:
-    r = resolve_stock_video_config(db)
+    r = resolve_stock_video_runtime_config(db)
     if r.pexels_enabled and r.pexels_key:
         return True
     if r.pixabay_enabled and r.pixabay_key:

@@ -237,3 +237,12 @@ async def test_pixabay_omits_content_type_ai_when_disabled(monkeypatch, stable_p
 
     assert hit is not None
     assert seen and "content_type" not in seen[0].params
+
+
+def test_stock_query_variants_truncates_and_adds_fallbacks():
+    from app.video.infrastructure.stock_broll_provider import _stock_query_variants
+
+    v = _stock_query_variants("Time passing clock blur financial data overlay")
+    assert v[0] == "Time passing clock blur financial data overlay"
+    assert "abstract technology" in v
+    assert len(v) <= 8
