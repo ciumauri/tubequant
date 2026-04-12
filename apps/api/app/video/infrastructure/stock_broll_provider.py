@@ -4,9 +4,9 @@ Ordem **aleatória** entre as fontes configuradas; se uma não devolver clipe, t
 
 **Filtro “só vídeo gerado por IA”** (`STOCK_BROLL_AI_ONLY`, predefinição ativa): a API **Pexels**
 não expõe filtro de IA para vídeo — o Pexels **nunca** aplica esse critério. O filtro aplica-se
-apenas a **Pixabay** (`content_type=ai`, alinhado ao site) e **Vecteezy** (query `ai_generated=true` na
-listagem; o campo por recurso pode faltar em alguns planos — aí confiamos no filtro da API). Quais
-destas duas entram na rotação em modo só-IA vêm de `STOCK_BROLL_AI_ONLY_SOURCES` (env) ou de
+apenas a **Pixabay** (`content_type=ai`) e **Vecteezy** (filtro no JSON por recurso; pesquisa com
+teto de duração alargado em só-IA porque clipes IA costumam ser 4K e mais longos). Quais destas duas
+entram na rotação em modo só-IA vêm de `STOCK_BROLL_AI_ONLY_SOURCES` (env) ou de
 `ai_only_stock_sources` no admin / BD.
 """
 
@@ -176,11 +176,33 @@ def _pixabay_api_orientation(orientation: str) -> str:
     return "all"
 
 
+def _vecteezy_api_duration_hi_for_search(*, stock_broll_ai_only: bool, hi_from_scene: int) -> int:
+    """
+    Teto superior (s) do parâmetro ``duration`` na listagem Vecteezy (ex.: ``2_120``).
+
+    Vídeos IA na Vecteezy costumam ser 4K e **mais longos**; com só-IA, o teto derivado da cena
+    (ex. 12s) produz ``duration=2_12`` e a API devolve lista vazia. Alargamos só o intervalo da
+    **pesquisa** — o uso no timeline continua limitado pelo MoviePy.
+    """
+    hi_from_scene = max(1, int(hi_from_scene))
+    if not stock_broll_ai_only:
+        return hi_from_scene
+    raw = (os.getenv("STOCK_BROLL_VECTEEZY_AI_SEARCH_MAX_SECONDS") or "120").strip()
+    try:
+        floor = int(raw)
+    except ValueError:
+        floor = 120
+    floor = max(30, min(floor, 600))
+    return max(hi_from_scene, floor)
+
+
 def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
     """
-    Com modo só-IA, o GET de recursos deve usar ``ai_generated=true`` na query; a Vecteezy pode omitir
-    o campo ``ai_generated`` em cada item (ex.: alguns planos). Aí confiamos no filtro do servidor.
-    Excluímos apenas itens explicitamente marcados como não-IA.
+    Modo só-IA na Vecteezy: o OpenAPI (https://api.vecteezy.com/api-docs/api/v2/swagger.json) diz que
+    o query param ``ai_generated`` é para photos/pngs; o site usa URLs diferentes para vídeo. Não
+    assumimos que o filtro da UI = mesmo comportamento no ``GET /v2/.../resources`` — ver
+    ``scripts/vecteezy-api-probe.sh``. Aqui filtramos no JSON por recurso; campo ausente = aceitar
+    (muitos planos omitem); excluímos só não-IA explícito.
     """
     if "ai_generated" not in res:
         return True
@@ -583,30 +605,22 @@ class StockBrollProvider:
         headers = {"Authorization": f"Bearer {self.vecteezy_key}"}
         aid = self.vecteezy_account_id
         lo = int(max(1, round(float(min_duration))))
-        hi = int(max(lo, round(float(max_source_duration))))
+        hi_scene = int(max(lo, round(float(max_source_duration))))
+        hi = _vecteezy_api_duration_hi_for_search(
+            stock_broll_ai_only=self.stock_broll_ai_only,
+            hi_from_scene=hi_scene,
+        )
         duration_param = f"{lo}_{hi}" if lo < hi else str(lo)
-        params: dict[str, Any] = {
+        base: dict[str, Any] = {
             "term": term,
             "content_type": "video",
             "per_page": min(30, 100),
             "page": 1,
-            "duration": duration_param,
         }
+        # Sem ``duration``: último recurso se o intervalo ainda não devolver hits (catálogo IA).
+        duration_attempts: list[dict[str, Any]] = [{"duration": duration_param}]
         if self.stock_broll_ai_only:
-            params["ai_generated"] = True
-        r = await client.get(
-            f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
-            headers=headers,
-            params=params,
-            timeout=30.0,
-        )
-        r.raise_for_status()
-        data = r.json()
-        resources = list(data.get("resources") or [])
-        if self.stock_broll_ai_only:
-            resources = [
-                x for x in resources if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
-            ]
+            duration_attempts.append({})
 
         def _ok_dim(res: dict[str, Any]) -> bool:
             dim = res.get("dimensions") or {}
@@ -620,7 +634,27 @@ class StockBrollProvider:
                 return False
             return True
 
-        resources = [x for x in resources if isinstance(x, dict) and _ok_dim(x)]
+        resources: list[dict[str, Any]] = []
+        for extra in duration_attempts:
+            params = {**base, **extra}
+            r = await client.get(
+                f"{VECTEEZY_API_BASE}/v2/{aid}/resources",
+                headers=headers,
+                params=params,
+                timeout=30.0,
+            )
+            r.raise_for_status()
+            data = r.json()
+            raw_list = list(data.get("resources") or [])
+            if self.stock_broll_ai_only:
+                raw_list = [
+                    x
+                    for x in raw_list
+                    if isinstance(x, dict) and _vecteezy_passes_ai_only_client_filter(x)
+                ]
+            resources = [x for x in raw_list if isinstance(x, dict) and _ok_dim(x)]
+            if resources:
+                break
         if not resources:
             return None
         idx = max(0, int(stock_pick_offset)) % len(resources)
