@@ -5,6 +5,15 @@
 # Mesmo padrão do photo-events-platform: compose próprio (-f) e nomes prefixados.
 # TubeQuant expõe 8002 (HTTP) e 8444 (HTTPS) via nginx. Se der "port is already allocated":
 # pare containers antigos (down --remove-orphans) ou use outra porta no .env.
+#
+# HOST_UID/HOST_GID (opcional no .env): alinhar ao utilizador do host em bind mounts; make prod exporta id -u/g.
+
+x-tubequant-api-build: &tubequant_api_build
+  context: ./apps/api
+  dockerfile: Dockerfile
+  args:
+    APP_UID: ${HOST_UID:-1000}
+    APP_GID: ${HOST_GID:-1000}
 
 services:
   postgres:
@@ -30,8 +39,8 @@ services:
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-api
     restart: always
     environment:
@@ -80,9 +89,9 @@ services:
 
   workers:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-workers
     restart: always
     environment:
@@ -138,9 +147,9 @@ services:
   # Renderização: MoviePy + FFmpeg (CPU). --concurrency=1 evita OOM (Whisper + vários renders).
   video_worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-video-worker
     restart: always
     env_file:
@@ -179,9 +188,9 @@ services:
   # Meta AI (Playwright): fila ``meta_ai``, concorrência 1. Sobe com ``docker compose -f docker-compose.tubequant.yml up``.
   meta_ai_worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-meta-ai-worker
     restart: always
     env_file:

@@ -1358,7 +1358,15 @@
     "pathLabel": "Caminho storage_state (JSON Playwright)",
     "pathPlaceholder": "/caminho/no/servidor/meta_storage.json",
     "pathHint": "Monte o ficheiro no container (Docker) ou use path absoluto no host. HEADLESS e BASE_URL vêm do .env (só leitura abaixo).",
-    "docHint": "Rotação de sessão e ToS: ver {path} no repositório."
+    "docPath": "Documentação (repositório)",
+    "docHint": "Rotação de sessão e condições de uso: siga as secções desse ficheiro no repositório.",
+    "loginFlowTitle": "Onde fazer login na Meta",
+    "loginFlowIntro": "O TubeQuant não abre a Meta dentro desta página (o browser do servidor é invisível). O login tem de ser feito numa janela real; depois envia o JSON da sessão aqui.",
+    "loginStepScript": "No seu computador, na pasta apps/api (com Playwright: pip install playwright && playwright install chromium): python scripts/export_meta_ai_playwright_session.py meta_storage.json — abre o Chromium do Playwright; faça login nessa janela em meta.ai e prima ENTER no terminal para gravar. Login só no Chrome ou Firefox normal não cria este ficheiro.",
+    "loginStepUpload": "Use o botão abaixo para enviar o ficheiro JSON. Ele é gravado no caminho efectivo mostrado acima (API e meta_ai_worker).",
+    "uploadStorageButton": "Enviar storage_state.json",
+    "uploadStorageSuccess": "Sessão Meta gravada no servidor. O worker passa a usar este ficheiro.",
+    "uploadStorageError": "Erro ao enviar storage_state"
   },
   "adminVideoRunpod": {
     "title": "Integração RunPod e webhook",

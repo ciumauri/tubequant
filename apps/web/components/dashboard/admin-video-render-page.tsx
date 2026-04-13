@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff, Sparkles } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef, type ChangeEvent } from 'react';
+import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff, Sparkles, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -34,6 +34,7 @@ import {
 import {
   getMetaAiPlaywrightSettings,
   updateMetaAiPlaywrightSettings,
+  uploadMetaAiPlaywrightStorageState,
   type MetaAiPlaywrightSettings,
 } from '@/lib/api/admin-meta-ai';
 import { useLocale } from '@/lib/contexts/locale-context';
@@ -174,6 +175,8 @@ export function AdminVideoRenderPage() {
   const [metaEnabledDraft, setMetaEnabledDraft] = useState(false);
   const [metaPathDraft, setMetaPathDraft] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
+  const [uploadingMetaStorage, setUploadingMetaStorage] = useState(false);
+  const metaStorageInputRef = useRef<HTMLInputElement>(null);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -305,6 +308,27 @@ export function AdminVideoRenderPage() {
       });
     } finally {
       setSavingMeta(false);
+    }
+  };
+
+  const handleMetaStorageFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setUploadingMetaStorage(true);
+    try {
+      const next = await uploadMetaAiPlaywrightStorageState(f);
+      setMetaAi(next);
+      setMetaPathDraft(next.meta_ai_storage_state_path ?? '');
+      toast.success(
+        t('adminMetaAi.uploadStorageSuccess', 'Sessão Meta gravada no servidor. O worker passa a usar este ficheiro.')
+      );
+    } catch (err) {
+      toast.error(t('adminMetaAi.uploadStorageError', 'Erro ao enviar storage_state'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setUploadingMetaStorage(false);
     }
   };
 
@@ -551,7 +575,55 @@ export function AdminVideoRenderPage() {
                 )}
               </p>
             </div>
-            <div className="rounded-md border border-border/60 bg-muted/5 px-3 py-2 text-xs text-foreground-subtle space-y-1">
+            <div className="rounded-lg border border-border bg-muted/10 p-4 space-y-3">
+              <p className="text-sm font-medium text-foreground">
+                {t('adminMetaAi.loginFlowTitle', 'Onde fazer login na Meta')}
+              </p>
+              <p className="text-xs text-foreground-subtle">
+                {t(
+                  'adminMetaAi.loginFlowIntro',
+                  'O TubeQuant não abre a Meta dentro desta página (o browser do servidor é invisível). O login tem de ser feito numa janela real; depois envia o JSON da sessão aqui.'
+                )}
+              </p>
+              <ol className="list-decimal space-y-2 pl-4 text-xs text-foreground-subtle">
+                <li>
+                  {t(
+                    'adminMetaAi.loginStepScript',
+                    'No seu computador, na pasta apps/api: python scripts/export_meta_ai_playwright_session.py meta_storage.json — abre o Chromium; faça login em meta.ai e prima ENTER no terminal para gravar.'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'adminMetaAi.loginStepUpload',
+                    'Use o botão abaixo para enviar o ficheiro JSON. Ele é gravado no caminho efectivo mostrado acima (API e meta_ai_worker).'
+                  )}
+                </li>
+              </ol>
+              <input
+                ref={metaStorageInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                aria-hidden
+                onChange={handleMetaStorageFileChange}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="gap-2"
+                disabled={uploadingMetaStorage || !metaAi}
+                onClick={() => metaStorageInputRef.current?.click()}
+              >
+                {uploadingMetaStorage ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Upload className="size-4" aria-hidden />
+                )}
+                {t('adminMetaAi.uploadStorageButton', 'Enviar storage_state.json')}
+              </Button>
+            </div>
+            <div className="rounded-md border border-border/60 bg-muted/5 px-3 py-2 text-xs text-foreground-subtle space-y-2">
               <p>
                 <span className="text-foreground font-medium">meta_ai_headless</span>:{' '}
                 {metaAi.meta_ai_headless ? 'true' : 'false'}
@@ -559,10 +631,22 @@ export function AdminVideoRenderPage() {
               <p className="break-all">
                 <span className="text-foreground font-medium">meta_ai_base_url</span>: {metaAi.meta_ai_base_url}
               </p>
+              <dl className="grid gap-2 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <dt className="text-foreground-subtle">
+                    {t('adminMetaAi.docPath', 'Documentação (repositório)')}
+                  </dt>
+                  <dd>
+                    <code className="mt-0.5 block break-all rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-foreground">
+                      {metaAi.documentation_repo_path}
+                    </code>
+                  </dd>
+                </div>
+              </dl>
               <p>
-                {t('adminMetaAi.docHint', 'Rotação de sessão e ToS: ver {path} no repositório.').replace(
-                  '{path}',
-                  metaAi.documentation_repo_path
+                {t(
+                  'adminMetaAi.docHint',
+                  'Rotação de sessão e condições de uso: siga as secções desse ficheiro no repositório.'
                 )}
               </p>
             </div>

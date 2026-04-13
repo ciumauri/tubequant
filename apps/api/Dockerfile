@@ -2,6 +2,10 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# UID/GID do utilizador no host (make dev exporta HOST_UID/HOST_GID) — ficheiros em bind mounts não ficam com dono root.
+ARG APP_UID=1000
+ARG APP_GID=1000
+
 # Dependências do sistema: build, Postgres, ffmpeg (narração em chunks), Playwright, Whisper, Tubequant Determinístico
 RUN apt-get update && apt-get install -y \
     gcc \
@@ -31,13 +35,22 @@ RUN pip install --upgrade pip setuptools wheel \
 # NLTK punkt (sentence splitting) — evita download em runtime
 RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)"
 
-# Instalar Playwright e navegadores
-RUN playwright install --with-deps
+# Playwright: navegadores dentro de /app para o utilizador não-root conseguir ler/escrever
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/.cache/ms-playwright
+RUN mkdir -p /app/.cache/ms-playwright \
+    && playwright install --with-deps chromium
 
 # Baixar modelo Whisper base (cache para primeira execução)
 RUN python -c "import whisper; whisper.load_model('base')" || echo "Whisper será baixado no primeiro uso"
 
+RUN groupadd --gid ${APP_GID} tubequant \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --no-log-init --home-dir /app --shell /usr/sbin/nologin tubequant
+
 COPY . .
+RUN chown -R tubequant:tubequant /app
+
+USER tubequant
+ENV HOME=/app
 
 EXPOSE 8000
 

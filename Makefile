@@ -2,8 +2,9 @@
 
 # Variáveis (use `docker compose` v2; override: make DC="docker-compose" dev)
 DC ?= docker compose
-COMPOSE_DEV = $(DC) -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = $(DC) -f docker-compose.tubequant.yml
+# HOST_UID/HOST_GID: ficheiros criados nos bind mounts ficam com o teu utilizador (evita root no host).
+COMPOSE_DEV = HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.yml -f docker-compose.dev.yml
+COMPOSE_PROD = HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.tubequant.yml
 
 # Ajuda
 help:

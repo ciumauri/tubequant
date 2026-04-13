@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
 from app.services.platform_settings_service import (
     build_meta_ai_playwright_admin_response,
@@ -78,3 +80,42 @@ def test_admin_meta_ai_get_and_put(client, auth_headers_admin):
     )
     assert r2.status_code == 200
     assert r2.json()["meta_ai_playwright_enabled"] is False
+
+
+def test_admin_meta_ai_upload_storage_state_ok(db_session, client, auth_headers_admin, tmp_path):
+    target = tmp_path / "uploaded.json"
+    set_meta_ai_playwright_enabled(db_session, True)
+    set_meta_ai_storage_state_path(db_session, str(target))
+    payload = json.dumps({"cookies": [], "origins": []}).encode("utf-8")
+    r = client.post(
+        "/api/admin/meta-ai-playwright/storage-state",
+        headers=auth_headers_admin,
+        files={"file": ("session.json", payload, "application/json")},
+    )
+    assert r.status_code == 200
+    assert r.json()["storage_state_file_exists"] is True
+    assert target.is_file()
+
+
+def test_admin_meta_ai_upload_rejects_invalid_json(client, auth_headers_admin, db_session, tmp_path):
+    target = tmp_path / "bad.json"
+    set_meta_ai_playwright_enabled(db_session, True)
+    set_meta_ai_storage_state_path(db_session, str(target))
+    r = client.post(
+        "/api/admin/meta-ai-playwright/storage-state",
+        headers=auth_headers_admin,
+        files={"file": ("x.json", b'{"not":"playwright"}', "application/json")},
+    )
+    assert r.status_code == 400
+
+
+def test_admin_meta_ai_upload_forbidden(client, auth_headers, db_session, tmp_path):
+    target = tmp_path / "nope.json"
+    set_meta_ai_playwright_enabled(db_session, True)
+    set_meta_ai_storage_state_path(db_session, str(target))
+    r = client.post(
+        "/api/admin/meta-ai-playwright/storage-state",
+        headers=auth_headers,
+        files={"file": ("s.json", b'{"cookies":[],"origins":[]}', "application/json")},
+    )
+    assert r.status_code == 403

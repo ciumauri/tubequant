@@ -112,9 +112,13 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 ### 5.2 Rotação de sessão (`storage_state`)
 
 1. Em máquina com browser (pode ser local): login em [meta.ai](https://www.meta.ai) com a conta que o produto aceita usar.  
-2. Com Playwright (script pontual ou `playwright codegen`), exportar `storage_state` para JSON — o mesmo formato que o worker espera em `launch_persistent_context` / `new_context(storage_state=...)`.  
-3. Copiar o ficheiro para o servidor (volume Docker só de leitura recomendado) e apontar o caminho no admin ou em `META_AI_STORAGE_STATE_PATH`.  
-4. Monitorizar logs: `erro_codigo=meta_ai_login_required` indica sessão expirada ou UI alterada; repetir o passo 1–3.  
+2. Com Playwright, exportar `storage_state` para JSON — o mesmo formato que o worker espera em `new_context(storage_state=...)`.  
+   - Script incluído: a partir de `apps/api`, executar  
+     `python scripts/export_meta_ai_playwright_session.py /caminho/meta_storage.json`  
+     (abre Chromium; faça login; no terminal prima ENTER para gravar).  
+   - Alternativa: `playwright codegen` ou script próprio.  
+3. Copiar o ficheiro para o servidor (volume Docker só de leitura recomendado) e apontar o caminho no admin ou em `META_AI_STORAGE_STATE_PATH`, **ou** usar **Admin → Vídeo → Meta AI → «Enviar storage_state.json»** (grava no caminho efectivo da API/worker).  
+4. Monitorizar logs: `erro_codigo=meta_ai_login_required` indica sessão em falta, expirada ou UI alterada; repetir o passo 1–3.  
 5. Não commitar o JSON no git; tratar como segredo operacional (cookies de sessão).
 
 ---

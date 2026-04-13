@@ -10,6 +10,32 @@ from app.models.image_generation_task import ImageGenerationTask
 
 logger = logging.getLogger("meta_ai.celery")
 
+# Mensagens para o utilizador no Kit (campo error_message da tarefa); código mantém-se no início para grep/logs.
+_KIT_META_AI_USER_HINTS: dict[str, str] = {
+    "meta_ai_login_required": (
+        "A Meta exige sessão iniciada. Exporte um storage_state com Playwright após login "
+        "(a partir de apps/api: `python scripts/export_meta_ai_playwright_session.py <ficheiro.json>`), "
+        "copie o JSON para o contentor e configure o caminho no Admin ou META_AI_STORAGE_STATE_PATH. "
+        "Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md §5.2."
+    ),
+    "meta_ai_playwright_import_error": "Playwright não está instalado no ambiente do worker.",
+    "meta_ai_playwright_error": "Erro interno do Playwright ao automatizar a Meta (ver logs meta_ai.celery).",
+}
+
+
+def _format_kit_failure_message(
+    erro_codigo: str | None,
+    err_detail: str | None,
+) -> str:
+    code = (erro_codigo or "meta_ai_failed").strip() or "meta_ai_failed"
+    hint = _KIT_META_AI_USER_HINTS.get(code, "")
+    parts: list[str] = [code]
+    if hint:
+        parts.append(hint)
+    if err_detail and str(err_detail).strip():
+        parts.append(str(err_detail).strip()[:1500])
+    return ": ".join(parts)[:2000]
+
 
 def sync_meta_ai_kit_task(
     kit_task_id: str | None,
@@ -63,10 +89,7 @@ def sync_meta_ai_kit_task(
             task.error_message = None
         else:
             task.status = "failed"
-            parts = [erro_codigo or "meta_ai_failed"]
-            if err_detail:
-                parts.append(str(err_detail)[:1500])
-            task.error_message = ": ".join(parts)[:2000]
+            task.error_message = _format_kit_failure_message(erro_codigo, err_detail)
         db.commit()
     finally:
         db.close()

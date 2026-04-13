@@ -63,3 +63,27 @@ export async function updateMetaAiPlaywrightSettings(params: {
     }),
   })
 }
+
+/** Ficheiro JSON exportado com Playwright após login em meta.ai (ver script no repositório). */
+export async function uploadMetaAiPlaywrightStorageState(file: File): Promise<MetaAiPlaywrightSettings> {
+  const token = getStoredToken()
+  if (!token) throw new Error('Usuário não autenticado')
+  const fd = new FormData()
+  fd.append('file', file)
+  const response = await fetch(`${base()}/storage-state`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: fd,
+  })
+  if (!response.ok) {
+    let message = response.statusText
+    try {
+      const data = await response.json()
+      message = typeof data.detail === 'string' ? data.detail : data.message || message
+    } catch {
+      // ignore
+    }
+    throw new Error(message)
+  }
+  return response.json()
+}
