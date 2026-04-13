@@ -3172,23 +3172,25 @@ export function KitViralDashboard() {
                   </button>
                 </div>
                 <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <span className="text-xs text-muted-foreground">
-                      {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
-                    </span>
-                    <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
-                      <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {sceneModelsByTier.map((m) => (
-                          <SelectItem key={m.id} value={m.id} className="text-xs">
-                            {m.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {thumbnailModelTier !== 'meta_ai' ? (
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="text-xs text-muted-foreground">
+                        {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
+                      </span>
+                      <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
+                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {sceneModelsByTier.map((m) => (
+                            <SelectItem key={m.id} value={m.id} className="text-xs">
+                              {m.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-xs text-muted-foreground">
                       {t('kitViral.aspectRatio', 'Proporção:')}
