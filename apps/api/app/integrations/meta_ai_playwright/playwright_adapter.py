@@ -348,16 +348,16 @@ class MetaAiPlaywrightAdapter:
                 await asyncio.sleep(0.4)
                 before_snap = await page.evaluate(
                     """() => {
+                      const genImgs = [...document.querySelectorAll('img[data-testid="generated-image"]')];
+                      const genSrcs = genImgs.map((i) => i.getAttribute('src') || '');
                       const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
                         (i) => {
                           const r = i.getBoundingClientRect();
                           return r.width >= 100 && r.height >= 100;
                         }
-                      ).length;
-                      return {
-                        gen: document.querySelectorAll('img[data-testid="generated-image"]').length,
-                        wide,
-                      };
+                      );
+                      const wideSrcs = wide.map((i) => i.getAttribute('src') || '');
+                      return { genSrcs, wideSrcs };
                     }"""
                 )
                 await self._submit_composer(page)
@@ -628,34 +628,32 @@ class MetaAiPlaywrightAdapter:
     async def _wait_new_generated_image_src(
         self, page, timeout_ms: int, before_snap: dict[str, Any]
     ) -> str | None:
-        """Espera novo tile com ``data-testid="generated-image"`` ou fallback (imagens https grandes)."""
-        bg = int(before_snap.get("gen") or 0)
-        bw = int(before_snap.get("wide") or 0)
+        """
+        Espera uma imagem cujo ``src`` **não existia** antes do envio.
+        Contar índices falha quando a Meta insere o lote novo no topo ou reordena o DOM
+        (o worker acabava por reutilizar miniaturas do pedido anterior).
+        """
+        before_gen = list(before_snap.get("genSrcs") or [])
+        before_wide = list(before_snap.get("wideSrcs") or [])
         deadline = time.monotonic() + (timeout_ms / 1000.0)
         while time.monotonic() < deadline:
             src = await page.evaluate(
-                """([bg0, bw0]) => {
-                  const imgs = document.querySelectorAll('img[data-testid="generated-image"]');
-                  if (imgs.length > bg0) {
-                    // Meta mostra várias miniaturas; a primeira do lote novo costuma corresponder ao pedido actual.
-                    const firstNew = imgs[bg0];
-                    const s = firstNew.getAttribute('src') || '';
-                    if (s.startsWith('http') && s.length > 12) return s;
+                """([beforeGen, beforeWide]) => {
+                  const genSet = new Set(beforeGen);
+                  const wideSet = new Set(beforeWide);
+                  for (const el of document.querySelectorAll('img[data-testid="generated-image"]')) {
+                    const s = el.getAttribute('src') || '';
+                    if (s.startsWith('http') && s.length > 12 && !genSet.has(s)) return s;
                   }
-                  const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
-                    (i) => {
-                      const r = i.getBoundingClientRect();
-                      return r.width >= 100 && r.height >= 100;
-                    }
-                  );
-                  if (wide.length > bw0) {
-                    const firstNew = wide[bw0];
-                    const s = firstNew.getAttribute('src') || '';
-                    if (s.startsWith('http') && s.length > 12) return s;
+                  for (const el of document.querySelectorAll('img[src^="https://"]')) {
+                    const r = el.getBoundingClientRect();
+                    if (r.width < 100 || r.height < 100) continue;
+                    const s = el.getAttribute('src') || '';
+                    if (s.startsWith('http') && s.length > 12 && !wideSet.has(s)) return s;
                   }
                   return null;
                 }""",
-                [bg, bw],
+                [before_gen, before_wide],
             )
             if src:
                 return str(src)
@@ -673,10 +671,10 @@ class MetaAiPlaywrightAdapter:
             }"""
         )
         logger.warning(
-            "Meta AI: timeout à espera de imagem (antes gen=%s wide=%s; agora %s)",
-            bg,
-            bw,
-            snap,
+            "Meta AI: timeout à espera de imagem nova por src (antes %s thumbs conhecidas; agora gen=%s wide=%s)",
+            len(before_gen),
+            snap.get("gen"),
+            snap.get("wide"),
         )
         return None
 

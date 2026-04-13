@@ -148,7 +148,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
    - Enter no composer ou botão de envio; tratar filas cheias / erros de política (toasts XPath na extensão são pistas para mensagens na UI).
 
 6. **Espera e captura**  
-   - Poll por `generated-image` / `generated-video` ou interceptar **responses** de rede (`.mp4`, imagens CDN) — preferir rede quando possível (menos frágil que só clicar “Download”).  
+   - Imagem: guardar os `src` das miniaturas **antes** do envio e, após gerar, escolher a primeira `img[data-testid="generated-image"]` cujo `src` **não** estava nesse conjunto (evita confundir com o lote anterior quando a Meta mostra 4 imagens ou reordena o DOM).  
+   - Vídeo / fallback: poll por `generated-video` ou imagens HTTPS grandes; preferir interceptar **responses** de rede quando possível.  
    - Gravar em ficheiro temporário com **streaming**.
 
 7. **Persistência**  
