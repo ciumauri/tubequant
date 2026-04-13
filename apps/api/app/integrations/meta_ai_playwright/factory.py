@@ -1,4 +1,4 @@
-"""Resolve o port Meta AI; fase 0 devolve sempre adaptador nulo (Playwright na fase 1+)."""
+"""Resolve o port Meta AI; fase 0 devolve sempre adaptador nulo (Playwright quando configurado)."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ def get_meta_ai_generation_port(settings: "Settings | None" = None) -> MetaAiGen
     """
     Devolve o adaptador de geração Meta AI.
 
-    Com feature ligada e ficheiro ``storage_state`` válido: ``MetaAiPlaywrightAdapter`` (imagem;
-    vídeo ainda ``meta_ai_video_not_implemented``). Caso contrário: ``NullMetaAiAdapter``.
+    Com feature ligada e ficheiro ``storage_state`` válido: ``MetaAiPlaywrightAdapter`` (imagem e
+    vídeo via UI). Caso contrário: ``NullMetaAiAdapter``.
 
     Se ``settings`` for passado explicitamente (ex.: testes), **não** se usa ``os.environ`` para
     activar o modo; só o objecto conta. Com ``settings=None``, aplicam-se fallbacks de env.

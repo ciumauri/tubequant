@@ -1,15 +1,22 @@
-"""Geração de imagem no meta.ai via Playwright (UI). Vídeo: ainda não suportado."""
+"""Geração de imagem e vídeo no meta.ai via Playwright (UI)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import tempfile
 import time
+from typing import Literal
+
+import httpx
+
 from app.integrations.meta_ai_playwright.port import MetaStorageSink
 from app.integrations.meta_ai_playwright.types import ResultadoMetaAi
 
 logger = logging.getLogger(__name__)
+
+MediaMode = Literal["Image", "Video"]
 
 
 def _aspect_ratio_to_meta_label(aspect_ratio: str | None) -> str | None:
@@ -23,6 +30,31 @@ def _aspect_ratio_to_meta_label(aspect_ratio: str | None) -> str | None:
     if x in ("1:1", "1/1", "square"):
         return "1:1"
     return None
+
+
+def _clamp_timeout_s(timeout_s: float, *, max_s: float) -> float:
+    return max(30.0, min(float(timeout_s), max_s))
+
+
+async def _download_http_to_tempfile(url: str, timeout_s: float) -> str:
+    """GET em streaming para disco (evita OOM em vídeos grandes)."""
+    fd, path = tempfile.mkstemp(suffix=".mp4")
+    os.close(fd)
+    t = httpx.Timeout(timeout_s, connect=30.0)
+    try:
+        async with httpx.AsyncClient(timeout=t, follow_redirects=True) as client:
+            async with client.stream("GET", url) as resp:
+                resp.raise_for_status()
+                with open(path, "wb") as f:
+                    async for chunk in resp.aiter_bytes(chunk_size=1024 * 1024):
+                        f.write(chunk)
+        return path
+    except Exception:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
 
 
 class MetaAiPlaywrightAdapter:
@@ -55,6 +87,26 @@ class MetaAiPlaywrightAdapter:
     def disponivel(self) -> bool:
         return bool(self._storage_state_path and os.path.isfile(self._storage_state_path))
 
+    def _base_checks(
+        self,
+        prompt: str,
+        user_id: str | None,
+        reference_paths: list[str] | None,
+    ) -> ResultadoMetaAi | None:
+        if not self.disponivel():
+            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_storage_state_not_found")
+        if not (user_id or "").strip():
+            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_missing_user_context")
+        if reference_paths:
+            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_reference_not_supported")
+        if not (prompt or "").strip():
+            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_empty_prompt")
+        try:
+            from playwright.async_api import async_playwright  # noqa: F401
+        except ImportError:
+            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_playwright_import_error")
+        return None
+
     async def gerar_imagem(
         self,
         prompt: str,
@@ -65,27 +117,14 @@ class MetaAiPlaywrightAdapter:
         user_id: str | None = None,
         project_id: str | None = None,
     ) -> ResultadoMetaAi:
-        if not self.disponivel():
-            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_storage_state_not_found")
-        if not (user_id or "").strip():
-            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_missing_user_context")
-        if reference_paths:
-            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_reference_not_supported")
-
-        try:
-            from playwright.async_api import async_playwright
-        except ImportError:
-            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_playwright_import_error")
-
-        ptext = (prompt or "").strip()
-        if not ptext:
-            return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_empty_prompt")
-
+        err = self._base_checks(prompt, user_id, reference_paths)
+        if err:
+            return err
         try:
             return await self._run_image_generation(
-                ptext,
+                prompt.strip(),
                 aspect_ratio=aspect_ratio,
-                timeout_s=timeout_s,
+                timeout_s=_clamp_timeout_s(timeout_s, max_s=900.0),
                 user_id=user_id.strip(),
                 project_id=(project_id or "").strip() or None,
             )
@@ -107,7 +146,24 @@ class MetaAiPlaywrightAdapter:
         user_id: str | None = None,
         project_id: str | None = None,
     ) -> ResultadoMetaAi:
-        return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_video_not_implemented")
+        err = self._base_checks(prompt, user_id, reference_paths)
+        if err:
+            return err
+        try:
+            return await self._run_video_generation(
+                prompt.strip(),
+                aspect_ratio=aspect_ratio,
+                timeout_s=_clamp_timeout_s(timeout_s, max_s=1200.0),
+                user_id=user_id.strip(),
+                project_id=(project_id or "").strip() or None,
+            )
+        except Exception as exc:
+            logger.exception("Meta AI Playwright: falha em gerar_video")
+            return ResultadoMetaAi(
+                ok=False,
+                erro_codigo="meta_ai_playwright_error",
+                metadados={"detail": str(exc)[:500]},
+            )
 
     async def _run_image_generation(
         self,
@@ -120,7 +176,7 @@ class MetaAiPlaywrightAdapter:
     ) -> ResultadoMetaAi:
         from playwright.async_api import async_playwright
 
-        timeout_ms = max(5_000, int(min(timeout_s, 900.0) * 1000))
+        timeout_ms = max(5_000, int(timeout_s * 1000))
 
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=self._headless)
@@ -135,7 +191,7 @@ class MetaAiPlaywrightAdapter:
                 except Exception:
                     return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_login_required")
 
-                await self._select_image_mode(page)
+                await self._select_media_mode(page, "Image")
                 await asyncio.sleep(0.35)
                 label = _aspect_ratio_to_meta_label(aspect_ratio)
                 if label:
@@ -189,7 +245,98 @@ class MetaAiPlaywrightAdapter:
             finally:
                 await browser.close()
 
-    async def _select_image_mode(self, page) -> None:
+    async def _run_video_generation(
+        self,
+        prompt: str,
+        *,
+        aspect_ratio: str | None,
+        timeout_s: float,
+        user_id: str,
+        project_id: str | None,
+    ) -> ResultadoMetaAi:
+        from playwright.async_api import async_playwright
+
+        timeout_ms = max(10_000, int(timeout_s * 1000))
+        tmp_path: str | None = None
+        video_url: str | None = None
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=self._headless)
+            try:
+                context = await browser.new_context(storage_state=self._storage_state_path)
+                page = await context.new_page()
+                await page.goto(self._base_url, wait_until="domcontentloaded", timeout=60_000)
+
+                ta = page.locator('[data-testid="composer-input"]')
+                try:
+                    await ta.wait_for(state="visible", timeout=30_000)
+                except Exception:
+                    return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_login_required")
+
+                await self._select_media_mode(page, "Video")
+                await asyncio.sleep(0.35)
+                label = _aspect_ratio_to_meta_label(aspect_ratio)
+                if label:
+                    await self._select_aspect_ratio(page, label)
+                    await asyncio.sleep(0.35)
+
+                await self._fill_composer_react(page, prompt)
+                await asyncio.sleep(0.4)
+                before_v = await page.evaluate(
+                    "() => document.querySelectorAll('div[data-testid=\"generated-video\"]').length"
+                )
+                await self._submit_composer(page)
+                await asyncio.sleep(0.5)
+
+                video_url = await self._wait_new_generated_video_url(
+                    page, timeout_ms, int(before_v or 0)
+                )
+            finally:
+                await browser.close()
+
+        if not video_url:
+            return ResultadoMetaAi(
+                ok=False,
+                erro_codigo="meta_ai_video_timeout_or_ui_changed",
+            )
+
+        try:
+            tmp_path = await _download_http_to_tempfile(video_url, timeout_s=timeout_s)
+        except Exception as dl_exc:
+            logger.warning("Meta AI: download vídeo falhou: %s", dl_exc)
+            return ResultadoMetaAi(
+                ok=False,
+                erro_codigo="meta_ai_video_download_failed",
+                metadados={"detail": str(dl_exc)[:300]},
+            )
+
+        try:
+            try:
+                video_id = await self._sink.save_video_path(
+                    tmp_path,
+                    user_id=user_id,
+                    project_id=project_id,
+                )
+            except Exception as save_exc:
+                logger.warning("Meta AI: sink vídeo falhou: %s", save_exc)
+                return ResultadoMetaAi(
+                    ok=False,
+                    erro_codigo="meta_ai_storage_save_failed",
+                    metadados={"detail": str(save_exc)[:300]},
+                )
+            return ResultadoMetaAi(
+                ok=True,
+                storage_id=video_id,
+                metadados={"source_url_prefix": video_url[:80]},
+            )
+        finally:
+            if tmp_path and os.path.isfile(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+    async def _select_media_mode(self, page, mode: MediaMode) -> None:
         triggers = page.locator('button[data-slot="select-trigger"]')
         n = await triggers.count()
         if n < 1:
@@ -199,13 +346,13 @@ class MetaAiPlaywrightAdapter:
             txt = (await first.inner_text()).strip()
         except Exception:
             return
-        if "Image" in txt:
+        if mode in txt:
             return
         if "Video" not in txt and "Image" not in txt:
             return
         await first.click()
         await asyncio.sleep(0.35)
-        opt = page.locator('[role="option"]').filter(has_text="Image")
+        opt = page.locator('[role="option"]').filter(has_text=mode)
         if await opt.count() > 0:
             await opt.first.click()
         await asyncio.sleep(0.25)
@@ -266,4 +413,32 @@ class MetaAiPlaywrightAdapter:
             if src:
                 return str(src)
             await asyncio.sleep(0.45)
+        return None
+
+    async def _wait_new_generated_video_url(
+        self, page, timeout_ms: int, before_count: int
+    ) -> str | None:
+        """Último tile de vídeo novo: ``data-video-url`` ou ``<video src>``."""
+        deadline = time.monotonic() + (timeout_ms / 1000.0)
+        poll_s = 0.75
+        while time.monotonic() < deadline:
+            url = await page.evaluate(
+                """([b]) => {
+                  const tiles = document.querySelectorAll('div[data-testid="generated-video"]');
+                  if (tiles.length <= b) return null;
+                  const last = tiles[tiles.length - 1];
+                  let u = last.getAttribute('data-video-url') || '';
+                  if (u.startsWith('http')) return u;
+                  const vid = last.querySelector('video');
+                  if (vid) {
+                    u = vid.getAttribute('src') || '';
+                    if (u.startsWith('http')) return u;
+                  }
+                  return null;
+                }""",
+                [before_count],
+            )
+            if url:
+                return str(url)
+            await asyncio.sleep(poll_s)
         return None

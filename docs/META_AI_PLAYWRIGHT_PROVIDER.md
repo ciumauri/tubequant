@@ -55,7 +55,7 @@ Este documento define **como** integrar geração de imagem/vídeo via **meta.ai
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- O **worker ou endpoint** que precisar de “Meta” obtém `MetaAiGenerationPort` de **`get_meta_ai_generation_port()`**, que devolve **`NullMetaAiAdapter`** quando a feature está off / sem `storage_state`, ou **`MetaAiPlaywrightAdapter`** quando configurado (imagem; vídeo ainda não).
+- O **worker ou endpoint** que precisar de “Meta” obtém `MetaAiGenerationPort` de **`get_meta_ai_generation_port()`**, que devolve **`NullMetaAiAdapter`** quando a feature está off / sem `storage_state`, ou **`MetaAiPlaywrightAdapter`** quando configurado (imagem e vídeo).
 - **Nunca** instanciar Playwright em ficheiros que não sejam o adapter.
 
 ---
@@ -68,7 +68,7 @@ Este documento define **como** integrar geração de imagem/vídeo via **meta.ai
   Verifica flag global + existência de `META_AI_STORAGE_STATE_PATH` (ou equivalente) + binário Playwright OK.
 
 - `gerar_imagem(prompt, *, aspect_ratio, reference_paths, timeout_s, user_id, project_id) -> ResultadoMetaAi` — `user_id` obrigatório para gravar no storage.  
-- `gerar_video(...)` — ainda devolve `meta_ai_video_not_implemented` na fase actual.
+- `gerar_video(...)` — modo **Video** na UI; obtém URL do tile (`data-video-url` / `<video src>`), fecha o browser, faz **download HTTP em streaming** para ficheiro temporário e delega ao sink (`save_video_path` → storage). Timeouts alinhados ao adapter (até 1200 s clamp). Códigos de erro típicos: `meta_ai_video_timeout_or_ui_changed`, `meta_ai_video_download_failed`, `meta_ai_login_required`.
 
 **`ResultadoMetaAi`** (campos mínimos):
 
@@ -148,8 +148,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | Fase | Entrega |
 |------|---------|
 | **0** | **Feito:** pacote `app/integrations/meta_ai_playwright/` — `MetaAiGenerationPort`, `NullMetaAiAdapter`, `get_meta_ai_generation_port()`, `ResultadoMetaAi`, `MetaStorageSink` (Protocol), settings `meta_ai_playwright_enabled` / `meta_ai_storage_state_path`, testes `tests/test_meta_ai_playwright_factory.py`. |
-| **1** | **Feito:** `MetaAiPlaywrightAdapter` + `TubequantMetaStorageSink` (`save_generated_image` async via `to_thread`); modo Image, aspect ratio mapeado (16:9→Landscape, etc.), sem `reference_paths`; `gerar_video` → `meta_ai_video_not_implemented`. Settings: `meta_ai_headless`, `meta_ai_base_url`. |
-| **2** | Vídeo + timeouts + pré-processamento local se necessário (OOM). |
+| **1** | **Feito:** `MetaAiPlaywrightAdapter` + `TubequantMetaStorageSink` (`save_generated_image` async via `to_thread`); modo Image, aspect ratio mapeado (16:9→Landscape, etc.), sem `reference_paths`. Settings: `meta_ai_headless`, `meta_ai_base_url`. |
+| **2** | **Feito:** vídeo — modo Video, espera `div[data-testid="generated-video"]`, download streaming (httpx) para `.mp4` temporário, `save_video_path` no sink; browser fechado antes do download grande para libertar RAM. |
 | **3** | Fila Celery dedicada, concorrência 1, `mem_limit` adequado; métricas/logs com prefixo `meta_ai`. |
 | **4** | (Opcional) UI admin: toggle + path de estado; documentação de rotação de sessão. |
 

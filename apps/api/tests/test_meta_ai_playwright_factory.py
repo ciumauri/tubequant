@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -57,13 +58,101 @@ async def test_factory_enabled_path_missing_file(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_playwright_adapter_video_not_implemented(tmp_path):
+async def test_playwright_adapter_gerar_video_happy_path_mocked(tmp_path, monkeypatch):
+    """Sem browser real: Playwright, URL do tile e HTTP download são mockados."""
+    state = tmp_path / "s.json"
+    state.write_text('{"cookies":[],"origins":[]}')
+    sink = MagicMock()
+    sink.save_video_path = AsyncMock(return_value="99_scene_mock.mp4")
+
+    triggers = MagicMock()
+    triggers.count = AsyncMock(return_value=0)
+
+    composer = MagicMock()
+    composer.wait_for = AsyncMock()
+    composer.press = AsyncMock()
+
+    def _locator(sel: str):
+        if "select-trigger" in sel:
+            return triggers
+        if "composer-input" in sel:
+            return composer
+        if "composer-send-button" in sel:
+            m = MagicMock()
+            m.count = AsyncMock(return_value=0)
+            return m
+        m = MagicMock()
+        m.count = AsyncMock(return_value=0)
+        m.filter = MagicMock(return_value=m)
+        m.first = m
+        m.click = AsyncMock()
+        return m
+
+    page = MagicMock()
+    page.goto = AsyncMock()
+    page.locator = MagicMock(side_effect=_locator)
+    page.evaluate = AsyncMock(return_value=0)
+
+    ctx = MagicMock()
+    ctx.new_page = AsyncMock(return_value=page)
+
+    browser = MagicMock()
+    browser.new_context = AsyncMock(return_value=ctx)
+    browser.close = AsyncMock()
+
+    p_instance = MagicMock()
+    p_instance.chromium.launch = AsyncMock(return_value=browser)
+
+    class _PlaywrightCM:
+        async def __aenter__(self):
+            return p_instance
+
+        async def __aexit__(self, *args):
+            return None
+
+    monkeypatch.setattr(
+        "playwright.async_api.async_playwright",
+        lambda: _PlaywrightCM(),
+    )
+
+    async def _fast_video_url(_self, _page, _timeout_ms, _before_count):
+        return "https://example.com/video.mp4"
+
+    monkeypatch.setattr(
+        MetaAiPlaywrightAdapter,
+        "_wait_new_generated_video_url",
+        _fast_video_url,
+    )
+
+    ad = MetaAiPlaywrightAdapter(str(state), sink, headless=True)
+
+    async def _fake_download(url: str, timeout_s: float):
+        path = tmp_path / "dl.mp4"
+        path.write_bytes(b"fake")
+        return str(path)
+
+    monkeypatch.setattr(
+        "app.integrations.meta_ai_playwright.playwright_adapter._download_http_to_tempfile",
+        _fake_download,
+    )
+
+    r = await ad.gerar_video("um clip", user_id="99")
+    assert r.ok is True
+    assert r.storage_id == "99_scene_mock.mp4"
+    sink.save_video_path.assert_awaited_once()
+    args, kwargs = sink.save_video_path.await_args
+    assert kwargs.get("user_id") == "99"
+    assert os.path.isfile(args[0]) is False
+
+
+@pytest.mark.asyncio
+async def test_playwright_adapter_gerar_video_rejects_reference_paths(tmp_path):
     state = tmp_path / "s.json"
     state.write_text('{"cookies":[],"origins":[]}')
     ad = MetaAiPlaywrightAdapter(str(state), MagicMock(), headless=True)
-    r = await ad.gerar_video("clip", user_id="1")
+    r = await ad.gerar_video("x", user_id="1", reference_paths=["/tmp/a.mp4"])
     assert r.ok is False
-    assert r.erro_codigo == "meta_ai_video_not_implemented"
+    assert r.erro_codigo == "meta_ai_reference_not_supported"
 
 
 @pytest.mark.asyncio
