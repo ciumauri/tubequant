@@ -1429,7 +1429,7 @@ export interface ThumbnailGenerateResponse {
   /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
   thumbnail_concept_used?: string | null;
   model_used?: string;
-  tier_at_generation?: 'standard' | 'pro' | 'cloudflare';
+  tier_at_generation?: 'standard' | 'pro' | 'cloudflare' | 'meta_ai';
   quota_remaining?: number;
   thumbnail_audit?: ThumbnailAudit | null;
 }
@@ -1573,7 +1573,7 @@ export async function generateThumbnailAsync(params: {
   subniche?: string;
   script?: string;
   thumbnail_text_hint?: string;
-  model_tier?: 'pro' | 'cloudflare';
+  model_tier?: 'pro' | 'cloudflare' | 'meta_ai';
   model?: string;
   aspect_ratio?: '16:9' | '9:16' | '1:1';
   project_id?: string;
@@ -1920,7 +1920,7 @@ export async function generateThumbnail(params: {
   /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
   script?: string;
   thumbnail_text_hint?: string;
-  model_tier?: 'pro' | 'cloudflare';
+  model_tier?: 'pro' | 'cloudflare' | 'meta_ai';
   /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
   model?: string;
   /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */

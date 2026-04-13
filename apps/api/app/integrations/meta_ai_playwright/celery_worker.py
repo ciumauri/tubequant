@@ -6,7 +6,9 @@ Logs: logger ``meta_ai.celery`` (prefixo estável para grep/métricas).
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
+import uuid
 from dataclasses import asdict
 from typing import Any
 
@@ -17,6 +19,13 @@ from app.core.database import SessionLocal
 from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
 from app.integrations.meta_ai_playwright.kit_task_sync import sync_meta_ai_kit_task
 from app.integrations.meta_ai_playwright.types import ResultadoMetaAi
+from app.models.thumbnail_history import ThumbnailHistory
+from app.services.generated_image_storage import (
+    data_url_to_bytes,
+    get_generated_image_content,
+    save_generated_image,
+)
+from app.services.image_service import apply_text_overlay_safe_zone
 
 logger = logging.getLogger("meta_ai.celery")
 
@@ -45,6 +54,67 @@ def _resultado_to_dict(r: ResultadoMetaAi) -> dict[str, Any]:
 
 def _run_async(coro: Any) -> Any:
     return asyncio.run(coro)
+
+
+def _parse_user_uuid(user_id: str) -> uuid.UUID:
+    return uuid.UUID((user_id or "").strip())
+
+
+def _meta_ai_apply_thumbnail_overlay(
+    *,
+    user_id: str,
+    scene_storage_id: str,
+    overlay_text: str,
+    project_id: str | None,
+) -> str:
+    """Carrega a imagem ``scene_*`` da Meta, aplica overlay viral (PIL) e grava ``thumb_*``."""
+    raw = get_generated_image_content(scene_storage_id, user_id)
+    if not raw:
+        raise RuntimeError("imagem_meta_nao_encontrada")
+    body, mt = raw
+    data_url = f"data:{mt};base64,{base64.standard_b64encode(body).decode('ascii')}"
+    out_url = apply_text_overlay_safe_zone(
+        data_url,
+        overlay_text,
+        position_mode="top_left",
+    )
+    out_bytes, ext = data_url_to_bytes(out_url)
+    uid_save: int | str = _parse_user_uuid(user_id)
+    new_id = save_generated_image(
+        out_bytes,
+        uid_save,
+        "thumb",
+        extension=ext,
+        project_id=project_id,
+    )
+    if not new_id:
+        raise RuntimeError("save_thumb_falhou")
+    return new_id
+
+
+def _record_meta_thumbnail_history(
+    *,
+    user_id: str,
+    project_id: str | None,
+    image_url: str,
+    prompt_text: str,
+) -> None:
+    db = SessionLocal()
+    try:
+        record = ThumbnailHistory(
+            user_id=_parse_user_uuid(user_id),
+            project_id=(project_id or "").strip() or None,
+            image_url=image_url,
+            model_used="Meta AI",
+            real_model_used=None,
+            prompt_text=prompt_text,
+            ctr_score=None,
+            tier_at_generation="meta_ai",
+        )
+        db.add(record)
+        db.commit()
+    finally:
+        db.close()
 
 
 def _metadetail(r: ResultadoMetaAi) -> str | None:
@@ -80,6 +150,8 @@ def meta_ai_generate_image_task(
     timeout_s: float = 480.0,
     reference_paths: list[str] | None = None,
     kit_image_task_id: str | None = None,
+    thumbnail_overlay_text: str | None = None,
+    thumbnail_extras: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sync_meta_ai_kit_task(kit_image_task_id, user_id, mark_processing=True)
     logger.info(
@@ -121,14 +193,55 @@ def meta_ai_generate_image_task(
     finally:
         db.close()
 
+    final_storage_id = r.storage_id
+    meta_extra: dict[str, Any] | None = None
+    if r.ok and (thumbnail_overlay_text or "").strip() and (r.storage_id or "").strip():
+        try:
+            final_storage_id = _meta_ai_apply_thumbnail_overlay(
+                user_id=user_id,
+                scene_storage_id=r.storage_id.strip(),
+                overlay_text=thumbnail_overlay_text.strip(),
+                project_id=project_id,
+            )
+            tex = thumbnail_extras if isinstance(thumbnail_extras, dict) else {}
+            meta_extra = {k: v for k, v in tex.items() if not str(k).startswith("_")}
+            if meta_extra:
+                _record_meta_thumbnail_history(
+                    user_id=user_id,
+                    project_id=project_id,
+                    image_url=f"/api/llm/generated-image/{final_storage_id}",
+                    prompt_text=str(meta_extra.get("prompt_used") or prompt),
+                )
+        except Exception as exc:
+            logger.exception("meta_ai thumbnail overlay: %s", exc)
+            sync_meta_ai_kit_task(
+                kit_image_task_id,
+                user_id,
+                ok=False,
+                storage_id=None,
+                erro_codigo="meta_ai_thumbnail_overlay_failed",
+                err_detail=str(exc)[:500],
+                is_video=False,
+            )
+            return _resultado_to_dict(
+                ResultadoMetaAi(
+                    ok=False,
+                    erro_codigo="meta_ai_thumbnail_overlay_failed",
+                    metadados={"detail": str(exc)[:500]},
+                )
+            )
+    elif r.ok and isinstance(thumbnail_extras, dict) and thumbnail_extras:
+        meta_extra = {k: v for k, v in thumbnail_extras.items() if not str(k).startswith("_")}
+
     sync_meta_ai_kit_task(
         kit_image_task_id,
         user_id,
         ok=bool(r.ok),
-        storage_id=r.storage_id,
+        storage_id=final_storage_id,
         erro_codigo=r.erro_codigo,
         err_detail=_metadetail(r),
         is_video=False,
+        result_metadata_extra=meta_extra,
     )
     logger.info(
         "meta_ai task=done op=generate_image ok=%s erro_codigo=%s",

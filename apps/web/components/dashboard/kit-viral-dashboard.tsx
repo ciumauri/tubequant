@@ -133,7 +133,7 @@ export interface KitViralPayload {
   ctr_suggestion?: string;
   ctr_tips?: string[];
   /** Motor E: tier e modelo usados na última geração (standard = Imagen 4, pro = Nano Banana 2). */
-  thumbnail_tier_at_generation?: 'pro' | 'cloudflare';
+  thumbnail_tier_at_generation?: 'pro' | 'cloudflare' | 'meta_ai';
   thumbnail_model_used?: string;
   /** Thumbnail Auto-Score (Groq Vision): auditoria pós-geração quando o usuário tem Groq BYOK. */
   thumbnail_audit?: ThumbnailAudit | null;
@@ -340,6 +340,7 @@ function kitFromPlanVideo(
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as
       | 'pro'
       | 'cloudflare'
+      | 'meta_ai'
       | undefined,
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
     thumbnail_audit: v.thumbnail_audit as ThumbnailAudit | undefined,
@@ -1106,7 +1107,9 @@ export function KitViralDashboard() {
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([]);
   const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('');
-  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('cloudflare');
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare' | 'meta_ai'>(
+    'cloudflare'
+  );
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null);
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([]);
   const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null);
@@ -1143,7 +1146,9 @@ export function KitViralDashboard() {
     new Set()
   );
   const sceneModelsByTier =
-    thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS;
+    thumbnailModelTier === 'pro'
+      ? GEMINI_SCENE_MODELS
+      : CLOUDFLARE_SCENE_MODELS;
   const effectiveSceneModel = sceneModelsByTier.some((m) => m.id === sceneImageModel)
     ? sceneImageModel
     : sceneModelsByTier[0].id;
@@ -1174,6 +1179,12 @@ export function KitViralDashboard() {
       setSceneMediaProvider('cloudflare');
     }
   }, [metaAiKitAvailable, sceneMediaProvider]);
+
+  useEffect(() => {
+    if (!metaAiKitAvailable && thumbnailModelTier === 'meta_ai') {
+      setThumbnailModelTier('cloudflare');
+    }
+  }, [metaAiKitAvailable, thumbnailModelTier]);
 
   const metaAiKitSetupWarning = useMemo(() => {
     if (!metaAiKitFeatureEnabled || metaAiKitAvailable) return null;
@@ -2146,7 +2157,7 @@ export function KitViralDashboard() {
             generated_prompt_used: meta.prompt_used ?? undefined,
             thumbnail_concept: meta.thumbnail_concept_used ?? kit?.thumbnail_concept,
             thumbnail_tier_at_generation:
-              (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+              (meta.tier_at_generation as 'pro' | 'cloudflare' | 'meta_ai') ?? undefined,
             thumbnail_model_used: meta.model_used ?? undefined,
             thumbnail_audit: meta.thumbnail_audit ?? undefined,
             updated_at: new Date().toISOString(),
@@ -2212,7 +2223,7 @@ export function KitViralDashboard() {
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
         thumbnail_concept_used: kit?.thumbnail_concept?.trim() || undefined,
-        model_tier: tier as 'pro' | 'cloudflare',
+        model_tier: tier as 'pro' | 'cloudflare' | 'meta_ai',
         model:
           tier === 'cloudflare'
             ? sceneImageModel
@@ -2249,7 +2260,7 @@ export function KitViralDashboard() {
               : toShortOverlay(thumbText) || undefined,
             generated_prompt_used: meta.prompt_used ?? undefined,
             thumbnail_tier_at_generation:
-              (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+              (meta.tier_at_generation as 'pro' | 'cloudflare' | 'meta_ai') ?? undefined,
             thumbnail_model_used: meta.model_used ?? undefined,
             thumbnail_audit: meta.thumbnail_audit ?? undefined,
             updated_at: new Date().toISOString(),
@@ -3103,11 +3114,11 @@ export function KitViralDashboard() {
                 <p className="text-xs font-medium text-muted-foreground">
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
                 </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <button
                     type="button"
                     onClick={() => setThumbnailModelTier('cloudflare')}
-                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                       thumbnailModelTier === 'cloudflare'
                         ? 'border-sky-500 bg-sky-500/10 text-foreground'
                         : 'border-border bg-surface hover:bg-muted/50'
@@ -3122,7 +3133,7 @@ export function KitViralDashboard() {
                     type="button"
                     onClick={() => setThumbnailModelTier('pro')}
                     disabled={!thumbnailQuota?.pro?.available}
-                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                       thumbnailModelTier === 'pro'
                         ? 'border-amber-500 bg-amber-500/10 text-foreground'
                         : thumbnailQuota?.pro?.available
@@ -3140,6 +3151,31 @@ export function KitViralDashboard() {
                     {!thumbnailQuota?.pro?.available && (
                       <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
                         {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+                      </p>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThumbnailModelTier('meta_ai')}
+                    disabled={!metaAiKitAvailable}
+                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                      thumbnailModelTier === 'meta_ai'
+                        ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                        : metaAiKitAvailable
+                          ? 'border-border bg-surface hover:bg-muted/50'
+                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                    }`}
+                  >
+                    <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
+                    </p>
+                    {!metaAiKitAvailable && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        {t(
+                          'kitViral.metaAiThumbRequiresWorker',
+                          'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
+                        )}
                       </p>
                     )}
                   </button>
@@ -3387,11 +3423,13 @@ export function KitViralDashboard() {
                 onRegenerate={() => handleGenerateThumbnail()}
                 modelLabel={
                   kit?.thumbnail_model_used ||
-                  (thumbnailModelTier === 'cloudflare'
-                    ? 'Tubequant AI'
-                    : thumbnailModelTier === 'pro'
-                      ? 'Nano Banana Pro'
-                      : 'Imagen 4')
+                  (thumbnailModelTier === 'meta_ai'
+                    ? 'Meta AI'
+                    : thumbnailModelTier === 'cloudflare'
+                      ? 'Tubequant AI'
+                      : thumbnailModelTier === 'pro'
+                        ? 'Nano Banana Pro'
+                        : 'Imagen 4')
                 }
                 isLoading={!kit}
                 onDownload={() => {}}

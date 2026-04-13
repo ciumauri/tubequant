@@ -388,7 +388,7 @@ class ThumbnailGenerateRequest(BaseModel):
     thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
         "pro",
-        description="'pro' = Gemini Pro (Nano Banana 2, requer plano) | 'cloudflare' = TubeQuant AI (Workers AI, storage + download)",
+        description="'pro' = Gemini Pro | 'cloudflare' = TubeQuant AI | 'meta_ai' = Meta.ai via fila Celery (só assíncrono)",
     )
     model: Optional[str] = Field(None, description="ID do modelo Workers AI quando model_tier=cloudflare (ex.: @cf/black-forest-labs/flux-1-schnell)")
     aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
@@ -405,7 +405,7 @@ class ThumbnailGenerateResponse(BaseModel):
     thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
     thumbnail_concept_used: Optional[str] = Field(None, description="Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo")
     model_used: str = Field("Gemini Pro", description="Modelo usado: Gemini Pro | TubeQuant AI")
-    tier_at_generation: str = Field("pro", description="pro | cloudflare")
+    tier_at_generation: str = Field("pro", description="pro | cloudflare | meta_ai")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
     thumbnail_audit: Optional[Dict[str, Any]] = Field(None, description="Thumbnail Auto-Score (Groq Vision): technical_score, readability, contrast_issue, critique, fix_suggestion")
 
@@ -1937,39 +1937,50 @@ def generate_image(
     return _execute_generate_image(str(current_user.id), request_data)
 
 
-def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
-    """
-    Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
-    Levanta HTTPException ou ImageGenerationError em falha.
-    """
+def _thumbnail_visual_context_and_text(
+    db: Session,
+    user: User,
+    request_data: ThumbnailGenerateRequest,
+) -> tuple[str, str]:
+    """Conceito visual + texto curto de overlay (partilhado por Motor E e Meta AI)."""
     llm_service = get_llm_service(db)
     user_id_str = str(user.id)
-    plan = (user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
-    raw_tier = (request_data.model_tier or "pro").lower()
-    use_cloudflare = raw_tier == "cloudflare"
-    use_pro = not use_cloudflare  # apenas pro e cloudflare
-    tier_label = "cloudflare" if use_cloudflare else "pro"
-
     title_clean = (request_data.title or "").strip()[:500]
-    # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
     visual_context = (request_data.thumbnail_concept_used or "").strip()
     if not visual_context:
         if request_data.script and len((request_data.script or "").strip()) >= 50:
             niche_ctx = ((request_data.niche or "") + (f" / {request_data.subniche}" if request_data.subniche else "")).strip()
             visual_context = _extract_visual_context_from_script(
                 request_data.script.strip(), llm_service, user_id_str, niche=niche_ctx.strip() or None
-            )
+            ) or ""
         if not visual_context:
             visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
         if not (visual_context or "").strip():
             visual_context = "Dramatic scene about the video topic."
 
-    # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
     if request_data.thumbnail_text_hint:
         words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
         thumbnail_text = " ".join(words) if words else "WATCH NOW"
     else:
         thumbnail_text = "WATCH NOW"
+
+    return visual_context.strip(), thumbnail_text
+
+
+def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
+    """
+    Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
+    Levanta HTTPException ou ImageGenerationError em falha.
+    """
+    user_id_str = str(user.id)
+    plan = (user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    raw_tier = (request_data.model_tier or "pro").lower()
+    use_cloudflare = raw_tier == "cloudflare"
+    use_meta_ai = raw_tier == "meta_ai"
+    use_pro = not use_cloudflare and not use_meta_ai
+    tier_label = "cloudflare" if use_cloudflare else ("meta_ai" if use_meta_ai else "pro")
+
+    visual_context, thumbnail_text = _thumbnail_visual_context_and_text(db, user, request_data)
 
     # Etapa 1: só conceito/prompt (não gera imagem, não consome quota)
     if request_data.concept_only:
@@ -1982,6 +1993,12 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             model_used="",
             tier_at_generation=tier_label,
             quota_remaining=None,
+        )
+
+    if use_meta_ai:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Thumbnail com Meta AI só via POST /api/llm/generate-thumbnail-async com model_tier=meta_ai.",
         )
 
     # Etapa 2: gerar imagem
@@ -2066,6 +2083,12 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             quota_remaining=None,
             thumbnail_audit=thumbnail_audit,
         )
+    if not use_pro:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"model_tier inválido: {raw_tier!r}. Use pro, cloudflare ou meta_ai.",
+        )
+    llm_service = get_llm_service(db)
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
         raise HTTPException(
@@ -2509,13 +2532,14 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
     db = SessionLocal()
     try:
         task_uuid = uuid.UUID(task_id)
+        uid = uuid.UUID(user_id) if isinstance(user_id, str) else user_id
         task = db.query(ImageGenerationTask).filter(
             ImageGenerationTask.id == task_uuid,
-            ImageGenerationTask.user_id == user_id,
+            ImageGenerationTask.user_id == uid,
         ).first()
         if not task:
             return
-        user = db.query(User).filter(User.id == user_id).first()
+        user = db.query(User).filter(User.id == uid).first()
         if not user:
             task.status = "failed"
             task.error_message = "Usuário não encontrado."
@@ -2527,6 +2551,46 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
         db.commit()
 
         request_data = ThumbnailGenerateRequest(**request_data_dict)
+        if (request_data.model_tier or "").lower() == "meta_ai":
+            from app.integrations.meta_ai_playwright.celery_worker import meta_ai_generate_image_task
+            from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
+
+            port = get_meta_ai_generation_port(db=db)
+            if not port.disponivel():
+                task.status = "failed"
+                task.error_message = (
+                    "Meta AI não está disponível. Confirme o Admin, META_AI_STORAGE_STATE_PATH "
+                    "e o worker da fila meta_ai (ver docs/META_AI_PLAYWRIGHT_PROVIDER.md)."
+                )
+                db.commit()
+                return
+
+            visual_context, thumbnail_text = _thumbnail_visual_context_and_text(db, user, request_data)
+            prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
+            prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
+            meta_ai_generate_image_task.delay(
+                prompt=prompt_no_text,
+                user_id=str(user.id),
+                aspect_ratio=request_data.aspect_ratio,
+                project_id=request_data.project_id,
+                timeout_s=480.0,
+                reference_paths=None,
+                kit_image_task_id=str(task.id),
+                thumbnail_overlay_text=thumbnail_text,
+                thumbnail_extras={
+                    "prompt_used": prompt_used,
+                    "thumbnail_text": thumbnail_text,
+                    "thumbnail_concept_used": visual_context.strip(),
+                    "model_used": "Meta AI",
+                    "tier_at_generation": "meta_ai",
+                    "thumbnail_audit": None,
+                },
+            )
+            task.current_step = "Na fila Meta AI (Playwright)…"
+            task.progress = 5
+            db.commit()
+            return
+
         result = _execute_generate_thumbnail(db, user, request_data)
 
         task.status = "completed"

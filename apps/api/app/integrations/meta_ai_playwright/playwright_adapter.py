@@ -132,6 +132,74 @@ async def _download_http_to_tempfile(url: str, timeout_s: float) -> str:
         raise
 
 
+async def _fetch_meta_cdn_image_bytes(
+    page,
+    context,
+    url: str,
+    *,
+    timeout_ms: int,
+) -> tuple[bytes | None, str | None, str | None]:
+    """
+    Obtém bytes da imagem (fbcdn). ``APIRequestContext.get`` no worker pode falhar com IPv6
+    (ex.: ENETUNREACH) enquanto o Chromium já carrega a mesma URL — por isso 1) fetch na página.
+    """
+    t_ms = max(5_000, min(int(timeout_ms), 300_000))
+    try:
+        pack = await page.evaluate(
+            """async ([u, timeoutMs]) => {
+              const ctrl = new AbortController();
+              const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+              try {
+                const r = await fetch(u, { signal: ctrl.signal, credentials: 'include' });
+                clearTimeout(tid);
+                const ct = (r.headers.get('content-type') || '').trim();
+                if (!r.ok) return { ok: false, status: r.status, contentType: ct };
+                const buf = await r.arrayBuffer();
+                const bytes = Array.from(new Uint8Array(buf));
+                return { ok: true, contentType: ct || 'image/jpeg', bytes };
+              } catch (e) {
+                clearTimeout(tid);
+                return { ok: false, err: String(e) };
+              }
+            }""",
+            [url, t_ms],
+        )
+        if isinstance(pack, dict) and pack.get("ok") and isinstance(pack.get("bytes"), list):
+            raw = bytes(pack["bytes"])
+            if len(raw) > 32:
+                ct = (pack.get("contentType") or "image/jpeg").strip() or "image/jpeg"
+                return raw, ct, None
+        if isinstance(pack, dict) and pack.get("status"):
+            logger.warning("Meta AI: fetch no browser devolveu HTTP %s", pack["status"])
+        elif isinstance(pack, dict) and pack.get("err"):
+            logger.warning("Meta AI: fetch no browser: %s", pack["err"][:300])
+    except Exception as exc:
+        logger.warning("Meta AI: evaluate fetch da imagem falhou: %s", exc)
+
+    t = httpx.Timeout(t_ms / 1000.0, connect=30.0)
+    try:
+        async with httpx.AsyncClient(
+            timeout=t,
+            follow_redirects=True,
+            headers={"User-Agent": _META_PLAYWRIGHT_UA},
+        ) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            ct = (resp.headers.get("content-type") or "image/jpeg").strip() or "image/jpeg"
+            return resp.content, ct, None
+    except Exception as exc:
+        logger.warning("Meta AI: httpx GET da imagem falhou: %s", exc)
+
+    try:
+        resp = await context.request.get(url, timeout=timeout_ms)
+        if not resp.ok:
+            return None, None, f"http_{resp.status}"
+        ct = (resp.headers.get("content-type") or "image/jpeg").strip() or "image/jpeg"
+        return await resp.body(), ct, None
+    except Exception as exc:
+        return None, None, str(exc)[:500]
+
+
 class MetaAiPlaywrightAdapter:
     """
     Abre Chromium com ``storage_state`` (login Meta pré-gravado).
@@ -367,15 +435,15 @@ class MetaAiPlaywrightAdapter:
                 if not src:
                     return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_timeout_or_ui_changed")
 
-                resp = await context.request.get(src, timeout=timeout_ms)
-                if not resp.ok:
+                data, ct, fetch_err = await _fetch_meta_cdn_image_bytes(
+                    page, context, src, timeout_ms=timeout_ms
+                )
+                if not data:
                     return ResultadoMetaAi(
                         ok=False,
                         erro_codigo="meta_ai_image_download_failed",
-                        metadados={"http": resp.status},
+                        metadados={"detail": fetch_err or "empty body"},
                     )
-                data = await resp.body()
-                ct = resp.headers.get("content-type") or "image/jpeg"
 
                 try:
                     image_id = await self._sink.save_image_bytes(

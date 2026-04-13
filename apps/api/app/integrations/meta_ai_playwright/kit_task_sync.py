@@ -28,6 +28,9 @@ _KIT_META_AI_USER_HINTS: dict[str, str] = {
         "A Meta não devolveu imagem a tempo ou mudou a página (selectors). "
         "Confirme geração manual na mesma sessão; se funcionar, reexporte storage_state e reconstrua o worker."
     ),
+    "meta_ai_thumbnail_overlay_failed": (
+        "A imagem Meta foi gerada mas falhou ao aplicar o texto (overlay). Verifique storage de imagens e logs do worker."
+    ),
 }
 
 
@@ -55,6 +58,7 @@ def sync_meta_ai_kit_task(
     erro_codigo: str | None = None,
     err_detail: str | None = None,
     is_video: bool = False,
+    result_metadata_extra: dict | None = None,
 ) -> None:
     if not (kit_task_id or "").strip():
         return
@@ -93,7 +97,11 @@ def sync_meta_ai_kit_task(
                 u = f"/api/llm/generated-image/{sid}"
                 task.result_image_url = u
                 task.result_download_url = u
-            task.result_metadata = {"provider": "meta_ai", "media": "video" if is_video else "image"}
+            base_md: dict = {"provider": "meta_ai", "media": "video" if is_video else "image"}
+            extra = result_metadata_extra if isinstance(result_metadata_extra, dict) else None
+            if extra:
+                base_md = {**base_md, **extra}
+            task.result_metadata = base_md
             task.error_message = None
         else:
             task.status = "failed"
