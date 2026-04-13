@@ -13,10 +13,10 @@ logger = logging.getLogger("meta_ai.celery")
 # Mensagens para o utilizador no Kit (campo error_message da tarefa); código mantém-se no início para grep/logs.
 _KIT_META_AI_USER_HINTS: dict[str, str] = {
     "meta_ai_login_required": (
-        "A Meta exige sessão iniciada. Exporte um storage_state com Playwright após login "
-        "(a partir de apps/api: `python scripts/export_meta_ai_playwright_session.py <ficheiro.json>`), "
-        "copie o JSON para o contentor e configure o caminho no Admin ou META_AI_STORAGE_STATE_PATH. "
-        "Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md §5.2."
+        "A Meta exige sessão iniciada. Na raiz do repositório (com GUI): `make meta-ai-login` "
+        "(primeira vez: `make meta-ai-playwright-install`) — abre o Chromium no terminal; após login, ENTER grava o JSON. "
+        "Alternativa em apps/api: `python scripts/export_meta_ai_playwright_session.py`. "
+        "Envie o ficheiro no Admin ou defina META_AI_STORAGE_STATE_PATH. Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md §5.2."
     ),
     "meta_ai_playwright_import_error": "Playwright não está instalado no ambiente do worker.",
     "meta_ai_playwright_error": "Erro interno do Playwright ao automatizar a Meta (ver logs meta_ai.celery).",

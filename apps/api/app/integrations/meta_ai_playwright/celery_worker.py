@@ -51,10 +51,15 @@ def _metadetail(r: ResultadoMetaAi) -> str | None:
     m = r.metadados
     if not isinstance(m, dict):
         return None
-    if m.get("detail"):
-        return str(m["detail"])[:500]
+    parts: list[str] = []
+    if m.get("page_url"):
+        parts.append(f"url={m['page_url']}")
     if m.get("hint"):
-        return str(m["hint"])[:500]
+        parts.append(str(m["hint"]))
+    if m.get("detail"):
+        parts.append(str(m["detail"]))
+    if parts:
+        return " ".join(parts)[:500]
     return None
 
 

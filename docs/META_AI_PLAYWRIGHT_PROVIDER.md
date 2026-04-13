@@ -117,11 +117,12 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 
 1. Em máquina com browser (pode ser local): login em [meta.ai](https://www.meta.ai) com a conta que o produto aceita usar.  
 2. Com Playwright, exportar `storage_state` para JSON — o mesmo formato que o worker espera em `new_context(storage_state=...)`.  
-   - Script incluído: a partir de `apps/api`, executar  
-     `python scripts/export_meta_ai_playwright_session.py /caminho/meta_storage.json`  
-     (abre Chromium; faça login; no terminal prima ENTER para gravar).  
+   - **Na raiz do clone:** `make meta-ai-login` (primeira vez: `make meta-ai-playwright-install`) — abre o Chromium ligado a esse terminal; por defeito grava em `apps/api/meta_ai/meta_ai_session.json` (o mesmo sítio que a API quando não há `META_AI_STORAGE_STATE_PATH`). Após login na página de criar, ENTER no terminal confirma; o script recarrega e valida o compositor antes de gravar. Se gravar cedo demais, use `make meta-ai-login META_AI_AUTO=1`. Outro caminho: `make meta-ai-login META_AI_EXPORT_FILE=caminho/outro.json`.  
+   - Ou: `python apps/api/scripts/export_meta_ai_playwright_session.py` — **argumentos de caminho relativos são relativos a `apps/api`** (ex. `meta_ai/meta_ai_session.json`), não ao directório de trabalho actual na raiz do monorepo.  
+   - Ou caminho absoluto a partir de `apps/api`: `python scripts/export_meta_ai_playwright_session.py /caminho/meta_storage.json` (abre Chromium; login; ENTER no terminal).  
    - Alternativa: `playwright codegen` ou script próprio.  
 3. Copiar o ficheiro para o servidor (volume Docker só de leitura recomendado) e apontar o caminho no admin ou em `META_AI_STORAGE_STATE_PATH`, **ou** usar **Admin → Vídeo → Meta AI → «Enviar storage_state.json»** (grava no caminho efectivo da API/worker).  
+   - **Docker:** API e `meta_ai_worker` montam `./apps/api` em `/app`. Se no Admin estiver um path absoluto do **host** (ex. `/home/…/apps/api/meta_ai/…`), o worker remapeia automaticamente para `/app/meta_ai/…` quando o ficheiro existir só aí. Preferível: **caminho vazio** no Admin (usa o default dentro de `/app`) ou explícito `/app/meta_ai/meta_ai_session.json`.  
 4. Monitorizar logs: `erro_codigo=meta_ai_login_required` indica sessão em falta, expirada ou UI alterada; repetir o passo 1–3.  
 5. Não commitar o JSON no git; tratar como segredo operacional (cookies de sessão).
 

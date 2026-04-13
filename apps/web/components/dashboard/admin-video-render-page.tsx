@@ -344,6 +344,7 @@ export function AdminVideoRenderPage() {
     }
   };
 
+  /** Comando para colar na raiz do clone (abre Chromium via Playwright neste terminal). */
   const metaAiExportCommand = useMemo(() => {
     if (!metaAi) return '';
     const raw = (metaAi.meta_ai_base_url || '').trim() || 'https://www.meta.ai/create';
@@ -358,10 +359,7 @@ export function AdminVideoRenderPage() {
     } catch {
       safeUrl = 'https://www.meta.ai/create';
     }
-    return (
-      'cd apps/api && pip install playwright && playwright install chromium && ' +
-      `python3 scripts/export_meta_ai_playwright_session.py --url ${JSON.stringify(safeUrl)} meta_ai_session.json`
-    );
+    return `make meta-ai-login META_AI_EXPORT_URL=${JSON.stringify(safeUrl)} META_AI_EXPORT_FILE=meta_ai/meta_ai_session.json`;
   }, [metaAi]);
 
   const handleOpenMetaCreate = useCallback(() => {
@@ -381,7 +379,10 @@ export function AdminVideoRenderPage() {
     try {
       await navigator.clipboard.writeText(metaAiExportCommand);
       toast.success(
-        t('adminMetaAi.copyExportSuccess', 'Comando copiado. Cole no terminal (na pasta apps/api do repositório).')
+        t(
+          'adminMetaAi.copyExportSuccess',
+          'Comando copiado. Na raiz do repositório (bash), cole e Enter — abre o Chromium ligado a esse terminal.'
+        )
       );
     } catch {
       toast.error(
@@ -650,7 +651,7 @@ export function AdminVideoRenderPage() {
                 <li>
                   {t(
                     'adminMetaAi.loginStepScript',
-                    'No seu computador, na pasta apps/api: python scripts/export_meta_ai_playwright_session.py meta_storage.json — abre o Chromium; faça login em meta.ai e prima ENTER no terminal para gravar.'
+                    'Na raiz do repo: make meta-ai-login (grava em apps/api/meta_ai/meta_ai_session.json). Ou: python scripts/export_meta_ai_playwright_session.py com cwd em apps/api ou caminho relativo meta_ai/... (sempre relativos a apps/api).'
                   )}
                 </li>
                 <li>
@@ -663,31 +664,31 @@ export function AdminVideoRenderPage() {
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-2"
-                  disabled={!metaAi}
-                  onClick={handleOpenMetaCreate}
-                >
-                  <ExternalLink className="size-4" aria-hidden />
-                  {t('adminMetaAi.openMetaButton', 'Abrir Meta (criar)')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   className="gap-2"
                   disabled={!metaAi || !metaAiExportCommand}
                   onClick={handleCopyMetaExportCommand}
                 >
                   <Copy className="size-4" aria-hidden />
-                  {t('adminMetaAi.copyExportCommandButton', 'Copiar comando de export')}
+                  {t('adminMetaAi.copyExportCommandButton', 'Copiar make meta-ai-login')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="gap-2"
+                  disabled={!metaAi}
+                  onClick={handleOpenMetaCreate}
+                >
+                  <ExternalLink className="size-4" aria-hidden />
+                  {t('adminMetaAi.openMetaButton', 'Só abrir meta.ai no browser')}
                 </Button>
               </div>
               <p className="text-xs text-foreground-subtle">
                 {t(
                   'adminMetaAi.openMetaDisclaimer',
-                  'Abrir numa aba só ajuda a ver a Meta; o login que o worker usa tem de ser feito na janela do Chromium que o script abre, e no fim prima ENTER no terminal para gravar o JSON.'
+                  'O fluxo certo é no terminal na raiz do repo: make meta-ai-login (ou pnpm meta-ai:login). Primeira vez: make meta-ai-playwright-install. O browser normal não grava a sessão do worker.'
                 )}
               </p>
               <input

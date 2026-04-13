@@ -1,7 +1,13 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-build dev-fresh prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations install-deterministic
+.PHONY: help dev dev-up dev-down dev-logs dev-build dev-fresh prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations install-deterministic meta-ai-playwright-install meta-ai-login
 
 # Variáveis (use `docker compose` v2; override: make DC="docker-compose" dev)
 DC ?= docker compose
+# Sessão Meta (Playwright): correr na máquina com ambiente gráfico; abre Chromium ligado a ESTE terminal.
+META_AI_EXPORT_URL ?= https://www.meta.ai/create
+# Alinhado com ``default_meta_ai_playwright_storage_path`` (apps/api/meta_ai/meta_ai_session.json).
+META_AI_EXPORT_FILE ?= meta_ai/meta_ai_session.json
+# META_AI_AUTO=1 → grava o JSON quando o campo de criação aparecer (sem precisar de ENTER no fim).
+META_AI_AUTO ?=
 # HOST_UID/HOST_GID: ficheiros criados nos bind mounts ficam com o teu utilizador (evita root no host).
 COMPOSE_DEV = HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_PROD = HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.tubequant.yml
@@ -34,6 +40,8 @@ help:
 	@echo "  make migrate      - Executa migrações do banco de dados"
 	@echo "  make makemigrations NAME='nome' - Cria nova migração"
 	@echo "  make install-deterministic - Instala dependências do sistema determinístico"
+	@echo "  make meta-ai-playwright-install - Instala Playwright + Chromium (apps/api), primeira vez"
+	@echo "  make meta-ai-login - Abre a Meta no Chromium; ENTER grava JSON (META_AI_AUTO=1 = gravar ao ver o compositor)"
 
 # Desenvolvimento
 dev: dev-build dev-up
@@ -160,6 +168,21 @@ install-deterministic:
 	@echo "📚 Baixando NLTK data..."
 	@python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)" || true
 	@echo "✅ Sistema Determinístico Tubequant V3 instalado com sucesso!"
+
+# Meta AI: export de storage_state (login na janela do Playwright; ENTER no terminal grava o JSON)
+meta-ai-playwright-install:
+	@echo "Instalando Playwright em apps/api..."
+	cd apps/api && pip install playwright && playwright install chromium
+	@echo "Pronto. Na raiz do repo: make meta-ai-login"
+
+meta-ai-login:
+	@echo ""
+	@echo ">>> Abre o Chromium na Meta nesta máquina. Faça login até ver a página de criar."
+	@echo "    Sem META_AI_AUTO: volte ao terminal e prima ENTER para gravar."
+	@echo "    Com META_AI_AUTO=1: o JSON grava quando o campo de criação aparecer (até 10 min)."
+	@echo ""
+	cd apps/api && python3 scripts/export_meta_ai_playwright_session.py \
+		$(if $(strip $(META_AI_AUTO)),--auto )--url "$(META_AI_EXPORT_URL)" "$(META_AI_EXPORT_FILE)"
 
 # Padrão
 .DEFAULT_GOAL := help

@@ -14,7 +14,10 @@
     "deploy:worker": "cd workers/cloudflare-image && pnpm install && pnpm run deploy",
     "deploy:worker:raw": "cd workers/cloudflare-image && npx wrangler deploy",
     "lint": "pnpm --recursive run lint",
-    "type-check": "pnpm --recursive run type-check"
+    "type-check": "pnpm --recursive run type-check",
+    "meta-ai:playwright-install": "make meta-ai-playwright-install",
+    "meta-ai:login": "make meta-ai-login",
+    "meta-ai:login:auto": "make meta-ai-login META_AI_AUTO=1"
   },
   "devDependencies": {
     "prettier": "^3.2.5",

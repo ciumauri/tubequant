@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Formato mínimo aceite por ``browser.new_context(storage_state=...)``.
 _PLAYWRIGHT_EMPTY_STORAGE_STATE: dict[str, Any] = {"cookies": [], "origins": []}
@@ -15,12 +18,12 @@ _PLAYWRIGHT_EMPTY_STORAGE_STATE: dict[str, Any] = {"cookies": [], "origins": []}
 def meta_ai_playwright_storage_basename() -> str:
     """
     Nome do ficheiro JSON (só o basename). Override: ``META_AI_STORAGE_STATE_FILENAME``.
-    Por defeito ``meta_ai_storage_state.json`` (alinhado com a doc; evita confusão com nomes antigos).
+    Por defeito ``meta_ai_session.json`` (igual ao ``make meta-ai-login`` / script de export).
     """
     raw = (os.environ.get("META_AI_STORAGE_STATE_FILENAME") or "").strip()
     if raw:
         return os.path.basename(raw.replace("\\", "/"))
-    return "meta_ai_storage_state.json"
+    return "meta_ai_session.json"
 
 
 def default_meta_ai_playwright_storage_path(settings: Any) -> str:
@@ -78,12 +81,37 @@ def validate_playwright_storage_state_dict(data: Any) -> None:
         raise ValueError("origins_not_list")
 
 
+def remap_host_apps_api_path_to_app_mount(path: str) -> str:
+    """
+    No Docker, ``./apps/api`` monta-se em ``/app``. Se o Admin gravou um path absoluto do host
+    (…/apps/api/meta_ai/…), o contentor não tem esse ficheiro — usa-se o equivalente em ``/app/…``.
+    """
+    ap = os.path.abspath(os.path.expanduser((path or "").strip()))
+    if not ap or os.path.isfile(ap):
+        return ap
+    norm = ap.replace("\\", "/")
+    key = "/apps/api/"
+    idx = norm.find(key)
+    if idx < 0:
+        return ap
+    suffix = norm[idx + len(key) :].lstrip("/")
+    alt = os.path.abspath(os.path.join("/app", suffix))
+    if os.path.isfile(alt):
+        logger.info(
+            "Meta AI: storage_state a ler de %s (path configurado era do host: %s).",
+            alt,
+            ap,
+        )
+        return alt
+    return ap
+
+
 def resolve_meta_ai_storage_write_path(*, configured_path: str, settings: Any) -> str:
     """Caminho absoluto onde gravar ``storage_state`` (override Admin/env ou default)."""
     p = (configured_path or "").strip()
     if not p:
         p = default_meta_ai_playwright_storage_path(settings)
-    return os.path.abspath(p)
+    return remap_host_apps_api_path_to_app_mount(os.path.abspath(os.path.expanduser(p)))
 
 
 def write_meta_ai_storage_state_upload(
@@ -141,7 +169,7 @@ def prepare_meta_ai_storage_state_path(*, configured_path: str, settings: Any) -
     path = (configured_path or "").strip()
     if not path:
         path = default_meta_ai_playwright_storage_path(settings)
-    path = os.path.abspath(path)
+    path = remap_host_apps_api_path_to_app_mount(os.path.abspath(os.path.expanduser(path)))
     try:
         ensure_meta_ai_storage_state_file(path)
     except OSError:

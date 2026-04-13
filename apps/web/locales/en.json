@@ -1378,17 +1378,17 @@
     "docPath": "Documentation (repository)",
     "docHint": "Session rotation and terms of use: follow the sections in that repository file.",
     "loginFlowTitle": "Where to log in to Meta",
-    "loginFlowIntro": "TubeQuant does not open Meta inside this page (the server browser has no window). You must log in in a real browser window, then upload the session JSON here.",
-    "loginStepScript": "On your machine, from apps/api (with Playwright: pip install playwright && playwright install chromium) run: python scripts/export_meta_ai_playwright_session.py meta_storage.json — Playwright's Chromium opens; log in in that window at meta.ai and press ENTER in the terminal. Logging in only in regular Chrome/Firefox does not create this file.",
+    "loginFlowIntro": "The worker needs a Playwright Chromium window tied to your terminal (not this admin page or your daily browser). From the repo root: make meta-ai-login; then upload the JSON here.",
+    "loginStepScript": "First time: make meta-ai-playwright-install. Then make meta-ai-login — writes to apps/api/meta_ai/meta_ai_session.json. Or pnpm meta-ai:login. Relative paths in the Python script are resolved from apps/api, not the monorepo root.",
     "loginStepUpload": "Use the button below to upload the JSON file. It is written to the effective path shown above (API and meta_ai_worker).",
     "uploadStorageButton": "Upload storage_state.json",
     "uploadStorageSuccess": "Meta session saved on the server. The worker will use this file.",
     "uploadStorageError": "Failed to upload storage_state",
-    "openMetaButton": "Open Meta (create)",
-    "copyExportCommandButton": "Copy export command",
-    "copyExportSuccess": "Command copied. Paste in your terminal (repo folder apps/api).",
+    "openMetaButton": "Open meta.ai in browser only",
+    "copyExportCommandButton": "Copy make meta-ai-login",
+    "copyExportSuccess": "Command copied. Paste at the repo root in bash and press Enter — Chromium opens tied to that terminal.",
     "copyExportFail": "Could not copy (browser permissions or non-HTTPS page). Copy the command manually.",
-    "openMetaDisclaimer": "A new tab is only for reference; the session the worker uses must be logged in inside the Chromium window opened by the script, then press ENTER in the terminal to save the JSON."
+    "openMetaDisclaimer": "Use the terminal at repo root: make meta-ai-login (or pnpm meta-ai:login). First time: make meta-ai-playwright-install. Your normal browser does not produce the worker session."
   },
   "adminVideoRunpod": {
     "title": "RunPod integration and webhook",

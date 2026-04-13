@@ -7,8 +7,9 @@ separados. Tem de fazer login na janela que ESTE script abre (Chromium do Playwr
 no terminal, prima ENTER para exportar.
 
 Uso (na máquina onde consegue fazer login na Meta):
-  cd apps/api && python scripts/export_meta_ai_playwright_session.py
-  # Por defeito grava em apps/api/meta_ai/meta_ai_storage_state.json
+  Na raiz do repo: make meta-ai-login
+  # Ou em apps/api: python scripts/export_meta_ai_playwright_session.py
+  # Por defeito grava em apps/api/meta_ai/meta_ai_session.json (pasta meta_ai/)
 
 Requisitos: pip install playwright && playwright install chromium
 
@@ -29,7 +30,28 @@ LaunchMode = Literal["auto", "bundled", "chrome", "msedge"]
 
 # apps/api/scripts/thisfile → apps/api
 _API_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_STORAGE_STATE_PATH = _API_ROOT / "meta_ai" / "meta_ai_storage_state.json"
+DEFAULT_STORAGE_STATE_PATH = _API_ROOT / "meta_ai" / "meta_ai_session.json"
+
+# Alinhar com ``MetaAiPlaywrightAdapter`` (``playwright_adapter.py``): mesma UA/viewport reduz surpresas na Meta.
+_EXPORT_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def _export_chromium_args() -> list[str]:
+    """Evita que a Meta trate o browser como bot e recuse cookies de sessão estáveis."""
+    return ["--disable-blink-features=AutomationControlled"]
+
+
+def _normalize_output_path(raw: Path) -> Path:
+    """
+    Caminhos relativos são sempre relativos a ``apps/api`` (directório do pacote),
+    não ao cwd do terminal — assim ``meta_ai/...`` não cai na raiz do monorepo por engano.
+    """
+    if raw.is_absolute():
+        return raw.resolve()
+    return (_API_ROOT / raw).resolve()
 
 
 async def _wait_for_enter_to_save() -> None:
@@ -91,14 +113,15 @@ def _warn_if_no_gui() -> None:
 
 async def _launch_visible_browser(p, mode: LaunchMode) -> object:
     """``auto``: empacotado e, se falhar, Chrome do sistema. ``bundled``: só empacotado."""
+    args = _export_chromium_args()
     if mode == "bundled":
-        return await p.chromium.launch(headless=False)
+        return await p.chromium.launch(headless=False, args=args)
     if mode == "chrome":
-        return await p.chromium.launch(headless=False, channel="chrome")
+        return await p.chromium.launch(headless=False, channel="chrome", args=args)
     if mode == "msedge":
-        return await p.chromium.launch(headless=False, channel="msedge")
+        return await p.chromium.launch(headless=False, channel="msedge", args=args)
     try:
-        return await p.chromium.launch(headless=False)
+        return await p.chromium.launch(headless=False, args=args)
     except Exception as exc:
         print(
             f"Não foi possível abrir o Chromium do Playwright ({exc!s}).\n"
@@ -107,7 +130,7 @@ async def _launch_visible_browser(p, mode: LaunchMode) -> object:
             flush=True,
         )
         try:
-            return await p.chromium.launch(headless=False, channel="chrome")
+            return await p.chromium.launch(headless=False, channel="chrome", args=args)
         except Exception as exc2:
             print(
                 "Também falhou abrir o Chrome do sistema.\n"
@@ -119,39 +142,98 @@ async def _launch_visible_browser(p, mode: LaunchMode) -> object:
             raise SystemExit(2) from exc2
 
 
-async def _run(out: Path, start_url: str, *, launch_mode: LaunchMode) -> None:
+async def _finalize_storage_state(page, context, start_url: str, out: Path) -> None:
+    """
+    Recarrega a URL de criação e espera o compositor — sem isto, ``storage_state`` pode
+    ser gravado antes dos cookies de login estarem estáveis (ou com UI ainda no ecrã de login).
+    """
+    print("\n→ A sincronizar a página antes de gravar cookies…", flush=True)
+    try:
+        await page.goto(start_url, wait_until="load", timeout=120_000)
+    except Exception as exc:
+        print(f"AVISO: falha ao recarregar {start_url}: {exc}", file=sys.stderr, flush=True)
+
+    comp = page.locator('[data-testid="composer-input"]')
+    try:
+        await comp.wait_for(state="visible", timeout=90_000)
+        print("→ Campo de criação visível (sessão reconhecida). A gravar JSON…", flush=True)
+    except Exception:
+        print(
+            "AVISO: o campo de criação não apareceu a tempo. "
+            "O ficheiro será gravado na mesma; se o worker disser login_required, "
+            "volte a correr o export com login completo na página de criar ou use --auto.",
+            file=sys.stderr,
+            flush=True,
+        )
+    await asyncio.sleep(1.5)
+    await context.storage_state(path=str(out))
+
+
+async def _run(
+    out: Path,
+    start_url: str,
+    *,
+    launch_mode: LaunchMode,
+    auto_when_composer: bool,
+) -> None:
     try:
         from playwright.async_api import async_playwright
     except ImportError as e:
         print("Instale Playwright: pip install playwright && playwright install chromium", file=sys.stderr)
         raise SystemExit(1) from e
 
-    out = out.resolve()
+    out = _normalize_output_path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
 
     _warn_if_no_gui()
 
-    print(
-        "\n"
-        "Fluxo: 1) janela do browser abre 2) login na Meta nessa janela\n"
-        " 3) volte ao terminal e prima ENTER — só aí o JSON é escrito no disco.\n\n"
-        f"Ficheiro de saída:\n  {out}\n",
-        flush=True,
-    )
+    if auto_when_composer:
+        print(
+            "\n"
+            "Modo --auto: faça login na janela. O JSON grava-se quando o campo de criação "
+            "aparecer (até 10 min).\n\n"
+            f"Ficheiro de saída:\n  {out}\n",
+            flush=True,
+        )
+    else:
+        print(
+            "\n"
+            "Fluxo: 1) janela do browser abre 2) login na Meta nessa janela até ver a página de criar\n"
+            " 3) volte ao terminal e prima ENTER — antes de gravar, a página recarrega e confirma o compositor.\n\n"
+            f"Ficheiro de saída:\n  {out}\n",
+            flush=True,
+        )
 
     async with async_playwright() as p:
         browser = await _launch_visible_browser(p, launch_mode)
         try:
-            context = await browser.new_context()
+            context = await browser.new_context(
+                viewport={"width": 1280, "height": 720},
+                user_agent=_EXPORT_UA,
+                locale="en-US",
+            )
             page = await context.new_page()
             await page.goto(start_url, wait_until="domcontentloaded", timeout=120_000)
-            print(
-                "\n→ Com o login feito na janela do browser, volte ao terminal e confirme com ENTER.\n",
-                flush=True,
-            )
-            await _wait_for_enter_to_save()
+            if auto_when_composer:
+                print(
+                    "\n→ Aguardando login (campo de criação visível)…\n",
+                    flush=True,
+                )
+                comp = page.locator('[data-testid="composer-input"]')
+                try:
+                    await comp.wait_for(state="visible", timeout=600_000)
+                except Exception as exc:
+                    print(f"ERRO: timeout à espera do compositor: {exc}", file=sys.stderr, flush=True)
+                    raise SystemExit(6) from exc
+                await asyncio.sleep(2.0)
+            else:
+                print(
+                    "\n→ Quando estiver na página de criar **já logado**, volte ao terminal e prima ENTER.\n",
+                    flush=True,
+                )
+                await _wait_for_enter_to_save()
             try:
-                await context.storage_state(path=str(out))
+                await _finalize_storage_state(page, context, start_url, out)
             except Exception as exc:
                 print(f"ERRO ao gravar storage_state: {exc}", file=sys.stderr, flush=True)
                 raise SystemExit(4) from exc
@@ -162,7 +244,12 @@ async def _run(out: Path, start_url: str, *, launch_mode: LaunchMode) -> None:
         print(f"ERRO: não existe ficheiro após exportar: {out}", file=sys.stderr, flush=True)
         raise SystemExit(5)
     nbytes = out.stat().st_size
-    print(f"OK: storage_state gravado em {out} ({nbytes} bytes)", flush=True)
+    print(
+        f"OK: storage_state gravado ({nbytes} bytes)\n"
+        f"   Caminho absoluto:\n   {out}\n"
+        "   (Relativos ao script contam sempre a partir de apps/api → pasta meta_ai/ no sítio certo.)",
+        flush=True,
+    )
 
 
 def main() -> None:
@@ -189,9 +276,25 @@ def main() -> None:
             "bundled = só Chromium empacotado; chrome = só Google Chrome; msedge = só Microsoft Edge."
         ),
     )
+    ap.add_argument(
+        "--auto",
+        dest="auto_when_composer",
+        action="store_true",
+        help=(
+            "Gravar automaticamente quando o campo de criação estiver visível (útil se ENTER gravava cedo demais). "
+            "Espera até 10 minutos pelo login."
+        ),
+    )
     args = ap.parse_args()
     mode: LaunchMode = args.launch_mode  # type: ignore[assignment]
-    asyncio.run(_run(args.output, args.url, launch_mode=mode))
+    asyncio.run(
+        _run(
+            args.output,
+            args.url,
+            launch_mode=mode,
+            auto_when_composer=args.auto_when_composer,
+        )
+    )
 
 
 if __name__ == "__main__":

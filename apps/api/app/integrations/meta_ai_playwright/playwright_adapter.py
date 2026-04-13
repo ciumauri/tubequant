@@ -34,6 +34,37 @@ def _aspect_ratio_to_meta_label(aspect_ratio: str | None) -> str | None:
     return None
 
 
+def _media_mode_matches_trigger(txt: str, mode: MediaMode) -> bool:
+    t = txt.lower()
+    if mode == "Image":
+        return "imagem" in t or bool(re.search(r"\bimage\b", t))
+    return "vídeo" in t or bool(re.search(r"\bvideo\b", t))
+
+
+def _media_dropdown_looks_like_mode_switch(txt: str) -> bool:
+    t = txt.lower()
+    return any(x in t for x in ("video", "vídeo", "image", "imagem"))
+
+
+def _aspect_ratio_option_patterns(label: str) -> list[re.Pattern[str]]:
+    if label == "Landscape":
+        return [
+            re.compile(r"16\s*:\s*9"),
+            re.compile(r"landscape|paisagem|horizontal", re.I),
+        ]
+    if label == "Portrait":
+        return [
+            re.compile(r"9\s*:\s*16"),
+            re.compile(r"portrait|retrato|vertical", re.I),
+        ]
+    if label == "1:1":
+        return [
+            re.compile(r"1\s*:\s*1"),
+            re.compile(r"square|quadrado", re.I),
+        ]
+    return [re.compile(re.escape(label), re.I)]
+
+
 def _clamp_timeout_s(timeout_s: float, *, max_s: float) -> float:
     return max(30.0, min(float(timeout_s), max_s))
 
@@ -143,6 +174,42 @@ class MetaAiPlaywrightAdapter:
 
     def disponivel(self) -> bool:
         return bool(self._storage_state_path and os.path.isfile(self._storage_state_path))
+
+    async def _wait_for_composer_visible(self, page, *, timeout_ms: int) -> ResultadoMetaAi | None:
+        """Espera ``composer-input``; tenta reload uma vez (SPA após cookies)."""
+        ta = page.locator('[data-testid="composer-input"]')
+        try:
+            await ta.wait_for(state="visible", timeout=timeout_ms)
+            return None
+        except Exception:
+            u = ""
+            try:
+                u = page.url
+            except Exception:
+                pass
+            logger.warning("Meta AI: compositor não visível (1ª tentativa) url=%s", u)
+        try:
+            await page.reload(wait_until="load", timeout=90_000)
+            await ta.wait_for(state="visible", timeout=timeout_ms)
+            return None
+        except Exception:
+            pass
+        cfg = (self._storage_state_path or "").replace("\\", "/")
+        hint = (
+            "O campo de criação não apareceu: sessão inválida/expirada, bloqueio da Meta em headless, ou UI alterada. "
+            "Reexporte o storage_state após login na página de criar."
+        )
+        if "/apps/api/" in cfg and not cfg.startswith("/app/"):
+            hint += (
+                " Se o worker corre em Docker, no Admin use caminho vazio (default /app/meta_ai/…) "
+                "ou um path dentro do contentor (ex.: /app/meta_ai/meta_ai_session.json), "
+                "não o path absoluto do teu Linux no host."
+            )
+        return ResultadoMetaAi(
+            ok=False,
+            erro_codigo="meta_ai_login_required",
+            metadados={"page_url": u, "hint": hint},
+        )
 
     def _base_checks(
         self,
@@ -343,12 +410,9 @@ class MetaAiPlaywrightAdapter:
                 context = await _new_meta_context(browser, self._storage_state_path)
                 page = await context.new_page()
                 await page.goto(self._base_url, wait_until="load", timeout=90_000)
-
-                ta = page.locator('[data-testid="composer-input"]')
-                try:
-                    await ta.wait_for(state="visible", timeout=30_000)
-                except Exception:
-                    return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_login_required")
+                login_err = await self._wait_for_composer_visible(page, timeout_ms=75_000)
+                if login_err:
+                    return login_err
 
                 await self._select_media_mode(page, "Video")
                 await asyncio.sleep(0.35)
@@ -470,9 +534,12 @@ class MetaAiPlaywrightAdapter:
         second = triggers.nth(1)
         await second.click()
         await asyncio.sleep(0.35)
-        opt = page.locator('[role="option"]').filter(has_text=label)
-        if await opt.count() > 0:
-            await opt.first.click()
+        for pat in _aspect_ratio_option_patterns(label):
+            opt = page.locator('[role="option"]').filter(has_text=pat)
+            if await opt.count() > 0:
+                await opt.first.click()
+                await asyncio.sleep(0.25)
+                return
         await asyncio.sleep(0.25)
 
     async def _fill_composer_meta(self, page, text: str) -> bool:
