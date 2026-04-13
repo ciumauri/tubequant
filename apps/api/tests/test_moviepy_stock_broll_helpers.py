@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.video.domain.video_spec import ImageElement
 from app.video.infrastructure.moviepy_stock_broll import (
     _FALLBACK_STOCK_QUERY,
+    _stock_file_needs_preprocess,
     compact_stock_query_for_api,
     max_source_duration_for_scene,
     stock_search_query_for_element,
@@ -71,6 +72,23 @@ def test_stock_search_query_compacts_long_stock_query():
     q = stock_search_query_for_element(el)
     assert "hands" in q.lower() or "keyboard" in q.lower()
     assert len(q) <= 230
+
+
+def test_stock_preprocess_auto_respects_min_mb(monkeypatch):
+    monkeypatch.setenv("STOCK_BROLL_FFMPEG_PREPROCESS", "auto")
+    monkeypatch.setenv("STOCK_BROLL_PREPROCESS_MIN_MB", "80")
+    assert _stock_file_needs_preprocess(79 * 1024 * 1024) is False
+    assert _stock_file_needs_preprocess(80 * 1024 * 1024) is True
+
+
+def test_stock_preprocess_off(monkeypatch):
+    monkeypatch.setenv("STOCK_BROLL_FFMPEG_PREPROCESS", "off")
+    assert _stock_file_needs_preprocess(500 * 1024 * 1024) is False
+
+
+def test_stock_preprocess_always(monkeypatch):
+    monkeypatch.setenv("STOCK_BROLL_FFMPEG_PREPROCESS", "always")
+    assert _stock_file_needs_preprocess(1024) is True
 
 
 def test_stock_search_query_from_url_path_slug():

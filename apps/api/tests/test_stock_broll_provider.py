@@ -429,6 +429,63 @@ async def test_vecteezy_not_ai_only_default_duration_orientation(monkeypatch):
     assert seen[0].params.get("ai_generated") is None
 
 
+@pytest.mark.asyncio
+async def test_vecteezy_download_retries_file_size_on_422(monkeypatch):
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.delenv("PIXABAY_API_KEY", raising=False)
+    monkeypatch.setenv("VECTEEZY_ACCOUNT_ID", "1")
+    monkeypatch.setenv("VECTEEZY_API_KEY", "vk")
+    monkeypatch.setenv("STOCK_BROLL_AI_ONLY", "0")
+
+    download_attempts: list[tuple[str, str]] = []
+
+    resource = {
+        "id": 31652745,
+        "dimensions": {"width": 3840, "height": 2160},
+        "file_metadata": {
+            "available_file_types": [{"extension": "mp4"}],
+            "available_download_sizes": [
+                {"id": "small", "width": 1920, "height": 1080},
+                {"id": "medium", "width": 3840, "height": 2160},
+            ],
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = request.url
+        if u.host == "api.vecteezy.com" and str(u.path).rstrip("/").endswith("/resources"):
+            return httpx.Response(200, json={"resources": [resource]})
+        if "/download" in str(u.path):
+            fs = u.params.get("file_size")
+            ft = u.params.get("file_type")
+            download_attempts.append((ft or "", "" if fs is None else fs))
+            if fs is None:
+                return httpx.Response(422, json={"errors": ["simulate paid-only size"]})
+            if fs == "small":
+                return httpx.Response(422, json={"errors": ["invalid combination"]})
+            return httpx.Response(200, json={"url": "https://cdn.example.com/clip.mp4"})
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        prov = StockBrollProvider.from_env()
+        out = await prov._search_vecteezy(
+            client,
+            "office",
+            orientation="landscape",
+            min_width=1280,
+            min_height=720,
+            min_duration=2.0,
+            max_source_duration=120.0,
+        )
+
+    assert out is not None
+    assert out["url"] == "https://cdn.example.com/clip.mp4"
+    assert download_attempts[0] == ("mp4", "")
+    assert download_attempts[1] == ("mp4", "small")
+    assert download_attempts[2][1] == "medium"
+
+
 def test_stock_query_variants_truncates_and_adds_fallbacks():
     from app.video.infrastructure.stock_broll_provider import _stock_query_variants
 

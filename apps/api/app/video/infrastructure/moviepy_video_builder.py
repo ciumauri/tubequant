@@ -81,6 +81,18 @@ def _make_progress_logger(
     return _DBProgressLogger()
 
 
+def _write_videofile_ffmpeg_threads() -> int:
+    """0 = auto FFmpeg; 1–32 = limite explícito (reduz pico de RAM no encode, útil no worker Celery)."""
+    raw = (os.getenv("VIDEO_WRITE_FFMPEG_THREADS") or "").strip()
+    if not raw or raw.lower() in ("auto", "0"):
+        return 0
+    try:
+        n = int(raw)
+        return max(1, min(32, n))
+    except ValueError:
+        return 0
+
+
 def _write_videofile(
     clip: object,
     output_path: str,
@@ -91,8 +103,8 @@ def _write_videofile(
     kwargs = {
         "fps": fps,
         "codec": "libx264",
-        # threads=0 = auto (deixa o FFmpeg escolher baseado em CPUs disponíveis)
-        "threads": 0,
+        # threads=0 = auto; ver ``VIDEO_WRITE_FFMPEG_THREADS`` (ex.: 2 em VPS com pouca RAM)
+        "threads": _write_videofile_ffmpeg_threads(),
         # preset ultrafast reduz uso de CPU por quadro à custa de compressão menos eficiente,
         # ideal para nosso worker sem GPU em vídeos longos (10min+).
         "ffmpeg_params": ["-preset", "ultrafast", "-pix_fmt", "yuv420p"],

@@ -234,6 +234,8 @@ services:
       - VECTEEZY_ACCOUNT_ID=${VECTEEZY_ACCOUNT_ID:-}
       - VECTEEZY_API_KEY=${VECTEEZY_API_KEY:-}
       - STOCK_BROLL_AI_ONLY=${STOCK_BROLL_AI_ONLY:-1}
+      # Reduz pico de RAM no libx264 (0 ou vazio = threads auto no MoviePy). Em VPS apertadas use 2.
+      - VIDEO_WRITE_FFMPEG_THREADS=${VIDEO_WRITE_FFMPEG_THREADS:-2}
     volumes:
       - ./apps/api:/app
       - ./generated_videos:/app/generated_videos

@@ -222,26 +222,71 @@ def _vecteezy_passes_ai_only_client_filter(res: dict[str, Any]) -> bool:
     return True
 
 
-def _vecteezy_pick_file_size(sizes: list[Any], min_w: int, min_h: int) -> str:
+def _vecteezy_file_size_candidates(sizes: list[Any], min_w: int, min_h: int) -> list[str]:
+    """Ids para ``/download`` por ordem de tentativa. Vários clipes mp4 devolvem 422 com ``small``."""
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def add(sid: str) -> None:
+        sid = (sid or "").strip()
+        if not sid or sid in seen:
+            return
+        seen.add(sid)
+        out.append(sid)
+
     eligible: list[tuple[int, str]] = []
+    rest_with_dim: list[tuple[int, str]] = []
+    rest_no_dim: list[str] = []
     for s in sizes or []:
         if not isinstance(s, dict):
             continue
-        w = int(s.get("width") or 0)
-        h = int(s.get("height") or 0)
-        sid = (s.get("id") or "").strip()
+        raw_id = s.get("id")
+        sid = str(raw_id).strip() if raw_id is not None else ""
         if not sid:
             continue
+        w = int(s.get("width") or 0)
+        h = int(s.get("height") or 0)
+        pix = w * h if w and h else 0
         if w >= min_w and h >= min_h:
-            eligible.append((w * h, sid))
-    if eligible:
-        return min(eligible, key=lambda x: x[0])[1]
-    order_pref = ("small", "medium", "large", "x-large", "original", "compressed")
-    ids = {(str(s.get("id") or "")).strip() for s in (sizes or []) if isinstance(s, dict)}
-    for pref in order_pref:
-        if pref in ids:
-            return pref
-    return "medium"
+            eligible.append((pix, sid))
+        elif pix > 0:
+            rest_with_dim.append((pix, sid))
+        else:
+            rest_no_dim.append(sid)
+
+    for _, sid in sorted(eligible, key=lambda x: x[0]):
+        add(sid)
+    for _, sid in sorted(rest_with_dim, key=lambda x: x[0]):
+        add(sid)
+    for sid in rest_no_dim:
+        add(sid)
+    for pref in ("medium", "large", "x-large", "original", "compressed", "small"):
+        add(pref)
+    if not out:
+        add("medium")
+    return out
+
+
+def _vecteezy_file_type_extensions(file_types: list[Any]) -> list[str]:
+    """Extensões declaradas pelo recurso; mp4 primeiro se existir, senão mov (vídeo stock Vecteezy)."""
+    exts: list[str] = []
+    seen: set[str] = set()
+    for ft in file_types or []:
+        if not isinstance(ft, dict):
+            continue
+        e = (ft.get("extension") or "").strip().lower()
+        if e and e not in seen:
+            seen.add(e)
+            exts.append(e)
+    out: list[str] = []
+    for prefer in ("mp4", "mov", "webm", "m4v"):
+        if prefer in exts:
+            out.append(prefer)
+            exts = [x for x in exts if x != prefer]
+    out.extend(exts)
+    if not out:
+        out = ["mp4", "mov"]
+    return out
 
 
 async def _vecteezy_wait_download_url(
@@ -667,25 +712,44 @@ class StockBrollProvider:
             fm = detail.get("file_metadata") or {}
             sizes = fm.get("available_download_sizes") or []
         file_types = fm.get("available_file_types") or []
-        ext = "mp4"
-        for ft in file_types:
-            if isinstance(ft, dict):
-                e = (ft.get("extension") or "").lower()
-                if e == "mp4":
-                    ext = "mp4"
-                    break
-        else:
-            if file_types and isinstance(file_types[0], dict):
-                ext = (file_types[0].get("extension") or "mp4").lower() or "mp4"
-        file_size = _vecteezy_pick_file_size(sizes, min_width, min_height)
-        dl_r = await client.get(
-            f"{VECTEEZY_API_BASE}/v2/{aid}/resources/{rid}/download",
-            headers=headers,
-            params={"file_type": ext, "file_size": file_size},
-            timeout=60.0,
-        )
-        dl_r.raise_for_status()
-        dl_body = dl_r.json()
+        ext_list = _vecteezy_file_type_extensions(file_types if isinstance(file_types, list) else [])
+        size_candidates = _vecteezy_file_size_candidates(sizes, min_width, min_height)
+        trial_sizes: list[str | None] = [None]
+        for s in size_candidates:
+            if s not in trial_sizes:
+                trial_sizes.append(s)
+        dl_body: dict[str, Any] | None = None
+        last_dl: httpx.Response | None = None
+        for ext in ext_list:
+            for file_size in trial_sizes:
+                params: dict[str, Any] = {"file_type": ext}
+                if file_size is not None:
+                    params["file_size"] = file_size
+                dl_r = await client.get(
+                    f"{VECTEEZY_API_BASE}/v2/{aid}/resources/{rid}/download",
+                    headers=headers,
+                    params=params,
+                    timeout=60.0,
+                )
+                last_dl = dl_r
+                if dl_r.status_code == 422:
+                    logger.info(
+                        "Vecteezy download 422 resource=%s file_type=%s file_size=%r; tentativa seguinte",
+                        rid,
+                        ext,
+                        file_size,
+                    )
+                    logger.debug("Vecteezy 422 body: %s", (dl_r.text or "")[:800])
+                    continue
+                dl_r.raise_for_status()
+                dl_body = dl_r.json()
+                break
+            if dl_body is not None:
+                break
+        if dl_body is None:
+            if last_dl is not None:
+                last_dl.raise_for_status()
+            return None
         url = (dl_body.get("url") or "").strip()
         st_url = (dl_body.get("download_status_url") or "").strip()
         if st_url:

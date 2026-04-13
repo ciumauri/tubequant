@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
+import subprocess
 import uuid
 from typing import Callable, Iterable, List, Optional
 
@@ -30,6 +32,133 @@ from app.video.infrastructure.moviepy_video_builder import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Download em chunks: evita carregar o MP4/MOV inteiro em RAM (``r.content`` + OOM / SIGKILL no Celery).
+_STOCK_DL_CHUNK = max(64 * 1024, int(os.getenv("STOCK_BROLL_DOWNLOAD_CHUNK_BYTES") or (1024 * 1024)))
+
+
+def _stock_preprocess_config() -> tuple[str, int]:
+    """(modo, min_mb). modo: off | always | auto — auto pré-processa se ficheiro >= min_mb."""
+    raw = (os.getenv("STOCK_BROLL_FFMPEG_PREPROCESS") or "auto").strip().lower()
+    try:
+        min_mb = max(0, int(os.getenv("STOCK_BROLL_PREPROCESS_MIN_MB") or "80"))
+    except ValueError:
+        min_mb = 80
+    if raw in ("0", "false", "no", "off"):
+        return "off", min_mb
+    if raw in ("1", "true", "yes", "on", "always"):
+        return "always", min_mb
+    return "auto", min_mb
+
+
+def _stock_file_needs_preprocess(size_bytes: int) -> bool:
+    mode, min_mb = _stock_preprocess_config()
+    if mode == "off":
+        return False
+    if mode == "always":
+        return True
+    return size_bytes >= min_mb * 1024 * 1024
+
+
+def _ffmpeg_binary() -> str:
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        pass
+    w = shutil.which("ffmpeg")
+    return w or "ffmpeg"
+
+
+def _ffmpeg_slim_stock_for_moviepy(
+    src: str,
+    out: str,
+    *,
+    max_seconds: float,
+    width: int,
+    height: int,
+) -> None:
+    """Recorta no tempo e encaixa em WxH (cover) com libx264 — ficheiro mais leve para o MoviePy."""
+    ff = _ffmpeg_binary()
+    vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+    th_raw = (os.getenv("STOCK_BROLL_FFMPEG_THREADS") or "2").strip() or "2"
+    try:
+        th_n = max(1, min(8, int(th_raw)))
+    except ValueError:
+        th_n = 2
+    cmd = [
+        ff,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-threads",
+        str(th_n),
+        "-i",
+        src,
+        "-t",
+        f"{max(0.5, float(max_seconds)):.2f}",
+        "-an",
+        "-vf",
+        vf,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        out,
+    ]
+    subprocess.run(cmd, check=True, timeout=900)
+
+
+def _prepare_downloaded_stock_file(
+    downloaded: str,
+    output_dir: str,
+    *,
+    scene_seconds: float,
+    resolution: tuple[int, int],
+) -> str:
+    """Caminho final para abrir no MoviePy: pode ser o original ou um MP4 slim gerado por FFmpeg."""
+    try:
+        sz = os.path.getsize(downloaded)
+    except OSError:
+        return downloaded
+    if not _stock_file_needs_preprocess(sz):
+        return downloaded
+    slim = os.path.join(output_dir, f"stock_slim_{uuid.uuid4().hex}.mp4")
+    w, h = resolution
+    try:
+        cap = float(os.getenv("STOCK_BROLL_PREPROCESS_MAX_SECONDS") or "90")
+    except ValueError:
+        cap = 90.0
+    cap = max(5.0, min(cap, 600.0))
+    tmax = min(max(0.05, float(scene_seconds)) + 4.0, cap)
+    try:
+        _ffmpeg_slim_stock_for_moviepy(
+            downloaded, slim, max_seconds=tmax, width=w, height=h
+        )
+    except Exception as exc:
+        logger.warning(
+            "Stock B-roll: pré-processamento FFmpeg falhou (%s); uso ficheiro original.",
+            exc,
+        )
+        try:
+            if os.path.isfile(slim):
+                os.remove(slim)
+        except OSError:
+            pass
+        return downloaded
+    try:
+        os.remove(downloaded)
+    except OSError as exc:
+        logger.debug("Stock B-roll: não removi original após slim: %s", exc)
+    logger.info(
+        "Stock B-roll: pré-processado com FFmpeg (~%d MB → slim) para reduzir RAM no MoviePy.",
+        sz // (1024 * 1024),
+    )
+    return slim
 
 
 def max_source_duration_for_scene(scene_seconds: float) -> float:
@@ -198,10 +327,18 @@ async def _download_stock_file(
     url: str,
     dest: str,
 ) -> None:
-    r = await client.get(url, timeout=180.0, follow_redirects=True)
-    r.raise_for_status()
-    with open(dest, "wb") as f:
-        f.write(r.content)
+    async with client.stream("GET", url, timeout=180.0, follow_redirects=True) as r:
+        r.raise_for_status()
+        with open(dest, "wb") as f:
+            async for chunk in r.aiter_bytes(chunk_size=_STOCK_DL_CHUNK):
+                f.write(chunk)
+    sz = os.path.getsize(dest)
+    if sz >= 250 * 1024 * 1024:
+        logger.warning(
+            "Stock B-roll: ficheiro descarregado grande (~%d MB). MoviePy+encode pode exigir "
+            "``VIDEO_WORKER_MEM_LIMIT`` mais alto ou clipes mais curtos; SIGKILL no worker costuma ser OOM.",
+            sz // (1024 * 1024),
+        )
 
 
 async def build_videos_from_groups_stock(
@@ -251,6 +388,12 @@ async def build_videos_from_groups_stock(
                             f"stock_dl_{uuid.uuid4().hex}.mp4",
                         )
                         await _download_stock_file(client, str(meta["url"]), dest)
+                        dest = _prepare_downloaded_stock_file(
+                            dest,
+                            output_dir,
+                            scene_seconds=float(element.duration),
+                            resolution=resolution,
+                        )
                         cleanup_paths.append(dest)
                         clip = _scene_clip_from_stock_file(
                             dest,
@@ -364,6 +507,12 @@ async def build_videos_from_groups_stock_synced_audio(
                         dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
                         try:
                             await _download_stock_file(client, str(meta["url"]), dest)
+                            dest = _prepare_downloaded_stock_file(
+                                dest,
+                                output_dir,
+                                scene_seconds=duration_actual,
+                                resolution=resolution,
+                            )
                             group_stock_files.append(dest)
                             clip = _scene_clip_from_stock_synced(dest, segment, resolution)
                             scene_clips_list.append(clip)

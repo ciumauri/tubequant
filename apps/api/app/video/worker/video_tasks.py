@@ -48,6 +48,9 @@ celery_app = Celery(
 
 # Limites também em env: VIDEO_GENERATION_SOFT_TIME_LIMIT_SECONDS, VIDEO_GENERATION_TIME_LIMIT_SECONDS
 # Em VPS com pouca RAM (2–4GB): swap ajuda a evitar OOM durante encode.
+# WorkerLostError / ``signal 9 (SIGKILL)`` no processo fork quase sempre é OOM do kernel ou limite
+# do Docker (``VIDEO_WORKER_MEM_LIMIT``): o encode MoviePy+libx264 após um stock grande ainda pode
+# precisar de 4GB+; o download de stock usa streaming para não duplicar o ficheiro inteiro em RAM.
 celery_app.conf.update(
     task_track_started=True,
     task_time_limit=_VIDEO_HARD,

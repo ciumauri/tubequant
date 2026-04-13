@@ -159,6 +159,7 @@ services:
       - VECTEEZY_ACCOUNT_ID=${VECTEEZY_ACCOUNT_ID:-}
       - VECTEEZY_API_KEY=${VECTEEZY_API_KEY:-}
       - STOCK_BROLL_AI_ONLY=${STOCK_BROLL_AI_ONLY:-1}
+      - VIDEO_WRITE_FFMPEG_THREADS=${VIDEO_WRITE_FFMPEG_THREADS:-2}
       - PYTHONUNBUFFERED=1
     volumes:
       - tubequant_generated_images:/app/generated_images
