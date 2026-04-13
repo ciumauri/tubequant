@@ -19,6 +19,7 @@ from app.core.database import SessionLocal
 from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
 from app.integrations.meta_ai_playwright.kit_task_sync import sync_meta_ai_kit_task
 from app.integrations.meta_ai_playwright.types import ResultadoMetaAi
+from app.models.image_generation_task import ImageGenerationTask
 from app.models.thumbnail_history import ThumbnailHistory
 from app.services.generated_image_storage import (
     data_url_to_bytes,
@@ -117,6 +118,49 @@ def _record_meta_thumbnail_history(
         db.close()
 
 
+def _pop_meta_thumbnail_payload_from_kit_task(
+    kit_image_task_id: str | None,
+    user_id: str,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """
+    Thumbnail Meta: overlay e metadados vêm da linha ``image_generation_tasks`` (JSON),
+    não dos kwargs Celery — assim workers antigos não rebentam com argumentos novos.
+    """
+    if not (kit_image_task_id or "").strip():
+        return None, None
+    try:
+        tid = uuid.UUID(kit_image_task_id.strip())
+        uid = uuid.UUID((user_id or "").strip())
+    except ValueError:
+        return None, None
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(ImageGenerationTask)
+            .filter(ImageGenerationTask.id == tid, ImageGenerationTask.user_id == uid)
+            .first()
+        )
+        if not row or not isinstance(row.result_metadata, dict):
+            return None, None
+        md = dict(row.result_metadata)
+        overlay_raw = md.pop("_meta_thumb_overlay", None)
+        extras_raw = md.pop("_meta_thumb_extras", None)
+        row.result_metadata = md if md else None
+        db.commit()
+        overlay = (overlay_raw or "").strip() if isinstance(overlay_raw, str) else ""
+        extras = extras_raw if isinstance(extras_raw, dict) else None
+        return (overlay if overlay else None), extras
+    except Exception:
+        logger.exception("meta_ai: falha ao ler _meta_thumb_* da image_generation_task")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return None, None
+    finally:
+        db.close()
+
+
 def _metadetail(r: ResultadoMetaAi) -> str | None:
     m = r.metadados
     if not isinstance(m, dict):
@@ -150,10 +194,17 @@ def meta_ai_generate_image_task(
     timeout_s: float = 480.0,
     reference_paths: list[str] | None = None,
     kit_image_task_id: str | None = None,
-    thumbnail_overlay_text: str | None = None,
-    thumbnail_extras: dict[str, Any] | None = None,
+    **legacy_kwargs: Any,
 ) -> dict[str, Any]:
+    if legacy_kwargs:
+        logger.debug(
+            "meta_ai generate_image: ignorando kwargs legados da fila: %s",
+            list(legacy_kwargs.keys()),
+        )
     sync_meta_ai_kit_task(kit_image_task_id, user_id, mark_processing=True)
+    thumbnail_overlay_text, thumbnail_extras = _pop_meta_thumbnail_payload_from_kit_task(
+        kit_image_task_id, user_id
+    )
     logger.info(
         "meta_ai task=start op=generate_image user_id=%s prompt_len=%s queue=%s",
         user_id,

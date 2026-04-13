@@ -2568,6 +2568,19 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
             visual_context, thumbnail_text = _thumbnail_visual_context_and_text(db, user, request_data)
             prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
             prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
+            # Overlay no worker via JSON na tarefa (evita kwargs novos no Celery = workers antigos).
+            task.result_metadata = {
+                "_meta_thumb_overlay": thumbnail_text,
+                "_meta_thumb_extras": {
+                    "prompt_used": prompt_used,
+                    "thumbnail_text": thumbnail_text,
+                    "thumbnail_concept_used": visual_context.strip(),
+                    "model_used": "Meta AI",
+                    "tier_at_generation": "meta_ai",
+                    "thumbnail_audit": None,
+                },
+            }
+            db.commit()
             meta_ai_generate_image_task.delay(
                 prompt=prompt_no_text,
                 user_id=str(user.id),
@@ -2576,15 +2589,6 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
                 timeout_s=480.0,
                 reference_paths=None,
                 kit_image_task_id=str(task.id),
-                thumbnail_overlay_text=thumbnail_text,
-                thumbnail_extras={
-                    "prompt_used": prompt_used,
-                    "thumbnail_text": thumbnail_text,
-                    "thumbnail_concept_used": visual_context.strip(),
-                    "model_used": "Meta AI",
-                    "tier_at_generation": "meta_ai",
-                    "thumbnail_audit": None,
-                },
             )
             task.current_step = "Na fila Meta AI (Playwright)…"
             task.progress = 5
