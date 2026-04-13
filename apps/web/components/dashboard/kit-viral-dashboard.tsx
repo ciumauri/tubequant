@@ -1611,7 +1611,8 @@ export function KitViralDashboard() {
             nextPreviews[rowIndex] = {
               ...prevCell,
               download_url: preview.download_url ?? prevCell?.download_url,
-              image_url: prevCell?.image_url,
+              // Sem data URL antigo (ex. Cloudflare): o <img> do preview prioriza image_url e ficava sempre a mesma miniatura.
+              image_url: undefined,
               video_download_url: prevCell?.video_download_url,
             };
             const updated: KitViralPayload = {

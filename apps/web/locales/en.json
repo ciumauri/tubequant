@@ -1383,7 +1383,12 @@
     "loginStepUpload": "Use the button below to upload the JSON file. It is written to the effective path shown above (API and meta_ai_worker).",
     "uploadStorageButton": "Upload storage_state.json",
     "uploadStorageSuccess": "Meta session saved on the server. The worker will use this file.",
-    "uploadStorageError": "Failed to upload storage_state"
+    "uploadStorageError": "Failed to upload storage_state",
+    "openMetaButton": "Open Meta (create)",
+    "copyExportCommandButton": "Copy export command",
+    "copyExportSuccess": "Command copied. Paste in your terminal (repo folder apps/api).",
+    "copyExportFail": "Could not copy (browser permissions or non-HTTPS page). Copy the command manually.",
+    "openMetaDisclaimer": "A new tab is only for reference; the session the worker uses must be logged in inside the Chromium window opened by the script, then press ENTER in the terminal to save the JSON."
   },
   "adminVideoRunpod": {
     "title": "RunPod integration and webhook",

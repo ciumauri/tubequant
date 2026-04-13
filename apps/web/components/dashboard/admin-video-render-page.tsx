@@ -1,7 +1,19 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, type ChangeEvent } from 'react';
-import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff, Sparkles, Upload } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } from 'react';
+import {
+  Film,
+  Loader2,
+  CheckCircle,
+  Server,
+  Clapperboard,
+  Eye,
+  EyeOff,
+  Sparkles,
+  Upload,
+  ExternalLink,
+  Copy,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -332,6 +344,55 @@ export function AdminVideoRenderPage() {
     }
   };
 
+  const metaAiExportCommand = useMemo(() => {
+    if (!metaAi) return '';
+    const raw = (metaAi.meta_ai_base_url || '').trim() || 'https://www.meta.ai/create';
+    let safeUrl = raw;
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        safeUrl = 'https://www.meta.ai/create';
+      } else {
+        safeUrl = u.toString();
+      }
+    } catch {
+      safeUrl = 'https://www.meta.ai/create';
+    }
+    return (
+      'cd apps/api && pip install playwright && playwright install chromium && ' +
+      `python3 scripts/export_meta_ai_playwright_session.py --url ${JSON.stringify(safeUrl)} meta_ai_session.json`
+    );
+  }, [metaAi]);
+
+  const handleOpenMetaCreate = useCallback(() => {
+    if (!metaAi) return;
+    const raw = (metaAi.meta_ai_base_url || '').trim() || 'https://www.meta.ai/create';
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad protocol');
+      window.open(u.toString(), '_blank', 'noopener,noreferrer');
+    } catch {
+      window.open('https://www.meta.ai/create', '_blank', 'noopener,noreferrer');
+    }
+  }, [metaAi]);
+
+  const handleCopyMetaExportCommand = useCallback(async () => {
+    if (!metaAiExportCommand) return;
+    try {
+      await navigator.clipboard.writeText(metaAiExportCommand);
+      toast.success(
+        t('adminMetaAi.copyExportSuccess', 'Comando copiado. Cole no terminal (na pasta apps/api do repositório).')
+      );
+    } catch {
+      toast.error(
+        t(
+          'adminMetaAi.copyExportFail',
+          'Não foi possível copiar (permissões do browser ou página sem HTTPS). Copie o comando manualmente.'
+        )
+      );
+    }
+  }, [metaAiExportCommand, t]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -599,6 +660,36 @@ export function AdminVideoRenderPage() {
                   )}
                 </li>
               </ol>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                  disabled={!metaAi}
+                  onClick={handleOpenMetaCreate}
+                >
+                  <ExternalLink className="size-4" aria-hidden />
+                  {t('adminMetaAi.openMetaButton', 'Abrir Meta (criar)')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                  disabled={!metaAi || !metaAiExportCommand}
+                  onClick={handleCopyMetaExportCommand}
+                >
+                  <Copy className="size-4" aria-hidden />
+                  {t('adminMetaAi.copyExportCommandButton', 'Copiar comando de export')}
+                </Button>
+              </div>
+              <p className="text-xs text-foreground-subtle">
+                {t(
+                  'adminMetaAi.openMetaDisclaimer',
+                  'Abrir numa aba só ajuda a ver a Meta; o login que o worker usa tem de ser feito na janela do Chromium que o script abre, e no fim prima ENTER no terminal para gravar o JSON.'
+                )}
+              </p>
               <input
                 ref={metaStorageInputRef}
                 type="file"

@@ -108,6 +108,9 @@ class Settings(BaseSettings):
     meta_ai_image_time_limit_seconds: int = 780
     meta_ai_video_soft_time_limit_seconds: int = 1260
     meta_ai_video_time_limit_seconds: int = 1380
+    # Anexado ao prompt só em geração de **imagem**: pedido explícito de uma variação (a Meta costuma devolver 4).
+    # Vazio (META_AI_IMAGE_SINGLE_SUFFIX=) desliga. Não afecta vídeo.
+    meta_ai_image_single_suffix: str = "\n\n(One image only.)"
 
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).

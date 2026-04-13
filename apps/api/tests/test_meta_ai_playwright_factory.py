@@ -81,6 +81,10 @@ async def test_playwright_adapter_gerar_video_happy_path_mocked(tmp_path, monkey
 
     composer = MagicMock()
     composer.wait_for = AsyncMock()
+    composer.click = AsyncMock()
+    composer.fill = AsyncMock()
+    composer.input_value = AsyncMock(return_value="um clip")
+    composer.inner_text = AsyncMock(return_value="um clip")
     composer.press = AsyncMock()
 
     def _locator(sel: str):

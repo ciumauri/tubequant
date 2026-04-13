@@ -100,6 +100,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_*_TIME_LIMIT_SECONDS` | Soft/hard por tarefa no worker Celery (imagem vs vídeo); ver `config.py` |
 | `META_AI_WORKER_MEM_LIMIT` | Limite Docker do serviço `meta_ai_worker` (ex. `3072m`) |
 | `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker (o compose usa `--concurrency=1`) |
+| `META_AI_IMAGE_SINGLE_SUFFIX` | Texto anexado ao **prompt de imagem** (default em `config.py`: pedido explícito de uma variação). A Meta pode continuar a mostrar 4 miniaturas no produto; o TubeQuant grava **uma** (primeira do lote novo). Vazio desliga o sufixo. |
+| `META_AI_TRY_UI_SINGLE_IMAGE` | `1` (default): tenta seleccionar rádio/opção «1» na UI se existir. `0` desliga. |
 | `platform_settings` | Chaves `meta_ai_playwright_enabled` e `meta_ai_storage_state_path` — gravadas pelo **Admin → Vídeo**; quando preenchidas, **prevalecem** sobre `.env` na resolução via `get_meta_ai_generation_port(db=…)` (API e `meta_ai_worker`). |
 
 **Docker (dev):** o `docker-compose` monta `./apps/api:/app`. Se os browsers Playwright estivessem em `/app/.cache/ms-playwright`, o bind mount **substituía** essa árvore e o worker via `Executable doesn't exist … chromium_headless_shell`. A imagem usa `PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright` (fora de `/app`). Reconstrua a imagem após mudar a versão do pacote `playwright` em `requirements.txt` (`docker compose build --no-cache` no serviço da API / workers).

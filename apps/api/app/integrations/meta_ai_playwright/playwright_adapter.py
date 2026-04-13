@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import sys
 import tempfile
 import time
@@ -112,6 +113,7 @@ class MetaAiPlaywrightAdapter:
         "_sink",
         "_headless",
         "_base_url",
+        "_image_single_suffix",
     )
 
     def __init__(
@@ -121,11 +123,23 @@ class MetaAiPlaywrightAdapter:
         *,
         headless: bool = True,
         base_url: str = "https://www.meta.ai/create",
+        image_single_suffix: str | None = None,
     ) -> None:
         self._storage_state_path = (storage_state_path or "").strip()
         self._sink = sink
         self._headless = headless
         self._base_url = (base_url or "https://www.meta.ai/create").strip()
+        self._image_single_suffix = image_single_suffix
+
+    def _effective_image_single_suffix(self) -> str:
+        if self._image_single_suffix is not None:
+            return (self._image_single_suffix or "").strip()
+        try:
+            from app.core.config import settings as app_settings
+
+            return (getattr(app_settings, "meta_ai_image_single_suffix", "") or "").strip()
+        except Exception:
+            return ""
 
     def disponivel(self) -> bool:
         return bool(self._storage_state_path and os.path.isfile(self._storage_state_path))
@@ -241,7 +255,12 @@ class MetaAiPlaywrightAdapter:
                     await self._select_aspect_ratio(page, label)
                     await asyncio.sleep(0.35)
 
-                filled = await self._fill_composer_meta(page, prompt)
+                await self._try_meta_ui_single_variation(page)
+
+                suffix = self._effective_image_single_suffix()
+                prompt_for_meta = f"{prompt.rstrip()}{suffix}" if suffix else prompt
+
+                filled = await self._fill_composer_meta(page, prompt_for_meta)
                 if not filled:
                     return ResultadoMetaAi(
                         ok=False,
@@ -421,6 +440,28 @@ class MetaAiPlaywrightAdapter:
             await opt.first.click()
         await asyncio.sleep(0.25)
 
+    async def _try_meta_ui_single_variation(self, page) -> None:
+        """
+        A Meta costuma gerar 4 miniaturas por pedido. Se existir controlo de UI (ex.: rádio «1»),
+        selecciona-o; caso contrário não falha. O sufixo de prompt em ``meta_ai_image_single_suffix``
+        reforça o pedido de uma só imagem quando a UI não expõe opção.
+        """
+        if (os.environ.get("META_AI_TRY_UI_SINGLE_IMAGE") or "1").strip().lower() in (
+            "0",
+            "false",
+            "no",
+        ):
+            return
+        try:
+            for pattern in (r"^1$", r"^one$", r"single"):
+                loc = page.get_by_role("radio", name=re.compile(pattern, re.I))
+                if await loc.count() > 0:
+                    await loc.first.click()
+                    await asyncio.sleep(0.25)
+                    return
+        except Exception:
+            return
+
     async def _select_aspect_ratio(self, page, label: str) -> None:
         triggers = page.locator('button[data-slot="select-trigger"]')
         n = await triggers.count()
@@ -497,8 +538,7 @@ class MetaAiPlaywrightAdapter:
                     return
             except Exception:
                 pass
-        await comp.press("Control+Enter")
-        await asyncio.sleep(0.2)
+        # Um único envio: Control+Enter + Enter em sequência disparava dois pedidos na Meta (várias imagens).
         await comp.press("Enter")
 
     async def _wait_new_generated_image_src(
@@ -513,8 +553,9 @@ class MetaAiPlaywrightAdapter:
                 """([bg0, bw0]) => {
                   const imgs = document.querySelectorAll('img[data-testid="generated-image"]');
                   if (imgs.length > bg0) {
-                    const last = imgs[imgs.length - 1];
-                    const s = last.getAttribute('src') || '';
+                    // Meta mostra várias miniaturas; a primeira do lote novo costuma corresponder ao pedido actual.
+                    const firstNew = imgs[bg0];
+                    const s = firstNew.getAttribute('src') || '';
                     if (s.startsWith('http') && s.length > 12) return s;
                   }
                   const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
@@ -524,8 +565,8 @@ class MetaAiPlaywrightAdapter:
                     }
                   );
                   if (wide.length > bw0) {
-                    const last = wide[wide.length - 1];
-                    const s = last.getAttribute('src') || '';
+                    const firstNew = wide[bw0];
+                    const s = firstNew.getAttribute('src') || '';
                     if (s.startsWith('http') && s.length > 12) return s;
                   }
                   return null;
