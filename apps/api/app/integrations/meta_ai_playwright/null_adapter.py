@@ -23,6 +23,8 @@ class NullMetaAiAdapter:
         aspect_ratio: str | None = None,
         reference_paths: list[str] | None = None,
         timeout_s: float = 300.0,
+        user_id: str | None = None,
+        project_id: str | None = None,
     ) -> ResultadoMetaAi:
         return ResultadoMetaAi(
             ok=False,
@@ -37,6 +39,8 @@ class NullMetaAiAdapter:
         aspect_ratio: str | None = None,
         reference_paths: list[str] | None = None,
         timeout_s: float = 600.0,
+        user_id: str | None = None,
+        project_id: str | None = None,
     ) -> ResultadoMetaAi:
         return ResultadoMetaAi(
             ok=False,

@@ -22,10 +22,8 @@ def get_meta_ai_generation_port(settings: "Settings | None" = None) -> MetaAiGen
     """
     Devolve o adaptador de geração Meta AI.
 
-    Fase 0: sempre ``NullMetaAiAdapter`` com código explicativo (feature off, sem path, ou
-    ``not_implemented`` quando ligado mas Playwright ainda não integrado).
-
-    Fase 1+: quando existir ``MetaAiPlaywrightAdapter``, instanciar aqui se enabled + path válido.
+    Com feature ligada e ficheiro ``storage_state`` válido: ``MetaAiPlaywrightAdapter`` (imagem;
+    vídeo ainda ``meta_ai_video_not_implemented``). Caso contrário: ``NullMetaAiAdapter``.
 
     Se ``settings`` for passado explicitamente (ex.: testes), **não** se usa ``os.environ`` para
     activar o modo; só o objecto conta. Com ``settings=None``, aplicam-se fallbacks de env.
@@ -52,5 +50,15 @@ def get_meta_ai_generation_port(settings: "Settings | None" = None) -> MetaAiGen
     if not os.path.isfile(path):
         return NullMetaAiAdapter(erro_codigo="meta_ai_storage_state_not_found")
 
-    # Fase 1: return MetaAiPlaywrightAdapter(storage_state_path=path, ...)
-    return NullMetaAiAdapter(erro_codigo="meta_ai_not_implemented")
+    from app.integrations.meta_ai_playwright.playwright_adapter import MetaAiPlaywrightAdapter
+    from app.integrations.meta_ai_playwright.storage_sink import TubequantMetaStorageSink
+
+    headless = bool(getattr(s, "meta_ai_headless", True))
+    base_url = (getattr(s, "meta_ai_base_url", None) or "https://www.meta.ai/create").strip()
+
+    return MetaAiPlaywrightAdapter(
+        path,
+        TubequantMetaStorageSink(),
+        headless=headless,
+        base_url=base_url or "https://www.meta.ai/create",
+    )

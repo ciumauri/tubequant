@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     # Meta AI via Playwright (opcional, desacoplado). Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md
     meta_ai_playwright_enabled: bool = False
     meta_ai_storage_state_path: str = ""
+    meta_ai_headless: bool = True
+    meta_ai_base_url: str = "https://www.meta.ai/create"
 
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).
