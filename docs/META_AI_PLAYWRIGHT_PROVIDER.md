@@ -102,6 +102,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker (o compose usa `--concurrency=1`) |
 | `platform_settings` | Chaves `meta_ai_playwright_enabled` e `meta_ai_storage_state_path` — gravadas pelo **Admin → Vídeo**; quando preenchidas, **prevalecem** sobre `.env` na resolução via `get_meta_ai_generation_port(db=…)` (API e `meta_ai_worker`). |
 
+**Docker (dev):** o `docker-compose` monta `./apps/api:/app`. Se os browsers Playwright estivessem em `/app/.cache/ms-playwright`, o bind mount **substituía** essa árvore e o worker via `Executable doesn't exist … chromium_headless_shell`. A imagem usa `PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright` (fora de `/app`). Reconstrua a imagem após mudar a versão do pacote `playwright` em `requirements.txt` (`docker compose build --no-cache` no serviço da API / workers).
+
 **Desligar o sistema:** desactivar no admin e/ou `META_AI_PLAYWRIGHT_ENABLED=0` (e caminho vazio ou ficheiro inexistente) → factory devolve no-op ou erro documentado.
 
 ### 5.1 Admin (UI) e API

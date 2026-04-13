@@ -28,17 +28,16 @@ RUN apt-get update && apt-get install -y \
 # Whisper/torch primeiro (wheel grande); depois o resto — menos falhas por timeout/rede/OOM no mesmo passo.
 COPY requirements-whisper.txt requirements.txt ./
 ENV PIP_DEFAULT_TIMEOUT=300
-RUN pip install --upgrade pip setuptools wheel \
+# Browsers FORA de /app: em dev o bind mount ./apps/api:/app escondia /app/.cache/ms-playwright da imagem.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN mkdir -p /opt/ms-playwright \
+    && pip install --upgrade pip setuptools wheel \
     && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements-whisper.txt \
-    && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements.txt
+    && pip install --no-cache-dir --retries 10 --prefer-binary -r requirements.txt \
+    && python -m playwright install --with-deps chromium
 
 # NLTK punkt (sentence splitting) — evita download em runtime
 RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)"
-
-# Playwright: navegadores dentro de /app para o utilizador não-root conseguir ler/escrever
-ENV PLAYWRIGHT_BROWSERS_PATH=/app/.cache/ms-playwright
-RUN mkdir -p /app/.cache/ms-playwright \
-    && playwright install --with-deps chromium
 
 # Baixar modelo Whisper base (cache para primeira execução)
 RUN python -c "import whisper; whisper.load_model('base')" || echo "Whisper será baixado no primeiro uso"
@@ -47,7 +46,7 @@ RUN groupadd --gid ${APP_GID} tubequant \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --no-log-init --home-dir /app --shell /usr/sbin/nologin tubequant
 
 COPY . .
-RUN chown -R tubequant:tubequant /app
+RUN chown -R tubequant:tubequant /app /opt/ms-playwright
 
 USER tubequant
 ENV HOME=/app
