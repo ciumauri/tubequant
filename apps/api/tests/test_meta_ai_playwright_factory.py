@@ -86,6 +86,7 @@ async def test_playwright_adapter_gerar_video_happy_path_mocked(tmp_path, monkey
     composer.input_value = AsyncMock(return_value="um clip")
     composer.inner_text = AsyncMock(return_value="um clip")
     composer.press = AsyncMock()
+    composer.first = composer  # _composer_target usa .first (Lexical vs textarea)
 
     def _locator(sel: str):
         if "select-trigger" in sel:

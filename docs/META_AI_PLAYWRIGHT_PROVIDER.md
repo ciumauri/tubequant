@@ -135,7 +135,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
    - Renovar quando a sessão expirar (monitorizar `login_required`).
 
 2. **Navegação**  
-   - Abrir URL de criação; esperar `textarea[data-testid="composer-input"]` (referência: extensão v1 em `services/extensions/1.0.0_0/`).
+   - Abrir URL de criação; esperar o compositor (`data-testid="composer-input"` — hoje textarea **e** Lexical `contenteditable`; o adapter prioriza o `contenteditable`).
 
 3. **Modo imagem vs vídeo**  
    - Replicar cliques nos `select-trigger` / `listbox` / `option` como no `flowContentScript.js` (Image/Video + aspect ratio).

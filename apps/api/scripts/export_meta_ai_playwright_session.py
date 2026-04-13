@@ -44,6 +44,18 @@ def _export_chromium_args() -> list[str]:
     return ["--disable-blink-features=AutomationControlled"]
 
 
+async def _wait_meta_composer_visible(page, *, timeout_ms: int) -> None:
+    """Um alvo único: Meta duplica data-testid (textarea + Lexical contenteditable)."""
+    ce = page.locator('[data-testid="composer-input"][contenteditable="true"]')
+    ta = page.locator('textarea[data-testid="composer-input"]')
+    try:
+        await ce.first.wait_for(state="visible", timeout=timeout_ms)
+        return
+    except Exception:
+        pass
+    await ta.first.wait_for(state="visible", timeout=timeout_ms)
+
+
 def _normalize_output_path(raw: Path) -> Path:
     """
     Caminhos relativos são sempre relativos a ``apps/api`` (directório do pacote),
@@ -153,9 +165,8 @@ async def _finalize_storage_state(page, context, start_url: str, out: Path) -> N
     except Exception as exc:
         print(f"AVISO: falha ao recarregar {start_url}: {exc}", file=sys.stderr, flush=True)
 
-    comp = page.locator('[data-testid="composer-input"]')
     try:
-        await comp.wait_for(state="visible", timeout=90_000)
+        await _wait_meta_composer_visible(page, timeout_ms=90_000)
         print("→ Campo de criação visível (sessão reconhecida). A gravar JSON…", flush=True)
     except Exception:
         print(
@@ -219,9 +230,8 @@ async def _run(
                     "\n→ Aguardando login (campo de criação visível)…\n",
                     flush=True,
                 )
-                comp = page.locator('[data-testid="composer-input"]')
                 try:
-                    await comp.wait_for(state="visible", timeout=600_000)
+                    await _wait_meta_composer_visible(page, timeout_ms=600_000)
                 except Exception as exc:
                     print(f"ERRO: timeout à espera do compositor: {exc}", file=sys.stderr, flush=True)
                     raise SystemExit(6) from exc

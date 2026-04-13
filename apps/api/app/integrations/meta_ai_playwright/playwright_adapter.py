@@ -175,11 +175,25 @@ class MetaAiPlaywrightAdapter:
     def disponivel(self) -> bool:
         return bool(self._storage_state_path and os.path.isfile(self._storage_state_path))
 
-    async def _wait_for_composer_visible(self, page, *, timeout_ms: int) -> ResultadoMetaAi | None:
-        """Espera ``composer-input``; tenta reload uma vez (SPA após cookies)."""
-        ta = page.locator('[data-testid="composer-input"]')
+    async def _composer_target(self, page, *, timeout_ms: int = 15_000):
+        """
+        Um único elemento do compositor. A Meta duplica ``data-testid="composer-input"``
+        (textarea + Lexical ``contenteditable``) — selector largo viola strict mode.
+        """
+        ce = page.locator('[data-testid="composer-input"][contenteditable="true"]')
+        ta = page.locator('textarea[data-testid="composer-input"]')
         try:
-            await ta.wait_for(state="visible", timeout=timeout_ms)
+            await ce.first.wait_for(state="visible", timeout=timeout_ms)
+            return ce.first
+        except Exception:
+            pass
+        await ta.first.wait_for(state="visible", timeout=timeout_ms)
+        return ta.first
+
+    async def _wait_for_composer_visible(self, page, *, timeout_ms: int) -> ResultadoMetaAi | None:
+        """Espera compositor visível; tenta reload uma vez (SPA após cookies)."""
+        try:
+            await self._composer_target(page, timeout_ms=timeout_ms)
             return None
         except Exception:
             u = ""
@@ -190,7 +204,7 @@ class MetaAiPlaywrightAdapter:
             logger.warning("Meta AI: compositor não visível (1ª tentativa) url=%s", u)
         try:
             await page.reload(wait_until="load", timeout=90_000)
-            await ta.wait_for(state="visible", timeout=timeout_ms)
+            await self._composer_target(page, timeout_ms=timeout_ms)
             return None
         except Exception:
             pass
@@ -308,12 +322,9 @@ class MetaAiPlaywrightAdapter:
                 context = await _new_meta_context(browser, self._storage_state_path)
                 page = await context.new_page()
                 await page.goto(self._base_url, wait_until="load", timeout=90_000)
-
-                ta = page.locator('[data-testid="composer-input"]')
-                try:
-                    await ta.wait_for(state="visible", timeout=30_000)
-                except Exception:
-                    return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_login_required")
+                login_err = await self._wait_for_composer_visible(page, timeout_ms=75_000)
+                if login_err:
+                    return login_err
 
                 await self._select_media_mode(page, "Image")
                 await asyncio.sleep(0.35)
@@ -547,8 +558,7 @@ class MetaAiPlaywrightAdapter:
         A Meta usa React controlado: ``evaluate`` + um só ``input`` muitas vezes **não** actualiza o estado,
         o botão Enviar fica inactivo ou o pedido não corre. Playwright ``fill`` dispara a cadeia de eventos certa.
         """
-        loc = page.locator('[data-testid="composer-input"]')
-        await loc.wait_for(state="visible", timeout=15_000)
+        loc = await self._composer_target(page, timeout_ms=15_000)
         await loc.click()
         try:
             await loc.fill("")
@@ -582,8 +592,15 @@ class MetaAiPlaywrightAdapter:
         """Último recurso: manipulação directa + eventos que alguns hosts React aceitam."""
         await page.evaluate(
             """([t]) => {
-                const el = document.querySelector('[data-testid="composer-input"]');
+                const el = document.querySelector('[data-testid="composer-input"][contenteditable="true"]')
+                    || document.querySelector('textarea[data-testid="composer-input"]');
                 if (!el) return;
+                if (el.isContentEditable) {
+                    el.focus();
+                    el.innerText = t;
+                    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: t }));
+                    return;
+                }
                 const proto = Object.getOwnPropertyDescriptor(
                     window.HTMLTextAreaElement.prototype, 'value');
                 if (proto && proto.set) proto.set.call(el, t);
@@ -595,7 +612,7 @@ class MetaAiPlaywrightAdapter:
         )
 
     async def _submit_composer(self, page) -> None:
-        comp = page.locator('[data-testid="composer-input"]')
+        comp = await self._composer_target(page, timeout_ms=10_000)
         btn = page.locator('[data-testid="composer-send-button"]')
         if await btn.count() > 0:
             try:
