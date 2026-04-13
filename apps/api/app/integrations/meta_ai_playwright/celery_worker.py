@@ -15,6 +15,7 @@ from celery import Celery
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
+from app.integrations.meta_ai_playwright.kit_task_sync import sync_meta_ai_kit_task
 from app.integrations.meta_ai_playwright.types import ResultadoMetaAi
 
 logger = logging.getLogger("meta_ai.celery")
@@ -46,6 +47,13 @@ def _run_async(coro: Any) -> Any:
     return asyncio.run(coro)
 
 
+def _metadetail(r: ResultadoMetaAi) -> str | None:
+    m = r.metadados
+    if isinstance(m, dict) and m.get("detail"):
+        return str(m["detail"])[:500]
+    return None
+
+
 @celery_app.task(
     bind=True,
     name="tubequant.meta_ai.generate_image",
@@ -62,7 +70,9 @@ def meta_ai_generate_image_task(
     project_id: str | None = None,
     timeout_s: float = 300.0,
     reference_paths: list[str] | None = None,
+    kit_image_task_id: str | None = None,
 ) -> dict[str, Any]:
+    sync_meta_ai_kit_task(kit_image_task_id, user_id, mark_processing=True)
     logger.info(
         "meta_ai task=start op=generate_image user_id=%s prompt_len=%s queue=%s",
         user_id,
@@ -84,6 +94,14 @@ def meta_ai_generate_image_task(
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("meta_ai task=error op=generate_image: %s", exc)
+        sync_meta_ai_kit_task(
+            kit_image_task_id,
+            user_id,
+            ok=False,
+            erro_codigo="meta_ai_playwright_error",
+            err_detail=str(exc)[:500],
+            is_video=False,
+        )
         return _resultado_to_dict(
             ResultadoMetaAi(
                 ok=False,
@@ -93,6 +111,16 @@ def meta_ai_generate_image_task(
         )
     finally:
         db.close()
+
+    sync_meta_ai_kit_task(
+        kit_image_task_id,
+        user_id,
+        ok=bool(r.ok),
+        storage_id=r.storage_id,
+        erro_codigo=r.erro_codigo,
+        err_detail=_metadetail(r),
+        is_video=False,
+    )
     logger.info(
         "meta_ai task=done op=generate_image ok=%s erro_codigo=%s",
         r.ok,
@@ -117,7 +145,9 @@ def meta_ai_generate_video_task(
     project_id: str | None = None,
     timeout_s: float = 600.0,
     reference_paths: list[str] | None = None,
+    kit_image_task_id: str | None = None,
 ) -> dict[str, Any]:
+    sync_meta_ai_kit_task(kit_image_task_id, user_id, mark_processing=True)
     logger.info(
         "meta_ai task=start op=generate_video user_id=%s prompt_len=%s queue=%s",
         user_id,
@@ -139,6 +169,14 @@ def meta_ai_generate_video_task(
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("meta_ai task=error op=generate_video: %s", exc)
+        sync_meta_ai_kit_task(
+            kit_image_task_id,
+            user_id,
+            ok=False,
+            erro_codigo="meta_ai_playwright_error",
+            err_detail=str(exc)[:500],
+            is_video=True,
+        )
         return _resultado_to_dict(
             ResultadoMetaAi(
                 ok=False,
@@ -148,6 +186,16 @@ def meta_ai_generate_video_task(
         )
     finally:
         db.close()
+
+    sync_meta_ai_kit_task(
+        kit_image_task_id,
+        user_id,
+        ok=bool(r.ok),
+        storage_id=r.storage_id,
+        erro_codigo=r.erro_codigo,
+        err_detail=_metadetail(r),
+        is_video=True,
+    )
     logger.info(
         "meta_ai task=done op=generate_video ok=%s erro_codigo=%s",
         r.ok,

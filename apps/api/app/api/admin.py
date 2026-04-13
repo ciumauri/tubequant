@@ -328,6 +328,7 @@ class MetaAiPlaywrightSettingsResponse(BaseModel):
     meta_ai_playwright_enabled_source: Literal["database", "environment"]
     meta_ai_storage_state_path: str
     meta_ai_storage_state_path_source: Literal["database", "environment"]
+    meta_ai_storage_state_resolved_path: str
     storage_state_file_exists: bool
     meta_ai_headless: bool
     meta_ai_base_url: str

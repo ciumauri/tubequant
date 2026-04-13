@@ -491,12 +491,16 @@ export function AdminVideoRenderPage() {
                     ? t('adminMetaAi.sourcePathDb', 'Caminho storage_state: banco de dados.')
                     : t('adminMetaAi.sourcePathEnv', 'Caminho storage_state: .env.')}
                 </p>
+                <p className="font-mono text-[10px] break-all text-foreground-subtle">
+                  {t('adminMetaAi.effectivePathLabel', 'Caminho efectivo (predefinição automática se vazio):')}{' '}
+                  <span className="text-foreground">{metaAi.meta_ai_storage_state_resolved_path}</span>
+                </p>
                 <p>
                   {metaAi.storage_state_file_exists
                     ? t('adminMetaAi.fileOk', 'Ficheiro existe no servidor (caminho efectivo).')
                     : t(
                         'adminMetaAi.fileMissing',
-                        'Ficheiro não encontrado no caminho efectivo — o adaptador devolve meta_ai_storage_state_not_found.'
+                        'Ficheiro ainda não existe — será criado automaticamente (sessão vazia) na primeira chamada ao Kit ou ao worker. Para usar Meta.ai autenticado, substitua por um storage_state exportado após login.'
                       )}
                 </p>
                 <p className="text-foreground-subtle">

@@ -56,6 +56,11 @@ import {
   getEffectiveVideoRenderStrategy,
   getVideoTaskStatus,
   downloadGeneratedVideo,
+  getMetaAiKitAvailability,
+  startMetaAiKitImage,
+  startMetaAiKitVideo,
+  waitImageTaskUntilTerminal,
+  type MetaAiKitAvailability,
   type VisualSceneItem,
   type ThumbnailQuotaResponse,
   type ThumbnailHistoryItem,
@@ -135,7 +140,12 @@ export interface KitViralPayload {
   /** Ideias de thumbnail geradas (Visual, Overlay, Type, Emotion, CTR). Persiste no plano junto com o vídeo. */
   thumbnail_ideas?: ThumbnailVariationItem[] | null;
   /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. image_url opcional quando só download_url está no storage. */
-  scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>;
+  scene_previews?: Array<{
+    image_url?: string;
+    download_url?: string | null;
+    /** Clip gerado no Meta.ai (GET com auth). */
+    video_download_url?: string | null;
+  } | null>;
   /** Vídeo final renderizado (URLs de download). */
   final_video_urls?: string[] | null;
   /** Resultado do SEO Extractor Plus, persistido no vídeo do plano (por launch/day/video ou draft). */
@@ -202,9 +212,13 @@ async function persistKitToPlan(
     const videos = [...(dayEntry?.videos ?? [])];
     const existing = (videos[videoIdx] ?? {}) as Record<string, unknown>;
     const scenePreviews =
-      kit.scene_previews?.map((p) =>
-        p?.download_url?.startsWith('/') ? { download_url: p.download_url } : null
-      ) ?? existing.scene_previews;
+      kit.scene_previews?.map((p) => {
+        if (!p) return null;
+        const out: { download_url?: string; video_download_url?: string } = {};
+        if (p.download_url?.startsWith('/')) out.download_url = p.download_url;
+        if (p.video_download_url?.startsWith('/')) out.video_download_url = p.video_download_url;
+        return Object.keys(out).length ? out : null;
+      }) ?? existing.scene_previews;
     const scriptToStore = kit.script ?? kit.formatted_script ?? existing.script;
     const titleToStore = kit.topic ?? existing.title;
     const existingNarration =
@@ -316,7 +330,11 @@ function kitFromPlanVideo(
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as
-      | Array<{ image_url?: string; download_url?: string | null } | null>
+      | Array<{
+          image_url?: string;
+          download_url?: string | null;
+          video_download_url?: string | null;
+        } | null>
       | undefined,
     final_video_urls: v.final_video_urls as string[] | undefined,
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as
@@ -1110,6 +1128,20 @@ export function KitViralDashboard() {
   const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>(
     '16:9'
   );
+  /** Cenas: Workers AI (Cloudflare/Gemini) vs Meta.ai (Celery + Playwright). */
+  const [sceneMediaProvider, setSceneMediaProvider] = useState<'cloudflare' | 'meta_ai'>(
+    'cloudflare'
+  );
+  const [metaAiKitStatus, setMetaAiKitStatus] = useState<MetaAiKitAvailability | null>(null);
+  const metaAiKitAvailable = metaAiKitStatus?.available === true;
+  /** API nova: `feature_enabled`. API antiga só `available`: mostrar Meta só quando já estava “pronto”. */
+  const metaAiKitFeatureEnabled =
+    metaAiKitStatus != null &&
+    (metaAiKitStatus.feature_enabled === true ||
+      (metaAiKitStatus.feature_enabled == null && metaAiKitStatus.available === true));
+  const [generatingSceneVideoIndices, setGeneratingSceneVideoIndices] = useState<Set<number>>(
+    new Set()
+  );
   const sceneModelsByTier =
     thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS;
   const effectiveSceneModel = sceneModelsByTier.some((m) => m.id === sceneImageModel)
@@ -1121,6 +1153,55 @@ export function KitViralDashboard() {
       setSceneImageModel(models[0].id);
     }
   }, [thumbnailModelTier, sceneImageModel]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getMetaAiKitAvailability()
+      .then((r) => {
+        if (!cancelled) setMetaAiKitStatus(r);
+      })
+      .catch(() => {
+        if (!cancelled)
+          setMetaAiKitStatus({ available: false, feature_enabled: false, erro_codigo: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!metaAiKitAvailable && sceneMediaProvider === 'meta_ai') {
+      setSceneMediaProvider('cloudflare');
+    }
+  }, [metaAiKitAvailable, sceneMediaProvider]);
+
+  const metaAiKitSetupWarning = useMemo(() => {
+    if (!metaAiKitFeatureEnabled || metaAiKitAvailable) return null;
+    const code = metaAiKitStatus?.erro_codigo;
+    if (code === 'meta_ai_missing_storage_state') {
+      return t(
+        'kitViral.metaAiAvailabilityMissingPath',
+        'Defina o caminho do storage_state no Admin (ou META_AI_STORAGE_STATE_PATH). Sem isso o Kit não gera via Meta.'
+      );
+    }
+    if (code === 'meta_ai_storage_state_not_found') {
+      return t(
+        'kitViral.metaAiAvailabilityFileNotFound',
+        'O ficheiro de sessão não existe neste servidor (API). Use um caminho que o processo da API consiga ler (ex.: volume Docker).'
+      );
+    }
+    if (code === 'meta_ai_storage_state_create_failed') {
+      return t(
+        'kitViral.metaAiAvailabilityCreateFailed',
+        'Não foi possível criar o ficheiro storage_state (permissões ou disco). Verifique o caminho e o utilizador do processo da API.'
+      );
+    }
+    return t(
+      'kitViral.metaAiAvailabilityIncomplete',
+      'Meta está ligado no Admin mas ainda não está pronto para gerar. Confirme o ficheiro storage_state e o worker meta_ai_worker.'
+    );
+  }, [metaAiKitFeatureEnabled, metaAiKitAvailable, metaAiKitStatus?.erro_codigo, t]);
+
   /** Índice da preview em destaque (modal); null = fechado. */
   const [previewModalIndex, setPreviewModalIndex] = useState<number | null>(null);
   /** Item da galeria em preview (modal); null = fechado. */
@@ -1323,6 +1404,51 @@ export function KitViralDashboard() {
     };
   }, [kit?.scene_previews]);
 
+  /** Blob URLs para preview de vídeo Meta.ai por linha (path autenticado). */
+  const [sceneVideoBlobUrls, setSceneVideoBlobUrls] = useState<Record<number, string>>({});
+  useEffect(() => {
+    const previews = kit?.scene_previews ?? [];
+    const toFetch = previews
+      .map((p, idx) =>
+        p?.video_download_url?.startsWith('/') ? { idx, url: p.video_download_url! } : null
+      )
+      .filter((x): x is { idx: number; url: string } => x != null);
+    if (toFetch.length === 0) {
+      setSceneVideoBlobUrls((prev) => {
+        Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
+        return {};
+      });
+      return () => {};
+    }
+    const token = getStoredToken();
+    if (!token) return () => {};
+    const base = getApiBaseUrl();
+    let cancelled = false;
+    Promise.all(
+      toFetch.map(async ({ idx, url }) => {
+        const fullUrl = `${base}${url}`;
+        const r = await fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok || cancelled) return null;
+        const blob = await r.blob();
+        if (cancelled) return null;
+        return { idx, url: URL.createObjectURL(blob) };
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      setSceneVideoBlobUrls((prev) => {
+        Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
+        const next: Record<number, string> = {};
+        results.forEach((row) => {
+          if (row) next[row.idx] = row.url;
+        });
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [kit?.scene_previews]);
+
   /** URL da narração do modelo atualmente selecionado. Só usa narration_by_config; narrações antigas (só audio_download_url) ficam no bloco "Narração anterior". */
   const currentNarrationUrl =
     kit && selectedAudioConfigId
@@ -1456,47 +1582,155 @@ export function KitViralDashboard() {
   /** Gera preview de uma cena; reutilizado pelo botão por linha e pelo lote (sem toast). */
   const runGenerateSceneImage = useCallback(
     async (prompt: string, rowIndex: number): Promise<void> => {
-      const trimmed = prompt?.trim()
-      if (!trimmed) return
+      const trimmed = prompt?.trim();
+      if (!trimmed) return;
 
-      setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
-      const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
-        ? sceneImageModel
-        : CLOUDFLARE_SCENE_MODELS[0].id
+      setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex));
+      const useMeta = sceneMediaProvider === 'meta_ai' && metaAiKitAvailable === true;
       try {
+        if (useMeta) {
+          const { task_id } = await startMetaAiKitImage({
+            prompt: trimmed,
+            aspect_ratio: sceneImageAspectRatio,
+            project_id: thumbnailProjectId,
+          });
+          const st = await waitImageTaskUntilTerminal(task_id, {
+            intervalMs: 3000,
+            timeoutMs: 660_000,
+          });
+          if (st.status !== 'completed' || !st.result_download_url) {
+            throw new Error(st.error_message || 'Meta AI: falha ao gerar imagem');
+          }
+          const preview = { download_url: st.result_download_url };
+          setKit((prev) => {
+            if (!prev) return prev;
+            const prevPreviews = prev.scene_previews ?? [];
+            const nextPreviews = [...prevPreviews];
+            while (nextPreviews.length <= rowIndex) nextPreviews.push(null);
+            const prevCell = nextPreviews[rowIndex];
+            nextPreviews[rowIndex] = {
+              ...prevCell,
+              download_url: preview.download_url ?? prevCell?.download_url,
+              image_url: prevCell?.image_url,
+              video_download_url: prevCell?.video_download_url,
+            };
+            const updated: KitViralPayload = {
+              ...prev,
+              scene_previews: nextPreviews,
+              updated_at: new Date().toISOString(),
+            };
+            persistKitToPlan(updated, planContext, contentPlanIdRef);
+            return updated;
+          });
+          return;
+        }
+
+        const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
+          ? sceneImageModel
+          : CLOUDFLARE_SCENE_MODELS[0].id;
         const res = await generateImage({
           prompt: trimmed,
           model: sceneModelForApi,
           aspect_ratio: sceneImageAspectRatio,
           project_id: thumbnailProjectId,
-        })
+        });
         const preview = res.download_url
           ? { download_url: res.download_url }
-          : { image_url: res.image_url }
+          : { image_url: res.image_url };
         setKit((prev) => {
-          if (!prev) return prev
-          const prevPreviews = prev.scene_previews ?? []
-          const nextPreviews = [...prevPreviews]
-          while (nextPreviews.length <= rowIndex) nextPreviews.push(null)
-          nextPreviews[rowIndex] = preview
+          if (!prev) return prev;
+          const prevPreviews = prev.scene_previews ?? [];
+          const nextPreviews = [...prevPreviews];
+          while (nextPreviews.length <= rowIndex) nextPreviews.push(null);
+          const prevCell = nextPreviews[rowIndex];
+          nextPreviews[rowIndex] = {
+            ...prevCell,
+            ...(preview as { download_url?: string; image_url?: string }),
+            video_download_url: prevCell?.video_download_url,
+          };
           const updated: KitViralPayload = {
             ...prev,
             scene_previews: nextPreviews,
             updated_at: new Date().toISOString(),
-          }
-          persistKitToPlan(updated, planContext, contentPlanIdRef)
-          return updated
-        })
+          };
+          persistKitToPlan(updated, planContext, contentPlanIdRef);
+          return updated;
+        });
       } finally {
         setGeneratingSceneImageIndices((prev) => {
-          const next = new Set(prev)
-          next.delete(rowIndex)
-          return next
-        })
+          const next = new Set(prev);
+          next.delete(rowIndex);
+          return next;
+        });
       }
     },
-    [sceneImageModel, sceneImageAspectRatio, thumbnailProjectId, planContext]
-  )
+    [
+      sceneMediaProvider,
+      metaAiKitAvailable,
+      sceneImageModel,
+      sceneImageAspectRatio,
+      thumbnailProjectId,
+      planContext,
+    ]
+  );
+
+  /** Clip de vídeo curto por cena (só Meta.ai). */
+  const runGenerateSceneVideo = useCallback(
+    async (prompt: string, rowIndex: number): Promise<void> => {
+      const trimmed = prompt?.trim();
+      if (!trimmed) return;
+      if (!metaAiKitAvailable) {
+        toast.error(
+          t('kitViral.metaAiUnavailable', 'Meta AI não está disponível no servidor (configure no Admin).')
+        );
+        return;
+      }
+      setGeneratingSceneVideoIndices((prev) => new Set(prev).add(rowIndex));
+      try {
+        const { task_id } = await startMetaAiKitVideo({
+          prompt: trimmed,
+          aspect_ratio: sceneImageAspectRatio,
+          project_id: thumbnailProjectId,
+        });
+        const st = await waitImageTaskUntilTerminal(task_id, {
+          intervalMs: 4000,
+          timeoutMs: 960_000,
+        });
+        if (st.status !== 'completed' || !st.result_download_url) {
+          throw new Error(st.error_message || 'Meta AI: falha ao gerar vídeo');
+        }
+        setKit((prev) => {
+          if (!prev) return prev;
+          const prevPreviews = prev.scene_previews ?? [];
+          const nextPreviews = [...prevPreviews];
+          while (nextPreviews.length <= rowIndex) nextPreviews.push(null);
+          const prevCell = nextPreviews[rowIndex];
+          nextPreviews[rowIndex] = {
+            ...prevCell,
+            video_download_url: st.result_download_url,
+          };
+          const updated: KitViralPayload = {
+            ...prev,
+            scene_previews: nextPreviews,
+            updated_at: new Date().toISOString(),
+          };
+          persistKitToPlan(updated, planContext, contentPlanIdRef);
+          return updated;
+        });
+      } catch (e) {
+        toast.error(
+          e instanceof Error ? e.message : t('kitViral.metaAiVideoError', 'Falha ao gerar vídeo Meta AI')
+        );
+      } finally {
+        setGeneratingSceneVideoIndices((prev) => {
+          const next = new Set(prev);
+          next.delete(rowIndex);
+          return next;
+        });
+      }
+    },
+    [metaAiKitAvailable, sceneImageAspectRatio, thumbnailProjectId, planContext, t]
+  );
 
   useEffect(() => {
     if (!kit?.script && !kit?.formatted_script) return;
@@ -2951,6 +3185,52 @@ export function KitViralDashboard() {
                       </SelectContent>
                     </Select>
                   </div>
+                  {metaAiKitFeatureEnabled ? (
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="text-xs text-muted-foreground">
+                        {t('kitViral.sceneMediaProvider', 'Preview cenas:')}
+                      </span>
+                      {metaAiKitSetupWarning ? (
+                        <p className="text-[10px] leading-snug text-amber-700 dark:text-amber-400 max-w-[260px]">
+                          {metaAiKitSetupWarning}
+                        </p>
+                      ) : null}
+                      <Select
+                        value={sceneMediaProvider}
+                        onValueChange={(v) => setSceneMediaProvider(v as 'cloudflare' | 'meta_ai')}
+                      >
+                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[200px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="cloudflare" className="text-xs">
+                            {t('kitViral.sceneMediaCloudflare', 'TubeQuant AI (Workers)')}
+                          </SelectItem>
+                          <SelectItem
+                            value="meta_ai"
+                            className="text-xs"
+                            disabled={!metaAiKitAvailable}
+                            title={
+                              !metaAiKitAvailable
+                                ? t(
+                                    'kitViral.metaAiOptionDisabledTitle',
+                                    'Conclua o storage_state no servidor da API para usar Meta.'
+                                  )
+                                : undefined
+                            }
+                          >
+                            {t('kitViral.sceneMediaMetaAi', 'Meta.ai (Celery)')}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[10px] leading-snug text-muted-foreground max-w-[220px]">
+                        {t(
+                          'kitViral.sceneMediaMetaHint',
+                          'Meta: suba meta_ai_worker (Redis). Vídeo (Meta) demora mais; use o prompt EN da coluna.'
+                        )}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
               {/* Ideias de thumbnail (Thumbnail Prompt Engine): gera N variações para o usuário escolher. */}
@@ -3526,29 +3806,57 @@ export function KitViralDashboard() {
                         {row.stockVideoQuery || '—'}
                       </td>
                       <td className="w-24 px-2 py-2 align-middle">
-                        <div className="flex min-h-14 items-center justify-center">
+                        <div className="flex min-h-14 flex-col items-center justify-center gap-1">
                           {(() => {
                             const p = kit?.scene_previews?.[idx];
                             const src = p?.image_url?.startsWith('data:')
                               ? p.image_url
                               : scenePreviewBlobUrls[idx];
+                            const vSrc = sceneVideoBlobUrls[idx];
                             if (src) {
                               return (
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewModalIndex(idx)}
-                                  className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
-                                >
-                                  <img
-                                    src={src}
-                                    alt=""
-                                    className="max-h-full max-w-full w-full object-contain"
-                                    loading="lazy"
-                                  />
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewModalIndex(idx)}
+                                    className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
+                                  >
+                                    <img
+                                      src={src}
+                                      alt=""
+                                      className="max-h-full max-w-full w-full object-contain"
+                                      loading="lazy"
+                                    />
+                                  </button>
+                                  {vSrc ? (
+                                    <video
+                                      src={vSrc}
+                                      className="max-h-16 w-full rounded border border-border object-contain"
+                                      controls
+                                      playsInline
+                                      muted
+                                    />
+                                  ) : null}
+                                </>
                               );
                             }
-                            if (p?.download_url || generatingSceneImageIndices.has(idx)) {
+                            if (vSrc) {
+                              return (
+                                <video
+                                  src={vSrc}
+                                  className="max-h-20 w-full rounded border border-border object-contain"
+                                  controls
+                                  playsInline
+                                  muted
+                                />
+                              );
+                            }
+                            if (
+                              p?.download_url ||
+                              p?.video_download_url ||
+                              generatingSceneImageIndices.has(idx) ||
+                              generatingSceneVideoIndices.has(idx)
+                            ) {
                               return (
                                 <ImageSkeleton className="h-14 w-full rounded border border-border sm:h-16" />
                               );
@@ -3581,7 +3889,11 @@ export function KitViralDashboard() {
                               variant="outline"
                               size="sm"
                               className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              disabled={generatingAllSceneImages || generatingSceneImageIndices.has(idx)}
+                              disabled={
+                                generatingAllSceneImages ||
+                                generatingSceneImageIndices.has(idx) ||
+                                generatingSceneVideoIndices.has(idx)
+                              }
                               onClick={() => handleGenerateSceneImage(row.suggestedVisual!, idx)}
                             >
                               {generatingSceneImageIndices.has(idx) ? (
@@ -3595,9 +3907,48 @@ export function KitViralDashboard() {
                               <span className="whitespace-nowrap">
                                 {generatingSceneImageIndices.has(idx)
                                   ? t('kitViral.generating', 'Gerando...')
-                                  : t('kitViral.generateImage', 'Gerar imagem')}
+                                  : sceneMediaProvider === 'meta_ai'
+                                    ? t('kitViral.generateImageMeta', 'Imagem (Meta)')
+                                    : t('kitViral.generateImage', 'Gerar imagem')}
                               </span>
                             </Button>
+                            {metaAiKitFeatureEnabled ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
+                                disabled={
+                                  !metaAiKitAvailable ||
+                                  generatingAllSceneImages ||
+                                  generatingSceneImageIndices.has(idx) ||
+                                  generatingSceneVideoIndices.has(idx)
+                                }
+                                title={
+                                  !metaAiKitAvailable
+                                    ? metaAiKitSetupWarning ??
+                                      t(
+                                        'kitViral.metaAiVideoDisabledTitle',
+                                        'Configure o storage_state no servidor para gerar vídeo Meta.'
+                                      )
+                                    : undefined
+                                }
+                                onClick={() => runGenerateSceneVideo(row.suggestedVisual!, idx)}
+                              >
+                                {generatingSceneVideoIndices.has(idx) ? (
+                                  <Loader2
+                                    className="h-3.5 w-3.5 shrink-0 animate-spin"
+                                    aria-hidden
+                                  />
+                                ) : (
+                                  <Film className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                )}
+                                <span className="whitespace-nowrap">
+                                  {generatingSceneVideoIndices.has(idx)
+                                    ? t('kitViral.generatingVideoMeta', 'Vídeo...')
+                                    : t('kitViral.generateVideoMeta', 'Vídeo (Meta)')}
+                                </span>
+                              </Button>
+                            ) : null}
                           </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>

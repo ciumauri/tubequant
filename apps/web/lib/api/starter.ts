@@ -1626,6 +1626,95 @@ export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatu
   return response.json();
 }
 
+/** Aguarda até status completed | failed ou timeout (Meta AI / async no mesmo endpoint de status). */
+export async function waitImageTaskUntilTerminal(
+  taskId: string,
+  options?: { intervalMs?: number; timeoutMs?: number }
+): Promise<ImageTaskStatusResponse> {
+  const intervalMs = options?.intervalMs ?? 2500;
+  const timeoutMs = options?.timeoutMs ?? 900_000;
+  const deadline = Date.now() + timeoutMs;
+  let last: ImageTaskStatusResponse | null = null;
+  while (Date.now() < deadline) {
+    last = await getImageTaskStatus(taskId);
+    if (last.status === 'completed' || last.status === 'failed') return last;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error(
+    last?.error_message ||
+      'Tempo esgotado ao aguardar a tarefa. Confirme o worker meta_ai_worker e o Redis.'
+  );
+}
+
+export interface MetaAiKitAvailability {
+  /** True quando sessão Playwright + fila estão OK no processo da API. */
+  available: boolean;
+  /** Toggle Admin / env: UI do Kit pode mostrar opções Meta mesmo se `available` for false. */
+  feature_enabled?: boolean;
+  erro_codigo?: string | null;
+}
+
+export async function getMetaAiKitAvailability(): Promise<MetaAiKitAvailability> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/availability`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar Meta AI');
+  }
+  return response.json();
+}
+
+export async function startMetaAiKitImage(params: {
+  prompt: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.timeout_s != null) body.timeout_s = params.timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar imagem Meta AI');
+  }
+  return response.json();
+}
+
+export async function startMetaAiKitVideo(params: {
+  prompt: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.timeout_s != null) body.timeout_s = params.timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-video`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar vídeo Meta AI');
+  }
+  return response.json();
+}
+
 // -------------------------
 // Vídeo final (Engine JSON)
 // -------------------------

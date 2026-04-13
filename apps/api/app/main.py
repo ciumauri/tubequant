@@ -18,7 +18,7 @@ from app.shared.exceptions import (
     ValidationError,
     NotEligibleError,
 )
-from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music, audio, sidebar_modules, thumbnail, video, script_modeling
+from app.api import auth, google_oauth, channels, dashboard, niches, discovery, cache, earnings, infrastructure, starter, admin_scraper, admin, hybrid_config, llm, billing, music, audio, sidebar_modules, thumbnail, video, script_modeling, meta_ai_kit
 from app.api.webhooks import runpod_video as webhook_runpod_video
 from app.services.generated_image_storage import log_generated_images_backend_on_startup
 from app.api.v1 import scripts as scripts_v1, seo_extractor
@@ -158,6 +158,7 @@ app.include_router(audio.router)
 app.include_router(billing.router)
 app.include_router(thumbnail.router)
 app.include_router(video.router)
+app.include_router(meta_ai_kit.router)
 app.include_router(webhook_runpod_video.router, prefix="/api/webhooks")
 app.include_router(script_modeling.router)
 app.include_router(scripts_v1.router)

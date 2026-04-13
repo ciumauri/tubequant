@@ -12,6 +12,8 @@ export interface MetaAiPlaywrightSettings {
   meta_ai_playwright_enabled_source: MetaAiSettingsSource
   meta_ai_storage_state_path: string
   meta_ai_storage_state_path_source: MetaAiSettingsSource
+  /** Caminho efectivo (default automático se o campo acima estiver vazio). */
+  meta_ai_storage_state_resolved_path: string
   storage_state_file_exists: boolean
   meta_ai_headless: boolean
   meta_ai_base_url: string

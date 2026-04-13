@@ -56,6 +56,7 @@ def test_admin_response_file_exists(db_session, tmp_path):
     data = build_meta_ai_playwright_admin_response(db_session)
     assert data["storage_state_file_exists"] is True
     assert data["meta_ai_playwright_enabled"] is True
+    assert data["meta_ai_storage_state_resolved_path"] == str(state.resolve())
 
 
 def test_admin_meta_ai_forbidden_for_non_admin(client, auth_headers):
@@ -68,6 +69,7 @@ def test_admin_meta_ai_get_and_put(client, auth_headers_admin):
     assert r.status_code == 200
     body = r.json()
     assert "meta_ai_celery_queue" in body
+    assert "meta_ai_storage_state_resolved_path" in body
     assert body["documentation_repo_path"] == "docs/META_AI_PLAYWRIGHT_PROVIDER.md"
     r2 = client.put(
         "/api/admin/meta-ai-playwright",

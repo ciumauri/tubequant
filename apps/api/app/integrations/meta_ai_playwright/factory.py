@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from app.integrations.meta_ai_playwright.null_adapter import NullMetaAiAdapter
 from app.integrations.meta_ai_playwright.port import MetaAiGenerationPort
+from app.integrations.meta_ai_playwright.storage_state_init import prepare_meta_ai_storage_state_path
 
 if TYPE_CHECKING:
     from app.core.config import Settings
@@ -63,11 +64,9 @@ def get_meta_ai_generation_port(
     if not enabled:
         return NullMetaAiAdapter(erro_codigo="meta_ai_disabled")
 
-    if not path:
-        return NullMetaAiAdapter(erro_codigo="meta_ai_missing_storage_state")
-
-    if not os.path.isfile(path):
-        return NullMetaAiAdapter(erro_codigo="meta_ai_storage_state_not_found")
+    resolved, err = prepare_meta_ai_storage_state_path(configured_path=path, settings=s)
+    if err:
+        return NullMetaAiAdapter(erro_codigo=err)
 
     from app.integrations.meta_ai_playwright.playwright_adapter import MetaAiPlaywrightAdapter
     from app.integrations.meta_ai_playwright.storage_sink import TubequantMetaStorageSink
@@ -76,7 +75,7 @@ def get_meta_ai_generation_port(
     base_url = (getattr(s, "meta_ai_base_url", None) or "https://www.meta.ai/create").strip()
 
     return MetaAiPlaywrightAdapter(
-        path,
+        resolved,
         TubequantMetaStorageSink(),
         headless=headless,
         base_url=base_url or "https://www.meta.ai/create",

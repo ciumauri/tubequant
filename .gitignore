@@ -50,6 +50,8 @@ pnpm-debug.log*
 apps/api/test_output/
 apps/api/dev_output/
 apps/api/storage/
+# Playwright storage_state local (ex.: TUBEQUANT_META_AI_STORAGE_DIR apontando para apps/api/meta_ai)
+apps/api/meta_ai/
 
 # Temporary files
 *.tmp

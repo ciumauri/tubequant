@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.platform_setting import PlatformSetting
+from app.integrations.meta_ai_playwright.storage_state_init import (
+    default_meta_ai_playwright_storage_path,
+)
 from app.video.infrastructure.video_render_strategy import (
     VideoRenderStrategy,
     resolve_video_render_strategy,
@@ -132,12 +135,16 @@ def build_meta_ai_playwright_admin_response(db: Session) -> dict[str, Any]:
     eff_e, src_e, eff_p, src_p = get_meta_ai_playwright_admin_view(db)
     base = (settings.meta_ai_base_url or "").strip() or "https://www.meta.ai/create"
     q = (settings.meta_ai_celery_queue or "meta_ai").strip() or "meta_ai"
+    configured = (eff_p or "").strip()
+    resolved = configured if configured else default_meta_ai_playwright_storage_path(settings)
+    resolved_abs = os.path.abspath(resolved)
     return {
         "meta_ai_playwright_enabled": eff_e,
         "meta_ai_playwright_enabled_source": src_e,
         "meta_ai_storage_state_path": eff_p,
         "meta_ai_storage_state_path_source": src_p,
-        "storage_state_file_exists": bool(eff_p and os.path.isfile(eff_p)),
+        "meta_ai_storage_state_resolved_path": resolved_abs,
+        "storage_state_file_exists": os.path.isfile(resolved_abs),
         "meta_ai_headless": bool(getattr(settings, "meta_ai_headless", True)),
         "meta_ai_base_url": base,
         "meta_ai_celery_queue": q,

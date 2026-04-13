@@ -33,28 +33,39 @@ async def test_factory_disabled_by_default():
 
 
 @pytest.mark.asyncio
-async def test_factory_enabled_without_path():
+async def test_factory_enabled_without_path_creates_default_storage(tmp_path, monkeypatch):
+    """Caminho vazio: usa default (tmp isolado) e cria JSON mínimo."""
+
+    def _default(_s):
+        return str(tmp_path / "auto.json")
+
+    monkeypatch.setattr(
+        "app.integrations.meta_ai_playwright.storage_state_init.default_meta_ai_playwright_storage_path",
+        _default,
+    )
     port = get_meta_ai_generation_port(
         settings=_FakeSettings(meta_ai_playwright_enabled=True, meta_ai_storage_state_path="")
     )
-    assert port.disponivel() is False
-    r = await port.gerar_video("clip")
-    assert r.ok is False
-    assert r.erro_codigo == "meta_ai_missing_storage_state"
+    assert isinstance(port, MetaAiPlaywrightAdapter)
+    assert port.disponivel() is True
+    assert os.path.isfile(tmp_path / "auto.json")
 
 
 @pytest.mark.asyncio
-async def test_factory_enabled_path_missing_file(tmp_path):
+async def test_factory_enabled_path_missing_file_creates_storage(tmp_path):
     missing = tmp_path / "nope.json"
+    assert not missing.is_file()
     port = get_meta_ai_generation_port(
         settings=_FakeSettings(
             meta_ai_playwright_enabled=True,
             meta_ai_storage_state_path=str(missing),
         )
     )
-    assert port.disponivel() is False
-    r = await port.gerar_imagem("x")
-    assert r.erro_codigo == "meta_ai_storage_state_not_found"
+    assert isinstance(port, MetaAiPlaywrightAdapter)
+    assert port.disponivel() is True
+    assert missing.is_file()
+    r = await port.gerar_imagem("x", user_id=None)
+    assert r.erro_codigo == "meta_ai_missing_user_context"
 
 
 @pytest.mark.asyncio
