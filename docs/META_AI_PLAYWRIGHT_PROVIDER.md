@@ -96,7 +96,10 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_STORAGE_STATE_PATH` | Caminho para JSON de sessão Playwright (cookies Meta), **fora do git**, volume em Docker |
 | `META_AI_HEADLESS` | `1` em servidor (default); `0` só para debug local |
 | `META_AI_BASE_URL` | Default `https://www.meta.ai/create` (ajustar se a UI mudar) |
-| `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker para RAM |
+| `META_AI_CELERY_QUEUE` | Nome da fila Redis (default `meta_ai`); alinhar com `-Q` do worker |
+| `META_AI_*_TIME_LIMIT_SECONDS` | Soft/hard por tarefa no worker Celery (imagem vs vídeo); ver `config.py` |
+| `META_AI_WORKER_MEM_LIMIT` | Limite Docker do serviço `meta_ai_worker` (ex. `3072m`) |
+| `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker (o compose usa `--concurrency=1`) |
 | Opcional futuro | `platform_settings` no admin espelha os toggles (sobrescreve env se já usarem esse padrão) |
 
 **Desligar o sistema:** `META_AI_PLAYWRIGHT_ENABLED=0` (ou ausente) → factory devolve no-op; rotas que só existem para Meta podem devolver 404 ou 501 documentado.
@@ -150,7 +153,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | **0** | **Feito:** pacote `app/integrations/meta_ai_playwright/` — `MetaAiGenerationPort`, `NullMetaAiAdapter`, `get_meta_ai_generation_port()`, `ResultadoMetaAi`, `MetaStorageSink` (Protocol), settings `meta_ai_playwright_enabled` / `meta_ai_storage_state_path`, testes `tests/test_meta_ai_playwright_factory.py`. |
 | **1** | **Feito:** `MetaAiPlaywrightAdapter` + `TubequantMetaStorageSink` (`save_generated_image` async via `to_thread`); modo Image, aspect ratio mapeado (16:9→Landscape, etc.), sem `reference_paths`. Settings: `meta_ai_headless`, `meta_ai_base_url`. |
 | **2** | **Feito:** vídeo — modo Video, espera `div[data-testid="generated-video"]`, download streaming (httpx) para `.mp4` temporário, `save_video_path` no sink; browser fechado antes do download grande para libertar RAM. |
-| **3** | Fila Celery dedicada, concorrência 1, `mem_limit` adequado; métricas/logs com prefixo `meta_ai`. |
+| **3** | **Feito:** app Celery `tubequant_meta_ai`, fila `meta_ai` (config `meta_ai_celery_queue`), tarefas `tubequant.meta_ai.generate_image` / `generate_video`; worker Docker `meta_ai_worker` com `--profile meta-ai`, `--concurrency=1`, `--max-tasks-per-child=3`, `META_AI_WORKER_MEM_LIMIT`; logs no logger `meta_ai.celery` (linhas `meta_ai task=start|done|error`). Enfileirar: `app.integrations.meta_ai_playwright.enqueue.enqueue_meta_ai_generate_image` / `_video`. |
 | **4** | (Opcional) UI admin: toggle + path de estado; documentação de rotação de sessão. |
 
 ---
@@ -160,7 +163,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 1. Definir `META_AI_PLAYWRIGHT_ENABLED=0` (ou remover variáveis).  
 2. Remover o pacote `app/integrations/meta_ai_playwright/` (ou nome escolhido).  
 3. Remover entradas na factory / `get_meta_ai_generation_port` e imports.  
-4. Remover rotas Celery/API dedicadas, se existirem.  
+4. Remover o serviço `meta_ai_worker` do Compose, tarefas em `celery_worker.py` / `enqueue.py`, e rotas API dedicadas, se existirem.  
 5. Remover testes `test_meta_ai_*`.  
 6. Manter `services/extensions/` como arquivo de referência ou apagar se não for necessário — **não** afecta o build.  
 7. Actualizar este doc com data de descontinuação (opcional).

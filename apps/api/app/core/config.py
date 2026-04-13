@@ -102,6 +102,12 @@ class Settings(BaseSettings):
     meta_ai_storage_state_path: str = ""
     meta_ai_headless: bool = True
     meta_ai_base_url: str = "https://www.meta.ai/create"
+    # Worker Celery dedicado (fila separada do video_worker). Ver app/integrations/meta_ai_playwright/celery_worker.py
+    meta_ai_celery_queue: str = "meta_ai"
+    meta_ai_image_soft_time_limit_seconds: int = 660
+    meta_ai_image_time_limit_seconds: int = 780
+    meta_ai_video_soft_time_limit_seconds: int = 1260
+    meta_ai_video_time_limit_seconds: int = 1380
 
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).

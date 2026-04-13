@@ -250,6 +250,52 @@ services:
       - tubequant-network
     mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
+  # Meta AI (Playwright/Chromium): fila Celery isolada ``meta_ai``, --concurrency=1 (não misturar com video_worker).
+  # Ativar: docker compose --profile meta-ai up -d meta_ai_worker
+  # Monte o JSON de sessão no container (ex.: volume só de leitura) e defina META_AI_STORAGE_STATE_PATH.
+  meta_ai_worker:
+    profiles:
+      - meta-ai
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: tubequant-api
+    container_name: tubequant-meta-ai-worker
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - META_AI_PLAYWRIGHT_ENABLED=${META_AI_PLAYWRIGHT_ENABLED:-0}
+      - META_AI_STORAGE_STATE_PATH=${META_AI_STORAGE_STATE_PATH:-}
+      - META_AI_HEADLESS=${META_AI_HEADLESS:-1}
+      - META_AI_BASE_URL=${META_AI_BASE_URL:-https://www.meta.ai/create}
+      - META_AI_CELERY_QUEUE=${META_AI_CELERY_QUEUE:-meta_ai}
+    volumes:
+      - ./apps/api:/app
+      - ./generated_images:/app/generated_images
+      - ./generated_videos:/app/generated_videos
+    working_dir: /app
+    depends_on:
+      redis:
+        condition: service_started
+    stop_grace_period: 120s
+    command:
+      - sh
+      - -c
+      - |
+        exec celery -A app.integrations.meta_ai_playwright.celery_worker.celery_app worker \
+          -l info -Q "$${META_AI_CELERY_QUEUE:-meta_ai}" --concurrency=1 --max-tasks-per-child=3
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+    mem_limit: ${META_AI_WORKER_MEM_LIMIT:-3072m}
+
   # Worker de Stock Videos (Pexels + Pixabay + Vecteezy + FFmpeg; sem Freepik)
   stock_video_worker:
     build:
