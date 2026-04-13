@@ -55,7 +55,7 @@ Este documento define **como** integrar geração de imagem/vídeo via **meta.ai
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- O **worker ou endpoint** que precisar de “Meta” obtém `MetaAiGenerationPort` de **`get_meta_ai_generation_port()`**, que devolve **`NullMetaAiAdapter`** quando a feature está off / sem `storage_state`, ou **`MetaAiPlaywrightAdapter`** quando configurado (imagem e vídeo).
+- O **worker ou endpoint** com sessão de BD deve usar **`get_meta_ai_generation_port(db=session)`** para aplicar overrides do admin (`platform_settings`); sem `db`, usam-se só `Settings` / `.env`. Devolve **`NullMetaAiAdapter`** quando a feature está off / sem `storage_state`, ou **`MetaAiPlaywrightAdapter`** quando configurado (imagem e vídeo).
 - **Nunca** instanciar Playwright em ficheiros que não sejam o adapter.
 
 ---
@@ -100,9 +100,22 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_*_TIME_LIMIT_SECONDS` | Soft/hard por tarefa no worker Celery (imagem vs vídeo); ver `config.py` |
 | `META_AI_WORKER_MEM_LIMIT` | Limite Docker do serviço `meta_ai_worker` (ex. `3072m`) |
 | `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker (o compose usa `--concurrency=1`) |
-| Opcional futuro | `platform_settings` no admin espelha os toggles (sobrescreve env se já usarem esse padrão) |
+| `platform_settings` | Chaves `meta_ai_playwright_enabled` e `meta_ai_storage_state_path` — gravadas pelo **Admin → Vídeo**; quando preenchidas, **prevalecem** sobre `.env` na resolução via `get_meta_ai_generation_port(db=…)` (API e `meta_ai_worker`). |
 
-**Desligar o sistema:** `META_AI_PLAYWRIGHT_ENABLED=0` (ou ausente) → factory devolve no-op; rotas que só existem para Meta podem devolver 404 ou 501 documentado.
+**Desligar o sistema:** desactivar no admin e/ou `META_AI_PLAYWRIGHT_ENABLED=0` (e caminho vazio ou ficheiro inexistente) → factory devolve no-op ou erro documentado.
+
+### 5.1 Admin (UI) e API
+
+- Página **Dashboard → Admin vídeo**: bloco «Meta AI (Playwright)» — toggle, caminho `storage_state`, indicação se o ficheiro existe, fila Celery e leitura de `headless` / `base_url` (.env).
+- Endpoints (só **ADMIN**): `GET` / `PUT /api/admin/meta-ai-playwright` — corpo PUT: `{ "meta_ai_playwright_enabled": bool, "meta_ai_storage_state_path": string }`; caminho vazio remove o override do path na BD (volta ao `.env`).
+
+### 5.2 Rotação de sessão (`storage_state`)
+
+1. Em máquina com browser (pode ser local): login em [meta.ai](https://www.meta.ai) com a conta que o produto aceita usar.  
+2. Com Playwright (script pontual ou `playwright codegen`), exportar `storage_state` para JSON — o mesmo formato que o worker espera em `launch_persistent_context` / `new_context(storage_state=...)`.  
+3. Copiar o ficheiro para o servidor (volume Docker só de leitura recomendado) e apontar o caminho no admin ou em `META_AI_STORAGE_STATE_PATH`.  
+4. Monitorizar logs: `erro_codigo=meta_ai_login_required` indica sessão expirada ou UI alterada; repetir o passo 1–3.  
+5. Não commitar o JSON no git; tratar como segredo operacional (cookies de sessão).
 
 ---
 
@@ -154,7 +167,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | **1** | **Feito:** `MetaAiPlaywrightAdapter` + `TubequantMetaStorageSink` (`save_generated_image` async via `to_thread`); modo Image, aspect ratio mapeado (16:9→Landscape, etc.), sem `reference_paths`. Settings: `meta_ai_headless`, `meta_ai_base_url`. |
 | **2** | **Feito:** vídeo — modo Video, espera `div[data-testid="generated-video"]`, download streaming (httpx) para `.mp4` temporário, `save_video_path` no sink; browser fechado antes do download grande para libertar RAM. |
 | **3** | **Feito:** app Celery `tubequant_meta_ai`, fila `meta_ai` (config `meta_ai_celery_queue`), tarefas `tubequant.meta_ai.generate_image` / `generate_video`; worker Docker `meta_ai_worker` com `--profile meta-ai`, `--concurrency=1`, `--max-tasks-per-child=3`, `META_AI_WORKER_MEM_LIMIT`; logs no logger `meta_ai.celery` (linhas `meta_ai task=start|done|error`). Enfileirar: `app.integrations.meta_ai_playwright.enqueue.enqueue_meta_ai_generate_image` / `_video`. |
-| **4** | (Opcional) UI admin: toggle + path de estado; documentação de rotação de sessão. |
+| **4** | **Feito:** `platform_settings` + `GET`/`PUT /api/admin/meta-ai-playwright`; merge na factory com `db=`; worker Celery com `SessionLocal` + `get_meta_ai_generation_port(db=…)`; UI no Admin vídeo; secção **5.1–5.2** (admin + rotação de sessão). |
 
 ---
 
@@ -162,7 +175,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 
 1. Definir `META_AI_PLAYWRIGHT_ENABLED=0` (ou remover variáveis).  
 2. Remover o pacote `app/integrations/meta_ai_playwright/` (ou nome escolhido).  
-3. Remover entradas na factory / `get_meta_ai_generation_port` e imports.  
+3. Remover entradas na factory / `get_meta_ai_generation_port`, chaves em `platform_settings_service` e endpoints `/api/admin/meta-ai-playwright`.  
 4. Remover o serviço `meta_ai_worker` do Compose, tarefas em `celery_worker.py` / `enqueue.py`, e rotas API dedicadas, se existirem.  
 5. Remover testes `test_meta_ai_*`.  
 6. Manter `services/extensions/` como arquivo de referência ou apagar se não for necessário — **não** afecta o build.  

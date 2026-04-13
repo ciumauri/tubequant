@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff } from 'lucide-react';
+import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -31,6 +31,11 @@ import {
   updateStockVideoPipelineSettings,
   type StockVideoPipelineSettings,
 } from '@/lib/api/admin-stock-video-pipeline';
+import {
+  getMetaAiPlaywrightSettings,
+  updateMetaAiPlaywrightSettings,
+  type MetaAiPlaywrightSettings,
+} from '@/lib/api/admin-meta-ai';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 
@@ -165,6 +170,10 @@ export function AdminVideoRenderPage() {
   const [showStockPixabayKey, setShowStockPixabayKey] = useState(false);
   const [showStockVecteezyKey, setShowStockVecteezyKey] = useState(false);
   const [savingStock, setSavingStock] = useState(false);
+  const [metaAi, setMetaAi] = useState<MetaAiPlaywrightSettings | null>(null);
+  const [metaEnabledDraft, setMetaEnabledDraft] = useState(false);
+  const [metaPathDraft, setMetaPathDraft] = useState('');
+  const [savingMeta, setSavingMeta] = useState(false);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -205,6 +214,16 @@ export function AdminVideoRenderPage() {
         .catch(() => {
           toast.error(t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock'));
           setStockInfo(null);
+        }),
+      getMetaAiPlaywrightSettings()
+        .then((m) => {
+          setMetaAi(m);
+          setMetaEnabledDraft(m.meta_ai_playwright_enabled);
+          setMetaPathDraft(m.meta_ai_storage_state_path ?? '');
+        })
+        .catch(() => {
+          toast.error(t('adminMetaAi.loadError', 'Erro ao carregar Meta AI'));
+          setMetaAi(null);
         }),
     ]);
   }, []);
@@ -266,6 +285,26 @@ export function AdminVideoRenderPage() {
       });
     } finally {
       setSavingStock(false);
+    }
+  };
+
+  const handleSaveMeta = async () => {
+    setSavingMeta(true);
+    try {
+      const next = await updateMetaAiPlaywrightSettings({
+        meta_ai_playwright_enabled: metaEnabledDraft,
+        meta_ai_storage_state_path: metaPathDraft.trim(),
+      });
+      setMetaAi(next);
+      setMetaEnabledDraft(next.meta_ai_playwright_enabled);
+      setMetaPathDraft(next.meta_ai_storage_state_path ?? '');
+      toast.success(t('adminMetaAi.saveSuccess', 'Configuração Meta AI guardada.'));
+    } catch (err) {
+      toast.error(t('adminMetaAi.saveError', 'Erro ao guardar Meta AI'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingMeta(false);
     }
   };
 
@@ -425,6 +464,106 @@ export function AdminVideoRenderPage() {
             )}
           </p>
         </div>
+      </div>
+
+      <div className="card-neon rounded-xl border bg-surface-raised p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Sparkles className="size-4" />
+              {t('adminMetaAi.title', 'Meta AI (Playwright)')}
+            </h3>
+            <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+              {t(
+                'adminMetaAi.description',
+                'Activa geração via meta.ai no servidor e o caminho do ficheiro storage_state (sessão Playwright). O worker Celery meta_ai_worker usa os mesmos valores (merge com .env). Caminho vazio ao guardar remove o override no banco.'
+              )}
+            </p>
+            {metaAi ? (
+              <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                <p>
+                  {metaAi.meta_ai_playwright_enabled_source === 'database'
+                    ? t('adminMetaAi.sourceEnabledDb', 'Ligado/desligado: valor no banco de dados.')
+                    : t('adminMetaAi.sourceEnabledEnv', 'Ligado/desligado: .env / ambiente.')}
+                </p>
+                <p>
+                  {metaAi.meta_ai_storage_state_path_source === 'database'
+                    ? t('adminMetaAi.sourcePathDb', 'Caminho storage_state: banco de dados.')
+                    : t('adminMetaAi.sourcePathEnv', 'Caminho storage_state: .env.')}
+                </p>
+                <p>
+                  {metaAi.storage_state_file_exists
+                    ? t('adminMetaAi.fileOk', 'Ficheiro existe no servidor (caminho efectivo).')
+                    : t(
+                        'adminMetaAi.fileMissing',
+                        'Ficheiro não encontrado no caminho efectivo — o adaptador devolve meta_ai_storage_state_not_found.'
+                      )}
+                </p>
+                <p className="text-foreground-subtle">
+                  {t('adminMetaAi.queueHint', 'Fila Celery: {queue} (subir meta_ai_worker com profile meta-ai).').replace(
+                    '{queue}',
+                    metaAi.meta_ai_celery_queue
+                  )}
+                </p>
+              </div>
+            ) : null}
+          </div>
+          <Button onClick={handleSaveMeta} disabled={savingMeta || !metaAi} size="sm" className="shrink-0 gap-2">
+            {savingMeta ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                {t('adminMetaAi.saving', 'A guardar…')}
+              </>
+            ) : (
+              <>
+                <CheckCircle className="size-4" />
+                {t('adminMetaAi.saveButton', 'Guardar no banco')}
+              </>
+            )}
+          </Button>
+        </div>
+        {metaAi ? (
+          <div className="mt-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+              <Label className="text-sm font-medium text-foreground">
+                {t('adminMetaAi.enableLabel', 'Activar Meta AI (Playwright)')}
+              </Label>
+              <Switch checked={metaEnabledDraft} onCheckedChange={setMetaEnabledDraft} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('adminMetaAi.pathLabel', 'Caminho storage_state (JSON Playwright)')}</Label>
+              <Input
+                type="text"
+                autoComplete="off"
+                placeholder={t('adminMetaAi.pathPlaceholder', '/caminho/no/servidor/meta_storage.json')}
+                value={metaPathDraft}
+                onChange={(e) => setMetaPathDraft(e.target.value)}
+                className="font-mono text-xs"
+              />
+              <p className="text-xs text-foreground-subtle">
+                {t(
+                  'adminMetaAi.pathHint',
+                  'Monte o ficheiro no container (Docker) ou use path absoluto no host. HEADLESS e BASE_URL vêm do .env (só leitura abaixo).'
+                )}
+              </p>
+            </div>
+            <div className="rounded-md border border-border/60 bg-muted/5 px-3 py-2 text-xs text-foreground-subtle space-y-1">
+              <p>
+                <span className="text-foreground font-medium">meta_ai_headless</span>:{' '}
+                {metaAi.meta_ai_headless ? 'true' : 'false'}
+              </p>
+              <p className="break-all">
+                <span className="text-foreground font-medium">meta_ai_base_url</span>: {metaAi.meta_ai_base_url}
+              </p>
+              <p>
+                {t('adminMetaAi.docHint', 'Rotação de sessão e ToS: ver {path} no repositório.').replace(
+                  '{path}',
+                  metaAi.documentation_repo_path
+                )}
+              </p>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="card-neon rounded-xl border bg-surface-raised p-6">

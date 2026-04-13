@@ -17,8 +17,11 @@ from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
 from app.services.platform_settings_service import (
+    build_meta_ai_playwright_admin_response,
     get_video_embed_subtitles_admin_view,
     get_video_render_strategy_admin_view,
+    set_meta_ai_playwright_enabled,
+    set_meta_ai_storage_state_path,
     set_video_embed_subtitles,
     set_video_render_strategy,
 )
@@ -316,3 +319,45 @@ def put_stock_video_pipeline_info(
     merge_stock_video_providers_patch(db, patch)
     data = get_stock_video_providers_admin_view(db)
     return StockVideoPipelineSettingsResponse(**data)
+
+
+class MetaAiPlaywrightSettingsResponse(BaseModel):
+    """Override em platform_settings com fallback para .env (worker Celery lê a mesma regra via ``get_meta_ai_generation_port(db=…)``)."""
+
+    meta_ai_playwright_enabled: bool
+    meta_ai_playwright_enabled_source: Literal["database", "environment"]
+    meta_ai_storage_state_path: str
+    meta_ai_storage_state_path_source: Literal["database", "environment"]
+    storage_state_file_exists: bool
+    meta_ai_headless: bool
+    meta_ai_base_url: str
+    meta_ai_celery_queue: str
+    documentation_repo_path: str
+
+
+class MetaAiPlaywrightSettingsUpdate(BaseModel):
+    meta_ai_playwright_enabled: bool
+    meta_ai_storage_state_path: str = ""
+
+
+@router.get("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
+def get_meta_ai_playwright_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Lê configuração efectiva Meta AI (admin)."""
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
+def put_meta_ai_playwright_settings(
+    body: MetaAiPlaywrightSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Persiste toggle e caminho do ``storage_state`` Playwright no banco (caminho vazio remove override)."""
+    set_meta_ai_playwright_enabled(db, body.meta_ai_playwright_enabled)
+    set_meta_ai_storage_state_path(db, body.meta_ai_storage_state_path)
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)

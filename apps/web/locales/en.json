@@ -1355,6 +1355,27 @@
     "embedSubtitlesSourceDatabase": "Subtitles: value stored in the database.",
     "embedSubtitlesSourceEnvironment": "Subtitles: VIDEO_EMBED_SUBTITLES env var (no database row)."
   },
+  "adminMetaAi": {
+    "title": "Meta AI (Playwright)",
+    "description": "Enable meta.ai generation on the server and set the Playwright storage_state JSON path. The meta_ai_worker Celery process uses the same effective values (merged with .env). Saving an empty path removes the database override.",
+    "loadError": "Failed to load Meta AI settings",
+    "saveSuccess": "Meta AI settings saved.",
+    "saveError": "Failed to save Meta AI settings",
+    "saving": "Saving…",
+    "saveButton": "Save to database",
+    "sourceEnabledDb": "On/off: value stored in the database.",
+    "sourceEnabledEnv": "On/off: .env / environment.",
+    "sourcePathDb": "storage_state path: database.",
+    "sourcePathEnv": "storage_state path: .env.",
+    "fileOk": "File exists on the server (effective path).",
+    "fileMissing": "File not found at the effective path — adapter returns meta_ai_storage_state_not_found.",
+    "queueHint": "Celery queue: {queue} (start meta_ai_worker with profile meta-ai).",
+    "enableLabel": "Enable Meta AI (Playwright)",
+    "pathLabel": "storage_state path (Playwright JSON)",
+    "pathPlaceholder": "/path/on/server/meta_storage.json",
+    "pathHint": "Mount the file in Docker or use an absolute host path. HEADLESS and BASE_URL come from .env (read-only below).",
+    "docHint": "Session rotation and ToS: see {path} in the repo."
+  },
   "adminVideoRunpod": {
     "title": "RunPod integration and webhook",
     "description": "Values are stored in the database; saving an empty field removes that value from the database. Public URL is the base RunPod uses to call /api/webhooks/runpod-video (no trailing slash).",

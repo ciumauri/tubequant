@@ -1338,6 +1338,27 @@
     "embedSubtitlesSourceDatabase": "Legendas: valor guardado no banco de dados.",
     "embedSubtitlesSourceEnvironment": "Legendas: variável de ambiente VIDEO_EMBED_SUBTITLES (sem registro no banco)."
   },
+  "adminMetaAi": {
+    "title": "Meta AI (Playwright)",
+    "description": "Activa geração via meta.ai no servidor e o caminho do ficheiro storage_state (sessão Playwright). O worker Celery meta_ai_worker usa os mesmos valores (merge com .env). Caminho vazio ao guardar remove o override no banco.",
+    "loadError": "Erro ao carregar Meta AI",
+    "saveSuccess": "Configuração Meta AI guardada.",
+    "saveError": "Erro ao guardar Meta AI",
+    "saving": "A guardar…",
+    "saveButton": "Guardar no banco",
+    "sourceEnabledDb": "Ligado/desligado: valor no banco de dados.",
+    "sourceEnabledEnv": "Ligado/desligado: .env / ambiente.",
+    "sourcePathDb": "Caminho storage_state: banco de dados.",
+    "sourcePathEnv": "Caminho storage_state: .env.",
+    "fileOk": "Ficheiro existe no servidor (caminho efectivo).",
+    "fileMissing": "Ficheiro não encontrado no caminho efectivo — o adaptador devolve meta_ai_storage_state_not_found.",
+    "queueHint": "Fila Celery: {queue} (subir meta_ai_worker com profile meta-ai).",
+    "enableLabel": "Activar Meta AI (Playwright)",
+    "pathLabel": "Caminho storage_state (JSON Playwright)",
+    "pathPlaceholder": "/caminho/no/servidor/meta_storage.json",
+    "pathHint": "Monte o ficheiro no container (Docker) ou use path absoluto no host. HEADLESS e BASE_URL vêm do .env (só leitura abaixo).",
+    "docHint": "Rotação de sessão e ToS: ver {path} no repositório."
+  },
   "adminVideoRunpod": {
     "title": "Integração RunPod e webhook",
     "description": "Valores gravados no banco; campo vazio ao guardar remove esse valor do banco. A URL pública é a base que o RunPod usa para chamar /api/webhooks/runpod-video (sem barra final).",

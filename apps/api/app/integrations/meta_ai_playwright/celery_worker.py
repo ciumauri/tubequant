@@ -13,6 +13,7 @@ from typing import Any
 from celery import Celery
 
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
 from app.integrations.meta_ai_playwright.types import ResultadoMetaAi
 
@@ -68,8 +69,9 @@ def meta_ai_generate_image_task(
         len(prompt or ""),
         META_AI_QUEUE,
     )
+    db = SessionLocal()
     try:
-        port = get_meta_ai_generation_port()
+        port = get_meta_ai_generation_port(db=db)
         r = _run_async(
             port.gerar_imagem(
                 prompt,
@@ -89,6 +91,8 @@ def meta_ai_generate_image_task(
                 metadados={"detail": str(exc)[:500]},
             )
         )
+    finally:
+        db.close()
     logger.info(
         "meta_ai task=done op=generate_image ok=%s erro_codigo=%s",
         r.ok,
@@ -120,8 +124,9 @@ def meta_ai_generate_video_task(
         len(prompt or ""),
         META_AI_QUEUE,
     )
+    db = SessionLocal()
     try:
-        port = get_meta_ai_generation_port()
+        port = get_meta_ai_generation_port(db=db)
         r = _run_async(
             port.gerar_video(
                 prompt,
@@ -141,6 +146,8 @@ def meta_ai_generate_video_task(
                 metadados={"detail": str(exc)[:500]},
             )
         )
+    finally:
+        db.close()
     logger.info(
         "meta_ai task=done op=generate_video ok=%s erro_codigo=%s",
         r.ok,

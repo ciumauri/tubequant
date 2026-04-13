@@ -10,6 +10,7 @@ from app.integrations.meta_ai_playwright.port import MetaAiGenerationPort
 
 if TYPE_CHECKING:
     from app.core.config import Settings
+    from sqlalchemy.orm import Session
 
 
 def _truthy_env(raw: str | None) -> bool:
@@ -18,15 +19,23 @@ def _truthy_env(raw: str | None) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
-def get_meta_ai_generation_port(settings: "Settings | None" = None) -> MetaAiGenerationPort:
+def get_meta_ai_generation_port(
+    settings: "Settings | None" = None,
+    *,
+    db: "Session | None" = None,
+) -> MetaAiGenerationPort:
     """
     Devolve o adaptador de geração Meta AI.
 
     Com feature ligada e ficheiro ``storage_state`` válido: ``MetaAiPlaywrightAdapter`` (imagem e
     vídeo via UI). Caso contrário: ``NullMetaAiAdapter``.
 
-    Se ``settings`` for passado explicitamente (ex.: testes), **não** se usa ``os.environ`` para
-    activar o modo; só o objecto conta. Com ``settings=None``, aplicam-se fallbacks de env.
+    Se ``settings`` for passado explicitamente (ex.: testes), **não** se usa ``os.environ`` nem
+    ``db`` para activar o modo; só o objecto ``settings`` conta.
+
+    Com ``settings=None`` e ``db`` definido (API/worker com sessão SQLAlchemy), os valores
+    efectivos vêm de ``platform_settings`` com fallback para env (ver
+    ``platform_settings_service``).
     """
     # Import tardio evita ciclo se Settings importar integrações no futuro
     from app.core.config import settings as app_settings
@@ -34,16 +43,26 @@ def get_meta_ai_generation_port(settings: "Settings | None" = None) -> MetaAiGen
     use_env = settings is None
     s = settings if settings is not None else app_settings
 
-    enabled = bool(s.meta_ai_playwright_enabled)
-    if not enabled and use_env:
-        enabled = _truthy_env(os.getenv("META_AI_PLAYWRIGHT_ENABLED"))
+    if db is not None and use_env:
+        from app.services.platform_settings_service import (
+            get_effective_meta_ai_playwright_enabled,
+            get_effective_meta_ai_storage_state_path,
+        )
+
+        enabled = get_effective_meta_ai_playwright_enabled(db)
+        path = get_effective_meta_ai_storage_state_path(db)
+    else:
+        enabled = bool(s.meta_ai_playwright_enabled)
+        if not enabled and use_env:
+            enabled = _truthy_env(os.getenv("META_AI_PLAYWRIGHT_ENABLED"))
+
+        path = (s.meta_ai_storage_state_path or "").strip()
+        if not path and use_env:
+            path = (os.getenv("META_AI_STORAGE_STATE_PATH") or "").strip()
 
     if not enabled:
         return NullMetaAiAdapter(erro_codigo="meta_ai_disabled")
 
-    path = (s.meta_ai_storage_state_path or "").strip()
-    if not path and use_env:
-        path = (os.getenv("META_AI_STORAGE_STATE_PATH") or "").strip()
     if not path:
         return NullMetaAiAdapter(erro_codigo="meta_ai_missing_storage_state")
 
