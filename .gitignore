@@ -61,6 +61,8 @@ coverage/
 .nyc_output
 .vercel
 
+extensions/
+
 # Vídeos gerados (bind mount no root, igual video_editing_api/videos)
 generated_videos/*
 !generated_videos/.gitkeep

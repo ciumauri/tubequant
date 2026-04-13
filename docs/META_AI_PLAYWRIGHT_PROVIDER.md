@@ -1,0 +1,188 @@
+# Fornecedor Meta AI (Playwright) — desenho para implementação desacoplada
+
+Este documento define **como** integrar geração de imagem/vídeo via **meta.ai** usando **Playwright**, de forma **opcional** e **fácil de remover**. Os ficheiros em `services/extensions/` servem **apenas como referência de UI** (selectors, ordem de passos, timeouts); **não** entram no runtime da aplicação.
+
+---
+
+## 1. Contexto e expectativas
+
+- Hoje o Meta AI pode estar **acessível sem custo direto** na API web; isso pode **mudar** (modelo semelhante a outros produtos que passaram a planos pagos ou restritos).
+- O objectivo é **aproveitar enquanto for viável**; quando deixar de funcionar ou deixar de fazer sentido, a remoção deve ser **mecânica** (apagar módulo + flags + rotas opcionais), **sem** refactors grandes no núcleo.
+- A automação de interfaces pode **violentar os Termos de Serviço** da Meta. A decisão de uso é **da equipa/produto**; este doc é só técnico.
+
+---
+
+## 2. Princípio: desacoplamento total
+
+| Regra | Significado |
+|--------|-------------|
+| **Nenhum import** de `meta_ai_*` em domínio, modelos SQLAlchemy centrais ou workers genéricos **sem** passar por uma interface estável. |
+| **Feature desligada por defeito** se faltar config (env/BD). Comportamento = “fornecedor indisponível”, não erro fatal. |
+| **Um único pacote** (ou módulo) isolado, por exemplo `app/integrations/meta_ai_playwright/` (nome ajustável), com **toda** a lógica Playwright + ficheiros auxiliares. |
+| **Entrada/saída** apenas via **DTOs simples** (dataclasses/Pydantic) e **callbacks** ou **ports** para gravar bytes no storage (R2), **sem** o integrador conhecer detalhes do Meta. |
+| **Referência UI** continua em `services/extensions/` (somente leitura); **não** copiar binários CRX para produção nem depender do código minificado em runtime. |
+
+---
+
+## 3. Arquitetura em camadas
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Casos de uso / API / Workers (Tubequant)                  │
+│  Conhecem apenas: MetaAiGenerationPort (interface)         │
+└───────────────────────────┬───────────────────────────────┘
+                            │ injecção / factory
+┌───────────────────────────▼───────────────────────────────┐
+│  MetaAiGenerationPort (ABC ou Protocol)                     │
+│  - disponivel() -> bool                                     │
+│  - gerar_imagem(...) -> ResultadoMetaAi                     │
+│  - gerar_video(...) -> ResultadoMetaAi                     │
+└───────────────────────────┬───────────────────────────────┘
+                            │ implementa
+┌───────────────────────────▼───────────────────────────────┐
+│  MetaAiPlaywrightAdapter (implementação concreta)           │
+│  - Playwright async, storage_state, timeouts                │
+│  - Chama MetaStorageSink para persistir ficheiros           │
+└───────────────────────────┬───────────────────────────────┘
+                            │
+┌───────────────────────────▼───────────────────────────────┐
+│  MetaStorageSink (Protocol)                                 │
+│  save_image(bytes, meta) -> id/url                           │
+│  save_video(path|bytes, meta) -> id/url                      │
+│  → implementação fina: wrappers para                         │
+│    save_generated_image / save_generated_video_from_path     │
+│    (já existentes no projeto)                               │
+└─────────────────────────────────────────────────────────────┘
+```
+
+- O **worker ou endpoint** que precisar de “Meta” obtém `MetaAiGenerationPort` de **`get_meta_ai_generation_port()`**, que devolve **`NullMetaAiAdapter`** (no-op) quando a feature está off ou ainda não implementada.
+- **Nunca** instanciar Playwright em ficheiros que não sejam o adapter.
+
+---
+
+## 4. Contrato sugerido (especificação, não código obrigatório)
+
+### 4.1 Port de geração
+
+- `disponivel() -> bool`  
+  Verifica flag global + existência de `META_AI_STORAGE_STATE_PATH` (ou equivalente) + binário Playwright OK.
+
+- `gerar_imagem(prompt, *, aspect_ratio, referencia_paths opcional, timeout_s) -> ResultadoMetaAi`  
+- `gerar_video(prompt, *, aspect_ratio, referencia_paths opcional, timeout_s) -> ResultadoMetaAi`
+
+**`ResultadoMetaAi`** (campos mínimos):
+
+- `ok: bool`
+- `erro_codigo: str | None` (ex.: `login_required`, `timeout`, `policy`, `ui_changed`)
+- `storage_id: str | None` (id devolvido pelo sink após upload)
+- `url_publica: str | None` (se o vosso modelo expuser URL assinada)
+- `metadados: dict` (opcional: duração, resolução, se conhecido)
+
+### 4.2 Port de persistência (`MetaStorageSink`)
+
+- Abstrai R2/filesystem. A implementação Tubequant chama os serviços **já existentes** (`generated_image_storage`, `generated_video_storage`), recebendo `user_id` / `project_id` do contexto da requisição ou da task.
+
+Assim, se amanhã o Meta deixar de existir, **remove-se o adapter** e o sink continua a servir outras fontes.
+
+---
+
+## 5. Configuração (tudo opcional)
+
+Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
+
+| Variável | Papel |
+|----------|--------|
+| `META_AI_PLAYWRIGHT_ENABLED` | `0`/`1` — master switch |
+| `META_AI_STORAGE_STATE_PATH` | Caminho para JSON de sessão Playwright (cookies Meta), **fora do git**, volume em Docker |
+| `META_AI_HEADLESS` | `1` em servidor (default); `0` só para debug local |
+| `META_AI_BASE_URL` | Default `https://www.meta.ai/create` (ajustar se a UI mudar) |
+| `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker para RAM |
+| Opcional futuro | `platform_settings` no admin espelha os toggles (sobrescreve env se já usarem esse padrão) |
+
+**Desligar o sistema:** `META_AI_PLAYWRIGHT_ENABLED=0` (ou ausente) → factory devolve no-op; rotas que só existem para Meta podem devolver 404 ou 501 documentado.
+
+---
+
+## 6. Fluxo de implementação Playwright (resumo)
+
+1. **Sessão**  
+   - Documentar procedimento manual: login em browser, exportar `storage_state` (Playwright) para o path configurado.  
+   - Renovar quando a sessão expirar (monitorizar `login_required`).
+
+2. **Navegação**  
+   - Abrir URL de criação; esperar `textarea[data-testid="composer-input"]` (referência: extensão v1 em `services/extensions/1.0.0_0/`).
+
+3. **Modo imagem vs vídeo**  
+   - Replicar cliques nos `select-trigger` / `listbox` / `option` como no `flowContentScript.js` (Image/Video + aspect ratio).
+
+4. **Prompt e referências**  
+   - Preencher textarea (property descriptor `value` + evento `input`, como na extensão).  
+   - Referências: `input[type="file"][multiple].hidden` + `DataTransfer` se necessário.
+
+5. **Submissão**  
+   - Enter no composer ou botão de envio; tratar filas cheias / erros de política (toasts XPath na extensão são pistas para mensagens na UI).
+
+6. **Espera e captura**  
+   - Poll por `generated-image` / `generated-video` ou interceptar **responses** de rede (`.mp4`, imagens CDN) — preferir rede quando possível (menos frágil que só clicar “Download”).  
+   - Gravar em ficheiro temporário com **streaming**.
+
+7. **Persistência**  
+   - Chamar `MetaStorageSink` → R2/local como hoje.
+
+8. **Timeouts**  
+   - Alinhar ordens de grandeza com a extensão (ex.: stalls mais longos para vídeo que para imagem).
+
+---
+
+## 7. O que **não** fazer (para manter remoção simples)
+
+- Não adicionar colunas obrigatórias na BD “só para Meta” sem default; se precisarem de telemetria, tabela **opcional** ou JSON em `platform_settings`.
+- Não acoplar o motor de vídeo JSON (`VIDEO_GENERATION_JSON`) a Meta no schema: no máximo um campo opcional `media_provider: "meta_ai" | "default"` com default `default`.
+- Não importar Playwright no `main` da API para todos os workers; apenas no processo/worker que executa esse adapter.
+- Não tratar falhas Meta como falha global do pipeline: falhar **só** essa etapa e permitir fallback (outro LLM/stock) se o produto quiser.
+
+---
+
+## 8. Fases de entrega sugeridas
+
+| Fase | Entrega |
+|------|---------|
+| **0** | **Feito:** pacote `app/integrations/meta_ai_playwright/` — `MetaAiGenerationPort`, `NullMetaAiAdapter`, `get_meta_ai_generation_port()`, `ResultadoMetaAi`, `MetaStorageSink` (Protocol), settings `meta_ai_playwright_enabled` / `meta_ai_storage_state_path`, testes `tests/test_meta_ai_playwright_factory.py`. |
+| **1** | `MetaAiPlaywrightAdapter` mínimo: só imagem, sem referências, `storage_state` manual, sink → `save_generated_image`. |
+| **2** | Vídeo + timeouts + pré-processamento local se necessário (OOM). |
+| **3** | Fila Celery dedicada, concorrência 1, `mem_limit` adequado; métricas/logs com prefixo `meta_ai`. |
+| **4** | (Opcional) UI admin: toggle + path de estado; documentação de rotação de sessão. |
+
+---
+
+## 9. Checklist de remoção futura (“parou de funcionar”)
+
+1. Definir `META_AI_PLAYWRIGHT_ENABLED=0` (ou remover variáveis).  
+2. Remover o pacote `app/integrations/meta_ai_playwright/` (ou nome escolhido).  
+3. Remover entradas na factory / `get_meta_ai_generation_port` e imports.  
+4. Remover rotas Celery/API dedicadas, se existirem.  
+5. Remover testes `test_meta_ai_*`.  
+6. Manter `services/extensions/` como arquivo de referência ou apagar se não for necessário — **não** afecta o build.  
+7. Actualizar este doc com data de descontinuação (opcional).
+
+Nenhum passo acima deve exigir alterar contratos centrais de utilizador, pagamentos ou render MoviePy.
+
+---
+
+## 10. Referência rápida aos ficheiros-base (somente leitura)
+
+- `services/extensions/1.0.0_0/manifest.json` — URLs e permissões.  
+- `services/extensions/1.0.0_0/flowContentScript.js` — fluxo completo (minificado; usar pesquisa por `data-testid`, `select-trigger`, `generated-video`).  
+- `services/extensions/1.0.0_0/background.js` — envio ao composer em popup Meta (padrão de polling de mensagens assistente).  
+- `services/extensions/2.0.2.0_0/` — variante mais recente da mesma ideia; comparar se a UI divergir.
+
+---
+
+## 11. Manutenção
+
+- Quando a Meta alterar o front, esperar **`erro_codigo=ui_changed`** nos logs; corrigir **só** o adapter.  
+- Revisitar trimestralmente se o produto ainda quer manter o conector activo.
+
+---
+
+*Documento orientado a implementação; não substitui aconselhamento jurídico sobre ToS ou uso de dados.*

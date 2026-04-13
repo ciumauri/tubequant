@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     # Com R2: após upload da narração, apaga o MP3 de storage/audio (default). True = duplicar no disco.
     narration_keep_local_after_r2_upload: bool = False
 
+    # Meta AI via Playwright (opcional, desacoplado). Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md
+    meta_ai_playwright_enabled: bool = False
+    meta_ai_storage_state_path: str = ""
+
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).
     video_generation_soft_time_limit_seconds: int = 7200  # 2h
