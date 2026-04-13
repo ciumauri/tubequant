@@ -69,7 +69,7 @@ class MetaAiKitGenerateImageBody(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=8000)
     aspect_ratio: Optional[Literal["16:9", "9:16", "1:1"]] = None
     project_id: Optional[str] = Field(None, max_length=200)
-    timeout_s: float = Field(300.0, ge=60.0, le=900.0)
+    timeout_s: float = Field(480.0, ge=60.0, le=900.0)
 
 
 class MetaAiKitGenerateVideoBody(BaseModel):

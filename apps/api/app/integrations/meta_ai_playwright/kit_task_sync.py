@@ -20,6 +20,14 @@ _KIT_META_AI_USER_HINTS: dict[str, str] = {
     ),
     "meta_ai_playwright_import_error": "Playwright não está instalado no ambiente do worker.",
     "meta_ai_playwright_error": "Erro interno do Playwright ao automatizar a Meta (ver logs meta_ai.celery).",
+    "meta_ai_composer_not_filled": (
+        "O campo de prompt não ficou preenchido no estado da página (React). "
+        "Reexporte o storage_state após login, confirme META_AI_HEADLESS e a UI em meta.ai/create; ver logs do worker."
+    ),
+    "meta_ai_timeout_or_ui_changed": (
+        "A Meta não devolveu imagem a tempo ou mudou a página (selectors). "
+        "Confirme geração manual na mesma sessão; se funcionar, reexporte storage_state e reconstrua o worker."
+    ),
 }
 
 

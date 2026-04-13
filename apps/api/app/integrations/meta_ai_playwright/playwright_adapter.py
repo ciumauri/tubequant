@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sys
 import tempfile
 import time
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 
@@ -34,6 +35,48 @@ def _aspect_ratio_to_meta_label(aspect_ratio: str | None) -> str | None:
 
 def _clamp_timeout_s(timeout_s: float, *, max_s: float) -> float:
     return max(30.0, min(float(timeout_s), max_s))
+
+
+def _chromium_launch_options(headless: bool) -> dict[str, Any]:
+    """
+    Chromium em Linux headless (Docker): sandbox e /dev/shm evitam falhas silenciosas;
+    HOME em /tmp evita criar ``.pki/nssdb`` no bind mount ``./apps/api:/app``.
+    """
+    home_dir = "/tmp/tubequant-chromium-home"
+    try:
+        os.makedirs(home_dir, mode=0o700, exist_ok=True)
+    except OSError:
+        home_dir = os.environ.get("HOME", "/tmp")
+    opts: dict[str, Any] = {
+        "headless": headless,
+        "env": {**os.environ, "HOME": home_dir},
+    }
+    if headless and sys.platform.startswith("linux"):
+        opts["args"] = [
+            "--disable-dev-shm-usage",
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            # Reduz deteção de automação; sem isto o React da Meta pode ignorar o texto injectado só por DOM.
+            "--disable-blink-features=AutomationControlled",
+        ]
+    return opts
+
+
+# User-Agent estável (Linux + Chrome) para ``new_context``; alinha com headed Chromium real.
+_META_PLAYWRIGHT_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+async def _new_meta_context(browser, storage_state_path: str):
+    """Contexto com viewport e UA realistas; ``storage_state`` traz a sessão Meta."""
+    return await browser.new_context(
+        storage_state=storage_state_path,
+        viewport={"width": 1280, "height": 720},
+        user_agent=_META_PLAYWRIGHT_UA,
+        locale="en-US",
+    )
 
 
 async def _download_http_to_tempfile(url: str, timeout_s: float) -> str:
@@ -113,7 +156,7 @@ class MetaAiPlaywrightAdapter:
         *,
         aspect_ratio: str | None = None,
         reference_paths: list[str] | None = None,
-        timeout_s: float = 300.0,
+        timeout_s: float = 480.0,
         user_id: str | None = None,
         project_id: str | None = None,
     ) -> ResultadoMetaAi:
@@ -179,11 +222,11 @@ class MetaAiPlaywrightAdapter:
         timeout_ms = max(5_000, int(timeout_s * 1000))
 
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=self._headless)
+            browser = await p.chromium.launch(**_chromium_launch_options(self._headless))
             try:
-                context = await browser.new_context(storage_state=self._storage_state_path)
+                context = await _new_meta_context(browser, self._storage_state_path)
                 page = await context.new_page()
-                await page.goto(self._base_url, wait_until="domcontentloaded", timeout=60_000)
+                await page.goto(self._base_url, wait_until="load", timeout=90_000)
 
                 ta = page.locator('[data-testid="composer-input"]')
                 try:
@@ -198,17 +241,32 @@ class MetaAiPlaywrightAdapter:
                     await self._select_aspect_ratio(page, label)
                     await asyncio.sleep(0.35)
 
-                await self._fill_composer_react(page, prompt)
+                filled = await self._fill_composer_meta(page, prompt)
+                if not filled:
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_composer_not_filled",
+                        metadados={"hint": "React não aceitou o texto; ver sessão e UI Meta."},
+                    )
                 await asyncio.sleep(0.4)
-                before_imgs = await page.evaluate(
-                    "() => document.querySelectorAll('img[data-testid=\"generated-image\"]').length"
+                before_snap = await page.evaluate(
+                    """() => {
+                      const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
+                        (i) => {
+                          const r = i.getBoundingClientRect();
+                          return r.width >= 100 && r.height >= 100;
+                        }
+                      ).length;
+                      return {
+                        gen: document.querySelectorAll('img[data-testid="generated-image"]').length,
+                        wide,
+                      };
+                    }"""
                 )
                 await self._submit_composer(page)
                 await asyncio.sleep(0.5)
 
-                src = await self._wait_new_generated_image_src(
-                    page, timeout_ms, int(before_imgs or 0)
-                )
+                src = await self._wait_new_generated_image_src(page, timeout_ms, before_snap)
                 if not src:
                     return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_timeout_or_ui_changed")
 
@@ -261,11 +319,11 @@ class MetaAiPlaywrightAdapter:
         video_url: str | None = None
 
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=self._headless)
+            browser = await p.chromium.launch(**_chromium_launch_options(self._headless))
             try:
-                context = await browser.new_context(storage_state=self._storage_state_path)
+                context = await _new_meta_context(browser, self._storage_state_path)
                 page = await context.new_page()
-                await page.goto(self._base_url, wait_until="domcontentloaded", timeout=60_000)
+                await page.goto(self._base_url, wait_until="load", timeout=90_000)
 
                 ta = page.locator('[data-testid="composer-input"]')
                 try:
@@ -280,7 +338,13 @@ class MetaAiPlaywrightAdapter:
                     await self._select_aspect_ratio(page, label)
                     await asyncio.sleep(0.35)
 
-                await self._fill_composer_react(page, prompt)
+                filled = await self._fill_composer_meta(page, prompt)
+                if not filled:
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_composer_not_filled",
+                        metadados={"hint": "React não aceitou o texto; ver sessão e UI Meta."},
+                    )
                 await asyncio.sleep(0.4)
                 before_v = await page.evaluate(
                     "() => document.querySelectorAll('div[data-testid=\"generated-video\"]').length"
@@ -370,7 +434,44 @@ class MetaAiPlaywrightAdapter:
             await opt.first.click()
         await asyncio.sleep(0.25)
 
-    async def _fill_composer_react(self, page, text: str) -> None:
+    async def _fill_composer_meta(self, page, text: str) -> bool:
+        """
+        A Meta usa React controlado: ``evaluate`` + um só ``input`` muitas vezes **não** actualiza o estado,
+        o botão Enviar fica inactivo ou o pedido não corre. Playwright ``fill`` dispara a cadeia de eventos certa.
+        """
+        loc = page.locator('[data-testid="composer-input"]')
+        await loc.wait_for(state="visible", timeout=15_000)
+        await loc.click()
+        try:
+            await loc.fill("")
+            await loc.fill(text)
+        except Exception:
+            await self._fill_composer_react_dom_fallback(page, text)
+        await asyncio.sleep(0.15)
+        got = await self._composer_text_snapshot(loc)
+        if len(got) < max(1, len(text.strip()) // 2):
+            logger.warning(
+                "Meta AI: compositor parece vazio após fill (esperado ~%s chars, obtido %s)",
+                len(text.strip()),
+                len(got),
+            )
+            await self._fill_composer_react_dom_fallback(page, text)
+            await asyncio.sleep(0.15)
+            got = await self._composer_text_snapshot(loc)
+        return len(got) > 0
+
+    async def _composer_text_snapshot(self, loc) -> str:
+        """``textarea`` usa ``input_value``; ``contenteditable`` usa ``inner_text``."""
+        try:
+            return (await loc.input_value()).strip()
+        except Exception:
+            try:
+                return (await loc.inner_text()).strip()
+            except Exception:
+                return ""
+
+    async def _fill_composer_react_dom_fallback(self, page, text: str) -> None:
+        """Último recurso: manipulação directa + eventos que alguns hosts React aceitam."""
         await page.evaluate(
             """([t]) => {
                 const el = document.querySelector('[data-testid="composer-input"]');
@@ -380,39 +481,78 @@ class MetaAiPlaywrightAdapter:
                 if (proto && proto.set) proto.set.call(el, t);
                 else el.value = t;
                 el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
             }""",
             [text],
         )
 
     async def _submit_composer(self, page) -> None:
+        comp = page.locator('[data-testid="composer-input"]')
         btn = page.locator('[data-testid="composer-send-button"]')
         if await btn.count() > 0:
             try:
+                await btn.first.wait_for(state="visible", timeout=5_000)
                 if await btn.first.is_enabled():
                     await btn.first.click()
                     return
             except Exception:
                 pass
-        await page.locator('[data-testid="composer-input"]').press("Enter")
+        await comp.press("Control+Enter")
+        await asyncio.sleep(0.2)
+        await comp.press("Enter")
 
     async def _wait_new_generated_image_src(
-        self, page, timeout_ms: int, before_count: int
+        self, page, timeout_ms: int, before_snap: dict[str, Any]
     ) -> str | None:
+        """Espera novo tile com ``data-testid="generated-image"`` ou fallback (imagens https grandes)."""
+        bg = int(before_snap.get("gen") or 0)
+        bw = int(before_snap.get("wide") or 0)
         deadline = time.monotonic() + (timeout_ms / 1000.0)
         while time.monotonic() < deadline:
             src = await page.evaluate(
-                """([b]) => {
+                """([bg0, bw0]) => {
                   const imgs = document.querySelectorAll('img[data-testid="generated-image"]');
-                  if (imgs.length <= b) return null;
-                  const last = imgs[imgs.length - 1];
-                  const s = last.getAttribute('src') || '';
-                  return (s.startsWith('http') && s.length > 12) ? s : null;
+                  if (imgs.length > bg0) {
+                    const last = imgs[imgs.length - 1];
+                    const s = last.getAttribute('src') || '';
+                    if (s.startsWith('http') && s.length > 12) return s;
+                  }
+                  const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
+                    (i) => {
+                      const r = i.getBoundingClientRect();
+                      return r.width >= 100 && r.height >= 100;
+                    }
+                  );
+                  if (wide.length > bw0) {
+                    const last = wide[wide.length - 1];
+                    const s = last.getAttribute('src') || '';
+                    if (s.startsWith('http') && s.length > 12) return s;
+                  }
+                  return null;
                 }""",
-                [before_count],
+                [bg, bw],
             )
             if src:
                 return str(src)
             await asyncio.sleep(0.45)
+        snap = await page.evaluate(
+            """() => {
+              const gen = document.querySelectorAll('img[data-testid="generated-image"]').length;
+              const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
+                (i) => {
+                  const r = i.getBoundingClientRect();
+                  return r.width >= 100 && r.height >= 100;
+                }
+              ).length;
+              return { gen, wide };
+            }"""
+        )
+        logger.warning(
+            "Meta AI: timeout à espera de imagem (antes gen=%s wide=%s; agora %s)",
+            bg,
+            bw,
+            snap,
+        )
         return None
 
     async def _wait_new_generated_video_url(

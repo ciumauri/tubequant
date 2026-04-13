@@ -34,7 +34,7 @@ def test_enqueue_meta_ai_generate_image_delegates(monkeypatch):
         "user_id": "42",
         "aspect_ratio": "16:9",
         "project_id": None,
-        "timeout_s": 300.0,
+        "timeout_s": 480.0,
         "reference_paths": None,
     }
 

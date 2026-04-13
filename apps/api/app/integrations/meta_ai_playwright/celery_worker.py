@@ -49,8 +49,12 @@ def _run_async(coro: Any) -> Any:
 
 def _metadetail(r: ResultadoMetaAi) -> str | None:
     m = r.metadados
-    if isinstance(m, dict) and m.get("detail"):
+    if not isinstance(m, dict):
+        return None
+    if m.get("detail"):
         return str(m["detail"])[:500]
+    if m.get("hint"):
+        return str(m["hint"])[:500]
     return None
 
 
@@ -68,7 +72,7 @@ def meta_ai_generate_image_task(
     user_id: str,
     aspect_ratio: str | None = None,
     project_id: str | None = None,
-    timeout_s: float = 300.0,
+    timeout_s: float = 480.0,
     reference_paths: list[str] | None = None,
     kit_image_task_id: str | None = None,
 ) -> dict[str, Any]:

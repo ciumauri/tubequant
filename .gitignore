@@ -52,6 +52,8 @@ apps/api/dev_output/
 apps/api/storage/
 # Playwright storage_state local (ex.: TUBEQUANT_META_AI_STORAGE_DIR apontando para apps/api/meta_ai)
 apps/api/meta_ai/
+# NSS/Chromium ao correr Playwright com cwd em apps/api (bind mount)
+apps/api/.pki/
 
 # Temporary files
 *.tmp

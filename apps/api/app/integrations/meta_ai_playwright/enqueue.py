@@ -11,7 +11,7 @@ def enqueue_meta_ai_generate_image(
     user_id: str,
     aspect_ratio: str | None = None,
     project_id: str | None = None,
-    timeout_s: float = 300.0,
+    timeout_s: float = 480.0,
     reference_paths: list[str] | None = None,
 ) -> Any:
     """Devolve ``AsyncResult`` Celery (``.id``, ``.get()``). Requer Redis e ``meta_ai_worker`` activo."""
