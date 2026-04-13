@@ -1131,10 +1131,7 @@ export function KitViralDashboard() {
   const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>(
     '16:9'
   );
-  /** Cenas: Workers AI (Cloudflare/Gemini) vs Meta.ai (Celery + Playwright). */
-  const [sceneMediaProvider, setSceneMediaProvider] = useState<'cloudflare' | 'meta_ai'>(
-    'cloudflare'
-  );
+  /** Pré-visualizações de cena: Meta quando o motor de geração (acima) é Meta AI; caso contrário Workers. */
   const [metaAiKitStatus, setMetaAiKitStatus] = useState<MetaAiKitAvailability | null>(null);
   const metaAiKitAvailable = metaAiKitStatus?.available === true;
   /** API nova: `feature_enabled`. API antiga só `available`: mostrar Meta só quando já estava “pronto”. */
@@ -1173,12 +1170,6 @@ export function KitViralDashboard() {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!metaAiKitAvailable && sceneMediaProvider === 'meta_ai') {
-      setSceneMediaProvider('cloudflare');
-    }
-  }, [metaAiKitAvailable, sceneMediaProvider]);
 
   useEffect(() => {
     if (!metaAiKitAvailable && thumbnailModelTier === 'meta_ai') {
@@ -1597,7 +1588,7 @@ export function KitViralDashboard() {
       if (!trimmed) return;
 
       setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex));
-      const useMeta = sceneMediaProvider === 'meta_ai' && metaAiKitAvailable === true;
+      const useMeta = thumbnailModelTier === 'meta_ai' && metaAiKitAvailable === true;
       try {
         if (useMeta) {
           const { task_id } = await startMetaAiKitImage({
@@ -1677,7 +1668,7 @@ export function KitViralDashboard() {
       }
     },
     [
-      sceneMediaProvider,
+      thumbnailModelTier,
       metaAiKitAvailable,
       sceneImageModel,
       sceneImageAspectRatio,
@@ -3109,7 +3100,7 @@ export function KitViralDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Modelo de geração no topo: define o motor (e, se TubeQuant AI, o modelo) para thumb + imagens de cenas. */}
+              {/* Motor de geração: TubeQuant / Gemini / Meta; cenas seguem o mesmo motor (Meta = fila Celery). */}
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs font-medium text-muted-foreground">
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
@@ -3222,52 +3213,6 @@ export function KitViralDashboard() {
                       </SelectContent>
                     </Select>
                   </div>
-                  {metaAiKitFeatureEnabled ? (
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <span className="text-xs text-muted-foreground">
-                        {t('kitViral.sceneMediaProvider', 'Preview cenas:')}
-                      </span>
-                      {metaAiKitSetupWarning ? (
-                        <p className="text-[10px] leading-snug text-amber-700 dark:text-amber-400 max-w-[260px]">
-                          {metaAiKitSetupWarning}
-                        </p>
-                      ) : null}
-                      <Select
-                        value={sceneMediaProvider}
-                        onValueChange={(v) => setSceneMediaProvider(v as 'cloudflare' | 'meta_ai')}
-                      >
-                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[200px]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="cloudflare" className="text-xs">
-                            {t('kitViral.sceneMediaCloudflare', 'TubeQuant AI (Workers)')}
-                          </SelectItem>
-                          <SelectItem
-                            value="meta_ai"
-                            className="text-xs"
-                            disabled={!metaAiKitAvailable}
-                            title={
-                              !metaAiKitAvailable
-                                ? t(
-                                    'kitViral.metaAiOptionDisabledTitle',
-                                    'Conclua o storage_state no servidor da API para usar Meta.'
-                                  )
-                                : undefined
-                            }
-                          >
-                            {t('kitViral.sceneMediaMetaAi', 'Meta.ai (Celery)')}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <p className="text-[10px] leading-snug text-muted-foreground max-w-[220px]">
-                        {t(
-                          'kitViral.sceneMediaMetaHint',
-                          'Meta: Redis + contentor meta_ai_worker (incluído em make dev). Vídeo (Meta) demora mais; use o prompt EN da coluna.'
-                        )}
-                      </p>
-                    </div>
-                  ) : null}
                 </div>
               </div>
               {/* Ideias de thumbnail (Thumbnail Prompt Engine): gera N variações para o usuário escolher. */}
@@ -3946,7 +3891,7 @@ export function KitViralDashboard() {
                               <span className="whitespace-nowrap">
                                 {generatingSceneImageIndices.has(idx)
                                   ? t('kitViral.generating', 'Gerando...')
-                                  : sceneMediaProvider === 'meta_ai'
+                                  : thumbnailModelTier === 'meta_ai'
                                     ? t('kitViral.generateImageMeta', 'Imagem (Meta)')
                                     : t('kitViral.generateImage', 'Gerar imagem')}
                               </span>
