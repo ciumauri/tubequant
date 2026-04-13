@@ -1640,8 +1640,13 @@ export async function waitImageTaskUntilTerminal(
     if (last.status === 'completed' || last.status === 'failed') return last;
     await new Promise((r) => setTimeout(r, intervalMs));
   }
+  const stuck =
+    last?.status === 'pending' || last?.status === 'processing'
+      ? `A tarefa ficou em “${last.status}” até ao limite de tempo. Para Meta AI, confirme que o contentor meta_ai_worker está a correr (make dev / compose) e que API e worker usam o mesmo REDIS_URL.`
+      : null;
   throw new Error(
     last?.error_message ||
+      stuck ||
       'Tempo esgotado ao aguardar a tarefa. Confirme o worker meta_ai_worker e o Redis.'
   );
 }

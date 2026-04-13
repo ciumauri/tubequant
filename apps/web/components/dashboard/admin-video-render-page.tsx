@@ -504,7 +504,7 @@ export function AdminVideoRenderPage() {
                       )}
                 </p>
                 <p className="text-foreground-subtle">
-                  {t('adminMetaAi.queueHint', 'Fila Celery: {queue} (subir meta_ai_worker com profile meta-ai).').replace(
+                  {t('adminMetaAi.queueHint', 'Fila Celery: {queue} (serviço meta_ai_worker no compose; incluído em make dev).').replace(
                     '{queue}',
                     metaAi.meta_ai_celery_queue
                   )}

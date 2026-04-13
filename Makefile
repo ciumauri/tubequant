@@ -10,7 +10,7 @@ help:
 	@echo "Comandos disponíveis:"
 	@echo ""
 	@echo "Desenvolvimento:"
-	@echo "  make dev          - Inicia todos os serviços em modo desenvolvimento"
+	@echo "  make dev          - Inicia api, web, redis, video_worker e meta_ai_worker (dev)"
 	@echo "  make dev-up       - Sobe os containers em modo desenvolvimento"
 	@echo "  make dev-down     - Para os containers em modo desenvolvimento"
 	@echo "  make dev-logs     - Mostra logs dos containers em desenvolvimento"
@@ -42,7 +42,7 @@ dev: dev-build dev-up
 
 dev-up:
 	@mkdir -p generated_videos
-	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
 	@$(COMPOSE_DEV) ps
@@ -54,7 +54,7 @@ dev-down:
 # Recria imagens e containers (útil quando .env ou dependências não refletem com dev-up sozinho)
 dev-fresh: dev-down
 	@$(COMPOSE_DEV) build --no-cache api web
-	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker
 	@echo "✅ Stack dev recriada (build --no-cache + up --force-recreate)"
 	@$(COMPOSE_DEV) ps
 

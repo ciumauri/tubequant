@@ -1198,7 +1198,7 @@ export function KitViralDashboard() {
     }
     return t(
       'kitViral.metaAiAvailabilityIncomplete',
-      'Meta está ligado no Admin mas ainda não está pronto para gerar. Confirme o ficheiro storage_state e o worker meta_ai_worker.'
+      'Meta está ligado no Admin mas ainda não está pronto para gerar. Confirme o ficheiro storage_state e o contentor meta_ai_worker (make dev / compose).'
     );
   }, [metaAiKitFeatureEnabled, metaAiKitAvailable, metaAiKitStatus?.erro_codigo, t]);
 
@@ -3226,7 +3226,7 @@ export function KitViralDashboard() {
                       <p className="text-[10px] leading-snug text-muted-foreground max-w-[220px]">
                         {t(
                           'kitViral.sceneMediaMetaHint',
-                          'Meta: suba meta_ai_worker (Redis). Vídeo (Meta) demora mais; use o prompt EN da coluna.'
+                          'Meta: Redis + contentor meta_ai_worker (incluído em make dev). Vídeo (Meta) demora mais; use o prompt EN da coluna.'
                         )}
                       </p>
                     </div>
