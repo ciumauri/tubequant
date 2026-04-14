@@ -131,7 +131,7 @@ async def test_playwright_adapter_gerar_video_happy_path_mocked(tmp_path, monkey
         lambda: _PlaywrightCM(),
     )
 
-    async def _fast_video_url(_self, _page, _timeout_ms, _before_count):
+    async def _fast_video_url(_self, _page, _timeout_ms, _before_snap, **kwargs):
         return "https://example.com/video.mp4"
 
     monkeypatch.setattr(

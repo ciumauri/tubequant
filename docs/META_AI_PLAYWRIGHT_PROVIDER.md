@@ -150,7 +150,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 
 6. **Espera e captura**  
    - Imagem: guardar os `src` das miniaturas **antes** do envio e, após gerar, escolher a primeira `img[data-testid="generated-image"]` cujo `src` **não** estava nesse conjunto (evita confundir com o lote anterior quando a Meta mostra 4 imagens ou reordena o DOM).  
-   - Vídeo / fallback: poll por `generated-video` ou imagens HTTPS grandes; preferir interceptar **responses** de rede quando possível.  
+   - Vídeo: snapshot dos URLs (path canónico sem query) **antes** do envio; após gerar, entre tiles com path **novo**, preferir o que está **mais abaixo na página** (resposta mais recente no chat); fallback por índice se ainda não houver URL http; scroll ao fundo antes de medir; rede `.mp4` só após ~25s sem decisão por DOM. Worker Celery: lock Redis global + `worker_prefetch_multiplier=1` quando há vários nós.  
+   - Fallback geral: preferir interceptar **responses** de rede quando possível.  
    - Gravar em ficheiro temporário com **streaming**.
 
 7. **Persistência**  
@@ -177,7 +178,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | **0** | **Feito:** pacote `app/integrations/meta_ai_playwright/` — `MetaAiGenerationPort`, `NullMetaAiAdapter`, `get_meta_ai_generation_port()`, `ResultadoMetaAi`, `MetaStorageSink` (Protocol), settings `meta_ai_playwright_enabled` / `meta_ai_storage_state_path`, testes `tests/test_meta_ai_playwright_factory.py`. |
 | **1** | **Feito:** `MetaAiPlaywrightAdapter` + `TubequantMetaStorageSink` (`save_generated_image` async via `to_thread`); modo Image, aspect ratio mapeado (16:9→Landscape, etc.), sem `reference_paths`. Settings: `meta_ai_headless`, `meta_ai_base_url`. |
 | **2** | **Feito:** vídeo — modo Video, espera `div[data-testid="generated-video"]`, download streaming (httpx) para `.mp4` temporário, `save_video_path` no sink; browser fechado antes do download grande para libertar RAM. |
-| **3** | **Feito:** app Celery `tubequant_meta_ai`, fila `meta_ai` (config `meta_ai_celery_queue`), tarefas `tubequant.meta_ai.generate_image` / `generate_video`; worker Docker `meta_ai_worker` no stack por defeito (`make dev`, `docker-compose.yml` e `docker-compose.tubequant.yml`), `--concurrency=1`, `--max-tasks-per-child=3`, `META_AI_WORKER_MEM_LIMIT`; logs no logger `meta_ai.celery` (linhas `meta_ai task=start|done|error`). Enfileirar: `app.integrations.meta_ai_playwright.enqueue.enqueue_meta_ai_generate_image` / `_video`. |
+| **3** | **Feito:** app Celery `tubequant_meta_ai`, fila `meta_ai` (config `meta_ai_celery_queue`), tarefas `tubequant.meta_ai.generate_image` / `generate_video`; worker Docker `meta_ai_worker` no stack por defeito (`make dev`, `docker-compose.yml` e `docker-compose.tubequant.yml`), `--concurrency=1`, `--max-tasks-per-child=3`, `META_AI_WORKER_MEM_LIMIT`; **lock Redis** `tubequant:meta_ai:playwright_session` serializa imagem+vídeo em toda a frota (uma `storage_state` = um feed Meta partilhado). Logs no logger `meta_ai.celery` (linhas `meta_ai task=start|done|error`). Enfileirar: `app.integrations.meta_ai_playwright.enqueue.enqueue_meta_ai_generate_image` / `_video`. |
 | **4** | **Feito:** `platform_settings` + `GET`/`PUT /api/admin/meta-ai-playwright`; merge na factory com `db=`; worker Celery com `SessionLocal` + `get_meta_ai_generation_port(db=…)`; UI no Admin vídeo; secção **5.1–5.2** (admin + rotação de sessão). |
 
 ---

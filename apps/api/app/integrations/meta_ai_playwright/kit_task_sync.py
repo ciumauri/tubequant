@@ -38,6 +38,10 @@ _KIT_META_AI_USER_HINTS: dict[str, str] = {
     "meta_ai_reference_attach_failed": (
         "Não foi possível anexar a imagem na UI Meta (input file ou botão Upload). Reexporte sessão ou verifique meta.ai/create."
     ),
+    "meta_ai_session_busy": (
+        "Outra geração Meta AI ainda está a usar a mesma sessão no servidor (espera pelo lock expirou). "
+        "Confirme um único serviço `meta_ai_worker` com `--concurrency=1` e Redis acessível ao worker."
+    ),
 }
 
 
