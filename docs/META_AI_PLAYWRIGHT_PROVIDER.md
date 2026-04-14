@@ -102,6 +102,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker (o compose usa `--concurrency=1`) |
 | `META_AI_IMAGE_SINGLE_SUFFIX` | Texto anexado ao **prompt de imagem** (default em `config.py`: pedido explícito de uma variação). A Meta pode continuar a mostrar 4 miniaturas no produto; o TubeQuant grava **uma** (primeira do lote novo). Vazio desliga o sufixo. |
 | `META_AI_TRY_UI_SINGLE_IMAGE` | `1` (default): tenta seleccionar rádio/opção «1» na UI se existir. `0` desliga. |
+| `META_AI_VIDEO_DEBOUNCE_S` | Segundos de pausa e re-leitura do tile após aparecer URL nova (default `1.15`; `0` desliga). |
+| `META_AI_VIDEO_MIN_NETWORK_S` | Mínimo de espera antes de usar fallback por resposta HTTP `.mp4` (default `55`). |
 | `platform_settings` | Chaves `meta_ai_playwright_enabled` e `meta_ai_storage_state_path` — gravadas pelo **Admin → Vídeo**; quando preenchidas, **prevalecem** sobre `.env` na resolução via `get_meta_ai_generation_port(db=…)` (API e `meta_ai_worker`). |
 
 **Docker (dev):** o `docker-compose` monta `./apps/api:/app`. Se os browsers Playwright estivessem em `/app/.cache/ms-playwright`, o bind mount **substituía** essa árvore e o worker via `Executable doesn't exist … chromium_headless_shell`. A imagem usa `PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright` (fora de `/app`). Reconstrua a imagem após mudar a versão do pacote `playwright` em `requirements.txt` (`docker compose build --no-cache` no serviço da API / workers).
@@ -150,7 +152,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 
 6. **Espera e captura**  
    - Imagem: guardar os `src` das miniaturas **antes** do envio e, após gerar, escolher a primeira `img[data-testid="generated-image"]` cujo `src` **não** estava nesse conjunto (evita confundir com o lote anterior quando a Meta mostra 4 imagens ou reordena o DOM).  
-   - Vídeo: snapshot dos URLs (path canónico sem query) **antes** do envio; após gerar, entre tiles com path **novo**, preferir o que está **mais abaixo na página** (resposta mais recente no chat); fallback por índice se ainda não houver URL http; scroll ao fundo antes de medir; rede `.mp4` só após ~25s sem decisão por DOM. Worker Celery: lock Redis global + `worker_prefetch_multiplier=1` quando há vários nós.  
+   - Vídeo: snapshot **antes** do envio (path canónico sem query); tiles **novos** preferindo o mais **baixo no viewport** (UI com compositor fixo); ignorar tiles muito fora do ecrã; **debounce** (re-leitura) antes de aceitar; fallback por índice; rede `.mp4` só após `META_AI_VIDEO_MIN_NETWORK_S`. Worker: lock Redis + `worker_prefetch_multiplier=1`; logs `meta_ai: lock de sessão Meta AI adquirido`.  
    - Fallback geral: preferir interceptar **responses** de rede quando possível.  
    - Gravar em ficheiro temporário com **streaming**.
 

@@ -239,6 +239,7 @@ def _meta_ai_playwright_session_lock(*, hard_limit_seconds: int) -> Iterator[boo
         yield False
         return
     try:
+        logger.info("meta_ai: lock de sessão Meta AI adquirido (pid=%s)", os.getpid())
         yield True
     finally:
         try:

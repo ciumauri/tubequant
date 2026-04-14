@@ -83,6 +83,69 @@ def _video_url_canonical(url: str) -> str:
     return u
 
 
+# Seleciona URL de vídeo novo: viewport (composer fixo) + fallback por índice.
+_META_AI_PICK_NEW_VIDEO_JS = """([beforeCanons]) => {
+  function canon(u) {
+    if (!u || !u.startsWith('http')) return '';
+    let s = u.split('#')[0];
+    const q = s.indexOf('?');
+    if (q !== -1) s = s.slice(0, q);
+    return s;
+  }
+  const beforeSet = new Set(beforeCanons.filter(Boolean));
+  const vh = window.innerHeight || 800;
+  let bestUrl = null;
+  let bestBottomVp = -1e18;
+  for (const tile of document.querySelectorAll(
+    'div[data-testid="generated-video"]'
+  )) {
+    let u = tile.getAttribute('data-video-url') || '';
+    if (!u.startsWith('http')) {
+      const vid = tile.querySelector('video');
+      if (vid) u = vid.getAttribute('src') || '';
+    }
+    if (!u.startsWith('http') || u.length <= 12) continue;
+    const c = canon(u);
+    if (!c || beforeSet.has(c)) continue;
+    const r = tile.getBoundingClientRect();
+    if (r.bottom < -400 || r.top > vh + 400) continue;
+    const bottomVp = r.bottom;
+    if (bottomVp >= bestBottomVp) {
+      bestBottomVp = bottomVp;
+      bestUrl = u;
+    }
+  }
+  if (bestUrl) return bestUrl;
+  const afterUrls = [];
+  for (const tile of document.querySelectorAll(
+    'div[data-testid="generated-video"]'
+  )) {
+    let u = tile.getAttribute('data-video-url') || '';
+    if (!u.startsWith('http')) {
+      const vid = tile.querySelector('video');
+      if (vid) u = vid.getAttribute('src') || '';
+    }
+    if (!u.startsWith('http') || u.length <= 12) continue;
+    afterUrls.push(u);
+  }
+  const afterCanons = afterUrls.map(canon);
+  const n = Math.min(beforeCanons.length, afterCanons.length);
+  for (let i = 0; i < n; i++) {
+    const ac = afterCanons[i] || '';
+    const bc = beforeCanons[i] || '';
+    if (ac !== bc) return afterUrls[i];
+  }
+  if (afterUrls.length > beforeCanons.length) {
+    const bset = new Set(beforeCanons.filter(Boolean));
+    for (let j = beforeCanons.length; j < afterUrls.length; j++) {
+      const c = afterCanons[j];
+      if (c && !bset.has(c)) return afterUrls[j];
+    }
+  }
+  return null;
+}"""
+
+
 def _chromium_launch_options(headless: bool) -> dict[str, Any]:
     """
     Chromium em Linux headless (Docker): sandbox e /dev/shm evitam falhas silenciosas;
@@ -896,15 +959,13 @@ class MetaAiPlaywrightAdapter:
         """
         Espera o vídeo **deste** pedido.
 
-        - Compara paths **sem query** (fbcdn altera ``oh``/``oe``).
-        - **Critério principal:** entre tiles com path canónico **novo** (não estava no snapshot), escolhe o
-          que está **mais abaixo no documento** (``getBoundingClientRect().bottom + scrollY`` máximo). No chat
-          da Meta a resposta mais recente costuma ser a última na página; a heurística por **índice** falhava
-          quando o DOM era reordenado (clip de outra cena / variante errada).
-        - **Substituição in-place** (mesmo número de tiles, um único índice com path diferente): se só há
-          um tile «novo», o critério visual coincide.
-        - **Rede:** só como recurso quando já passou tempo de geração típico sem decisão por DOM, para não
-          apanhar .mp4 de prefetch de outro tile.
+        - Paths **sem query** (fbcdn altera ``oh``/``oe``).
+        - Entre tiles **novos**, prioriza o mais **baixo no viewport** (``getBoundingClientRect().bottom``),
+          adequado ao feed com compositor fixo; ignora tiles muito fora do ecrã.
+        - **Debounce:** após escolher candidato, pausa curta e re-lê; só aceita se o path canónico se
+          mantiver (ou segue a segunda leitura se a Meta trocar o URL no mesmo tile).
+        - Fallback por **índice** se não houver candidato visual.
+        - **Rede:** só após ``META_AI_VIDEO_MIN_NETWORK_S`` (default 55s) sem decisão estável por DOM.
         """
         before_list = list(before_snap.get("videoSrcs") or [])
         before_canon = {_video_url_canonical(u) for u in before_list if _video_url_canonical(u)}
@@ -913,80 +974,63 @@ class MetaAiPlaywrightAdapter:
         poll_s = 0.45
         t_submit = float(submit_time)
         loop_started = time.monotonic()
-        min_s_before_network = 25.0
+        try:
+            min_s_before_network = max(
+                25.0,
+                float((os.environ.get("META_AI_VIDEO_MIN_NETWORK_S") or "55").strip() or "55"),
+            )
+        except ValueError:
+            min_s_before_network = 55.0
+        try:
+            debounce_s = max(
+                0.0,
+                float((os.environ.get("META_AI_VIDEO_DEBOUNCE_S") or "1.15").strip() or "1.15"),
+            )
+        except ValueError:
+            debounce_s = 1.15
+
+        async def _pick_dom() -> str | None:
+            u = await page.evaluate(_META_AI_PICK_NEW_VIDEO_JS, [before_canon_ordered])
+            return str(u) if u else None
+
         while time.monotonic() < deadline:
             try:
                 await page.evaluate(
-                    """() => {
-                      window.scrollTo(0, document.documentElement.scrollHeight);
-                    }"""
+                    "() => window.scrollTo(0, document.documentElement.scrollHeight)"
                 )
             except Exception:
                 pass
 
-            dom_url = await page.evaluate(
-                """([beforeCanons]) => {
-                  function canon(u) {
-                    if (!u || !u.startsWith('http')) return '';
-                    let s = u.split('#')[0];
-                    const q = s.indexOf('?');
-                    if (q !== -1) s = s.slice(0, q);
-                    return s;
-                  }
-                  const beforeSet = new Set(beforeCanons.filter(Boolean));
-                  const scrollY = window.scrollY || window.pageYOffset || 0;
-                  let bestUrl = null;
-                  let bestBottom = -1e18;
-                  for (const tile of document.querySelectorAll(
-                    'div[data-testid="generated-video"]'
-                  )) {
-                    let u = tile.getAttribute('data-video-url') || '';
-                    if (!u.startsWith('http')) {
-                      const vid = tile.querySelector('video');
-                      if (vid) u = vid.getAttribute('src') || '';
-                    }
-                    if (!u.startsWith('http') || u.length <= 12) continue;
-                    const c = canon(u);
-                    if (!c || beforeSet.has(c)) continue;
-                    const r = tile.getBoundingClientRect();
-                    const bottomDoc = r.bottom + scrollY;
-                    if (bottomDoc >= bestBottom) {
-                      bestBottom = bottomDoc;
-                      bestUrl = u;
-                    }
-                  }
-                  if (bestUrl) return bestUrl;
-                  const afterUrls = [];
-                  for (const tile of document.querySelectorAll(
-                    'div[data-testid="generated-video"]'
-                  )) {
-                    let u = tile.getAttribute('data-video-url') || '';
-                    if (!u.startsWith('http')) {
-                      const vid = tile.querySelector('video');
-                      if (vid) u = vid.getAttribute('src') || '';
-                    }
-                    if (!u.startsWith('http') || u.length <= 12) continue;
-                    afterUrls.push(u);
-                  }
-                  const afterCanons = afterUrls.map(canon);
-                  const n = Math.min(beforeCanons.length, afterCanons.length);
-                  for (let i = 0; i < n; i++) {
-                    const ac = afterCanons[i] || '';
-                    const bc = beforeCanons[i] || '';
-                    if (ac !== bc) return afterUrls[i];
-                  }
-                  if (afterUrls.length > beforeCanons.length) {
-                    const bset = new Set(beforeCanons.filter(Boolean));
-                    for (let j = beforeCanons.length; j < afterUrls.length; j++) {
-                      const c = afterCanons[j];
-                      if (c && !bset.has(c)) return afterUrls[j];
-                    }
-                  }
-                  return null;
-                }""",
-                [before_canon_ordered],
-            )
+            dom_url = await _pick_dom()
             if dom_url:
+                if debounce_s > 0:
+                    await asyncio.sleep(debounce_s)
+                    try:
+                        await page.evaluate(
+                            "() => window.scrollTo(0, document.documentElement.scrollHeight)"
+                        )
+                    except Exception:
+                        pass
+                    dom2 = await _pick_dom()
+                    c0 = _video_url_canonical(dom_url)
+                    c1 = _video_url_canonical(dom2) if dom2 else ""
+                    if c1 and c1 == c0:
+                        return str(dom2)
+                    if dom2 and c1 and c1 != c0:
+                        await asyncio.sleep(min(1.0, debounce_s * 0.85))
+                        try:
+                            await page.evaluate(
+                                "() => window.scrollTo(0, document.documentElement.scrollHeight)"
+                            )
+                        except Exception:
+                            pass
+                        dom3 = await _pick_dom()
+                        c2 = _video_url_canonical(dom3) if dom3 else ""
+                        if c2 == c1 and dom3:
+                            return str(dom3)
+                        return str(dom2)
+                    await asyncio.sleep(poll_s)
+                    continue
                 return str(dom_url)
 
             if (time.monotonic() - loop_started) >= min_s_before_network:
