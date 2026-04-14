@@ -1437,8 +1437,9 @@ export function KitViralDashboard() {
     };
   }, [kit?.scene_previews]);
 
-  /** Blob URLs para preview de vídeo Meta.ai por linha (path autenticado). */
+  /** Blob URLs para preview de vídeo Meta.ai por linha (path autenticado). Chave de cache por índice+URL como as imagens, para não reutilizar o clip errado entre linhas. */
   const [sceneVideoBlobUrls, setSceneVideoBlobUrls] = useState<Record<number, string>>({});
+  const sceneVideoBlobUrlsRef = useRef<Record<number, string>>({});
   useEffect(() => {
     const previews = kit?.scene_previews ?? [];
     const toFetch = previews
@@ -1447,10 +1448,8 @@ export function KitViralDashboard() {
       )
       .filter((x): x is { idx: number; url: string } => x != null);
     if (toFetch.length === 0) {
-      setSceneVideoBlobUrls((prev) => {
-        Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
-        return {};
-      });
+      sceneVideoBlobUrlsRef.current = {};
+      setSceneVideoBlobUrls({});
       return () => {};
     }
     const token = getStoredToken();
@@ -1460,22 +1459,23 @@ export function KitViralDashboard() {
     Promise.all(
       toFetch.map(async ({ idx, url }) => {
         const fullUrl = `${base}${url}`;
-        const r = await fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } });
-        if (!r.ok || cancelled) return null;
-        const blob = await r.blob();
-        if (cancelled) return null;
-        return { idx, url: URL.createObjectURL(blob) };
+        const cacheKey = `scene-video:${idx}:${fullUrl}`;
+        const blobUrl = await getOrFetchImageBlobUrl(cacheKey, () =>
+          fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) =>
+            r.ok ? r.blob() : null
+          )
+        );
+        if (cancelled || !blobUrl) return null;
+        return { idx, url: blobUrl };
       })
     ).then((results) => {
       if (cancelled) return;
-      setSceneVideoBlobUrls((prev) => {
-        Object.values(prev).forEach((u) => URL.revokeObjectURL(u));
-        const next: Record<number, string> = {};
-        results.forEach((row) => {
-          if (row) next[row.idx] = row.url;
-        });
-        return next;
+      const next: Record<number, string> = {};
+      results.forEach((r) => {
+        if (r) next[r.idx] = r.url;
       });
+      sceneVideoBlobUrlsRef.current = next;
+      setSceneVideoBlobUrls(next);
     });
     return () => {
       cancelled = true;
@@ -2504,6 +2504,28 @@ export function KitViralDashboard() {
     [viralProductionGuide]
   );
 
+  /** Cenas com prompt que ainda não têm imagem (lote só preenche estes). */
+  const sceneImageBatchMissingCount = useMemo(() => {
+    let n = 0;
+    for (let idx = 0; idx < viralProductionGuide.length; idx++) {
+      if (!viralProductionGuide[idx]?.suggestedVisual?.trim()) continue;
+      const p = kit?.scene_previews?.[idx];
+      if (!((p?.download_url ?? p?.image_url ?? '').trim())) n += 1;
+    }
+    return n;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  /** Cenas com imagem Meta/storage que ainda não têm vídeo (lote só preenche estes). */
+  const sceneVideoBatchMissingCount = useMemo(() => {
+    let n = 0;
+    for (let idx = 0; idx < viralProductionGuide.length; idx++) {
+      if (!viralProductionGuide[idx]?.suggestedVisual?.trim()) continue;
+      if (!metaAiSourceImageIdFromPreviewUrl(kit?.scene_previews?.[idx]?.download_url)) continue;
+      if (!(kit?.scene_previews?.[idx]?.video_download_url ?? '').trim()) n += 1;
+    }
+    return n;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
   /** Todas as linhas com prompt B-Roll têm imagem salva no path que o Meta aceita como referência. */
   const allSceneMetaImagesReadyForVideo = useMemo(() => {
     const rows = viralProductionGuide;
@@ -2596,12 +2618,22 @@ export function KitViralDashboard() {
       toast.error(t('kitViral.batchSceneImagesNoPrompts', 'Nenhuma cena com prompt B-Roll para gerar.'))
       return
     }
+    const toRun = tasks.filter(({ idx }) => {
+      const p = kit.scene_previews?.[idx]
+      return !((p?.download_url ?? p?.image_url ?? '').trim())
+    })
+    if (toRun.length === 0) {
+      toast.info(
+        t('kitViral.batchSceneImagesAllExist', 'Todas as cenas com prompt já têm imagem. Use o botão por linha para regerar.')
+      )
+      return
+    }
     batchSceneImagesLockRef.current = true
     setGeneratingAllSceneImages(true)
     let ok = 0
     let fail = 0
     try {
-      for (const { prompt, idx } of tasks) {
+      for (const { prompt, idx } of toRun) {
         try {
           await runGenerateSceneImage(prompt, idx)
           ok += 1
@@ -2609,7 +2641,7 @@ export function KitViralDashboard() {
           fail += 1
         }
       }
-      const total = tasks.length
+      const total = toRun.length
       if (fail === 0) {
         toast.success(
           `${t('kitViral.batchSceneImagesSuccessLabel', 'Imagens geradas')}: ${ok}/${total}.`
@@ -2650,17 +2682,29 @@ export function KitViralDashboard() {
       );
       return;
     }
+    const toRun = withImage.filter(
+      ({ idx }) => !(kit.scene_previews?.[idx]?.video_download_url ?? '').trim()
+    );
+    if (toRun.length === 0) {
+      toast.info(
+        t(
+          'kitViral.batchSceneVideosAllExist',
+          'Todos os vídeos das cenas já foram gerados. Use o botão por linha para regerar.'
+        )
+      );
+      return;
+    }
     batchSceneVideosLockRef.current = true;
     setGeneratingAllSceneVideos(true);
     let ok = 0;
     let fail = 0;
     try {
-      for (const { prompt, idx } of withImage) {
+      for (const { prompt, idx } of toRun) {
         const done = await runGenerateSceneVideo(prompt, idx, { quiet: true });
         if (done) ok += 1;
         else fail += 1;
       }
-      const total = withImage.length;
+      const total = toRun.length;
       if (fail === 0) {
         toast.success(
           `${t('kitViral.batchSceneVideosSuccessLabel', 'Vídeos gerados')}: ${ok}/${total}.`
@@ -3838,26 +3882,28 @@ export function KitViralDashboard() {
       {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
       {viralProductionGuide.length > 0 && (
         <Card>
-          <CardHeader className="pb-2">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Film className="h-4 w-4" />
-                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
-                </CardTitle>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t(
-                    'kitViral.viralProductionGuideDesc',
-                    'A narração segue o texto da voz (prioridade: roteiro pronto para narração / idioma do espelho). Prompt B-Roll em inglês para Midjourney/DALL·E. Se o guia estiver desatualizado após gerar o roteiro em outro idioma, use "Gerar guia visual de cenas" de novo.'
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <CardHeader className="space-y-4 pb-4">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Film className="h-4 w-4 shrink-0" />
+                {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+              </CardTitle>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {t(
+                  'kitViral.viralProductionGuideDesc',
+                  'A narração segue o texto da voz (prioridade: roteiro pronto para narração / idioma do espelho). Prompt B-Roll em inglês para Midjourney/DALL·E. Se o guia estiver desatualizado após gerar o roteiro em outro idioma, use "Gerar guia visual de cenas" de novo.'
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-4 border-t border-border/70 pt-4">
+              {/* Vídeo final: B-roll + CTA principal — coluna no telefone, linha a partir de sm */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
                 {effectiveVideoRenderStrategy &&
                 effectiveVideoRenderStrategy !== 'local_stock' &&
                 viralProductionGuide.length > 0 ? (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
+                  <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-md sm:flex-1">
+                    <span className="text-xs font-medium text-muted-foreground">
                       {t('kitViral.finalBrollSourceLabel', 'B-roll final')}
                     </span>
                     <Select
@@ -3877,7 +3923,7 @@ export function KitViralDashboard() {
                       }}
                       disabled={generatingFinalVideo}
                     >
-                      <SelectTrigger className="h-8 w-[min(100%,240px)] text-xs">
+                      <SelectTrigger className="h-10 w-full text-left text-xs sm:h-9">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -3895,8 +3941,8 @@ export function KitViralDashboard() {
                 ) : null}
                 <Button
                   variant="default"
-                  size="sm"
-                  className="gap-2"
+                  size="default"
+                  className="h-10 w-full gap-2 font-semibold shadow-sm sm:h-9 sm:w-auto sm:min-w-40 sm:shrink-0"
                   disabled={generatingFinalVideo || !canEnableFinalVideoButton}
                   title={
                     generatingFinalVideo || canEnableFinalVideoButton
@@ -3922,44 +3968,56 @@ export function KitViralDashboard() {
                 >
                   {generatingFinalVideo ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="truncate">
+                        {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Film className="h-4 w-4" />
-                      {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
+                      <Film className="h-4 w-4 shrink-0" />
+                      <span className="truncate">
+                        {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
+                      </span>
                     </>
                   )}
                 </Button>
+              </div>
+
+              {/* Ações secundárias: grelha em ecrãs estreitos, fila flex com wrap em md+ */}
+              <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:items-center md:gap-2">
                 <Button
                   variant={kit.visual_scenes?.length ? 'outline' : 'default'}
                   size="sm"
-                  className="gap-2"
+                  className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={generatingVisualScript}
                   onClick={handleGenerateVisualScript}
                 >
                   {generatingVisualScript ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Film className="h-4 w-4" />
-                      {kit.visual_scenes?.length
-                        ? t('kitViral.regenerateSceneGuide', 'Regenerar guia visual')
-                        : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                      <Film className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {kit.visual_scenes?.length
+                          ? t('kitViral.regenerateSceneGuide', 'Regenerar guia visual')
+                          : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                      </span>
                     </>
                   )}
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="gap-2"
+                  className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={
                     !kit ||
-                    sceneImageBatchTaskCount === 0 ||
+                    sceneImageBatchMissingCount === 0 ||
                     generatingAllSceneImages ||
                     generatingAllSceneVideos ||
                     generatingVisualScript ||
@@ -3968,17 +4026,29 @@ export function KitViralDashboard() {
                     generatingSceneImageIndices.size > 0 ||
                     generatingSceneVideoIndices.size > 0
                   }
+                  title={
+                    sceneImageBatchMissingCount === 0 && kit && sceneImageBatchTaskCount > 0
+                      ? t(
+                          'kitViral.batchSceneImagesAllExistTitle',
+                          'Todas as imagens já existem. Use «Gerar imagem» na linha para substituir.'
+                        )
+                      : undefined
+                  }
                   onClick={() => void handleGenerateAllSceneImages()}
                 >
                   {generatingAllSceneImages ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Images className="h-4 w-4" />
-                      {t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
+                      <Images className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
+                      </span>
                     </>
                   )}
                 </Button>
@@ -3986,11 +4056,12 @@ export function KitViralDashboard() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="gap-2"
+                    className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                     disabled={
                       !kit ||
                       !metaAiKitAvailable ||
                       !allSceneMetaImagesReadyForVideo ||
+                      sceneVideoBatchMissingCount === 0 ||
                       generatingAllSceneImages ||
                       generatingAllSceneVideos ||
                       generatingVisualScript ||
@@ -4011,19 +4082,28 @@ export function KitViralDashboard() {
                               'kitViral.batchSceneVideosDisabledNeedAllImages',
                               'Gere todas as imagens das cenas (preview com URL de storage) antes de animar em lote.'
                             )
-                          : undefined
+                          : sceneVideoBatchMissingCount === 0
+                            ? t(
+                                'kitViral.batchSceneVideosAllExistTitle',
+                                'Todos os vídeos já existem. Use «Vídeo (Meta)» na linha para substituir.'
+                              )
+                            : undefined
                     }
                     onClick={() => void handleGenerateAllSceneVideos()}
                   >
                     {generatingAllSceneVideos ? (
                       <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        {t('kitViral.generatingAllSceneVideos', 'Gerando vídeos das cenas...')}
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                        <span className="text-center leading-tight">
+                          {t('kitViral.generatingAllSceneVideos', 'Gerando vídeos das cenas...')}
+                        </span>
                       </>
                     ) : (
                       <>
-                        <Film className="h-4 w-4" />
-                        {t('kitViral.generateAllSceneVideos', 'Gerar todos os vídeos')}
+                        <Film className="h-4 w-4 shrink-0" />
+                        <span className="text-center leading-tight">
+                          {t('kitViral.generateAllSceneVideos', 'Gerar todos os vídeos')}
+                        </span>
                       </>
                     )}
                   </Button>
@@ -4031,19 +4111,23 @@ export function KitViralDashboard() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="gap-2"
+                  className="h-10 w-full justify-center gap-2 min-[480px]:col-span-2 md:col-span-1 md:h-9 md:w-auto"
                   disabled={exportingPdf}
                   onClick={handleExportPdf}
                 >
                   {exportingPdf ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.exportingPdf', 'Gerando PDF...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.exportingPdf', 'Gerando PDF...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Download className="h-4 w-4" />
-                      {t('kitViral.exportPdf', 'Exportar PDF')}
+                      <Download className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.exportPdf', 'Exportar PDF')}
+                      </span>
                     </>
                   )}
                 </Button>
@@ -4151,6 +4235,7 @@ export function KitViralDashboard() {
                                   </button>
                                   {vSrc ? (
                                     <video
+                                      key={`scene-vid-${idx}-${p?.video_download_url ?? ''}`}
                                       src={vSrc}
                                       className="max-h-16 w-full rounded border border-border object-contain"
                                       controls
@@ -4164,6 +4249,7 @@ export function KitViralDashboard() {
                             if (vSrc) {
                               return (
                                 <video
+                                  key={`scene-vid-only-${idx}-${p?.video_download_url ?? ''}`}
                                   src={vSrc}
                                   className="max-h-20 w-full rounded border border-border object-contain"
                                   controls
