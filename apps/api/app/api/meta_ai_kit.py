@@ -73,10 +73,27 @@ class MetaAiKitGenerateImageBody(BaseModel):
 
 
 class MetaAiKitGenerateVideoBody(BaseModel):
-    prompt: str = Field(..., min_length=1, max_length=8000)
+    """Vídeo Meta: usar ``source_image_id`` para animar imagem já gerada (mantém proporção do frame)."""
+
+    prompt: str = Field(default="", max_length=8000)
     aspect_ratio: Optional[Literal["16:9", "9:16", "1:1"]] = None
     project_id: Optional[str] = Field(None, max_length=200)
     timeout_s: float = Field(600.0, ge=120.0, le=1200.0)
+    source_image_id: Optional[str] = Field(
+        None,
+        max_length=500,
+        description="ID no storage (ex. uuid_scene_abc.jpg) da imagem da cena a animar.",
+    )
+
+    @model_validator(mode="after")
+    def _prompt_or_source_image(self):
+        has_p = bool((self.prompt or "").strip())
+        has_i = bool((self.source_image_id or "").strip())
+        if not has_p and not has_i:
+            raise ValueError(
+                "Forneça prompt e/ou source_image_id (imagem já gerada no Kit para animar)."
+            )
+        return self
 
 
 class MetaAiKitEnqueueResponse(BaseModel):

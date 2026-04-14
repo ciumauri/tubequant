@@ -10,6 +10,7 @@ from typing import Any, Callable, Iterable, List, Optional, TYPE_CHECKING
 import httpx
 
 from app.services.generated_image_storage import get_generated_image_content
+from app.services.generated_video_storage import get_generated_video_content
 
 if TYPE_CHECKING:
     from app.video.infrastructure.stock_broll_provider import StockBrollProvider
@@ -69,6 +70,13 @@ class FFmpegCPURenderer(VideoRenderer):
             result = get_generated_image_content(image_id, user_id)
             if not result:
                 raise RuntimeError(f"Imagem não encontrada no storage: {image_id}")
+            content, _media_type = result
+            return BytesIO(content)
+        if raw.startswith("/api/video/generated-video/"):
+            video_id = raw.split("/api/video/generated-video/")[-1].split("?")[0].strip("/")
+            result = get_generated_video_content(video_id, user_id)
+            if not result:
+                raise RuntimeError(f"Vídeo não encontrado no storage: {video_id}")
             content, _media_type = result
             return BytesIO(content)
         if raw.startswith("http://") or raw.startswith("https://"):

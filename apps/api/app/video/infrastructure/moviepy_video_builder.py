@@ -400,65 +400,90 @@ async def build_videos_from_groups(
         for group_idx, group in enumerate(groups, start=1):
             resolution = RESOLUTION_MAP.get(group.resolution, (1920, 1080))
             all_scene_clips: list[VideoFileClip] = []
+            group_video_temps: list[str] = []
 
             for scene_idx, scene in enumerate(group.scenes, start=1):
                 scene_clips: list[object] = []
 
                 for element_idx, element in enumerate(scene.elements, start=1):
-                    # Hoje só temos image, mas já deixamos preparado para futuros tipos.
-                    if element.type != "image":
-                        logger.warning("Elemento de tipo não suportado: %s", element.type)
-                        continue
-
-                    try:
-                        image_bytes = await fetcher(client, element.src)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.error("Erro ao baixar imagem %s: %s", element.src, exc)
-                        raise
-
-                    # Nome temporário determinístico por URL
-                    image_hash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
-                    with tempfile.NamedTemporaryFile(
-                        suffix=f"_{image_hash}.png",
-                        delete=False,
-                        dir=None,
-                    ) as tmp_file:
-                        tmp_file.write(image_bytes.getvalue())
-                        temp_path = tmp_file.name
-
-                    try:
-                        position = _validate_position(element.position)
-                        zoom_factor = float(element.zoom or 1.0)
-                        duration = float(element.duration)
-
-                        seed = int(
-                            hashlib.md5(
-                                f"{group_idx}|{scene_idx}|{element_idx}|{element.src}".encode("utf-8")
-                            ).hexdigest(),
-                            16,
-                        )
-                        effect_type = _choose_scene_effect(seed)
-
-                        image_clip = _make_effect_clip(
-                            image_path=temp_path,
-                            duration=duration,
-                            resolution=resolution,
-                            position=position,
-                            zoom_factor=zoom_factor,
-                            effect_type=effect_type,
-                            seed=seed,
-                        )
-
-                        scene_clips.append(image_clip)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.error("Erro ao processar imagem %s: %s", element.src, exc)
-                        raise
-                    finally:
-                        # Remover arquivo temporário
+                    if element.type == "image":
                         try:
-                            os.remove(temp_path)
-                        except OSError:
-                            logger.warning("Não foi possível remover arquivo temp %s", temp_path)
+                            image_bytes = await fetcher(client, element.src)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.error("Erro ao baixar imagem %s: %s", element.src, exc)
+                            raise
+
+                        image_hash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
+                        with tempfile.NamedTemporaryFile(
+                            suffix=f"_{image_hash}.png",
+                            delete=False,
+                            dir=None,
+                        ) as tmp_file:
+                            tmp_file.write(image_bytes.getvalue())
+                            temp_path = tmp_file.name
+
+                        try:
+                            position = _validate_position(element.position)
+                            zoom_factor = float(element.zoom or 1.0)
+                            duration = float(element.duration)
+
+                            seed = int(
+                                hashlib.md5(
+                                    f"{group_idx}|{scene_idx}|{element_idx}|{element.src}".encode("utf-8")
+                                ).hexdigest(),
+                                16,
+                            )
+                            effect_type = _choose_scene_effect(seed)
+
+                            image_clip = _make_effect_clip(
+                                image_path=temp_path,
+                                duration=duration,
+                                resolution=resolution,
+                                position=position,
+                                zoom_factor=zoom_factor,
+                                effect_type=effect_type,
+                                seed=seed,
+                            )
+
+                            scene_clips.append(image_clip)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.error("Erro ao processar imagem %s: %s", element.src, exc)
+                            raise
+                        finally:
+                            try:
+                                os.remove(temp_path)
+                            except OSError:
+                                logger.warning("Não foi possível remover arquivo temp %s", temp_path)
+
+                    elif element.type == "video":
+                        try:
+                            video_bytes = await fetcher(client, element.src)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.error("Erro ao baixar vídeo %s: %s", element.src, exc)
+                            raise
+                        vhash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
+                        with tempfile.NamedTemporaryFile(
+                            suffix=f"_{vhash}.mp4",
+                            delete=False,
+                            dir=None,
+                        ) as tmp_file:
+                            tmp_file.write(video_bytes.getvalue())
+                            temp_path = tmp_file.name
+                        group_video_temps.append(temp_path)
+                        try:
+                            from app.video.infrastructure.moviepy_stock_broll import (  # noqa: PLC0415
+                                _scene_clip_from_stock_file,
+                            )
+
+                            vid_clip = _scene_clip_from_stock_file(
+                                temp_path, float(element.duration), resolution
+                            )
+                            scene_clips.append(vid_clip)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.error("Erro ao processar vídeo %s: %s", element.src, exc)
+                            raise
+                    else:
+                        logger.warning("Elemento de tipo não suportado: %s", element.type)
 
                 if scene_clips:
                     final_scene = concatenate_videoclips(scene_clips, method="compose")
@@ -481,6 +506,11 @@ async def build_videos_from_groups(
                 )
                 _write_videofile(final_video, output_path, fps=fps, progress_callback=progress_callback)
                 output_files.append(os.path.abspath(output_path))
+            for p in group_video_temps:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
     return output_files
 
@@ -516,17 +546,17 @@ async def build_videos_from_groups_synced_audio(
                 resolution = RESOLUTION_MAP.get(group.resolution, (1920, 1080))
                 start_sec = global_start_sec
                 scene_clips_list: list[VideoFileClip] = []
+                group_sync_video_temps: list[str] = []
 
                 for scene_idx, scene in enumerate(group.scenes, start=1):
                     if start_sec >= audio.duration:
                         break
 
                     for element_idx, element in enumerate(scene.elements, start=1):
-                        if element.type != "image":
+                        if element.type not in ("image", "video"):
                             continue
 
                         end_sec = start_sec + float(element.duration)
-                        # Segmento do áudio (mestre): duração real; nunca ultrapassa fim do áudio
                         seg_end = min(end_sec, audio.duration) if audio.duration else end_sec
                         if start_sec >= seg_end:
                             start_sec = end_sec
@@ -539,56 +569,92 @@ async def build_videos_from_groups_synced_audio(
                             start_sec = end_sec
                             continue
 
-                        try:
-                            image_bytes = await fetcher(client, element.src)
-                        except Exception as exc:  # noqa: BLE001
-                            logger.error("Erro ao baixar imagem %s: %s", element.src, exc)
-                            segment.close()
-                            raise
-
-                        image_hash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
-                        with tempfile.NamedTemporaryFile(
-                            suffix=f"_{image_hash}.png",
-                            delete=False,
-                            dir=None,
-                        ) as tmp_file:
-                            tmp_file.write(image_bytes.getvalue())
-                            temp_path = tmp_file.name
-
-                        try:
-                            position = _validate_position(element.position)
-                            seed = int(
-                                hashlib.md5(
-                                    f"{group_idx}|{scene_idx}|{element_idx}|{element.src}".encode("utf-8")
-                                ).hexdigest(),
-                                16,
-                            )
-                            effect_type = _choose_scene_effect(seed)
-                            clip = _create_synced_scene(
-                                temp_path,
-                                segment,
-                                position,
-                                element.zoom,
-                                resolution,
-                                effect_type=effect_type,
-                                seed=seed,
-                            )
-                            scene_clips_list.append(clip)
-                        except Exception as exc:  # noqa: BLE001
-                            logger.error("Erro ao processar cena %s: %s", element.src, exc)
-                            segment.close()
-                            raise
-                        finally:
+                        if element.type == "image":
                             try:
-                                os.remove(temp_path)
-                            except OSError:
-                                pass
+                                image_bytes = await fetcher(client, element.src)
+                            except Exception as exc:  # noqa: BLE001
+                                logger.error("Erro ao baixar imagem %s: %s", element.src, exc)
+                                segment.close()
+                                raise
+
+                            image_hash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
+                            with tempfile.NamedTemporaryFile(
+                                suffix=f"_{image_hash}.png",
+                                delete=False,
+                                dir=None,
+                            ) as tmp_file:
+                                tmp_file.write(image_bytes.getvalue())
+                                temp_path = tmp_file.name
+
+                            try:
+                                position = _validate_position(element.position)
+                                seed = int(
+                                    hashlib.md5(
+                                        f"{group_idx}|{scene_idx}|{element_idx}|{element.src}".encode("utf-8")
+                                    ).hexdigest(),
+                                    16,
+                                )
+                                effect_type = _choose_scene_effect(seed)
+                                clip = _create_synced_scene(
+                                    temp_path,
+                                    segment,
+                                    position,
+                                    element.zoom,
+                                    resolution,
+                                    effect_type=effect_type,
+                                    seed=seed,
+                                )
+                                scene_clips_list.append(clip)
+                            except Exception as exc:  # noqa: BLE001
+                                logger.error("Erro ao processar cena %s: %s", element.src, exc)
+                                segment.close()
+                                raise
+                            finally:
+                                try:
+                                    os.remove(temp_path)
+                                except OSError:
+                                    pass
+                        else:
+                            try:
+                                video_bytes = await fetcher(client, element.src)
+                            except Exception as exc:  # noqa: BLE001
+                                logger.error("Erro ao baixar vídeo %s: %s", element.src, exc)
+                                segment.close()
+                                raise
+
+                            vhash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
+                            with tempfile.NamedTemporaryFile(
+                                suffix=f"_{vhash}.mp4",
+                                delete=False,
+                                dir=None,
+                            ) as tmp_file:
+                                tmp_file.write(video_bytes.getvalue())
+                                temp_path = tmp_file.name
+                            group_sync_video_temps.append(temp_path)
+                            try:
+                                from app.video.infrastructure.moviepy_stock_broll import (  # noqa: PLC0415
+                                    _scene_clip_from_stock_synced,
+                                )
+
+                                clip = _scene_clip_from_stock_synced(
+                                    temp_path, segment, resolution
+                                )
+                                scene_clips_list.append(clip)
+                            except Exception as exc:  # noqa: BLE001
+                                logger.error("Erro ao processar vídeo %s: %s", element.src, exc)
+                                segment.close()
+                                raise
 
                         start_sec = end_sec
 
                 global_start_sec = start_sec
 
                 if not scene_clips_list:
+                    for p in group_sync_video_temps:
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
                     continue
 
                 if crossfade and len(scene_clips_list) > 1:
@@ -622,6 +688,11 @@ async def build_videos_from_groups_synced_audio(
                     try:
                         c.close()
                     except Exception:
+                        pass
+                for p in group_sync_video_temps:
+                    try:
+                        os.remove(p)
+                    except OSError:
                         pass
     finally:
         try:

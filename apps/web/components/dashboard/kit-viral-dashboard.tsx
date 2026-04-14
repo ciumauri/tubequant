@@ -89,6 +89,22 @@ function metaAiSourceImageIdFromPreviewUrl(downloadUrl: string | null | undefine
   return id || undefined;
 }
 
+/** Preenche índices sem asset com o vizinho mais próximo (evita cena vazia no JSON). */
+function alignScenePreviewUrls(urls: string[]): string[] {
+  const fill = [...urls];
+  let last = '';
+  for (let i = 0; i < fill.length; i++) {
+    if (fill[i]) last = fill[i];
+    else fill[i] = last;
+  }
+  last = '';
+  for (let i = fill.length - 1; i >= 0; i--) {
+    if (fill[i]) last = fill[i];
+    else fill[i] = last;
+  }
+  return fill;
+}
+
 export interface KitViralPayload {
   script?: string;
   formatted_script?: string;
@@ -156,6 +172,8 @@ export interface KitViralPayload {
   } | null>;
   /** Vídeo final renderizado (URLs de download). */
   final_video_urls?: string[] | null;
+  /** B-roll do render final: imagens das cenas (Ken Burns) ou clipes Meta já gerados. */
+  final_broll_source?: 'scene_images' | 'meta_scene_videos';
   /** Resultado do SEO Extractor Plus, persistido no vídeo do plano (por launch/day/video ou draft). */
   seo_extraction?: SeoExtractionResponse;
 }
@@ -283,6 +301,7 @@ async function persistKitToPlan(
         kit.selected_thumb_option_index ?? existing.selected_thumb_option_index,
       extracted_from_script_id: kit.extracted_from_script_id ?? existing.extracted_from_script_id,
       scene_previews: scenePreviews,
+      final_broll_source: kit.final_broll_source ?? existing.final_broll_source,
       seo_extraction: kit.seo_extraction ?? existing.seo_extraction,
     };
     await updatePlanDay(planId, dayNumber, { videos });
@@ -345,6 +364,7 @@ function kitFromPlanVideo(
         } | null>
       | undefined,
     final_video_urls: v.final_video_urls as string[] | undefined,
+    final_broll_source: v.final_broll_source as 'scene_images' | 'meta_scene_videos' | undefined,
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as
       | 'pro'
       | 'cloudflare'
@@ -1135,6 +1155,9 @@ export function KitViralDashboard() {
   /** Geração sequencial de todas as cenas com prompt (evita clique duplo). */
   const [generatingAllSceneImages, setGeneratingAllSceneImages] = useState(false);
   const batchSceneImagesLockRef = useRef(false);
+  /** Geração sequencial de vídeos Meta por cena (após imagens no storage). */
+  const [generatingAllSceneVideos, setGeneratingAllSceneVideos] = useState(false);
+  const batchSceneVideosLockRef = useRef(false);
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id);
   const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>(
     '16:9'
@@ -1685,27 +1708,36 @@ export function KitViralDashboard() {
     ]
   );
 
-  /** Clip de vídeo curto por cena (só Meta.ai). */
+  /** Clip de vídeo curto por cena (só Meta.ai). Retorna true se gravou URL; ``quiet`` evita toast (uso em lote). */
   const runGenerateSceneVideo = useCallback(
-    async (prompt: string, rowIndex: number): Promise<void> => {
+    async (
+      prompt: string,
+      rowIndex: number,
+      opts?: { quiet?: boolean }
+    ): Promise<boolean> => {
+      const quiet = opts?.quiet === true;
       const trimmed = prompt?.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
       if (!metaAiKitAvailable) {
-        toast.error(
-          t('kitViral.metaAiUnavailable', 'Meta AI não está disponível no servidor (configure no Admin).')
-        );
-        return;
+        if (!quiet) {
+          toast.error(
+            t('kitViral.metaAiUnavailable', 'Meta AI não está disponível no servidor (configure no Admin).')
+          );
+        }
+        return false;
       }
       const preview = kit?.scene_previews?.[rowIndex];
       const sourceImageId = metaAiSourceImageIdFromPreviewUrl(preview?.download_url);
       if (!sourceImageId) {
-        toast.error(
-          t(
-            'kitViral.metaAiVideoNeedImageFirst',
-            'Gere primeiro a imagem desta cena (Meta) para depois animar o mesmo frame.'
-          )
-        );
-        return;
+        if (!quiet) {
+          toast.error(
+            t(
+              'kitViral.metaAiVideoNeedImageFirst',
+              'Gere primeiro a imagem desta cena (Meta) para depois animar o mesmo frame.'
+            )
+          );
+        }
+        return false;
       }
       setGeneratingSceneVideoIndices((prev) => new Set(prev).add(rowIndex));
       try {
@@ -1740,10 +1772,14 @@ export function KitViralDashboard() {
           persistKitToPlan(updated, planContext, contentPlanIdRef);
           return updated;
         });
+        return true;
       } catch (e) {
-        toast.error(
-          e instanceof Error ? e.message : t('kitViral.metaAiVideoError', 'Falha ao gerar vídeo Meta AI')
-        );
+        if (!quiet) {
+          toast.error(
+            e instanceof Error ? e.message : t('kitViral.metaAiVideoError', 'Falha ao gerar vídeo Meta AI')
+          );
+        }
+        return false;
       } finally {
         setGeneratingSceneVideoIndices((prev) => {
           const next = new Set(prev);
@@ -2466,7 +2502,90 @@ export function KitViralDashboard() {
   const sceneImageBatchTaskCount = useMemo(
     () => viralProductionGuide.filter((row) => row.suggestedVisual?.trim()).length,
     [viralProductionGuide]
-  )
+  );
+
+  /** Todas as linhas com prompt B-Roll têm imagem salva no path que o Meta aceita como referência. */
+  const allSceneMetaImagesReadyForVideo = useMemo(() => {
+    const rows = viralProductionGuide;
+    let need = 0;
+    for (let idx = 0; idx < rows.length; idx++) {
+      const prompt = rows[idx]?.suggestedVisual?.trim();
+      if (!prompt) continue;
+      need += 1;
+      const id = metaAiSourceImageIdFromPreviewUrl(kit?.scene_previews?.[idx]?.download_url);
+      if (!id) return false;
+    }
+    return need > 0;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  /** Estratégia efetiva (admin): `local_stock` não exige assets do kit no botão. */
+  const [effectiveVideoRenderStrategy, setEffectiveVideoRenderStrategy] = useState<string | null>(
+    null
+  );
+  useEffect(() => {
+    if (viralProductionGuide.length === 0) {
+      setEffectiveVideoRenderStrategy(null);
+      return;
+    }
+    let cancelled = false;
+    getEffectiveVideoRenderStrategy()
+      .then((r) => {
+        if (!cancelled) setEffectiveVideoRenderStrategy(r.video_render_strategy);
+      })
+      .catch(() => {
+        if (!cancelled) setEffectiveVideoRenderStrategy(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viralProductionGuide.length]);
+
+  const effectiveFinalBrollSource: 'scene_images' | 'meta_scene_videos' = useMemo(() => {
+    if (!metaAiKitFeatureEnabled) return 'scene_images';
+    return kit?.final_broll_source === 'meta_scene_videos' ? 'meta_scene_videos' : 'scene_images';
+  }, [metaAiKitFeatureEnabled, kit?.final_broll_source]);
+
+  /** Linhas com prompt B-Roll têm imagem (URL ou path) alinhada ao índice do guia. */
+  const allSceneImagesReadyForFinalVideo = useMemo(() => {
+    const rows = viralProductionGuide;
+    let need = 0;
+    for (let idx = 0; idx < rows.length; idx++) {
+      if (!rows[idx]?.suggestedVisual?.trim()) continue;
+      need += 1;
+      const p = kit?.scene_previews?.[idx];
+      const src = (p?.download_url ?? p?.image_url ?? '').trim();
+      if (!src) return false;
+    }
+    return need > 0;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  const allSceneMetaVideosReadyForFinalVideo = useMemo(() => {
+    const rows = viralProductionGuide;
+    let need = 0;
+    for (let idx = 0; idx < rows.length; idx++) {
+      if (!rows[idx]?.suggestedVisual?.trim()) continue;
+      need += 1;
+      const vd = kit?.scene_previews?.[idx]?.video_download_url?.trim();
+      if (!vd) return false;
+    }
+    return need > 0;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  const canEnableFinalVideoButton = useMemo(() => {
+    if (viralProductionGuide.length === 0) return false;
+    if (effectiveVideoRenderStrategy == null) return false;
+    if (effectiveVideoRenderStrategy === 'local_stock') return true;
+    if (effectiveFinalBrollSource === 'meta_scene_videos') {
+      return allSceneMetaVideosReadyForFinalVideo;
+    }
+    return allSceneImagesReadyForFinalVideo;
+  }, [
+    viralProductionGuide.length,
+    effectiveVideoRenderStrategy,
+    effectiveFinalBrollSource,
+    allSceneMetaVideosReadyForFinalVideo,
+    allSceneImagesReadyForFinalVideo,
+  ]);
 
   const handleGenerateAllSceneImages = useCallback(async () => {
     if (!kit || batchSceneImagesLockRef.current) return
@@ -2506,7 +2625,58 @@ export function KitViralDashboard() {
       batchSceneImagesLockRef.current = false
       setGeneratingAllSceneImages(false)
     }
-  }, [kit, viralProductionGuide, runGenerateSceneImage, t])
+  }, [kit, viralProductionGuide, runGenerateSceneImage, t]);
+
+  const handleGenerateAllSceneVideos = useCallback(async () => {
+    if (!kit || batchSceneVideosLockRef.current) return;
+    if (!metaAiKitAvailable) {
+      toast.error(
+        t('kitViral.metaAiUnavailable', 'Meta AI não está disponível no servidor (configure no Admin).')
+      );
+      return;
+    }
+    const tasks = viralProductionGuide
+      .map((row, idx) => ({ prompt: row.suggestedVisual?.trim(), idx }))
+      .filter((x): x is { prompt: string; idx: number } => Boolean(x.prompt));
+    const withImage = tasks.filter((task) =>
+      Boolean(metaAiSourceImageIdFromPreviewUrl(kit.scene_previews?.[task.idx]?.download_url))
+    );
+    if (withImage.length === 0) {
+      toast.error(
+        t(
+          'kitViral.batchSceneVideosNeedImages',
+          'Gere primeiro as imagens das cenas (com storage) para animar no Meta.'
+        )
+      );
+      return;
+    }
+    batchSceneVideosLockRef.current = true;
+    setGeneratingAllSceneVideos(true);
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const { prompt, idx } of withImage) {
+        const done = await runGenerateSceneVideo(prompt, idx, { quiet: true });
+        if (done) ok += 1;
+        else fail += 1;
+      }
+      const total = withImage.length;
+      if (fail === 0) {
+        toast.success(
+          `${t('kitViral.batchSceneVideosSuccessLabel', 'Vídeos gerados')}: ${ok}/${total}.`
+        );
+      } else if (ok === 0) {
+        toast.error(t('kitViral.batchSceneVideosErrorAll', 'Falha ao gerar os vídeos das cenas.'));
+      } else {
+        toast.warning(
+          `${t('kitViral.batchSceneImagesPartialLabel', 'Resumo')}: ${ok}/${total} ${t('kitViral.batchSceneImagesOk', 'ok')}, ${fail} ${t('kitViral.batchSceneImagesFailed', 'falharam')}.`
+        );
+      }
+    } finally {
+      batchSceneVideosLockRef.current = false;
+      setGeneratingAllSceneVideos(false);
+    }
+  }, [kit, viralProductionGuide, runGenerateSceneVideo, t, metaAiKitAvailable]);
 
   /** Cenas no formato da API: visual_scenes do kit ou montadas a partir do guia (fallback). */
   const scenesForExport = useMemo((): VisualSceneItem[] => {
@@ -2579,22 +2749,27 @@ export function KitViralDashboard() {
       return;
     }
 
-    const previews = (kit.scene_previews ?? []).filter(Boolean) as Array<{
-      image_url?: string;
-      download_url?: string | null;
-    }>;
-    const srcs = previews
-      .map((p) => (p.download_url ?? p.image_url ?? '').trim())
-      .filter((s) => s.length > 0);
-
-    if (!isLocalStock && srcs.length === 0) {
-      toast.error(
-        t(
-          'kitViral.finalVideoNoAssets',
-          'Gere previews das cenas (imagens) antes de renderizar o vídeo final.'
-        )
-      );
-      return;
+    const brollMode = effectiveFinalBrollSource;
+    if (!isLocalStock) {
+      if (brollMode === 'meta_scene_videos') {
+        if (!allSceneMetaVideosReadyForFinalVideo) {
+          toast.error(
+            t(
+              'kitViral.finalVideoNeedAllSceneVideos',
+              'Gere todos os vídeos das cenas (Meta) antes do vídeo final.'
+            )
+          );
+          return;
+        }
+      } else if (!allSceneImagesReadyForFinalVideo) {
+        toast.error(
+          t(
+            'kitViral.finalVideoNeedAllSceneImages',
+            'Gere todas as imagens das cenas antes de renderizar o vídeo final.'
+          )
+        );
+        return;
+      }
     }
 
     if (isLocalStock) {
@@ -2628,7 +2803,25 @@ export function KitViralDashboard() {
     });
     try {
       // local_stock: worker usa Pexels/Pixabay; src é só placeholder (stock_query vem do guia).
-      // local / outros: uma imagem gerada por linha (preview).
+      // local / outros: uma imagem ou vídeo por linha do guia (índice alinhado a scene_previews).
+      const metaUrlsAligned =
+        !isLocalStock && brollMode === 'meta_scene_videos'
+          ? alignScenePreviewUrls(
+              guide.map((_, i) => kit.scene_previews?.[i]?.video_download_url?.trim() ?? '')
+            )
+          : [];
+      const imageUrlsAligned =
+        !isLocalStock && brollMode !== 'meta_scene_videos'
+          ? alignScenePreviewUrls(
+              guide.map((_, i) =>
+                (
+                  kit.scene_previews?.[i]?.download_url ??
+                  kit.scene_previews?.[i]?.image_url ??
+                  ''
+                ).trim()
+              )
+            )
+          : [];
       const scenes = isLocalStock
         ? guide.map((row) => {
             const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
@@ -2645,24 +2838,38 @@ export function KitViralDashboard() {
               ],
             };
           })
-        : (() => {
-            const count = Math.min(guide.length, srcs.length);
-            return Array.from({ length: count }, (_, i) => {
-              const bRoll = guide[i]!.stockVideoQuery?.trim();
+        : guide.map((row, i) => {
+            const duration = parseDurationFromTimeLabel(row.timeLabel);
+            const bRoll = row.stockVideoQuery?.trim();
+            if (brollMode === 'meta_scene_videos') {
+              const vd = metaUrlsAligned[i] ?? '';
               return {
                 ...(bRoll ? { b_roll_prompt: bRoll } : {}),
                 elements: [
                   {
-                    type: 'image' as const,
-                    src: srcs[i]!,
+                    type: 'video' as const,
+                    src: vd,
                     position: 'center-center' as const,
-                    duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
+                    duration,
                     zoom: 1.7,
                   },
                 ],
               };
-            });
-          })();
+            }
+            const src = imageUrlsAligned[i] ?? '';
+            return {
+              ...(bRoll ? { b_roll_prompt: bRoll } : {}),
+              elements: [
+                {
+                  type: 'image' as const,
+                  src,
+                  position: 'center-center' as const,
+                  duration,
+                  zoom: 1.7,
+                },
+              ],
+            };
+          });
       const config = [{ resolution: 'full-hd' as const, scenes }];
       const projectId =
         planContext?.type === 'launch'
@@ -3646,11 +3853,71 @@ export function KitViralDashboard() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {effectiveVideoRenderStrategy &&
+                effectiveVideoRenderStrategy !== 'local_stock' &&
+                viralProductionGuide.length > 0 ? (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground whitespace-nowrap max-sm:hidden">
+                      {t('kitViral.finalBrollSourceLabel', 'B-roll final')}
+                    </span>
+                    <Select
+                      value={effectiveFinalBrollSource}
+                      onValueChange={(v) => {
+                        const next = v as 'scene_images' | 'meta_scene_videos';
+                        setKit((prev) => {
+                          if (!prev) return prev;
+                          const u: KitViralPayload = {
+                            ...prev,
+                            final_broll_source: next,
+                            updated_at: new Date().toISOString(),
+                          };
+                          persistKitToPlan(u, planContext, contentPlanIdRef);
+                          return u;
+                        });
+                      }}
+                      disabled={generatingFinalVideo}
+                    >
+                      <SelectTrigger className="h-8 w-[min(100%,240px)] text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="scene_images">
+                          {t('kitViral.finalBrollFromImages', 'Imagens das cenas')}
+                        </SelectItem>
+                        {metaAiKitFeatureEnabled ? (
+                          <SelectItem value="meta_scene_videos">
+                            {t('kitViral.finalBrollFromMetaVideos', 'Vídeos Meta (gerados)')}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
                 <Button
                   variant="default"
                   size="sm"
                   className="gap-2"
-                  disabled={generatingFinalVideo}
+                  disabled={generatingFinalVideo || !canEnableFinalVideoButton}
+                  title={
+                    generatingFinalVideo || canEnableFinalVideoButton
+                      ? undefined
+                      : effectiveVideoRenderStrategy == null
+                        ? t(
+                            'kitViral.finalVideoStrategyLoading',
+                            'A obter estratégia de vídeo…'
+                          )
+                        : effectiveVideoRenderStrategy === 'local_stock'
+                          ? undefined
+                          : effectiveFinalBrollSource === 'meta_scene_videos'
+                            ? t(
+                                'kitViral.finalVideoDisabledNeedVideos',
+                                'Gere todos os vídeos das cenas (Meta) primeiro.'
+                              )
+                            : t(
+                                'kitViral.finalVideoDisabledNeedImages',
+                                'Gere todas as imagens das cenas primeiro.'
+                              )
+                  }
                   onClick={handleGenerateFinalVideo}
                 >
                   {generatingFinalVideo ? (
@@ -3694,10 +3961,12 @@ export function KitViralDashboard() {
                     !kit ||
                     sceneImageBatchTaskCount === 0 ||
                     generatingAllSceneImages ||
+                    generatingAllSceneVideos ||
                     generatingVisualScript ||
                     exportingPdf ||
                     generatingFinalVideo ||
-                    generatingSceneImageIndices.size > 0
+                    generatingSceneImageIndices.size > 0 ||
+                    generatingSceneVideoIndices.size > 0
                   }
                   onClick={() => void handleGenerateAllSceneImages()}
                 >
@@ -3713,6 +3982,52 @@ export function KitViralDashboard() {
                     </>
                   )}
                 </Button>
+                {metaAiKitFeatureEnabled ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    disabled={
+                      !kit ||
+                      !metaAiKitAvailable ||
+                      !allSceneMetaImagesReadyForVideo ||
+                      generatingAllSceneImages ||
+                      generatingAllSceneVideos ||
+                      generatingVisualScript ||
+                      exportingPdf ||
+                      generatingFinalVideo ||
+                      generatingSceneImageIndices.size > 0 ||
+                      generatingSceneVideoIndices.size > 0
+                    }
+                    title={
+                      !metaAiKitAvailable
+                        ? metaAiKitSetupWarning ??
+                          t(
+                            'kitViral.metaAiVideoDisabledTitle',
+                            'Configure o storage_state no servidor para gerar vídeo Meta.'
+                          )
+                        : !allSceneMetaImagesReadyForVideo
+                          ? t(
+                              'kitViral.batchSceneVideosDisabledNeedAllImages',
+                              'Gere todas as imagens das cenas (preview com URL de storage) antes de animar em lote.'
+                            )
+                          : undefined
+                    }
+                    onClick={() => void handleGenerateAllSceneVideos()}
+                  >
+                    {generatingAllSceneVideos ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {t('kitViral.generatingAllSceneVideos', 'Gerando vídeos das cenas...')}
+                      </>
+                    ) : (
+                      <>
+                        <Film className="h-4 w-4" />
+                        {t('kitViral.generateAllSceneVideos', 'Gerar todos os vídeos')}
+                      </>
+                    )}
+                  </Button>
+                ) : null}
                 <Button
                   variant="outline"
                   size="sm"
@@ -3948,7 +4263,7 @@ export function KitViralDashboard() {
                                         )
                                       : undefined
                                 }
-                                onClick={() => runGenerateSceneVideo(row.suggestedVisual!, idx)}
+                                onClick={() => void runGenerateSceneVideo(row.suggestedVisual!, idx)}
                               >
                                 {generatingSceneVideoIndices.has(idx) ? (
                                   <Loader2
