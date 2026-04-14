@@ -83,67 +83,66 @@ def _video_url_canonical(url: str) -> str:
     return u
 
 
-# Seleciona URL de vídeo novo: viewport (composer fixo) + fallback por índice.
-_META_AI_PICK_NEW_VIDEO_JS = """([beforeCanons]) => {
-  function canon(u) {
-    if (!u || !u.startsWith('http')) return '';
-    let s = u.split('#')[0];
-    const q = s.indexOf('?');
-    if (q !== -1) s = s.slice(0, q);
-    return s;
-  }
-  const beforeSet = new Set(beforeCanons.filter(Boolean));
-  const vh = window.innerHeight || 800;
-  let bestUrl = null;
-  let bestBottomVp = -1e18;
-  for (const tile of document.querySelectorAll(
-    'div[data-testid="generated-video"]'
-  )) {
+# Lista ordenada de URLs http por tile (mesma ordem que querySelectorAll no feed).
+_META_AI_COLLECT_VIDEO_SRCS_JS = """() => {
+  const urls = [];
+  for (const tile of document.querySelectorAll('div[data-testid="generated-video"]')) {
     let u = tile.getAttribute('data-video-url') || '';
     if (!u.startsWith('http')) {
       const vid = tile.querySelector('video');
       if (vid) u = vid.getAttribute('src') || '';
     }
-    if (!u.startsWith('http') || u.length <= 12) continue;
-    const c = canon(u);
-    if (!c || beforeSet.has(c)) continue;
-    const r = tile.getBoundingClientRect();
-    if (r.bottom < -400 || r.top > vh + 400) continue;
-    const bottomVp = r.bottom;
-    if (bottomVp >= bestBottomVp) {
-      bestBottomVp = bottomVp;
-      bestUrl = u;
-    }
+    if (u.startsWith('http') && u.length > 12) urls.push(u);
   }
-  if (bestUrl) return bestUrl;
-  const afterUrls = [];
-  for (const tile of document.querySelectorAll(
-    'div[data-testid="generated-video"]'
-  )) {
-    let u = tile.getAttribute('data-video-url') || '';
-    if (!u.startsWith('http')) {
-      const vid = tile.querySelector('video');
-      if (vid) u = vid.getAttribute('src') || '';
-    }
-    if (!u.startsWith('http') || u.length <= 12) continue;
-    afterUrls.push(u);
-  }
-  const afterCanons = afterUrls.map(canon);
-  const n = Math.min(beforeCanons.length, afterCanons.length);
-  for (let i = 0; i < n; i++) {
-    const ac = afterCanons[i] || '';
-    const bc = beforeCanons[i] || '';
-    if (ac !== bc) return afterUrls[i];
-  }
-  if (afterUrls.length > beforeCanons.length) {
-    const bset = new Set(beforeCanons.filter(Boolean));
-    for (let j = beforeCanons.length; j < afterUrls.length; j++) {
-      const c = afterCanons[j];
-      if (c && !bset.has(c)) return afterUrls[j];
-    }
-  }
-  return null;
+  return urls;
 }"""
+
+
+def _diff_pick_new_video_url(before_urls: list[str], after_urls: list[str]) -> str | None:
+    """
+    Escolhe o MP4 **deste** turno comparando listas ordenadas de tiles antes/depois do envio.
+
+    Cobre: mensagem nova **no topo** (prepend), **no fundo** (append), **substituição in-place**
+    (mesmo número de tiles, um índice com path canónico diferente). A heurística por viewport
+    falhava em layouts que mudam ou em feeds longos.
+    """
+    if not after_urls:
+        return None
+    b_can = [_video_url_canonical(u) for u in before_urls]
+    a_can = [_video_url_canonical(u) for u in after_urls]
+    b_set = {c for c in b_can if c}
+
+    if len(after_urls) > len(before_urls):
+        if (
+            before_urls
+            and a_can[0] != b_can[0]
+            and (a_can[0] or "") != ""
+            and a_can[0] not in b_set
+        ):
+            return after_urls[0]
+        for i in range(len(before_urls), len(after_urls)):
+            if a_can[i] and a_can[i] not in b_set:
+                return after_urls[i]
+        return after_urls[-1]
+
+    if len(after_urls) < len(before_urls):
+        for i in range(len(after_urls) - 1, -1, -1):
+            if a_can[i] and a_can[i] not in b_set:
+                return after_urls[i]
+        return None
+
+    diff_idx = [i for i in range(len(after_urls)) if a_can[i] != b_can[i]]
+    if len(diff_idx) == 1:
+        return after_urls[diff_idx[0]]
+    if len(diff_idx) > 1:
+        for i in reversed(diff_idx):
+            if a_can[i] and a_can[i] not in b_set:
+                return after_urls[i]
+        return after_urls[diff_idx[-1]]
+    for i in range(len(after_urls) - 1, -1, -1):
+        if a_can[i] and a_can[i] not in b_set:
+            return after_urls[i]
+    return None
 
 
 def _chromium_launch_options(headless: bool) -> dict[str, Any]:
@@ -620,22 +619,8 @@ class MetaAiPlaywrightAdapter:
                         metadados={"hint": "React não aceitou o texto; ver sessão e UI Meta."},
                     )
                 await asyncio.sleep(0.4)
-                before_snap_v = await page.evaluate(
-                    """() => {
-                      const urls = [];
-                      for (const tile of document.querySelectorAll(
-                        'div[data-testid="generated-video"]'
-                      )) {
-                        let u = tile.getAttribute('data-video-url') || '';
-                        if (!u.startsWith('http')) {
-                          const vid = tile.querySelector('video');
-                          if (vid) u = vid.getAttribute('src') || '';
-                        }
-                        if (u.startsWith('http') && u.length > 12) urls.push(u);
-                      }
-                      return { videoSrcs: urls };
-                    }"""
-                )
+                _urls_before = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
+                before_snap_v = {"videoSrcs": list(_urls_before or [])}
                 network_mp4_candidates: list[tuple[float, str]] = []
 
                 def _on_video_mp4_response(response) -> None:
@@ -960,16 +945,13 @@ class MetaAiPlaywrightAdapter:
         Espera o vídeo **deste** pedido.
 
         - Paths **sem query** (fbcdn altera ``oh``/``oe``).
-        - Entre tiles **novos**, prioriza o mais **baixo no viewport** (``getBoundingClientRect().bottom``),
-          adequado ao feed com compositor fixo; ignora tiles muito fora do ecrã.
-        - **Debounce:** após escolher candidato, pausa curta e re-lê; só aceita se o path canónico se
-          mantiver (ou segue a segunda leitura se a Meta trocar o URL no mesmo tile).
-        - Fallback por **índice** se não houver candidato visual.
-        - **Rede:** só após ``META_AI_VIDEO_MIN_NETWORK_S`` (default 55s) sem decisão estável por DOM.
+        - Compara listas **ordenadas** de URLs dos tiles antes vs depois (prepend, append ou
+          substituição in-place); ver ``_diff_pick_new_video_url``.
+        - **Debounce:** re-coleta após pausa; confirma path canónico estável ou aceita segunda leitura.
+        - **Rede:** só após ``META_AI_VIDEO_MIN_NETWORK_S`` (default 55s) sem decisão por DOM.
         """
         before_list = list(before_snap.get("videoSrcs") or [])
         before_canon = {_video_url_canonical(u) for u in before_list if _video_url_canonical(u)}
-        before_canon_ordered = [_video_url_canonical(u) for u in before_list]
         deadline = time.monotonic() + (timeout_ms / 1000.0)
         poll_s = 0.45
         t_submit = float(submit_time)
@@ -989,10 +971,6 @@ class MetaAiPlaywrightAdapter:
         except ValueError:
             debounce_s = 1.15
 
-        async def _pick_dom() -> str | None:
-            u = await page.evaluate(_META_AI_PICK_NEW_VIDEO_JS, [before_canon_ordered])
-            return str(u) if u else None
-
         while time.monotonic() < deadline:
             try:
                 await page.evaluate(
@@ -1001,7 +979,9 @@ class MetaAiPlaywrightAdapter:
             except Exception:
                 pass
 
-            dom_url = await _pick_dom()
+            after_raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
+            after_list = [str(u) for u in (after_raw or [])]
+            dom_url = _diff_pick_new_video_url(before_list, after_list)
             if dom_url:
                 if debounce_s > 0:
                     await asyncio.sleep(debounce_s)
@@ -1011,7 +991,9 @@ class MetaAiPlaywrightAdapter:
                         )
                     except Exception:
                         pass
-                    dom2 = await _pick_dom()
+                    after2_raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
+                    after2 = [str(u) for u in (after2_raw or [])]
+                    dom2 = _diff_pick_new_video_url(before_list, after2)
                     c0 = _video_url_canonical(dom_url)
                     c1 = _video_url_canonical(dom2) if dom2 else ""
                     if c1 and c1 == c0:
@@ -1024,7 +1006,9 @@ class MetaAiPlaywrightAdapter:
                             )
                         except Exception:
                             pass
-                        dom3 = await _pick_dom()
+                        after3_raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
+                        after3 = [str(u) for u in (after3_raw or [])]
+                        dom3 = _diff_pick_new_video_url(before_list, after3)
                         c2 = _video_url_canonical(dom3) if dom3 else ""
                         if c2 == c1 and dom3:
                             return str(dom3)

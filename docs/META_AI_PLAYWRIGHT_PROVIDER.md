@@ -152,7 +152,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 
 6. **Espera e captura**  
    - Imagem: guardar os `src` das miniaturas **antes** do envio e, após gerar, escolher a primeira `img[data-testid="generated-image"]` cujo `src` **não** estava nesse conjunto (evita confundir com o lote anterior quando a Meta mostra 4 imagens ou reordena o DOM).  
-   - Vídeo: snapshot **antes** do envio (path canónico sem query); tiles **novos** preferindo o mais **baixo no viewport** (UI com compositor fixo); ignorar tiles muito fora do ecrã; **debounce** (re-leitura) antes de aceitar; fallback por índice; rede `.mp4` só após `META_AI_VIDEO_MIN_NETWORK_S`. Worker: lock Redis + `worker_prefetch_multiplier=1`; logs `meta_ai: lock de sessão Meta AI adquirido`.  
+   - Vídeo: snapshot **antes** do envio (lista ordenada de URLs por tile, path canónico sem query); após gerar, comparar listas para detectar **prepend**, **append** ou **substituição in-place** (função ``_diff_pick_new_video_url``); **debounce** (re-leitura); rede `.mp4` só após `META_AI_VIDEO_MIN_NETWORK_S`. Worker: lock Redis + `worker_prefetch_multiplier=1`.  
    - Fallback geral: preferir interceptar **responses** de rede quando possível.  
    - Gravar em ficheiro temporário com **streaming**.
 

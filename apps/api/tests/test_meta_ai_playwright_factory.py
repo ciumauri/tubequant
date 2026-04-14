@@ -222,3 +222,41 @@ async def test_tubequant_sink_delegates_save_generated_image(monkeypatch):
         content_type="image/jpeg",
     )
     assert rid == "99_scene_deadbeef0001.jpg"
+
+
+def test_diff_pick_new_video_append():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    b = ["https://cdn.example/a.mp4"]
+    a = ["https://cdn.example/a.mp4", "https://cdn.example/b.mp4"]
+    assert _diff_pick_new_video_url(b, a) == "https://cdn.example/b.mp4"
+
+
+def test_diff_pick_new_video_prepend():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    b = ["https://cdn.example/old.mp4"]
+    a = ["https://cdn.example/new.mp4", "https://cdn.example/old.mp4"]
+    assert _diff_pick_new_video_url(b, a) == "https://cdn.example/new.mp4"
+
+
+def test_diff_pick_new_video_inplace():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    b = ["https://cdn.example/a.mp4", "https://cdn.example/b.mp4"]
+    a = ["https://cdn.example/a.mp4", "https://cdn.example/c.mp4"]
+    assert _diff_pick_new_video_url(b, a) == "https://cdn.example/c.mp4"
+
+
+def test_diff_pick_new_video_no_change():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    u = "https://cdn.example/x.mp4?oh=1"
+    assert _diff_pick_new_video_url([u], [u]) is None
+
+
+def test_diff_pick_new_video_empty_before():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    a = ["https://cdn.example/first.mp4"]
+    assert _diff_pick_new_video_url([], a) == "https://cdn.example/first.mp4"
