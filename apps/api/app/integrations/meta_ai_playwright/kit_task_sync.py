@@ -31,6 +31,13 @@ _KIT_META_AI_USER_HINTS: dict[str, str] = {
     "meta_ai_thumbnail_overlay_failed": (
         "A imagem Meta foi gerada mas falhou ao aplicar o texto (overlay). Verifique storage de imagens e logs do worker."
     ),
+    "meta_ai_reference_storage_miss": (
+        "Imagem de referência não encontrada no storage (source_image_id inválido ou outro utilizador)."
+    ),
+    "meta_ai_reference_file_missing": "Ficheiro de referência em falta no worker.",
+    "meta_ai_reference_attach_failed": (
+        "Não foi possível anexar a imagem na UI Meta (input file ou botão Upload). Reexporte sessão ou verifique meta.ai/create."
+    ),
 }
 
 

@@ -1698,6 +1698,8 @@ export async function startMetaAiKitImage(params: {
 
 export async function startMetaAiKitVideo(params: {
   prompt: string;
+  /** ID da imagem já gravada (ex. path após /api/llm/generated-image/) — anima esse frame no Meta. */
+  source_image_id?: string;
   aspect_ratio?: '16:9' | '9:16' | '1:1';
   project_id?: string;
   timeout_s?: number;
@@ -1705,6 +1707,7 @@ export async function startMetaAiKitVideo(params: {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
   const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.source_image_id?.trim()) body.source_image_id = params.source_image_id.trim();
   if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
   if (params.project_id?.trim()) body.project_id = params.project_id.trim();
   if (params.timeout_s != null) body.timeout_s = params.timeout_s;

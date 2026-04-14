@@ -138,7 +138,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
    - Abrir URL de criação; esperar o compositor (`data-testid="composer-input"` — hoje textarea **e** Lexical `contenteditable`; o adapter prioriza o `contenteditable`).
 
 3. **Modo imagem vs vídeo**  
-   - Replicar cliques nos `select-trigger` / `listbox` / `option` como no `flowContentScript.js` (Image/Video + aspect ratio).
+   - Replicar cliques nos `select-trigger` / `listbox` / `option` como no `flowContentScript.js` (Image/Video + aspect ratio).  
+   - **Animar frame:** `POST /api/meta-ai/kit/generate-video` com `source_image_id` (imagem já no storage); o worker anexa o ficheiro no modo Video e não força o segundo selector de proporção (o vídeo herda o aspecto da imagem, ex. 16:9).
 
 4. **Prompt e referências**  
    - Preencher textarea (property descriptor `value` + evento `input`, como na extensão).  

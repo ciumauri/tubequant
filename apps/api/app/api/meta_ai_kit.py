@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -144,12 +144,13 @@ def meta_ai_kit_generate_video(
     db.commit()
     db.refresh(task)
     meta_ai_generate_video_task.delay(
-        prompt=body.prompt.strip(),
+        prompt=(body.prompt or "").strip(),
         user_id=str(current_user.id),
         aspect_ratio=body.aspect_ratio,
         project_id=(body.project_id or "").strip() or None,
         timeout_s=body.timeout_s,
         reference_paths=None,
+        reference_storage_image_id=(body.source_image_id or "").strip() or None,
         kit_image_task_id=str(task.id),
     )
     return MetaAiKitEnqueueResponse(

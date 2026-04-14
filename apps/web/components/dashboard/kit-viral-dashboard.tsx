@@ -81,6 +81,14 @@ import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
 import { getOrFetchImageBlobUrl } from '@/lib/image-cache';
 import { toast } from '@/lib/utils/toast';
 
+/** ID no storage (R2/fs) a partir da URL de preview da cena — usado para animar imagem no Meta. */
+function metaAiSourceImageIdFromPreviewUrl(downloadUrl: string | null | undefined): string | undefined {
+  const dl = downloadUrl?.trim();
+  if (!dl?.startsWith('/api/llm/generated-image/')) return undefined;
+  const id = dl.replace('/api/llm/generated-image/', '').split('?')[0]?.trim();
+  return id || undefined;
+}
+
 export interface KitViralPayload {
   script?: string;
   formatted_script?: string;
@@ -1688,10 +1696,22 @@ export function KitViralDashboard() {
         );
         return;
       }
+      const preview = kit?.scene_previews?.[rowIndex];
+      const sourceImageId = metaAiSourceImageIdFromPreviewUrl(preview?.download_url);
+      if (!sourceImageId) {
+        toast.error(
+          t(
+            'kitViral.metaAiVideoNeedImageFirst',
+            'Gere primeiro a imagem desta cena (Meta) para depois animar o mesmo frame.'
+          )
+        );
+        return;
+      }
       setGeneratingSceneVideoIndices((prev) => new Set(prev).add(rowIndex));
       try {
         const { task_id } = await startMetaAiKitVideo({
           prompt: trimmed,
+          source_image_id: sourceImageId,
           aspect_ratio: sceneImageAspectRatio,
           project_id: thumbnailProjectId,
         });
@@ -1732,7 +1752,7 @@ export function KitViralDashboard() {
         });
       }
     },
-    [metaAiKitAvailable, sceneImageAspectRatio, thumbnailProjectId, planContext, t]
+    [kit?.scene_previews, metaAiKitAvailable, sceneImageAspectRatio, thumbnailProjectId, planContext, t]
   );
 
   useEffect(() => {
@@ -3905,6 +3925,9 @@ export function KitViralDashboard() {
                                 className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
                                 disabled={
                                   !metaAiKitAvailable ||
+                                  !metaAiSourceImageIdFromPreviewUrl(
+                                    kit?.scene_previews?.[idx]?.download_url
+                                  ) ||
                                   generatingAllSceneImages ||
                                   generatingSceneImageIndices.has(idx) ||
                                   generatingSceneVideoIndices.has(idx)
@@ -3916,7 +3939,14 @@ export function KitViralDashboard() {
                                         'kitViral.metaAiVideoDisabledTitle',
                                         'Configure o storage_state no servidor para gerar vídeo Meta.'
                                       )
-                                    : undefined
+                                    : !metaAiSourceImageIdFromPreviewUrl(
+                                          kit?.scene_previews?.[idx]?.download_url
+                                        )
+                                      ? t(
+                                          'kitViral.metaAiVideoNeedImageFirst',
+                                          'Gere primeiro a imagem desta cena (Meta) para depois animar o mesmo frame.'
+                                        )
+                                      : undefined
                                 }
                                 onClick={() => runGenerateSceneVideo(row.suggestedVisual!, idx)}
                               >

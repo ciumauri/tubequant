@@ -298,14 +298,19 @@ class MetaAiPlaywrightAdapter:
         prompt: str,
         user_id: str | None,
         reference_paths: list[str] | None,
+        *,
+        for_video: bool = False,
     ) -> ResultadoMetaAi | None:
         if not self.disponivel():
             return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_storage_state_not_found")
         if not (user_id or "").strip():
             return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_missing_user_context")
-        if reference_paths:
+        if reference_paths and not for_video:
             return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_reference_not_supported")
-        if not (prompt or "").strip():
+        if for_video:
+            if not (prompt or "").strip() and not reference_paths:
+                return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_empty_prompt")
+        elif not (prompt or "").strip():
             return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_empty_prompt")
         try:
             from playwright.async_api import async_playwright  # noqa: F401
@@ -323,7 +328,7 @@ class MetaAiPlaywrightAdapter:
         user_id: str | None = None,
         project_id: str | None = None,
     ) -> ResultadoMetaAi:
-        err = self._base_checks(prompt, user_id, reference_paths)
+        err = self._base_checks(prompt, user_id, reference_paths, for_video=False)
         if err:
             return err
         try:
@@ -352,16 +357,24 @@ class MetaAiPlaywrightAdapter:
         user_id: str | None = None,
         project_id: str | None = None,
     ) -> ResultadoMetaAi:
-        err = self._base_checks(prompt, user_id, reference_paths)
+        ref_list = [p.strip() for p in (reference_paths or []) if (p or "").strip()]
+        err = self._base_checks(prompt, user_id, ref_list or None, for_video=True)
         if err:
             return err
+        prompt_clean = (prompt or "").strip()
+        if not prompt_clean:
+            prompt_clean = (
+                "Subtle natural motion, slow camera movement; keep composition and framing; "
+                "cinematic look."
+            )
         try:
             return await self._run_video_generation(
-                prompt.strip(),
+                prompt_clean,
                 aspect_ratio=aspect_ratio,
                 timeout_s=_clamp_timeout_s(timeout_s, max_s=1200.0),
                 user_id=user_id.strip(),
                 project_id=(project_id or "").strip() or None,
+                reference_paths=ref_list or None,
             )
         except Exception as exc:
             logger.exception("Meta AI Playwright: falha em gerar_video")
@@ -476,12 +489,22 @@ class MetaAiPlaywrightAdapter:
         timeout_s: float,
         user_id: str,
         project_id: str | None,
+        reference_paths: list[str] | None = None,
     ) -> ResultadoMetaAi:
         from playwright.async_api import async_playwright
 
         timeout_ms = max(10_000, int(timeout_s * 1000))
         tmp_path: str | None = None
         video_url: str | None = None
+        ref_paths = [p for p in (reference_paths or []) if (p or "").strip()]
+        if ref_paths:
+            for p in ref_paths[:1]:
+                if not os.path.isfile(p):
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_reference_file_missing",
+                        metadados={"path": p[:200]},
+                    )
 
         async with async_playwright() as p:
             browser = await p.chromium.launch(**_chromium_launch_options(self._headless))
@@ -496,9 +519,21 @@ class MetaAiPlaywrightAdapter:
                 await self._select_media_mode(page, "Video")
                 await asyncio.sleep(0.35)
                 label = _aspect_ratio_to_meta_label(aspect_ratio)
-                if label:
+                # Com imagem anexada, a proporção segue o frame; só texto livre usa o selector Meta.
+                if label and not ref_paths:
                     await self._select_aspect_ratio(page, label)
                     await asyncio.sleep(0.35)
+
+                if ref_paths:
+                    ok_attach = await self._attach_reference_file_to_meta(page, ref_paths[0])
+                    if not ok_attach:
+                        return ResultadoMetaAi(
+                            ok=False,
+                            erro_codigo="meta_ai_reference_attach_failed",
+                            metadados={
+                                "hint": "Não foi possível anexar a imagem (input file / UI Meta).",
+                            },
+                        )
 
                 filled = await self._fill_composer_meta(page, prompt)
                 if not filled:
@@ -620,6 +655,49 @@ class MetaAiPlaywrightAdapter:
                 await asyncio.sleep(0.25)
                 return
         await asyncio.sleep(0.25)
+
+    async def _attach_reference_file_to_meta(self, page, path: str) -> bool:
+        """
+        Anexa uma imagem local ao compositor (modo vídeo) para animar o frame já gerado.
+        Alinha com §6.4 do doc: ``input[type="file"]`` (muitas vezes hidden).
+        """
+        if not path or not os.path.isfile(path):
+            return False
+        selectors = (
+            'input[type="file"][accept*="image"]',
+            'input[type="file"][accept*="image/*"]',
+            'input[type="file"][multiple]',
+            'input[type="file"]',
+        )
+        for sel in selectors:
+            loc = page.locator(sel)
+            if await loc.count() < 1:
+                continue
+            try:
+                await loc.first.set_input_files(path)
+                await asyncio.sleep(1.2)
+                return True
+            except Exception as exc:
+                logger.warning("Meta AI: set_input_files (%s) falhou: %s", sel, exc)
+        try:
+            for pat in (
+                re.compile(r"upload", re.I),
+                re.compile(r"attach", re.I),
+                re.compile(r"add\s+(image|photo)", re.I),
+                re.compile(r"carregar", re.I),
+            ):
+                btn = page.get_by_role("button", name=pat)
+                if await btn.count() > 0:
+                    await btn.first.click()
+                    await asyncio.sleep(0.45)
+                    loc = page.locator('input[type="file"]')
+                    if await loc.count() > 0:
+                        await loc.first.set_input_files(path)
+                        await asyncio.sleep(1.2)
+                        return True
+        except Exception as exc:
+            logger.warning("Meta AI: fluxo alternativo de upload falhou: %s", exc)
+        return False
 
     async def _fill_composer_meta(self, page, text: str) -> bool:
         """

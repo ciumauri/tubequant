@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
+import tempfile
 import uuid
 from dataclasses import asdict
 from typing import Any
@@ -159,6 +161,24 @@ def _pop_meta_thumbnail_payload_from_kit_task(
         return None, None
     finally:
         db.close()
+
+
+def _temp_path_from_storage_image(
+    reference_storage_image_id: str,
+    user_id: str,
+) -> tuple[str | None, str | None]:
+    """Grava bytes do storage num temp; devolve (path, erro_codigo). O caller deve apagar o ficheiro."""
+    raw = get_generated_image_content(reference_storage_image_id.strip(), user_id)
+    if not raw:
+        return None, "meta_ai_reference_storage_miss"
+    body, mt = raw
+    ext = ".png" if "png" in (mt or "").lower() else ".jpg"
+    fd, path = tempfile.mkstemp(suffix=ext)
+    try:
+        os.write(fd, body)
+    finally:
+        os.close(fd)
+    return path, None
 
 
 def _metadetail(r: ResultadoMetaAi) -> str | None:
@@ -318,8 +338,15 @@ def meta_ai_generate_video_task(
     project_id: str | None = None,
     timeout_s: float = 600.0,
     reference_paths: list[str] | None = None,
+    reference_storage_image_id: str | None = None,
     kit_image_task_id: str | None = None,
+    **legacy_kwargs: Any,
 ) -> dict[str, Any]:
+    if legacy_kwargs:
+        logger.debug(
+            "meta_ai generate_video: ignorando kwargs legados: %s",
+            list(legacy_kwargs.keys()),
+        )
     sync_meta_ai_kit_task(kit_image_task_id, user_id, mark_processing=True)
     logger.info(
         "meta_ai task=start op=generate_video user_id=%s prompt_len=%s queue=%s",
@@ -327,38 +354,70 @@ def meta_ai_generate_video_task(
         len(prompt or ""),
         META_AI_QUEUE,
     )
-    db = SessionLocal()
+    temp_ref_paths: list[str] = []
     try:
-        port = get_meta_ai_generation_port(db=db)
-        r = _run_async(
-            port.gerar_video(
-                prompt,
-                aspect_ratio=aspect_ratio,
-                user_id=user_id,
-                project_id=project_id,
-                timeout_s=timeout_s,
-                reference_paths=reference_paths,
+        if (reference_storage_image_id or "").strip():
+            tpath, errc = _temp_path_from_storage_image(
+                reference_storage_image_id.strip(),
+                user_id,
             )
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("meta_ai task=error op=generate_video: %s", exc)
-        sync_meta_ai_kit_task(
-            kit_image_task_id,
-            user_id,
-            ok=False,
-            erro_codigo="meta_ai_playwright_error",
-            err_detail=str(exc)[:500],
-            is_video=True,
-        )
-        return _resultado_to_dict(
-            ResultadoMetaAi(
+            if errc or not tpath:
+                sync_meta_ai_kit_task(
+                    kit_image_task_id,
+                    user_id,
+                    ok=False,
+                    erro_codigo=errc or "meta_ai_reference_storage_miss",
+                    err_detail=None,
+                    is_video=True,
+                )
+                return _resultado_to_dict(
+                    ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo=errc or "meta_ai_reference_storage_miss",
+                    )
+                )
+            temp_ref_paths.append(tpath)
+        merged = [p for p in (reference_paths or []) if (p or "").strip()] + temp_ref_paths
+        final_refs: list[str] | None = merged if merged else None
+        db = SessionLocal()
+        try:
+            port = get_meta_ai_generation_port(db=db)
+            r = _run_async(
+                port.gerar_video(
+                    prompt,
+                    aspect_ratio=aspect_ratio,
+                    user_id=user_id,
+                    project_id=project_id,
+                    timeout_s=timeout_s,
+                    reference_paths=final_refs,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("meta_ai task=error op=generate_video: %s", exc)
+            sync_meta_ai_kit_task(
+                kit_image_task_id,
+                user_id,
                 ok=False,
                 erro_codigo="meta_ai_playwright_error",
-                metadados={"detail": str(exc)[:500]},
+                err_detail=str(exc)[:500],
+                is_video=True,
             )
-        )
+            return _resultado_to_dict(
+                ResultadoMetaAi(
+                    ok=False,
+                    erro_codigo="meta_ai_playwright_error",
+                    metadados={"detail": str(exc)[:500]},
+                )
+            )
+        finally:
+            db.close()
     finally:
-        db.close()
+        for p in temp_ref_paths:
+            try:
+                if p and os.path.isfile(p):
+                    os.unlink(p)
+            except OSError:
+                pass
 
     sync_meta_ai_kit_task(
         kit_image_task_id,

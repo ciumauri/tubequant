@@ -162,13 +162,13 @@ async def test_playwright_adapter_gerar_video_happy_path_mocked(tmp_path, monkey
 
 
 @pytest.mark.asyncio
-async def test_playwright_adapter_gerar_video_rejects_reference_paths(tmp_path):
+async def test_playwright_adapter_gerar_video_reference_missing_file(tmp_path):
     state = tmp_path / "s.json"
     state.write_text('{"cookies":[],"origins":[]}')
     ad = MetaAiPlaywrightAdapter(str(state), MagicMock(), headless=True)
-    r = await ad.gerar_video("x", user_id="1", reference_paths=["/tmp/a.mp4"])
+    r = await ad.gerar_video("x", user_id="1", reference_paths=["/no/such/file/for-meta-ref.png"])
     assert r.ok is False
-    assert r.erro_codigo == "meta_ai_reference_not_supported"
+    assert r.erro_codigo == "meta_ai_reference_file_missing"
 
 
 @pytest.mark.asyncio
