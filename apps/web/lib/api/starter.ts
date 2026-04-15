@@ -1752,6 +1752,28 @@ export async function startMetaAiKitVideo(params: {
   return response.json();
 }
 
+/** Apaga ficheiros de cena no storage (R2/disco); envie os IDs extraídos das URLs do kit. */
+export async function deleteKitViralSceneAssets(params: {
+  image_ids: string[];
+  video_ids: string[];
+}): Promise<{ deleted_images: number; deleted_videos: number }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/kit-viral/delete-scene-assets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      image_ids: params.image_ids ?? [],
+      video_ids: params.video_ids ?? [],
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao apagar cenas no servidor');
+  }
+  return response.json();
+}
+
 // -------------------------
 // Vídeo final (Engine JSON)
 // -------------------------

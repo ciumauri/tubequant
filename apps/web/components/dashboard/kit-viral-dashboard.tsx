@@ -18,6 +18,7 @@ import {
   Gauge,
   AlertTriangle,
   RefreshCw,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -57,6 +58,8 @@ import {
   getVideoTaskStatus,
   downloadGeneratedVideo,
   getMetaAiKitAvailability,
+  deleteKitViralSceneAssets,
+  startMetaAiKitImage,
   startMetaAiKitScene,
   startMetaAiKitVideo,
   waitImageTaskUntilTerminal,
@@ -86,6 +89,13 @@ function metaAiSourceImageIdFromPreviewUrl(downloadUrl: string | null | undefine
   const dl = downloadUrl?.trim();
   if (!dl?.startsWith('/api/llm/generated-image/')) return undefined;
   const id = dl.replace('/api/llm/generated-image/', '').split('?')[0]?.trim();
+  return id || undefined;
+}
+
+function storageVideoIdFromPreviewUrl(videoUrl: string | null | undefined): string | undefined {
+  const v = videoUrl?.trim();
+  if (!v?.startsWith('/api/video/generated-video/')) return undefined;
+  const id = v.replace('/api/video/generated-video/', '').split('?')[0]?.trim();
   return id || undefined;
 }
 
@@ -1173,6 +1183,11 @@ export function KitViralDashboard() {
   const [generatingSceneVideoIndices, setGeneratingSceneVideoIndices] = useState<Set<number>>(
     new Set()
   );
+  /** Meta: só imagem (fila antiga) vs cena completa imagem+vídeo na mesma sessão. */
+  const [metaAiSceneGenerationMode, setMetaAiSceneGenerationMode] = useState<
+    'image_only' | 'full_scene'
+  >('full_scene');
+  const [deletingAllSceneAssets, setDeletingAllSceneAssets] = useState(false);
   const sceneModelsByTier =
     thumbnailModelTier === 'pro'
       ? GEMINI_SCENE_MODELS
@@ -1691,7 +1706,7 @@ export function KitViralDashboard() {
       setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex));
       const useMeta = thumbnailModelTier === 'meta_ai' && metaAiKitAvailable === true;
       try {
-        if (useMeta) {
+        if (useMeta && metaAiSceneGenerationMode === 'full_scene') {
           const { task_id } = await enqueueMetaAiKitRequest(() =>
             startMetaAiKitScene({
               prompt: trimmed,
@@ -1725,9 +1740,46 @@ export function KitViralDashboard() {
             nextPreviews[rowIndex] = {
               ...prevCell,
               download_url: preview.download_url ?? prevCell?.download_url,
-              // Sem data URL antigo (ex. Cloudflare): o <img> do preview prioriza image_url e ficava sempre a mesma miniatura.
               image_url: undefined,
               video_download_url: preview.video_download_url ?? prevCell?.video_download_url,
+            };
+            const updated: KitViralPayload = {
+              ...prev,
+              scene_previews: nextPreviews,
+              updated_at: new Date().toISOString(),
+            };
+            persistKitToPlan(updated, planContext, contentPlanIdRef);
+            return updated;
+          });
+          return;
+        }
+
+        if (useMeta) {
+          const { task_id } = await enqueueMetaAiKitRequest(() =>
+            startMetaAiKitImage({
+              prompt: trimmed,
+              aspect_ratio: sceneImageAspectRatio,
+              project_id: thumbnailProjectId,
+            })
+          );
+          const st = await waitImageTaskUntilTerminal(task_id, {
+            intervalMs: 3000,
+            timeoutMs: 660_000,
+          });
+          if (st.status !== 'completed' || !st.result_download_url) {
+            throw new Error(st.error_message || 'Meta AI: falha ao gerar imagem');
+          }
+          setKit((prev) => {
+            if (!prev) return prev;
+            const prevPreviews = prev.scene_previews ?? [];
+            const nextPreviews = [...prevPreviews];
+            while (nextPreviews.length <= rowIndex) nextPreviews.push(null);
+            const prevCell = nextPreviews[rowIndex];
+            nextPreviews[rowIndex] = {
+              ...prevCell,
+              download_url: st.result_download_url,
+              image_url: undefined,
+              video_download_url: prevCell?.video_download_url,
             };
             const updated: KitViralPayload = {
               ...prev,
@@ -1787,6 +1839,7 @@ export function KitViralDashboard() {
       thumbnailProjectId,
       planContext,
       enqueueMetaAiKitRequest,
+      metaAiSceneGenerationMode,
     ]
   );
 
@@ -2618,6 +2671,39 @@ export function KitViralDashboard() {
     return n;
   }, [viralProductionGuide, kit?.scene_previews]);
 
+  /**
+   * Lote «gerar imagens»: com Meta em modo cena completa, falta linha se não tiver imagem **e** vídeo.
+   */
+  const effectiveSceneImageBatchMissingCount = useMemo(() => {
+    if (thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene') {
+      let n = 0;
+      for (let idx = 0; idx < viralProductionGuide.length; idx++) {
+        if (!viralProductionGuide[idx]?.suggestedVisual?.trim()) continue;
+        const p = kit?.scene_previews?.[idx];
+        const hasImg = (p?.download_url ?? p?.image_url ?? '').trim();
+        const hasVid = (p?.video_download_url ?? '').trim();
+        if (!hasImg || !hasVid) n += 1;
+      }
+      return n;
+    }
+    return sceneImageBatchMissingCount;
+  }, [
+    thumbnailModelTier,
+    metaAiSceneGenerationMode,
+    viralProductionGuide,
+    kit?.scene_previews,
+    sceneImageBatchMissingCount,
+  ]);
+
+  /** Há células de preview preenchidas (paths API, data URL ou vídeo) — permite limpar kit e storage onde aplicável. */
+  const hasKitScenePreviewsToClear = useMemo(() => {
+    return (kit?.scene_previews ?? []).some(
+      (p) =>
+        p != null &&
+        Boolean((p.download_url ?? p.video_download_url ?? p.image_url ?? '').trim())
+    );
+  }, [kit?.scene_previews]);
+
   /** Todas as linhas com prompt B-Roll têm imagem salva no path que o Meta aceita como referência. */
   const allSceneMetaImagesReadyForVideo = useMemo(() => {
     const rows = viralProductionGuide;
@@ -2712,11 +2798,21 @@ export function KitViralDashboard() {
     }
     const toRun = tasks.filter(({ idx }) => {
       const p = kit.scene_previews?.[idx]
+      if (thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene') {
+        const hasImg = (p?.download_url ?? p?.image_url ?? '').trim()
+        const hasVid = (p?.video_download_url ?? '').trim()
+        return !hasImg || !hasVid
+      }
       return !((p?.download_url ?? p?.image_url ?? '').trim())
     })
     if (toRun.length === 0) {
       toast.info(
-        t('kitViral.batchSceneImagesAllExist', 'Todas as cenas com prompt já têm imagem. Use o botão por linha para regerar.')
+        thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene'
+          ? t(
+              'kitViral.batchSceneBundleAllExist',
+              'Todas as cenas com prompt já têm imagem e vídeo. Use o botão por linha para regerar.'
+            )
+          : t('kitViral.batchSceneImagesAllExist', 'Todas as cenas com prompt já têm imagem. Use o botão por linha para regerar.')
       )
       return
     }
@@ -2736,10 +2832,19 @@ export function KitViralDashboard() {
       const total = toRun.length
       if (fail === 0) {
         toast.success(
-          `${t('kitViral.batchSceneImagesSuccessLabel', 'Imagens geradas')}: ${ok}/${total}.`
+          thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene'
+            ? `${t('kitViral.batchSceneBundlesSuccessLabel', 'Cenas geradas (imagem + vídeo)')}: ${ok}/${total}.`
+            : `${t('kitViral.batchSceneImagesSuccessLabel', 'Imagens geradas')}: ${ok}/${total}.`
         )
       } else if (ok === 0) {
-        toast.error(t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.'))
+        toast.error(
+          thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene'
+            ? t(
+                'kitViral.batchSceneBundlesErrorAll',
+                'Falha ao gerar as cenas (imagem + vídeo) no Meta.'
+              )
+            : t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.')
+        )
       } else {
         toast.warning(
           `${t('kitViral.batchSceneImagesPartialLabel', 'Resumo')}: ${ok}/${total} ${t('kitViral.batchSceneImagesOk', 'ok')}, ${fail} ${t('kitViral.batchSceneImagesFailed', 'falharam')}.`
@@ -2749,7 +2854,122 @@ export function KitViralDashboard() {
       batchSceneImagesLockRef.current = false
       setGeneratingAllSceneImages(false)
     }
-  }, [kit, viralProductionGuide, runGenerateSceneImage, t]);
+  }, [
+    kit,
+    viralProductionGuide,
+    runGenerateSceneImage,
+    t,
+    thumbnailModelTier,
+    metaAiSceneGenerationMode,
+  ]);
+
+  const handleDeleteAllKitSceneAssets = useCallback(async () => {
+    if (!kit) return;
+    const confirmed = window.confirm(
+      t(
+        'kitViral.deleteAllScenesConfirm',
+        'Apagar todas as pré-visualizações de cena e os ficheiros no servidor (R2/disco), quando existirem? Esta ação não pode ser desfeita.'
+      )
+    );
+    if (!confirmed) return;
+    const previews = kit.scene_previews ?? [];
+    const imageIds = new Set<string>();
+    const videoIds = new Set<string>();
+    const base = getApiBaseUrl();
+    previews.forEach((p, idx) => {
+      if (p?.download_url?.startsWith('/')) {
+        invalidateImageCache(`${base}${p.download_url}`);
+      }
+      if (p?.video_download_url?.startsWith('/')) {
+        invalidateImageCache(`scene-video:${idx}:${base}${p.video_download_url}`);
+      }
+      const iid = metaAiSourceImageIdFromPreviewUrl(p?.download_url);
+      if (iid) imageIds.add(iid);
+      const vid = storageVideoIdFromPreviewUrl(p?.video_download_url);
+      if (vid) videoIds.add(vid);
+    });
+
+    const clearLocalKit = () => {
+      setKit((prev) => {
+        if (!prev) return prev;
+        const updated: KitViralPayload = {
+          ...prev,
+          scene_previews: [],
+          updated_at: new Date().toISOString(),
+        };
+        persistKitToPlan(updated, planContext, contentPlanIdRef);
+        return updated;
+      });
+    };
+
+    if (imageIds.size === 0 && videoIds.size === 0) {
+      Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      Object.values(sceneVideoBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      scenePreviewBlobUrlsRef.current = {};
+      sceneVideoBlobUrlsRef.current = {};
+      sceneVideoPathByIdxRef.current = {};
+      setScenePreviewBlobUrls({});
+      setSceneVideoBlobUrls({});
+      clearLocalKit();
+      toast.info(
+        t('kitViral.deleteAllScenesLocalOnly', 'Pré-visualizações de cena removidas do kit (sem ficheiros no storage).')
+      );
+      return;
+    }
+
+    setDeletingAllSceneAssets(true);
+    try {
+      const r = await deleteKitViralSceneAssets({
+        image_ids: [...imageIds],
+        video_ids: [...videoIds],
+      });
+      Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      Object.values(sceneVideoBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      scenePreviewBlobUrlsRef.current = {};
+      sceneVideoBlobUrlsRef.current = {};
+      sceneVideoPathByIdxRef.current = {};
+      setScenePreviewBlobUrls({});
+      setSceneVideoBlobUrls({});
+      clearLocalKit();
+      toast.success(
+        t('kitViral.deleteAllScenesSuccess', 'Removidos {{img}} imagem(ns) e {{vid}} vídeo(s) no servidor. As cenas foram limpas.')
+          .replace('{{img}}', String(r.deleted_images))
+          .replace('{{vid}}', String(r.deleted_videos))
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : t('kitViral.deleteAllScenesError', 'Falha ao apagar cenas no servidor.')
+      );
+    } finally {
+      setDeletingAllSceneAssets(false);
+    }
+  }, [kit, planContext, t]);
 
   const handleGenerateAllSceneVideos = useCallback(async () => {
     if (!kit || batchSceneVideosLockRef.current) return;
@@ -3579,6 +3799,53 @@ export function KitViralDashboard() {
                     </Select>
                   </div>
                 </div>
+                {thumbnailModelTier === 'meta_ai' && metaAiKitAvailable ? (
+                  <div className="mt-3 flex flex-col gap-1.5 border-t border-border pt-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.metaSceneModeLabel', 'Cenas Meta (B-roll):')}
+                    </span>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setMetaAiSceneGenerationMode('full_scene')}
+                        className={`min-w-0 flex-1 rounded-lg border px-3 py-2 text-left text-xs transition-colors sm:min-w-[200px] ${
+                          metaAiSceneGenerationMode === 'full_scene'
+                            ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                            : 'border-border bg-surface hover:bg-muted/50'
+                        }`}
+                      >
+                        <span className="font-medium">
+                          {t('kitViral.metaSceneModeFull', 'Cena completa')}
+                        </span>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {t(
+                            'kitViral.metaSceneModeFullHint',
+                            'Imagem e vídeo na mesma sessão (recomendado).'
+                          )}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMetaAiSceneGenerationMode('image_only')}
+                        className={`min-w-0 flex-1 rounded-lg border px-3 py-2 text-left text-xs transition-colors sm:min-w-[200px] ${
+                          metaAiSceneGenerationMode === 'image_only'
+                            ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                            : 'border-border bg-surface hover:bg-muted/50'
+                        }`}
+                      >
+                        <span className="font-medium">
+                          {t('kitViral.metaSceneModeImageOnly', 'Só imagem')}
+                        </span>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {t(
+                            'kitViral.metaSceneModeImageOnlyHint',
+                            'Gere o vídeo depois com «Vídeo (Meta)» ou em lote.'
+                          )}
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
               {/* Ideias de thumbnail (Thumbnail Prompt Engine): gera N variações para o usuário escolher. */}
               <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-3">
@@ -4109,7 +4376,7 @@ export function KitViralDashboard() {
                   className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={
                     !kit ||
-                    sceneImageBatchMissingCount === 0 ||
+                    effectiveSceneImageBatchMissingCount === 0 ||
                     generatingAllSceneImages ||
                     generatingAllSceneVideos ||
                     generatingVisualScript ||
@@ -4119,11 +4386,16 @@ export function KitViralDashboard() {
                     generatingSceneVideoIndices.size > 0
                   }
                   title={
-                    sceneImageBatchMissingCount === 0 && kit && sceneImageBatchTaskCount > 0
-                      ? t(
-                          'kitViral.batchSceneImagesAllExistTitle',
-                          'Todas as imagens já existem. Use «Gerar imagem» na linha para substituir.'
-                        )
+                    effectiveSceneImageBatchMissingCount === 0 && kit && sceneImageBatchTaskCount > 0
+                      ? thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene'
+                        ? t(
+                            'kitViral.batchSceneBundleAllExistTitle',
+                            'Todas as cenas já têm imagem e vídeo. Use o botão na linha para substituir.'
+                          )
+                        : t(
+                            'kitViral.batchSceneImagesAllExistTitle',
+                            'Todas as imagens já existem. Use «Gerar imagem» na linha para substituir.'
+                          )
                       : undefined
                   }
                   onClick={() => void handleGenerateAllSceneImages()}
@@ -4132,19 +4404,30 @@ export function KitViralDashboard() {
                     <>
                       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                       <span className="text-center leading-tight">
-                        {t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
+                        {thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene'
+                          ? t(
+                              'kitViral.generatingAllSceneBundles',
+                              'Gerando cenas (imagem + vídeo)...'
+                            )
+                          : t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
                       </span>
                     </>
                   ) : (
                     <>
                       <Images className="h-4 w-4 shrink-0" />
                       <span className="text-center leading-tight">
-                        {t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
+                        {thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene'
+                          ? t(
+                              'kitViral.generateAllSceneBundles',
+                              'Gerar todas as cenas (imagem + vídeo)'
+                            )
+                          : t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
                       </span>
                     </>
                   )}
                 </Button>
-                {metaAiKitFeatureEnabled ? (
+                {metaAiKitFeatureEnabled &&
+                !(thumbnailModelTier === 'meta_ai' && metaAiSceneGenerationMode === 'full_scene') ? (
                   <Button
                     variant="outline"
                     size="sm"
@@ -4200,6 +4483,40 @@ export function KitViralDashboard() {
                     )}
                   </Button>
                 ) : null}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-10 w-full justify-center gap-2 border-destructive/35 text-destructive hover:bg-destructive/10 md:h-9 md:w-auto"
+                  disabled={
+                    !kit ||
+                    !hasKitScenePreviewsToClear ||
+                    deletingAllSceneAssets ||
+                    generatingAllSceneImages ||
+                    generatingAllSceneVideos ||
+                    generatingVisualScript ||
+                    exportingPdf ||
+                    generatingFinalVideo ||
+                    generatingSceneImageIndices.size > 0 ||
+                    generatingSceneVideoIndices.size > 0
+                  }
+                  onClick={() => void handleDeleteAllKitSceneAssets()}
+                >
+                  {deletingAllSceneAssets ? (
+                    <>
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.deletingAllScenes', 'A apagar...')}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.deleteAllScenes', 'Apagar todas as cenas')}
+                      </span>
+                    </>
+                  )}
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -4421,7 +4738,9 @@ export function KitViralDashboard() {
                                 {generatingSceneImageIndices.has(idx)
                                   ? t('kitViral.generating', 'Gerando...')
                                   : thumbnailModelTier === 'meta_ai'
-                                    ? t('kitViral.generateImageMeta', 'Imagem (Meta)')
+                                    ? metaAiSceneGenerationMode === 'full_scene'
+                                      ? t('kitViral.generateSceneBundleMeta', 'Cena (Meta)')
+                                      : t('kitViral.generateImageMeta', 'Imagem (Meta)')
                                     : t('kitViral.generateImage', 'Gerar imagem')}
                               </span>
                             </Button>

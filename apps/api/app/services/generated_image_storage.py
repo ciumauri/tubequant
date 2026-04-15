@@ -328,6 +328,69 @@ def get_generated_image_content(image_id: str, user_id: Union[int, str]) -> Opti
     return None
 
 
+def _image_id_owned_by_user(raw: str, user_id: Union[int, str]) -> bool:
+    uid_str = str(user_id)
+    m = FILENAME_PATTERN.match(raw)
+    if m:
+        fu = m.group(1)
+        if fu == uid_str:
+            return True
+        if fu.isdigit() and uid_str.isdigit() and int(fu) == int(uid_str):
+            return True
+        return False
+    m_uuid = FILENAME_PATTERN_UUID.match(raw)
+    if m_uuid:
+        return m_uuid.group(1).lower() == uid_str.lower()
+    return False
+
+
+def delete_generated_image(image_id: str, user_id: Union[int, str]) -> bool:
+    """
+    Remove a imagem do R2 (todas as chaves sob o utilizador que terminam em /images/{filename})
+    e/ou do filesystem. Retorna True se apagou pelo menos uma cópia.
+    """
+    raw = (image_id or "").strip()
+    if not raw or "/" in raw or "\\" in raw:
+        return False
+    if not _image_id_owned_by_user(raw, user_id):
+        return False
+
+    deleted = False
+    uid_str = str(user_id)
+
+    if _r2_configured():
+        try:
+            client = _get_r2_client()
+            bucket = (settings.r2_bucket_name or "").strip()
+            prefix = f"{STORAGE_PREFIX}/{uid_str}/"
+            paginator = client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+                for obj in page.get("Contents") or []:
+                    k = obj.get("Key") or ""
+                    if k.endswith(f"/images/{raw}"):
+                        client.delete_object(Bucket=bucket, Key=k)
+                        deleted = True
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Failed to delete image from R2 %s: %s", raw, e)
+
+    base_dir = _storage_dir()
+    if base_dir:
+        user_dir = base_dir / uid_str
+        if user_dir.is_dir():
+            for subdir in user_dir.iterdir():
+                if not subdir.is_dir():
+                    continue
+                candidate = subdir / "images" / raw
+                if candidate.is_file():
+                    try:
+                        candidate.unlink()
+                        deleted = True
+                    except OSError as e:
+                        logger.warning("Failed to delete image file %s: %s", candidate, e)
+
+    return deleted
+
+
 def storage_available() -> bool:
     """True se R2 ou filesystem estiver configurado."""
     return _r2_configured() or _storage_dir() is not None
