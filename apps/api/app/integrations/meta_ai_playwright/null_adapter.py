@@ -47,3 +47,20 @@ class NullMetaAiAdapter:
             erro_codigo=self._erro_codigo,
             metadados={"prompt_len": len(prompt or "")},
         )
+
+    async def gerar_cena_imagem_e_video(
+        self,
+        prompt_imagem: str,
+        *,
+        prompt_video: str | None = None,
+        aspect_ratio: str | None = None,
+        timeout_imagem_s: float = 480.0,
+        timeout_video_s: float = 600.0,
+        user_id: str | None = None,
+        project_id: str | None = None,
+    ) -> ResultadoMetaAi:
+        return ResultadoMetaAi(
+            ok=False,
+            erro_codigo=self._erro_codigo,
+            metadados={"prompt_len": len(prompt_imagem or "")},
+        )

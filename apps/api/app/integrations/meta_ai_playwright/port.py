@@ -39,6 +39,23 @@ class MetaAiGenerationPort(Protocol):
     ) -> ResultadoMetaAi:
         ...
 
+    async def gerar_cena_imagem_e_video(
+        self,
+        prompt_imagem: str,
+        *,
+        prompt_video: str | None = None,
+        aspect_ratio: str | None = None,
+        timeout_imagem_s: float = 480.0,
+        timeout_video_s: float = 600.0,
+        user_id: str | None = None,
+        project_id: str | None = None,
+    ) -> ResultadoMetaAi:
+        """
+        Uma sessão browser: gera imagem, anexa o mesmo frame ao modo vídeo e gera o clip.
+        ``storage_id`` no resultado = imagem; vídeo em ``metadados["scene_video_storage_id"]``.
+        """
+        ...
+
 
 @runtime_checkable
 class MetaStorageSink(Protocol):

@@ -1554,7 +1554,7 @@ export interface ThumbnailResultMetadata {
 /** Status da tarefa de geração de imagem (thumbnail ou cena). */
 export interface ImageTaskStatusResponse {
   task_id: string;
-  task_type: 'thumbnail' | 'image';
+  task_type: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
   progress: number;
   current_step?: string | null;
@@ -1668,6 +1668,35 @@ export async function getMetaAiKitAvailability(): Promise<MetaAiKitAvailability>
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar Meta AI');
+  }
+  return response.json();
+}
+
+/** Cena Meta numa sessão: imagem + vídeo (o worker anexa o frame gerado ao modo vídeo). */
+export async function startMetaAiKitScene(params: {
+  prompt: string;
+  video_prompt?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  image_timeout_s?: number;
+  video_timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.video_prompt?.trim()) body.video_prompt = params.video_prompt.trim();
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.image_timeout_s != null) body.image_timeout_s = params.image_timeout_s;
+  if (params.video_timeout_s != null) body.video_timeout_s = params.video_timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-scene`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar cena Meta AI');
   }
   return response.json();
 }

@@ -41,11 +41,14 @@ _HARD_IMG = max(_SOFT_IMG + 60, int(settings.meta_ai_image_time_limit_seconds))
 _SOFT_VID = max(300, int(settings.meta_ai_video_soft_time_limit_seconds))
 _HARD_VID = max(_SOFT_VID + 60, int(settings.meta_ai_video_time_limit_seconds))
 
+_SOFT_SCENE = max(600, int(settings.meta_ai_scene_soft_time_limit_seconds))
+_HARD_SCENE = max(_SOFT_SCENE + 60, int(settings.meta_ai_scene_time_limit_seconds))
+
 # Uma única storage_state Meta = uma conversa partilhada: sem serialização global, vários workers ou
 # concorrência >1 misturam respostas no feed (vídeo de um pedido associado à imagem de outro).
 _META_AI_SESSION_LOCK_KEY = "tubequant:meta_ai:playwright_session"
 _META_AI_LOCK_PAD_S = 240
-_META_AI_LOCK_BLOCKING_S = max(_HARD_IMG, _HARD_VID) + _META_AI_LOCK_PAD_S
+_META_AI_LOCK_BLOCKING_S = max(_HARD_IMG, _HARD_VID, _HARD_SCENE) + _META_AI_LOCK_PAD_S
 
 celery_app = Celery(
     "tubequant_meta_ai",
@@ -530,3 +533,107 @@ def meta_ai_generate_video_task(
                     os.unlink(p)
             except OSError:
                 pass
+
+
+@celery_app.task(
+    bind=True,
+    name="tubequant.meta_ai.generate_scene",
+    queue=META_AI_QUEUE,
+    time_limit=_HARD_SCENE,
+    soft_time_limit=_SOFT_SCENE,
+)
+def meta_ai_generate_scene_task(
+    self,
+    *,
+    prompt: str,
+    user_id: str,
+    video_prompt: str | None = None,
+    aspect_ratio: str | None = None,
+    project_id: str | None = None,
+    image_timeout_s: float = 480.0,
+    video_timeout_s: float = 600.0,
+    kit_image_task_id: str | None = None,
+    **legacy_kwargs: Any,
+) -> dict[str, Any]:
+    if legacy_kwargs:
+        logger.debug(
+            "meta_ai generate_scene: ignorando kwargs legados: %s",
+            list(legacy_kwargs.keys()),
+        )
+    with _meta_ai_playwright_session_lock(hard_limit_seconds=_HARD_SCENE) as session_ok:
+        if not session_ok:
+            sync_meta_ai_kit_task(
+                kit_image_task_id,
+                user_id,
+                ok=False,
+                erro_codigo="meta_ai_session_busy",
+                err_detail=None,
+                is_video=False,
+            )
+            return _resultado_to_dict(
+                ResultadoMetaAi(ok=False, erro_codigo="meta_ai_session_busy")
+            )
+        sync_meta_ai_kit_task(kit_image_task_id, user_id, mark_processing=True)
+        logger.info(
+            "meta_ai task=start op=generate_scene user_id=%s prompt_len=%s queue=%s",
+            user_id,
+            len(prompt or ""),
+            META_AI_QUEUE,
+        )
+        db = SessionLocal()
+        try:
+            port = get_meta_ai_generation_port(db=db)
+            r = _run_async(
+                port.gerar_cena_imagem_e_video(
+                    prompt,
+                    prompt_video=video_prompt,
+                    aspect_ratio=aspect_ratio,
+                    timeout_imagem_s=image_timeout_s,
+                    timeout_video_s=video_timeout_s,
+                    user_id=user_id,
+                    project_id=project_id,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("meta_ai task=error op=generate_scene: %s", exc)
+            sync_meta_ai_kit_task(
+                kit_image_task_id,
+                user_id,
+                ok=False,
+                erro_codigo="meta_ai_playwright_error",
+                err_detail=str(exc)[:500],
+                is_video=False,
+            )
+            return _resultado_to_dict(
+                ResultadoMetaAi(
+                    ok=False,
+                    erro_codigo="meta_ai_playwright_error",
+                    metadados={"detail": str(exc)[:500]},
+                )
+            )
+        finally:
+            db.close()
+
+        vid_sid: str | None = None
+        if r.ok and isinstance(r.metadados, dict):
+            raw = r.metadados.get("scene_video_storage_id")
+            vid_sid = raw.strip() if isinstance(raw, str) and raw.strip() else None
+
+        sync_meta_ai_kit_task(
+            kit_image_task_id,
+            user_id,
+            ok=bool(r.ok),
+            storage_id=r.storage_id,
+            erro_codigo=r.erro_codigo,
+            err_detail=_metadetail(r),
+            is_video=False,
+            scene_bundle=True,
+            video_storage_id=vid_sid,
+            result_metadata_extra=None,
+        )
+        logger.info(
+            "meta_ai task=done op=generate_scene ok=%s erro_codigo=%s",
+            r.ok,
+            r.erro_codigo,
+        )
+        return _resultado_to_dict(r)

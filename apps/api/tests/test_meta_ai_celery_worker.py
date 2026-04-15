@@ -9,6 +9,7 @@ def test_meta_ai_celery_tasks_registered():
     assert cw.META_AI_QUEUE == "meta_ai"
     assert "tubequant.meta_ai.generate_image" in cw.celery_app.tasks
     assert "tubequant.meta_ai.generate_video" in cw.celery_app.tasks
+    assert "tubequant.meta_ai.generate_scene" in cw.celery_app.tasks
 
 
 def test_enqueue_meta_ai_generate_image_delegates(monkeypatch):

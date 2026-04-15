@@ -83,7 +83,8 @@ def _video_url_canonical(url: str) -> str:
     return u
 
 
-# Lista ordenada de URLs http por tile (mesma ordem que querySelectorAll no feed).
+# Um elemento por tile (mesma ordem que querySelectorAll). Slot ainda sem src http fica "" —
+# senão len(before) << nº de tiles e o primeiro URL "novo" no array é lazy-load de clip antigo.
 _META_AI_COLLECT_VIDEO_SRCS_JS = """() => {
   const urls = [];
   for (const tile of document.querySelectorAll('div[data-testid="generated-video"]')) {
@@ -92,19 +93,82 @@ _META_AI_COLLECT_VIDEO_SRCS_JS = """() => {
       const vid = tile.querySelector('video');
       if (vid) u = vid.getAttribute('src') || '';
     }
-    if (u.startsWith('http') && u.length > 12) urls.push(u);
+    urls.push((u.startsWith('http') && u.length > 12) ? u : '');
   }
   return urls;
 }"""
 
+# Miniaturas novas por lote (Meta costuma devolver ~4 imagens por pedido).
+_META_AI_COLLECT_NEW_IMAGE_BATCH_JS = """([beforeGen, beforeWide]) => {
+  const genSet = new Set(beforeGen);
+  const wideSet = new Set(beforeWide);
+  const gen = [];
+  for (const el of document.querySelectorAll('img[data-testid="generated-image"]')) {
+    const s = el.getAttribute('src') || '';
+    if (s.startsWith('http') && s.length > 12 && !genSet.has(s)) gen.push(s);
+  }
+  const wide = [];
+  for (const el of document.querySelectorAll('img[src^="https://"]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 100 || r.height < 100) continue;
+    const s = el.getAttribute('src') || '';
+    if (s.startsWith('http') && s.length > 12 && !wideSet.has(s)) wide.push(s);
+  }
+  return { gen, wide };
+}"""
+
+
+def _meta_ai_image_batch_pick_mode() -> str:
+    raw = (os.environ.get("META_AI_IMAGE_BATCH_PICK") or "last").strip().lower()
+    return raw if raw in ("first", "last") else "last"
+
+
+def _meta_ai_image_batch_settle_s() -> float:
+    try:
+        return max(0.15, float((os.environ.get("META_AI_IMAGE_BATCH_SETTLE_S") or "0.9").strip() or "0.9"))
+    except ValueError:
+        return 0.9
+
+
+def _meta_ai_video_pre_snapshot_settle_s() -> float:
+    """Pausa inicial antes do primeiro scroll (mantida por compat.; a estabilização é o loop abaixo)."""
+    try:
+        return max(
+            0.0,
+            float((os.environ.get("META_AI_VIDEO_PRE_SNAPSHOT_SETTLE_S") or "1.75").strip() or "1.75"),
+        )
+    except ValueError:
+        return 1.75
+
+
+def _meta_ai_video_stabilize_rounds() -> int:
+    """Rondas scroll+sleep até duas leituras iguais do feed (clips antigos com src carregado)."""
+    try:
+        return max(
+            3,
+            int((os.environ.get("META_AI_VIDEO_PRE_SNAPSHOT_STABILIZE_ROUNDS") or "15").strip() or "15"),
+        )
+    except ValueError:
+        return 15
+
+
+def _meta_ai_video_stabilize_gap_s() -> float:
+    try:
+        return max(
+            0.2,
+            float((os.environ.get("META_AI_VIDEO_PRE_SNAPSHOT_STABILIZE_GAP_S") or "0.5").strip() or "0.5"),
+        )
+    except ValueError:
+        return 0.5
+
 
 def _diff_pick_new_video_url(before_urls: list[str], after_urls: list[str]) -> str | None:
     """
-    Escolhe o MP4 **deste** turno comparando listas ordenadas de tiles antes/depois do envio.
+    Escolhe o MP4 **deste** turno comparando listas **alinhadas por tile** (inclui ``""`` se o
+    slot ainda não tinha src http no snapshot).
 
-    Cobre: mensagem nova **no topo** (prepend), **no fundo** (append), **substituição in-place**
-    (mesmo número de tiles, um índice com path canónico diferente). A heurística por viewport
-    falhava em layouts que mudam ou em feeds longos.
+    Sem placeholders, ``before`` só tinha URLs já carregadas → o primeiro índice "novo" no array
+    era muitas vezes um clip antigo a fazer lazy-load, não o vídeo recém-gerado.
     """
     if not after_urls:
         return None
@@ -112,37 +176,112 @@ def _diff_pick_new_video_url(before_urls: list[str], after_urls: list[str]) -> s
     a_can = [_video_url_canonical(u) for u in after_urls]
     b_set = {c for c in b_can if c}
 
+    def raw_http_at(i: int) -> str:
+        if 0 <= i < len(after_urls):
+            u = after_urls[i]
+            if u and str(u).startswith("http"):
+                return str(u)
+        return ""
+
+    def prefix_aligns_for_append() -> bool:
+        if len(after_urls) <= len(before_urls):
+            return False
+        for i in range(len(before_urls)):
+            bc, ac = b_can[i], a_can[i]
+            if bc == ac:
+                continue
+            if not bc and not ac:
+                continue
+            return False
+        return True
+
+    def shift_aligns_prepend() -> bool:
+        if len(after_urls) != len(before_urls) + 1 or not before_urls:
+            return False
+        for j in range(len(before_urls)):
+            bc, ac = b_can[j], a_can[j + 1]
+            if bc == ac:
+                continue
+            if not bc and not ac:
+                continue
+            return False
+        return True
+
+    # Append: mais tiles, prefixo igual (``""`` == ``""`` conta como igual).
+    if len(after_urls) > len(before_urls) and prefix_aligns_for_append():
+        u = raw_http_at(len(before_urls))
+        if u:
+            return u
+
+    # Prepend: +1 tile, conteúdo anterior deslocado para a direita.
+    if shift_aligns_prepend():
+        u = raw_http_at(0)
+        if u and a_can[0] not in b_set:
+            return u
+
+    # +N tiles ou prefixo instável (ex.: lazy-load a meio): primeiro slot novo com http.
     if len(after_urls) > len(before_urls):
-        if (
-            before_urls
-            and a_can[0] != b_can[0]
-            and (a_can[0] or "") != ""
-            and a_can[0] not in b_set
-        ):
-            return after_urls[0]
-        for i in range(len(before_urls), len(after_urls)):
-            if a_can[i] and a_can[i] not in b_set:
-                return after_urls[i]
-        return after_urls[-1]
+        u = raw_http_at(len(before_urls))
+        if u:
+            return u
 
     if len(after_urls) < len(before_urls):
         for i in range(len(after_urls) - 1, -1, -1):
             if a_can[i] and a_can[i] not in b_set:
-                return after_urls[i]
+                u = raw_http_at(i)
+                if u:
+                    return u
         return None
 
     diff_idx = [i for i in range(len(after_urls)) if a_can[i] != b_can[i]]
     if len(diff_idx) == 1:
-        return after_urls[diff_idx[0]]
+        u = raw_http_at(diff_idx[0])
+        if u:
+            return u
     if len(diff_idx) > 1:
-        for i in reversed(diff_idx):
-            if a_can[i] and a_can[i] not in b_set:
-                return after_urls[i]
-        return after_urls[diff_idx[-1]]
+        cand: list[tuple[int, str]] = []
+        for i in diff_idx:
+            u = raw_http_at(i)
+            if u and a_can[i] not in b_set:
+                cand.append((i, u))
+        if len(cand) == 1:
+            return cand[0][1]
+        if len(cand) > 1:
+            cand.sort(key=lambda t: t[0])
+            # Vários URL novos no mesmo tick: lazy-load + clip novo — o pedido actual costuma ser o último tile.
+            return cand[-1][1]
+        u = raw_http_at(diff_idx[-1])
+        if u:
+            return u
     for i in range(len(after_urls) - 1, -1, -1):
         if a_can[i] and a_can[i] not in b_set:
-            return after_urls[i]
+            u = raw_http_at(i)
+            if u:
+                return u
     return None
+
+
+def _pick_new_video_url_max_tile_index(before_list: list[str], after_list: list[str]) -> str | None:
+    """
+    Entre canónicos **novos** (não em ``before`` já resolvido), escolhe o do tile com **maior
+    índice** no ``querySelectorAll`` (clip novo no fundo do feed). Na 2.ª geração, o vídeo
+    anterior a fazer lazy-load no meio do feed não deve ganhar sobre o recém-gerado; o tie-break
+    por “última resposta HTTP” favorecia o clip antigo a terminar de carregar depois.
+    """
+    b_set = {_video_url_canonical(u) for u in before_list if _video_url_canonical(u)}
+    by_c: dict[str, tuple[int, str]] = {}
+    for i, u in enumerate(after_list):
+        if not u or not str(u).startswith("http"):
+            continue
+        c = _video_url_canonical(u)
+        if not c or c in b_set:
+            continue
+        if c not in by_c or i > by_c[c][0]:
+            by_c[c] = (i, str(u))
+    if not by_c:
+        return None
+    _i, best_u = max(by_c.values(), key=lambda t: t[0])
+    return best_u
 
 
 def _chromium_launch_options(headless: bool) -> dict[str, Any]:
@@ -460,6 +599,46 @@ class MetaAiPlaywrightAdapter:
                 metadados={"detail": str(exc)[:500]},
             )
 
+    async def gerar_cena_imagem_e_video(
+        self,
+        prompt_imagem: str,
+        *,
+        prompt_video: str | None = None,
+        aspect_ratio: str | None = None,
+        timeout_imagem_s: float = 480.0,
+        timeout_video_s: float = 600.0,
+        user_id: str | None = None,
+        project_id: str | None = None,
+    ) -> ResultadoMetaAi:
+        err = self._base_checks(prompt_imagem, user_id, None, for_video=False)
+        if err:
+            return err
+        video_clean = (prompt_video or "").strip()
+        if not video_clean:
+            video_clean = (
+                "Subtle natural motion, slow camera movement; keep composition and framing; "
+                "cinematic look."
+            )
+        try:
+            ti = _clamp_timeout_s(timeout_imagem_s, max_s=900.0)
+            tv = _clamp_timeout_s(timeout_video_s, max_s=1200.0)
+            return await self._run_scene_bundle(
+                prompt_imagem.strip(),
+                video_clean,
+                aspect_ratio=aspect_ratio,
+                timeout_image_ms=max(5_000, int(ti * 1000)),
+                timeout_video_ms=max(10_000, int(tv * 1000)),
+                user_id=user_id.strip(),
+                project_id=(project_id or "").strip() or None,
+            )
+        except Exception as exc:
+            logger.exception("Meta AI Playwright: falha em gerar_cena_imagem_e_video")
+            return ResultadoMetaAi(
+                ok=False,
+                erro_codigo="meta_ai_playwright_error",
+                metadados={"detail": str(exc)[:500]},
+            )
+
     async def _run_image_generation(
         self,
         prompt: str,
@@ -619,18 +798,31 @@ class MetaAiPlaywrightAdapter:
                         metadados={"hint": "React não aceitou o texto; ver sessão e UI Meta."},
                     )
                 await asyncio.sleep(0.4)
-                _urls_before = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
-                before_snap_v = {"videoSrcs": list(_urls_before or [])}
+                settle_pre = _meta_ai_video_pre_snapshot_settle_s()
+                if settle_pre > 0:
+                    await asyncio.sleep(settle_pre)
+                _urls_before = await self._stabilize_meta_video_feed_snapshot(page)
+                before_snap_v = {"videoSrcs": list(_urls_before)}
                 network_mp4_candidates: list[tuple[float, str]] = []
 
                 def _on_video_mp4_response(response) -> None:
                     try:
-                        if response.status != 200:
+                        if response.status not in (200, 206):
                             return
                         u = response.url or ""
                         if ".mp4" not in u.lower():
                             return
-                        if "fbcdn.net" not in u and "facebook.com" not in u:
+                        host_ok = any(
+                            h in u
+                            for h in (
+                                "fbcdn.net",
+                                "facebook.com",
+                                "fb.com",
+                                "instagram.com",
+                                "cdninstagram",
+                            )
+                        )
+                        if not host_ok:
                             return
                         network_mp4_candidates.append((time.monotonic(), u))
                     except Exception:
@@ -702,6 +894,241 @@ class MetaAiPlaywrightAdapter:
             if tmp_path and os.path.isfile(tmp_path):
                 try:
                     os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+    async def _run_scene_bundle(
+        self,
+        image_prompt: str,
+        video_prompt: str,
+        *,
+        aspect_ratio: str | None,
+        timeout_image_ms: int,
+        timeout_video_ms: int,
+        user_id: str,
+        project_id: str | None,
+    ) -> ResultadoMetaAi:
+        """Mesma página: imagem → ficheiro temporário → modo vídeo com anexo → clip."""
+        from playwright.async_api import async_playwright
+
+        tmp_image_path: str | None = None
+        video_url: str | None = None
+        video_tmp_path: str | None = None
+        ct: str = "image/jpeg"
+        image_id: str | None = None
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(**_chromium_launch_options(self._headless))
+            try:
+                context = await _new_meta_context(browser, self._storage_state_path)
+                page = await context.new_page()
+                await page.goto(self._base_url, wait_until="load", timeout=90_000)
+                login_err = await self._wait_for_composer_visible(page, timeout_ms=75_000)
+                if login_err:
+                    return login_err
+
+                await self._select_media_mode(page, "Image")
+                await asyncio.sleep(0.35)
+                label = _aspect_ratio_to_meta_label(aspect_ratio)
+                if label:
+                    await self._select_aspect_ratio(page, label)
+                    await asyncio.sleep(0.35)
+
+                await self._try_meta_ui_single_variation(page)
+
+                suffix = self._effective_image_single_suffix()
+                prompt_for_meta = f"{image_prompt.rstrip()}{suffix}" if suffix else image_prompt
+
+                filled = await self._fill_composer_meta(page, prompt_for_meta)
+                if not filled:
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_composer_not_filled",
+                        metadados={"hint": "React não aceitou o texto; ver sessão e UI Meta."},
+                    )
+                await asyncio.sleep(0.4)
+                before_snap = await page.evaluate(
+                    """() => {
+                      const genImgs = [...document.querySelectorAll('img[data-testid="generated-image"]')];
+                      const genSrcs = genImgs.map((i) => i.getAttribute('src') || '');
+                      const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
+                        (i) => {
+                          const r = i.getBoundingClientRect();
+                          return r.width >= 100 && r.height >= 100;
+                        }
+                      );
+                      const wideSrcs = wide.map((i) => i.getAttribute('src') || '');
+                      return { genSrcs, wideSrcs };
+                    }"""
+                )
+                await self._submit_composer(page)
+                await asyncio.sleep(0.5)
+
+                src = await self._wait_new_generated_image_src(page, timeout_image_ms, before_snap)
+                if not src:
+                    return ResultadoMetaAi(ok=False, erro_codigo="meta_ai_timeout_or_ui_changed")
+
+                data, ct, fetch_err = await _fetch_meta_cdn_image_bytes(
+                    page, context, src, timeout_ms=timeout_image_ms
+                )
+                if not data:
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_image_download_failed",
+                        metadados={"detail": fetch_err or "empty body"},
+                    )
+
+                try:
+                    image_id = await self._sink.save_image_bytes(
+                        data,
+                        user_id=user_id,
+                        project_id=project_id,
+                        content_type=ct,
+                    )
+                except Exception as save_exc:
+                    logger.warning("Meta AI: sink imagem (cena): %s", save_exc)
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_storage_save_failed",
+                        metadados={"detail": str(save_exc)[:300]},
+                    )
+
+                ext = ".png" if "png" in (ct or "").lower() else ".jpg"
+                fd, tmp_image_path = tempfile.mkstemp(suffix=ext)
+                try:
+                    os.write(fd, data)
+                finally:
+                    os.close(fd)
+
+                await self._select_media_mode(page, "Video")
+                await asyncio.sleep(0.35)
+
+                ok_attach = await self._attach_reference_file_to_meta(page, tmp_image_path)
+                if not ok_attach:
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_reference_attach_failed",
+                        metadados={
+                            "hint": "Não foi possível anexar a imagem (input file / UI Meta).",
+                        },
+                    )
+
+                filled_v = await self._fill_composer_meta(page, video_prompt)
+                if not filled_v:
+                    return ResultadoMetaAi(
+                        ok=False,
+                        erro_codigo="meta_ai_composer_not_filled",
+                        metadados={"hint": "React não aceitou o prompt de vídeo; ver sessão e UI Meta."},
+                    )
+                await asyncio.sleep(0.4)
+                settle_pre = _meta_ai_video_pre_snapshot_settle_s()
+                if settle_pre > 0:
+                    await asyncio.sleep(settle_pre)
+                _urls_before = await self._stabilize_meta_video_feed_snapshot(page)
+                before_snap_v = {"videoSrcs": list(_urls_before)}
+                network_mp4_candidates: list[tuple[float, str]] = []
+
+                def _on_video_mp4_response(response) -> None:
+                    try:
+                        if response.status not in (200, 206):
+                            return
+                        u = response.url or ""
+                        if ".mp4" not in u.lower():
+                            return
+                        host_ok = any(
+                            h in u
+                            for h in (
+                                "fbcdn.net",
+                                "facebook.com",
+                                "fb.com",
+                                "instagram.com",
+                                "cdninstagram",
+                            )
+                        )
+                        if not host_ok:
+                            return
+                        network_mp4_candidates.append((time.monotonic(), u))
+                    except Exception:
+                        pass
+
+                page.on("response", _on_video_mp4_response)
+                try:
+                    submit_time = time.monotonic()
+                    await self._submit_composer(page)
+                    await asyncio.sleep(0.5)
+                    try:
+                        await page.evaluate(
+                            "() => window.scrollTo(0, document.documentElement.scrollHeight)"
+                        )
+                    except Exception:
+                        pass
+
+                    video_url = await self._wait_new_generated_video_url(
+                        page,
+                        timeout_video_ms,
+                        before_snap_v,
+                        submit_time=submit_time,
+                        network_candidates=network_mp4_candidates,
+                    )
+                finally:
+                    try:
+                        page.remove_listener("response", _on_video_mp4_response)
+                    except Exception:
+                        pass
+            finally:
+                await browser.close()
+
+        if tmp_image_path and os.path.isfile(tmp_image_path):
+            try:
+                os.unlink(tmp_image_path)
+            except OSError:
+                pass
+
+        if not video_url:
+            return ResultadoMetaAi(
+                ok=False,
+                erro_codigo="meta_ai_video_timeout_or_ui_changed",
+            )
+
+        try:
+            video_tmp_path = await _download_http_to_tempfile(
+                video_url, timeout_s=max(30.0, timeout_video_ms / 1000.0)
+            )
+        except Exception as dl_exc:
+            logger.warning("Meta AI: download vídeo (cena) falhou: %s", dl_exc)
+            return ResultadoMetaAi(
+                ok=False,
+                erro_codigo="meta_ai_video_download_failed",
+                metadados={"detail": str(dl_exc)[:300]},
+            )
+
+        try:
+            try:
+                video_id = await self._sink.save_video_path(
+                    video_tmp_path,
+                    user_id=user_id,
+                    project_id=project_id,
+                )
+            except Exception as save_exc:
+                logger.warning("Meta AI: sink vídeo (cena) falhou: %s", save_exc)
+                return ResultadoMetaAi(
+                    ok=False,
+                    erro_codigo="meta_ai_storage_save_failed",
+                    metadados={"detail": str(save_exc)[:300]},
+                )
+            return ResultadoMetaAi(
+                ok=True,
+                storage_id=image_id,
+                metadados={
+                    "content_type": ct,
+                    "scene_video_storage_id": video_id,
+                    "source_url_prefix": (video_url or "")[:80],
+                },
+            )
+        finally:
+            if video_tmp_path and os.path.isfile(video_tmp_path):
+                try:
+                    os.unlink(video_tmp_path)
                 except OSError:
                     pass
 
@@ -883,34 +1310,57 @@ class MetaAiPlaywrightAdapter:
         self, page, timeout_ms: int, before_snap: dict[str, Any]
     ) -> str | None:
         """
-        Espera uma imagem cujo ``src`` **não existia** antes do envio.
-        Contar índices falha quando a Meta insere o lote novo no topo ou reordena o DOM
-        (o worker acabava por reutilizar miniaturas do pedido anterior).
+        Espera o lote de imagens novo (a Meta devolve várias variações por pedido).
+
+        Antes devolvíamos a **primeira** miniatura nova no DOM — com4 opções isso raramente
+        coincidia com a que o utilizador vê no Kit / com o frame que o vídeo deve animar.
+        Aguarda ``META_AI_IMAGE_BATCH_SETTLE_S`` (default ~0,9s), re-lê a lista e escolhe
+        ``first`` ou ``last`` (default ``last``, variável ``META_AI_IMAGE_BATCH_PICK``).
         """
         before_gen = list(before_snap.get("genSrcs") or [])
         before_wide = list(before_snap.get("wideSrcs") or [])
         deadline = time.monotonic() + (timeout_ms / 1000.0)
+        pick_mode = _meta_ai_image_batch_pick_mode()
+        settle_s = _meta_ai_image_batch_settle_s()
+
+        def _pick_from_list(urls: list[str]) -> str | None:
+            if not urls:
+                return None
+            if pick_mode == "first":
+                return str(urls[0])
+            return str(urls[-1])
+
         while time.monotonic() < deadline:
-            src = await page.evaluate(
-                """([beforeGen, beforeWide]) => {
-                  const genSet = new Set(beforeGen);
-                  const wideSet = new Set(beforeWide);
-                  for (const el of document.querySelectorAll('img[data-testid="generated-image"]')) {
-                    const s = el.getAttribute('src') || '';
-                    if (s.startsWith('http') && s.length > 12 && !genSet.has(s)) return s;
-                  }
-                  for (const el of document.querySelectorAll('img[src^="https://"]')) {
-                    const r = el.getBoundingClientRect();
-                    if (r.width < 100 || r.height < 100) continue;
-                    const s = el.getAttribute('src') || '';
-                    if (s.startsWith('http') && s.length > 12 && !wideSet.has(s)) return s;
-                  }
-                  return null;
-                }""",
+            lists1 = await page.evaluate(
+                _META_AI_COLLECT_NEW_IMAGE_BATCH_JS,
                 [before_gen, before_wide],
             )
-            if src:
-                return str(src)
+            gen1 = [str(s) for s in (lists1.get("gen") or []) if s]
+            if gen1:
+                await asyncio.sleep(settle_s)
+                lists2 = await page.evaluate(
+                    _META_AI_COLLECT_NEW_IMAGE_BATCH_JS,
+                    [before_gen, before_wide],
+                )
+                gen2 = [str(s) for s in (lists2.get("gen") or []) if s]
+                final_gen = gen2 if len(gen2) >= len(gen1) else gen1
+                picked = _pick_from_list(final_gen)
+                if picked:
+                    return picked
+
+            wide1 = [str(s) for s in (lists1.get("wide") or []) if s]
+            if wide1:
+                await asyncio.sleep(settle_s)
+                lists2w = await page.evaluate(
+                    _META_AI_COLLECT_NEW_IMAGE_BATCH_JS,
+                    [before_gen, before_wide],
+                )
+                wide2 = [str(s) for s in (lists2w.get("wide") or []) if s]
+                final_wide = wide2 if len(wide2) >= len(wide1) else wide1
+                picked_w = _pick_from_list(final_wide)
+                if picked_w:
+                    return picked_w
+
             await asyncio.sleep(0.45)
         snap = await page.evaluate(
             """() => {
@@ -932,6 +1382,36 @@ class MetaAiPlaywrightAdapter:
         )
         return None
 
+    async def _stabilize_meta_video_feed_snapshot(self, page) -> list[str]:
+        """Duas leituras consecutivas iguais após scroll — inclui vídeos antigos no ``before``."""
+        rounds = _meta_ai_video_stabilize_rounds()
+        gap = _meta_ai_video_stabilize_gap_s()
+        prev: list[str] | None = None
+        cur: list[str] = []
+        for _ in range(rounds):
+            try:
+                await page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+            except Exception:
+                pass
+            await asyncio.sleep(gap)
+            raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
+            cur = [str(u) for u in (raw or [])]
+            if prev is not None and cur == prev:
+                return cur
+            prev = list(cur)
+        logger.warning(
+            "Meta AI: feed de vídeo não estabilizou em %s rondas (%s tiles); usa última leitura",
+            rounds,
+            len(cur),
+        )
+        return cur
+
+    def _pick_video_after_submit(self, before_list: list[str], after_list: list[str]) -> str | None:
+        u = _pick_new_video_url_max_tile_index(before_list, after_list)
+        if u:
+            return u
+        return _diff_pick_new_video_url(before_list, after_list)
+
     async def _wait_new_generated_video_url(
         self,
         page,
@@ -944,11 +1424,10 @@ class MetaAiPlaywrightAdapter:
         """
         Espera o vídeo **deste** pedido.
 
-        - Paths **sem query** (fbcdn altera ``oh``/``oe``).
-        - Compara listas **ordenadas** de URLs dos tiles antes vs depois (prepend, append ou
-          substituição in-place); ver ``_diff_pick_new_video_url``.
-        - **Debounce:** re-coleta após pausa; confirma path canónico estável ou aceita segunda leitura.
-        - **Rede:** só após ``META_AI_VIDEO_MIN_NETWORK_S`` (default 55s) sem decisão por DOM.
+        - Escolha principal: canónico novo no tile de **maior índice** (clip novo no fundo).
+        - Fallback: ``_diff_pick_new_video_url`` (prepend / edge cases).
+        - **Debounce:** confirma canónico estável após pausa.
+        - **Rede:** só após ``META_AI_VIDEO_MIN_NETWORK_S`` sem decisão por DOM.
         """
         before_list = list(before_snap.get("videoSrcs") or [])
         before_canon = {_video_url_canonical(u) for u in before_list if _video_url_canonical(u)}
@@ -981,7 +1460,7 @@ class MetaAiPlaywrightAdapter:
 
             after_raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
             after_list = [str(u) for u in (after_raw or [])]
-            dom_url = _diff_pick_new_video_url(before_list, after_list)
+            dom_url = self._pick_video_after_submit(before_list, after_list)
             if dom_url:
                 if debounce_s > 0:
                     await asyncio.sleep(debounce_s)
@@ -993,7 +1472,7 @@ class MetaAiPlaywrightAdapter:
                         pass
                     after2_raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
                     after2 = [str(u) for u in (after2_raw or [])]
-                    dom2 = _diff_pick_new_video_url(before_list, after2)
+                    dom2 = self._pick_video_after_submit(before_list, after2)
                     c0 = _video_url_canonical(dom_url)
                     c1 = _video_url_canonical(dom2) if dom2 else ""
                     if c1 and c1 == c0:
@@ -1008,7 +1487,7 @@ class MetaAiPlaywrightAdapter:
                             pass
                         after3_raw = await page.evaluate(_META_AI_COLLECT_VIDEO_SRCS_JS)
                         after3 = [str(u) for u in (after3_raw or [])]
-                        dom3 = _diff_pick_new_video_url(before_list, after3)
+                        dom3 = self._pick_video_after_submit(before_list, after3)
                         c2 = _video_url_canonical(dom3) if dom3 else ""
                         if c2 == c1 and dom3:
                             return str(dom3)
@@ -1018,13 +1497,22 @@ class MetaAiPlaywrightAdapter:
                 return str(dom_url)
 
             if (time.monotonic() - loop_started) >= min_s_before_network:
+                allowed_dom_canon = {
+                    _video_url_canonical(u)
+                    for u in after_list
+                    if u and str(u).startswith("http") and _video_url_canonical(u) not in before_canon
+                }
                 net_url: str | None = None
                 best_t = -1.0
                 for t_mono, u in network_candidates:
                     if t_mono < t_submit - 0.05:
                         continue
                     c = _video_url_canonical(u)
-                    if c and c not in before_canon and t_mono > best_t:
+                    if not c or c in before_canon:
+                        continue
+                    if allowed_dom_canon and c not in allowed_dom_canon:
+                        continue
+                    if t_mono > best_t:
                         net_url = u
                         best_t = t_mono
                 if net_url:

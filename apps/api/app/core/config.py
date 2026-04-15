@@ -108,9 +108,16 @@ class Settings(BaseSettings):
     meta_ai_image_time_limit_seconds: int = 780
     meta_ai_video_soft_time_limit_seconds: int = 1260
     meta_ai_video_time_limit_seconds: int = 1380
+    # Cena completa (imagem + vídeo na mesma sessão Playwright); deve ser ≥ imagem + vídeo.
+    meta_ai_scene_soft_time_limit_seconds: int = 1860
+    meta_ai_scene_time_limit_seconds: int = 2100
     # Anexado ao prompt só em geração de **imagem**: pedido explícito de uma variação (a Meta costuma devolver 4).
     # Vazio (META_AI_IMAGE_SINGLE_SUFFIX=) desliga. Não afecta vídeo.
     meta_ai_image_single_suffix: str = "\n\n(One image only.)"
+    # Kit: tarefa ``pending`` sem worker a consumir — marcar falha após N s (evita 409 eterno).
+    meta_ai_kit_stale_pending_seconds: int = 600
+    # ``processing`` sem conclusão (worker morto). 0 = meta_ai_video_time_limit_seconds + 600.
+    meta_ai_kit_stale_processing_seconds: int = 0
 
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).

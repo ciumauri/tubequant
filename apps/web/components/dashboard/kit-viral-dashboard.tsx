@@ -57,7 +57,7 @@ import {
   getVideoTaskStatus,
   downloadGeneratedVideo,
   getMetaAiKitAvailability,
-  startMetaAiKitImage,
+  startMetaAiKitScene,
   startMetaAiKitVideo,
   waitImageTaskUntilTerminal,
   type MetaAiKitAvailability,
@@ -78,7 +78,7 @@ import {
 import { getApiBaseUrl } from '@/lib/api/config';
 import { getStoredToken } from '@/lib/api/auth';
 import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
-import { getOrFetchImageBlobUrl } from '@/lib/image-cache';
+import { getOrFetchImageBlobUrl, invalidateImageCache } from '@/lib/image-cache';
 import { toast } from '@/lib/utils/toast';
 
 /** ID no storage (R2/fs) a partir da URL de preview da cena — usado para animar imagem no Meta. */
@@ -1253,6 +1253,23 @@ export function KitViralDashboard() {
     kitRef.current = kit;
   }, [kit]);
 
+  /** Serializa o enqueue Meta AI (POST) para o 1.º `ImageGenerationTask` existir no DB antes do 2.º. */
+  const metaAiKitEnqueueChainRef = useRef<Promise<void>>(Promise.resolve());
+  const enqueueMetaAiKitRequest = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    const prev = metaAiKitEnqueueChainRef.current;
+    let releaseNext!: () => void;
+    const nextGate = new Promise<void>((resolve) => {
+      releaseNext = resolve;
+    });
+    metaAiKitEnqueueChainRef.current = prev.then(() => nextGate);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      releaseNext();
+    }
+  }, []);
+
   useLayoutEffect(() => {
     const right = rightColRef.current;
     const left = leftCardWrapRef.current;
@@ -1423,15 +1440,21 @@ export function KitViralDashboard() {
         if (cancelled || !blobUrl) return null;
         return { idx, url: blobUrl };
       })
-    ).then((results) => {
-      if (cancelled) return;
-      const next: Record<number, string> = {};
-      results.forEach((r) => {
-        if (r) next[r.idx] = r.url;
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const next: Record<number, string> = {};
+        results.forEach((r) => {
+          if (r) next[r.idx] = r.url;
+        });
+        scenePreviewBlobUrlsRef.current = next;
+        setScenePreviewBlobUrls(next);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        scenePreviewBlobUrlsRef.current = {};
+        setScenePreviewBlobUrls({});
       });
-      scenePreviewBlobUrlsRef.current = next;
-      setScenePreviewBlobUrls(next);
-    });
     return () => {
       cancelled = true;
     };
@@ -1440,8 +1463,48 @@ export function KitViralDashboard() {
   /** Blob URLs para preview de vídeo Meta.ai por linha (path autenticado). Chave de cache por índice+URL como as imagens, para não reutilizar o clip errado entre linhas. */
   const [sceneVideoBlobUrls, setSceneVideoBlobUrls] = useState<Record<number, string>>({});
   const sceneVideoBlobUrlsRef = useRef<Record<number, string>>({});
+  /** Evita mostrar o clip anterior enquanto o fetch do novo MP4 não termina (key do <video> já muda com a URL nova). */
+  const sceneVideoPathByIdxRef = useRef<Record<number, string>>({});
   useEffect(() => {
     const previews = kit?.scene_previews ?? [];
+    const token = getStoredToken();
+    const base = getApiBaseUrl();
+    const pathByIdx = sceneVideoPathByIdxRef.current;
+
+    setSceneVideoBlobUrls((prev) => {
+      let mutated = false;
+      const next = { ...prev };
+      const seenIdx = new Set<number>();
+      previews.forEach((p, idx) => {
+        seenIdx.add(idx);
+        const path = p?.video_download_url?.startsWith('/') ? p.video_download_url! : '';
+        const before = pathByIdx[idx];
+        if (path === before) return;
+        if (before) {
+          invalidateImageCache(`scene-video:${idx}:${base}${before}`);
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+        if (path) pathByIdx[idx] = path;
+        else delete pathByIdx[idx];
+      });
+      for (const key of Object.keys(pathByIdx)) {
+        const idx = Number(key);
+        if (!seenIdx.has(idx) || idx >= previews.length) {
+          const before = pathByIdx[idx];
+          if (before) invalidateImageCache(`scene-video:${idx}:${base}${before}`);
+          delete pathByIdx[idx];
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+      }
+      return mutated ? next : prev;
+    });
+
     const toFetch = previews
       .map((p, idx) =>
         p?.video_download_url?.startsWith('/') ? { idx, url: p.video_download_url! } : null
@@ -1452,31 +1515,38 @@ export function KitViralDashboard() {
       setSceneVideoBlobUrls({});
       return () => {};
     }
-    const token = getStoredToken();
     if (!token) return () => {};
-    const base = getApiBaseUrl();
     let cancelled = false;
     Promise.all(
       toFetch.map(async ({ idx, url }) => {
         const fullUrl = `${base}${url}`;
         const cacheKey = `scene-video:${idx}:${fullUrl}`;
         const blobUrl = await getOrFetchImageBlobUrl(cacheKey, () =>
-          fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) =>
-            r.ok ? r.blob() : null
-          )
+          fetch(fullUrl, {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          }).then((r) => (r.ok ? r.blob() : null))
         );
         if (cancelled || !blobUrl) return null;
         return { idx, url: blobUrl };
       })
-    ).then((results) => {
-      if (cancelled) return;
-      const next: Record<number, string> = {};
-      results.forEach((r) => {
-        if (r) next[r.idx] = r.url;
+    )
+      .then((results) => {
+        if (cancelled) return;
+        setSceneVideoBlobUrls((prev) => {
+          const next = { ...prev };
+          results.forEach((r) => {
+            if (r) next[r.idx] = r.url;
+          });
+          sceneVideoBlobUrlsRef.current = next;
+          return next;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        sceneVideoBlobUrlsRef.current = {};
+        setSceneVideoBlobUrls({});
       });
-      sceneVideoBlobUrlsRef.current = next;
-      setSceneVideoBlobUrls(next);
-    });
     return () => {
       cancelled = true;
     };
@@ -1622,19 +1692,30 @@ export function KitViralDashboard() {
       const useMeta = thumbnailModelTier === 'meta_ai' && metaAiKitAvailable === true;
       try {
         if (useMeta) {
-          const { task_id } = await startMetaAiKitImage({
-            prompt: trimmed,
-            aspect_ratio: sceneImageAspectRatio,
-            project_id: thumbnailProjectId,
-          });
+          const { task_id } = await enqueueMetaAiKitRequest(() =>
+            startMetaAiKitScene({
+              prompt: trimmed,
+              video_prompt: trimmed,
+              aspect_ratio: sceneImageAspectRatio,
+              project_id: thumbnailProjectId,
+            })
+          );
           const st = await waitImageTaskUntilTerminal(task_id, {
             intervalMs: 3000,
-            timeoutMs: 660_000,
+            timeoutMs: 2_200_000,
           });
           if (st.status !== 'completed' || !st.result_download_url) {
-            throw new Error(st.error_message || 'Meta AI: falha ao gerar imagem');
+            throw new Error(st.error_message || 'Meta AI: falha ao gerar cena (imagem + vídeo)');
           }
-          const preview = { download_url: st.result_download_url };
+          const meta = st.result_metadata;
+          const videoPath =
+            meta && typeof meta === 'object' && 'video_download_url' in meta
+              ? String((meta as { video_download_url?: unknown }).video_download_url ?? '').trim()
+              : '';
+          const preview = {
+            download_url: st.result_download_url,
+            video_download_url: videoPath.startsWith('/') ? videoPath : undefined,
+          };
           setKit((prev) => {
             if (!prev) return prev;
             const prevPreviews = prev.scene_previews ?? [];
@@ -1646,7 +1727,7 @@ export function KitViralDashboard() {
               download_url: preview.download_url ?? prevCell?.download_url,
               // Sem data URL antigo (ex. Cloudflare): o <img> do preview prioriza image_url e ficava sempre a mesma miniatura.
               image_url: undefined,
-              video_download_url: prevCell?.video_download_url,
+              video_download_url: preview.video_download_url ?? prevCell?.video_download_url,
             };
             const updated: KitViralPayload = {
               ...prev,
@@ -1705,6 +1786,7 @@ export function KitViralDashboard() {
       sceneImageAspectRatio,
       thumbnailProjectId,
       planContext,
+      enqueueMetaAiKitRequest,
     ]
   );
 
@@ -1726,7 +1808,8 @@ export function KitViralDashboard() {
         }
         return false;
       }
-      const preview = kit?.scene_previews?.[rowIndex];
+      const preview =
+        kitRef.current?.scene_previews?.[rowIndex] ?? kit?.scene_previews?.[rowIndex];
       const sourceImageId = metaAiSourceImageIdFromPreviewUrl(preview?.download_url);
       if (!sourceImageId) {
         if (!quiet) {
@@ -1741,12 +1824,14 @@ export function KitViralDashboard() {
       }
       setGeneratingSceneVideoIndices((prev) => new Set(prev).add(rowIndex));
       try {
-        const { task_id } = await startMetaAiKitVideo({
-          prompt: trimmed,
-          source_image_id: sourceImageId,
-          aspect_ratio: sceneImageAspectRatio,
-          project_id: thumbnailProjectId,
-        });
+        const { task_id } = await enqueueMetaAiKitRequest(() =>
+          startMetaAiKitVideo({
+            prompt: trimmed,
+            source_image_id: sourceImageId,
+            aspect_ratio: sceneImageAspectRatio,
+            project_id: thumbnailProjectId,
+          })
+        );
         const st = await waitImageTaskUntilTerminal(task_id, {
           intervalMs: 4000,
           timeoutMs: 960_000,
@@ -1788,7 +1873,14 @@ export function KitViralDashboard() {
         });
       }
     },
-    [kit?.scene_previews, metaAiKitAvailable, sceneImageAspectRatio, thumbnailProjectId, planContext, t]
+    [
+      metaAiKitAvailable,
+      sceneImageAspectRatio,
+      thumbnailProjectId,
+      planContext,
+      t,
+      enqueueMetaAiKitRequest,
+    ]
   );
 
   useEffect(() => {
@@ -4218,6 +4310,11 @@ export function KitViralDashboard() {
                               ? p.image_url
                               : scenePreviewBlobUrls[idx];
                             const vSrc = sceneVideoBlobUrls[idx];
+                            const hasVideoPath = Boolean(p?.video_download_url?.startsWith('/'));
+                            /** Geração Meta ou fetch do blob do MP4 ainda em curso — evita vídeo “do nada”. */
+                            const showVideoPlaceholder =
+                              !vSrc &&
+                              (generatingSceneVideoIndices.has(idx) || hasVideoPath);
                             if (src) {
                               return (
                                 <>
@@ -4241,7 +4338,10 @@ export function KitViralDashboard() {
                                       controls
                                       playsInline
                                       muted
+                                      preload="auto"
                                     />
+                                  ) : showVideoPlaceholder ? (
+                                    <ImageSkeleton className="h-16 w-full max-h-16 shrink-0 rounded border border-border" />
                                   ) : null}
                                 </>
                               );
@@ -4255,7 +4355,13 @@ export function KitViralDashboard() {
                                   controls
                                   playsInline
                                   muted
+                                  preload="auto"
                                 />
+                              );
+                            }
+                            if (showVideoPlaceholder && !src) {
+                              return (
+                                <ImageSkeleton className="h-20 w-full rounded border border-border" />
                               );
                             }
                             if (

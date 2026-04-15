@@ -42,6 +42,9 @@ _KIT_META_AI_USER_HINTS: dict[str, str] = {
         "Outra geração Meta AI ainda está a usar a mesma sessão no servidor (espera pelo lock expirou). "
         "Confirme um único serviço `meta_ai_worker` com `--concurrency=1` e Redis acessível ao worker."
     ),
+    "meta_ai_scene_incomplete": (
+        "A cena Meta devolveu só parte do resultado (imagem ou vídeo em falta). Verifique logs do worker e tente de novo."
+    ),
 }
 
 
@@ -69,6 +72,8 @@ def sync_meta_ai_kit_task(
     erro_codigo: str | None = None,
     err_detail: str | None = None,
     is_video: bool = False,
+    scene_bundle: bool = False,
+    video_storage_id: str | None = None,
     result_metadata_extra: dict | None = None,
 ) -> None:
     if not (kit_task_id or "").strip():
@@ -96,7 +101,36 @@ def sync_meta_ai_kit_task(
             db.commit()
             return
 
-        if ok and (storage_id or "").strip():
+        if ok and scene_bundle:
+            img = (storage_id or "").strip()
+            vid = (video_storage_id or "").strip()
+            if img and vid:
+                task.status = "completed"
+                task.progress = 100
+                task.current_step = "Concluído"
+                u_img = f"/api/llm/generated-image/{img}"
+                task.result_image_url = u_img
+                task.result_download_url = u_img
+                base_md: dict = {
+                    "provider": "meta_ai",
+                    "media": "scene_bundle",
+                    "video_download_url": f"/api/video/generated-video/{vid}",
+                    "scene_image_storage_id": img,
+                    "scene_video_storage_id": vid,
+                }
+                extra = result_metadata_extra if isinstance(result_metadata_extra, dict) else None
+                if extra:
+                    base_md = {**base_md, **extra}
+                task.result_metadata = base_md
+                task.error_message = None
+            else:
+                task.status = "failed"
+                task.progress = 0
+                task.error_message = _format_kit_failure_message(
+                    "meta_ai_scene_incomplete",
+                    f"imagem_ok={bool(img)} video_ok={bool(vid)}",
+                )
+        elif ok and (storage_id or "").strip():
             sid = storage_id.strip()
             task.status = "completed"
             task.progress = 100
@@ -108,7 +142,7 @@ def sync_meta_ai_kit_task(
                 u = f"/api/llm/generated-image/{sid}"
                 task.result_image_url = u
                 task.result_download_url = u
-            base_md: dict = {"provider": "meta_ai", "media": "video" if is_video else "image"}
+            base_md = {"provider": "meta_ai", "media": "video" if is_video else "image"}
             extra = result_metadata_extra if isinstance(result_metadata_extra, dict) else None
             if extra:
                 base_md = {**base_md, **extra}

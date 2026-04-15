@@ -260,3 +260,60 @@ def test_diff_pick_new_video_empty_before():
 
     a = ["https://cdn.example/first.mp4"]
     assert _diff_pick_new_video_url([], a) == "https://cdn.example/first.mp4"
+
+
+def test_diff_pick_append_first_new_index_not_last_tile():
+    """Evita after[-1]: sufixo sem canon novo → primeiro índice novo, não o último tile do feed."""
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    b = ["https://cdn.example/a.mp4", "https://cdn.example/b.mp4"]
+    a = [
+        "https://cdn.example/a.mp4",
+        "https://cdn.example/b.mp4",
+        "https://cdn.example/b.mp4",
+        "https://cdn.example/a.mp4",
+    ]
+    assert _diff_pick_new_video_url(b, a) == "https://cdn.example/b.mp4"
+
+
+def test_diff_pick_multi_diff_prefers_last_new_canon_when_same_length():
+    """Dois slots mudam no mesmo tick: último tile costuma ser o clip novo (lazy-load vem antes)."""
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    b = ["https://cdn.example/a.mp4", "https://cdn.example/b.mp4"]
+    a = ["https://cdn.example/x.mp4", "https://cdn.example/y.mp4"]
+    r = _diff_pick_new_video_url(b, a)
+    assert r == "https://cdn.example/y.mp4"
+
+
+def test_diff_pick_lazy_placeholder_then_new_clip_last_tile():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _diff_pick_new_video_url
+
+    b = ["https://cdn.example/a.mp4", "", ""]
+    a = ["https://cdn.example/a.mp4", "https://cdn.example/old.mp4", "https://cdn.example/new.mp4"]
+    assert _diff_pick_new_video_url(b, a) == "https://cdn.example/new.mp4"
+
+
+def test_pick_new_video_max_tile_index_prefers_bottom_new_canon():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _pick_new_video_url_max_tile_index
+
+    b = ["https://cdn.example/a.mp4", ""]
+    a = [
+        "https://cdn.example/a.mp4",
+        "https://cdn.example/old.mp4",
+        "https://cdn.example/new.mp4",
+    ]
+    assert _pick_new_video_url_max_tile_index(b, a) == "https://cdn.example/new.mp4"
+
+
+def test_pick_new_video_max_tile_index_second_video_after_first_in_before():
+    """2.ª geração: v1 já no snapshot; v2 é o tile mais abaixo."""
+    from app.integrations.meta_ai_playwright.playwright_adapter import _pick_new_video_url_max_tile_index
+
+    b = ["https://cdn.example/a.mp4", "https://cdn.example/v1.mp4", ""]
+    a = [
+        "https://cdn.example/a.mp4",
+        "https://cdn.example/v1.mp4",
+        "https://cdn.example/v2.mp4",
+    ]
+    assert _pick_new_video_url_max_tile_index(b, a) == "https://cdn.example/v2.mp4"
