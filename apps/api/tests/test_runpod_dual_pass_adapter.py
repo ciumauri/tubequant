@@ -33,6 +33,22 @@ def test_coerce_runpod_full_job_response_root_text():
     assert coerce_runpod_full_job_response(raw) == "ok"
 
 
+def test_coerce_runpod_vllm_choices_tokens():
+    """Hub vLLM: texto em choices[0].tokens (lista de strings), não message.content."""
+    out = {
+        "choices": [
+            {
+                "tokens": ["IDEIA", " 1:", "\n", "TITULO:", " ", "Test", "\n"],
+            }
+        ]
+    }
+    assert "IDEIA" in coerce_runpod_output_text(out)
+    assert "TITULO:" in coerce_runpod_output_text(out)
+    assert "Test" in coerce_runpod_output_text(out)
+    # Não deve cair no repr de dict
+    assert not coerce_runpod_output_text(out).strip().startswith("{")
+
+
 def test_resolve_niche_dna_explicit_key():
     dna = resolve_niche_dna(system_instruction=None, explicit_key="TECH_OUTLIER")
     assert dna.key == "TECH_OUTLIER"

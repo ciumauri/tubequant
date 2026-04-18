@@ -13,6 +13,38 @@ from app.llm.domain.runpod_refinery import RunPodRefineryError
 logger = logging.getLogger(__name__)
 
 
+def _join_token_list(toks: Any) -> str:
+    if not isinstance(toks, list) or not toks:
+        return ""
+    return "".join(str(x) for x in toks if x is not None).strip()
+
+
+def _text_from_choice_dict(ch0: Dict[str, Any]) -> str:
+    """OpenAI chat, completions API, ou vLLM com lista `tokens` por chunk."""
+    if not isinstance(ch0, dict):
+        return ""
+    toks = ch0.get("tokens")
+    joined = _join_token_list(toks)
+    if joined:
+        return joined
+    msg = ch0.get("message")
+    if isinstance(msg, dict):
+        c = msg.get("content")
+        if isinstance(c, str) and c.strip():
+            return c.strip()
+    delta = ch0.get("delta")
+    if isinstance(delta, dict):
+        dc = delta.get("content")
+        if isinstance(dc, str) and dc.strip():
+            return dc.strip()
+    tx = ch0.get("text")
+    if isinstance(tx, str) and tx.strip():
+        return tx.strip()
+    if isinstance(tx, list):
+        return _join_token_list(tx)
+    return ""
+
+
 def coerce_runpod_output_text(output: Any) -> str:
     """Normaliza o campo `output` das respostas RunPod (dict, lista, string)."""
     if output is None:
@@ -30,6 +62,8 @@ def coerce_runpod_output_text(output: Any) -> str:
                     parts.append(str(t))
             elif isinstance(item, str):
                 parts.append(item)
+            elif isinstance(item, dict):
+                parts.append(_text_from_choice_dict(item))
         return "".join(parts).strip()
     if isinstance(output, dict):
         for k in (
@@ -54,15 +88,18 @@ def coerce_runpod_output_text(output: Any) -> str:
             return t.strip()
         ch = output.get("choices")
         if isinstance(ch, list) and ch:
-            msg = ch[0].get("message") if isinstance(ch[0], dict) else None
-            if isinstance(msg, dict):
-                c = msg.get("content")
-                if isinstance(c, str) and c.strip():
-                    return c.strip()
+            acc = ""
+            for choice in ch:
+                if isinstance(choice, dict):
+                    acc += _text_from_choice_dict(choice)
+            if acc.strip():
+                return acc.strip()
         # alguns workers devolvem só {"output": "..."} aninhado
         inner = output.get("output")
         if inner is not None and inner is not output:
             return coerce_runpod_output_text(inner)
+        # Nunca devolver str(dict) — quebrava parsers de ideias/roteiro na camada acima.
+        return ""
     return str(output).strip()
 
 
