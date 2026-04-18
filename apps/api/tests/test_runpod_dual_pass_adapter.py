@@ -8,7 +8,7 @@ from app.llm.application.niche_dna_service import (
     resolve_niche_dna,
 )
 from app.llm.infrastructure.runpod_dual_pass_adapter import RunPodDualPassScriptAdapter
-from app.llm.infrastructure.runpod_job_client import RunPodServerlessJobClient
+from app.llm.infrastructure.runpod_job_client import RunPodServerlessJobClient, coerce_runpod_output_text
 
 
 def test_extract_niche_from_en_lock():
@@ -17,6 +17,11 @@ def test_extract_niche_from_en_lock():
         "FORBIDDEN aviation."
     )
     assert "Finanças pessoais" in extract_niche_descriptor_from_system_instruction(sys_ix)
+
+
+def test_coerce_runpod_output_openai_style():
+    out = {"choices": [{"message": {"content": "Connection successful!"}}]}
+    assert coerce_runpod_output_text(out) == "Connection successful!"
 
 
 def test_resolve_niche_dna_explicit_key():

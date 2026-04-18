@@ -79,3 +79,5 @@ flowchart LR
 
 - Custo/token RunPod depende do endpoint no console; o BYOK devolve `cost_usd` aproximado como `0.00` até haver parsing de `usage` dos workers.
 - A extração do nicho a partir do `system_instruction` é **heurística**; para controlo total, defina `niche_dna_key` em `custom_settings`.
+- **Testar conexão** (`POST /api/llm/test-connection`): usa `request_type=connection_test` e o backend **desliga o dual pass** (só chama o endpoint Qwen). O Granite instruct costumava falhar ou devolver corpo vazio com o prompt mínimo de teste; a geração real de roteiro continua a usar Qwen+Granite quando `RUNPOD_SCRIPT_DUAL_PASS=true`.
+- Se o teste ainda falhar, a resposta JSON inclui **`original_error`** (causa da API RunPod, ex. HTTP 404 no endpoint ou corpo inválido).

@@ -702,7 +702,12 @@ class HybridLLMService:
                 )
             elif prov == LLMProvider.RUNPOD.value:
                 return self._generate_runpod_content(
-                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                    cfg,
+                    prompt,
+                    max_tokens,
+                    temperature,
+                    system_instruction=system_instruction,
+                    request_type=request_type,
                 )
             else:
                 raise ValueError(f"Unsupported provider: {prov}")
@@ -1386,6 +1391,7 @@ class HybridLLMService:
         temperature: float,
         *,
         system_instruction: Optional[str] = None,
+        request_type: str = "general",
     ) -> Dict[str, Any]:
         """Gera texto via RunPod (Qwen + Granite opcional). A API key BYOK é o Bearer RunPod."""
         try:
@@ -1396,6 +1402,7 @@ class HybridLLMService:
             from app.llm.infrastructure.runpod_dual_pass_adapter import RunPodDualPassScriptAdapter
 
             custom = config.get("custom_settings") or {}
+            is_connection_test = (request_type or "").strip().lower() == "connection_test"
             qwen_ep = str(
                 custom.get("runpod_qwen_endpoint_id")
                 or custom.get("qwen_endpoint_id")
@@ -1409,6 +1416,9 @@ class HybridLLMService:
             dual = custom.get("runpod_dual_pass")
             if dual is None:
                 dual = settings.runpod_script_dual_pass
+            # "Testar conexão": apenas valida Qwen — Granite instruct costuma falhar ou devolver vazio em prompt mínimo.
+            if is_connection_test:
+                dual = False
             use_runsync = custom.get("runpod_use_runsync")
             if use_runsync is None:
                 use_runsync = settings.runpod_script_use_runsync
@@ -1418,6 +1428,9 @@ class HybridLLMService:
             http_timeout = float(
                 custom.get("runpod_http_timeout_seconds", settings.runpod_script_http_timeout_seconds)
             )
+            if is_connection_test:
+                runsync_wait = min(runsync_wait, 120000)
+                http_timeout = min(http_timeout, 120.0)
             q_top_p = float(custom.get("runpod_qwen_top_p", settings.runpod_script_qwen_top_p))
             q_top_k = int(custom.get("runpod_qwen_top_k", settings.runpod_script_qwen_top_k))
             g_temp = float(custom.get("runpod_granite_temperature", settings.runpod_script_granite_temperature))

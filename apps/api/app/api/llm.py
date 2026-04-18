@@ -1193,12 +1193,21 @@ def test_llm_connection(
             "cost_usd": result["cost_usd"]
         }
         
+    except AllLLMProvidersFailedError as e:
+        return {
+            "success": False,
+            "provider": config_data.provider,
+            "model": config_data.model,
+            "error": str(e),
+            "original_error": str(e.original),
+            "configs_tried": getattr(e, "configs_tried", 0),
+        }
     except Exception as e:
         return {
             "success": False,
             "provider": config_data.provider,
             "model": config_data.model,
-            "error": str(e)
+            "error": str(e),
         }
 
 

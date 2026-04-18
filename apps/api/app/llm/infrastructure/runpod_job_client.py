@@ -31,11 +31,24 @@ def coerce_runpod_output_text(output: Any) -> str:
                 parts.append(item)
         return "".join(parts).strip()
     if isinstance(output, dict):
+        for k in ("text", "result", "generated_text", "output_text", "message", "content"):
+            v = output.get(k)
+            if isinstance(v, list) and v and isinstance(v[0], str):
+                return "".join(v).strip()
+            if isinstance(v, str) and v.strip():
+                return v.strip()
         t = output.get("text")
         if isinstance(t, list):
             return "".join(str(x) for x in t).strip()
         if isinstance(t, str):
             return t.strip()
+        ch = output.get("choices")
+        if isinstance(ch, list) and ch:
+            msg = ch[0].get("message") if isinstance(ch[0], dict) else None
+            if isinstance(msg, dict):
+                c = msg.get("content")
+                if isinstance(c, str) and c.strip():
+                    return c.strip()
         # alguns workers devolvem só {"output": "..."} aninhado
         inner = output.get("output")
         if inner is not None and inner is not output:
@@ -86,10 +99,17 @@ class RunPodServerlessJobClient:
             data = r.json()
         except Exception as e:
             raise RunPodRefineryError(f"RunPod runsync JSON inválido: {e}") from e
-        st = (data.get("status") or "").upper()
-        if st != "COMPLETED":
-            raise RunPodRefineryError(f"RunPod runsync status inesperado: {data}")
-        return data
+        st = str(data.get("status") or "").strip().upper()
+        if st in ("FAILED", "ERROR", "CANCELLED"):
+            raise RunPodRefineryError(f"RunPod runsync job falhou: {data}")
+        out_text = coerce_runpod_output_text(data.get("output"))
+        if st == "COMPLETED":
+            return data
+        if not st and out_text:
+            return data
+        if not st and not out_text:
+            raise RunPodRefineryError(f"RunPod runsync sem status nem output: {data}")
+        raise RunPodRefineryError(f"RunPod runsync status inesperado ({st!r}): {data}")
 
     def run_then_poll(
         self,
