@@ -76,6 +76,7 @@ class LLMProvider(Enum):
     GEMINI = "gemini"
     GROQ = "groq"
     ANTHROPIC = "anthropic"
+    RUNPOD = "runpod"
 
 
 class ErrorType(Enum):
@@ -175,6 +176,18 @@ class HybridLLMService:
                 "supports_streaming": True,
                 "supports_functions": True,
                 "base_url": "https://api.anthropic.com"
+            }
+
+            # RunPod Serverless — Qwen 3 (geração) + IBM Granite (sanitização); ver docs/runpod_script_refinery.md
+            self.providers_cache[LLMProvider.RUNPOD.value] = {
+                "display_name": "RunPod (Qwen + Granite)",
+                "models": [
+                    {"name": "runpod-qwen3-granite-dual", "free": False},
+                ],
+                "max_tokens": 8192,
+                "supports_streaming": False,
+                "supports_functions": False,
+                "base_url": "https://api.runpod.ai/v2",
             }
             
         except Exception as e:
@@ -685,6 +698,10 @@ class HybridLLMService:
                 )
             elif prov == LLMProvider.ANTHROPIC.value:
                 return self._generate_anthropic_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
+            elif prov == LLMProvider.RUNPOD.value:
+                return self._generate_runpod_content(
                     cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
                 )
             else:
@@ -1360,7 +1377,92 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Anthropic generation error: {e}")
             raise
-    
+
+    def _generate_runpod_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Gera texto via RunPod (Qwen + Granite opcional). A API key BYOK é o Bearer RunPod."""
+        try:
+            from app.core.config import settings
+            from app.llm.application.niche_dna_service import (
+                extract_niche_descriptor_from_system_instruction,
+            )
+            from app.llm.infrastructure.runpod_dual_pass_adapter import RunPodDualPassScriptAdapter
+
+            custom = config.get("custom_settings") or {}
+            qwen_ep = str(
+                custom.get("runpod_qwen_endpoint_id")
+                or custom.get("qwen_endpoint_id")
+                or settings.runpod_script_qwen_endpoint_id
+            ).strip()
+            granite_ep = str(
+                custom.get("runpod_granite_endpoint_id")
+                or custom.get("granite_endpoint_id")
+                or settings.runpod_script_granite_endpoint_id
+            ).strip()
+            dual = custom.get("runpod_dual_pass")
+            if dual is None:
+                dual = settings.runpod_script_dual_pass
+            use_runsync = custom.get("runpod_use_runsync")
+            if use_runsync is None:
+                use_runsync = settings.runpod_script_use_runsync
+            runsync_wait = int(
+                custom.get("runpod_runsync_wait_ms", settings.runpod_script_runsync_wait_ms)
+            )
+            http_timeout = float(
+                custom.get("runpod_http_timeout_seconds", settings.runpod_script_http_timeout_seconds)
+            )
+            q_top_p = float(custom.get("runpod_qwen_top_p", settings.runpod_script_qwen_top_p))
+            q_top_k = int(custom.get("runpod_qwen_top_k", settings.runpod_script_qwen_top_k))
+            g_temp = float(custom.get("runpod_granite_temperature", settings.runpod_script_granite_temperature))
+            g_top_p = float(custom.get("runpod_granite_top_p", settings.runpod_script_granite_top_p))
+            poll_iv = float(custom.get("runpod_poll_interval_seconds", settings.runpod_script_poll_interval_seconds))
+            poll_to = float(custom.get("runpod_poll_timeout_seconds", settings.runpod_script_poll_timeout_seconds))
+            explicit_dna = custom.get("niche_dna_key") or custom.get("runpod_niche_dna_key")
+            niche_desc = extract_niche_descriptor_from_system_instruction(system_instruction)
+            q_temp = float(custom.get("runpod_qwen_temperature", min(float(temperature), 0.5)))
+
+            adapter = RunPodDualPassScriptAdapter(
+                api_key=config["api_key"],
+                serverless_base_url=settings.runpod_serverless_api_base_url,
+                qwen_endpoint_id=qwen_ep,
+                granite_endpoint_id=granite_ep,
+                dual_pass=bool(dual),
+                use_runsync=bool(use_runsync),
+                runsync_wait_ms=runsync_wait,
+                http_timeout_seconds=http_timeout,
+                qwen_top_p=q_top_p,
+                qwen_top_k=q_top_k,
+                granite_temperature=g_temp,
+                granite_top_p=g_top_p,
+                poll_interval_seconds=poll_iv,
+                poll_timeout_seconds=poll_to,
+            )
+            text, meta = adapter.complete(
+                user_prompt=prompt,
+                system_instruction=system_instruction,
+                niche_descriptor=niche_desc,
+                explicit_dna_key=str(explicit_dna).strip() if explicit_dna else None,
+                max_tokens=int(max_tokens or 4000),
+                qwen_temperature=q_temp,
+            )
+            approx_tokens = max(1, int(len(text.split()) * 4))
+            return {
+                "content": text,
+                "tokens_used": approx_tokens,
+                "cost_usd": "0.00",
+                "metadata": {"runpod": meta, "finish_reason": "runpod_dual_pass"},
+            }
+        except Exception as e:
+            logger.error(f"RunPod generation error: {e}")
+            raise
+
     def _calculate_openai_cost(self, model: str, tokens: int) -> str:
         """Calcula custo OpenAI baseado no modelo e tokens."""
         # Preços aproximados por 1K tokens (input+output médio)

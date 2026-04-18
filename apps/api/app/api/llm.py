@@ -184,7 +184,10 @@ class LLMProviderSchema(BaseModel):
 
 
 class LLMConfigCreate(BaseModel):
-    provider: str = Field(..., description="Provider name (openai, gemini, groq, anthropic)")
+    provider: str = Field(
+        ...,
+        description="Provider name (openai, gemini, groq, anthropic, runpod)",
+    )
     api_key: str = Field(..., description="API key for the provider")
     model: str = Field(..., description="Model name")
     custom_settings: Optional[Dict[str, Any]] = None
@@ -198,7 +201,7 @@ class LLMConfigCreate(BaseModel):
 class LLMConfigUpdate(BaseModel):
     """PATCH parcial: só campos enviados são atualizados."""
 
-    provider: Optional[str] = Field(None, description="Provider name")
+    provider: Optional[str] = Field(None, description="Provider name (incl. runpod)")
     model: Optional[str] = Field(None, description="Model name")
     api_key: Optional[str] = Field(None, description="Nova chave; omitir ou vazio mantém a atual")
     config_name: Optional[str] = Field(
