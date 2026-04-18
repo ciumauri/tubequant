@@ -5,6 +5,8 @@ from __future__ import annotations
 from app.video.domain.video_spec import ImageElement
 from app.video.infrastructure.moviepy_stock_broll import (
     _FALLBACK_STOCK_QUERY,
+    _stock_download_http_timeout,
+    _stock_download_max_retries,
     _stock_file_needs_preprocess,
     compact_stock_query_for_api,
     max_source_duration_for_scene,
@@ -89,6 +91,31 @@ def test_stock_preprocess_off(monkeypatch):
 def test_stock_preprocess_always(monkeypatch):
     monkeypatch.setenv("STOCK_BROLL_FFMPEG_PREPROCESS", "always")
     assert _stock_file_needs_preprocess(1024) is True
+
+
+def test_stock_download_timeout_defaults(monkeypatch):
+    monkeypatch.delenv("STOCK_BROLL_DOWNLOAD_READ_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("STOCK_BROLL_DOWNLOAD_CONNECT_TIMEOUT_SECONDS", raising=False)
+    t = _stock_download_http_timeout()
+    assert t.read == 1200.0
+    assert t.connect == 60.0
+
+
+def test_stock_download_timeout_env_and_floors(monkeypatch):
+    monkeypatch.setenv("STOCK_BROLL_DOWNLOAD_READ_TIMEOUT_SECONDS", "90")
+    monkeypatch.setenv("STOCK_BROLL_DOWNLOAD_CONNECT_TIMEOUT_SECONDS", "2")
+    t = _stock_download_http_timeout()
+    assert t.read == 90.0
+    assert t.connect == 5.0
+
+
+def test_stock_download_max_retries_env(monkeypatch):
+    monkeypatch.setenv("STOCK_BROLL_DOWNLOAD_MAX_RETRIES", "5")
+    assert _stock_download_max_retries() == 5
+    monkeypatch.setenv("STOCK_BROLL_DOWNLOAD_MAX_RETRIES", "99")
+    assert _stock_download_max_retries() == 10
+    monkeypatch.setenv("STOCK_BROLL_DOWNLOAD_MAX_RETRIES", "0")
+    assert _stock_download_max_retries() == 1
 
 
 def test_stock_search_query_from_url_path_slug():

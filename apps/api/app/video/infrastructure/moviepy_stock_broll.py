@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -35,6 +36,28 @@ logger = logging.getLogger(__name__)
 
 # Download em chunks: evita carregar o MP4/MOV inteiro em RAM (``r.content`` + OOM / SIGKILL no Celery).
 _STOCK_DL_CHUNK = max(64 * 1024, int(os.getenv("STOCK_BROLL_DOWNLOAD_CHUNK_BYTES") or (1024 * 1024)))
+
+
+def _stock_download_http_timeout() -> httpx.Timeout:
+    """Timeout por pedido ao descarregar stock (stream); read alto evita ReadTimeout em ficheiros grandes/CDN lentos."""
+    try:
+        read_s = float(os.getenv("STOCK_BROLL_DOWNLOAD_READ_TIMEOUT_SECONDS") or "1200")
+    except ValueError:
+        read_s = 1200.0
+    try:
+        connect_s = float(os.getenv("STOCK_BROLL_DOWNLOAD_CONNECT_TIMEOUT_SECONDS") or "60")
+    except ValueError:
+        connect_s = 60.0
+    read_s = max(30.0, read_s)
+    connect_s = max(5.0, connect_s)
+    return httpx.Timeout(connect=connect_s, read=read_s, write=connect_s, pool=connect_s)
+
+
+def _stock_download_max_retries() -> int:
+    try:
+        return max(1, min(10, int(os.getenv("STOCK_BROLL_DOWNLOAD_MAX_RETRIES") or "3")))
+    except ValueError:
+        return 3
 
 
 def _stock_preprocess_config() -> tuple[str, int]:
@@ -327,11 +350,35 @@ async def _download_stock_file(
     url: str,
     dest: str,
 ) -> None:
-    async with client.stream("GET", url, timeout=180.0, follow_redirects=True) as r:
-        r.raise_for_status()
-        with open(dest, "wb") as f:
-            async for chunk in r.aiter_bytes(chunk_size=_STOCK_DL_CHUNK):
-                f.write(chunk)
+    timeout = _stock_download_http_timeout()
+    attempts = _stock_download_max_retries()
+    for attempt in range(1, attempts + 1):
+        if attempt > 1 and os.path.isfile(dest):
+            try:
+                os.remove(dest)
+            except OSError:
+                pass
+        try:
+            async with client.stream(
+                "GET", url, timeout=timeout, follow_redirects=True
+            ) as r:
+                r.raise_for_status()
+                with open(dest, "wb") as f:
+                    async for chunk in r.aiter_bytes(chunk_size=_STOCK_DL_CHUNK):
+                        f.write(chunk)
+            break
+        except (httpx.ReadTimeout, httpx.ConnectTimeout, httpx.WriteTimeout) as exc:
+            if attempt >= attempts:
+                raise
+            wait = min(60.0, 2.0 ** (attempt - 1))
+            logger.warning(
+                "Stock B-roll: rede lenta ou timeout ao descarregar (tentativa %d/%d, nova tentativa em %.0fs): %s",
+                attempt,
+                attempts,
+                wait,
+                exc,
+            )
+            await asyncio.sleep(wait)
     sz = os.path.getsize(dest)
     if sz >= 250 * 1024 * 1024:
         logger.warning(
