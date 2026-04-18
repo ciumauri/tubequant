@@ -10,7 +10,11 @@ from typing import Any, Dict, Optional, Tuple
 
 from app.llm.application.niche_dna_service import count_forbidden_hits, resolve_niche_dna
 from app.llm.domain.runpod_refinery import NicheDNA, RunPodRefineryError
-from app.llm.infrastructure.runpod_job_client import RunPodServerlessJobClient, coerce_runpod_output_text
+from app.llm.infrastructure.runpod_job_client import (
+    RunPodServerlessJobClient,
+    coerce_runpod_full_job_response,
+    runpod_response_debug_snippet,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +137,12 @@ class RunPodDualPassScriptAdapter:
                 poll_interval=self._poll_interval,
                 poll_timeout_seconds=self._poll_timeout,
             )
-            out = coerce_runpod_output_text(raw.get("output"))
+            out = coerce_runpod_full_job_response(raw)
             if not out:
-                raise RunPodRefineryError("Qwen RunPod devolveu output vazio.")
+                raise RunPodRefineryError(
+                    "Qwen RunPod devolveu output vazio (não encontrámos texto em `output` nem no raiz). "
+                    f"Trecho JSON: {runpod_response_debug_snippet(raw)}"
+                )
             return out
 
         seed = random.randint(1, 2_147_483_647)
@@ -172,7 +179,7 @@ class RunPodDualPassScriptAdapter:
             poll_interval=self._poll_interval,
             poll_timeout_seconds=self._poll_timeout,
         )
-        cleaned = coerce_runpod_output_text(g_raw.get("output"))
+        cleaned = coerce_runpod_full_job_response(g_raw)
         if not cleaned:
             logger.warning("Granite devolveu vazio; usando texto bruto do Qwen.")
             meta["runpod_sanitized"] = False
@@ -211,7 +218,7 @@ class RunPodDualPassScriptAdapter:
                 poll_interval=self._poll_interval,
                 poll_timeout_seconds=self._poll_timeout,
             )
-            cleaned = coerce_runpod_output_text(g_raw2.get("output")) or current_raw
+            cleaned = coerce_runpod_full_job_response(g_raw2) or current_raw
             hits_after = count_forbidden_hits(cleaned, dna.forbidden)
             meta["runpod_forbidden_hits_after_granite"] = hits_after
 

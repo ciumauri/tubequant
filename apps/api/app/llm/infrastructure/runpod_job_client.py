@@ -1,6 +1,7 @@
 """Cliente HTTP mínimo para RunPod Serverless (/runsync ou /run + /status)."""
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any, Dict, Optional
@@ -31,7 +32,16 @@ def coerce_runpod_output_text(output: Any) -> str:
                 parts.append(item)
         return "".join(parts).strip()
     if isinstance(output, dict):
-        for k in ("text", "result", "generated_text", "output_text", "message", "content"):
+        for k in (
+            "text",
+            "result",
+            "generated_text",
+            "output_text",
+            "message",
+            "content",
+            "completion",
+            "response",
+        ):
             v = output.get(k)
             if isinstance(v, list) and v and isinstance(v[0], str):
                 return "".join(v).strip()
@@ -54,6 +64,43 @@ def coerce_runpod_output_text(output: Any) -> str:
         if inner is not None and inner is not output:
             return coerce_runpod_output_text(inner)
     return str(output).strip()
+
+
+def coerce_runpod_full_job_response(data: Any) -> str:
+    """
+    Extrai texto do JSON completo de /runsync ou /status (vários templates do hub
+    colocam o texto em `output`, no raiz, ou em `output` como lista de chunks).
+    """
+    if not isinstance(data, dict):
+        return coerce_runpod_output_text(data)
+    t = coerce_runpod_output_text(data.get("output"))
+    if t:
+        return t
+    for k in ("text", "result", "completion", "generated_text", "message", "content", "response"):
+        v = data.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+        if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+            return "".join(v).strip()
+    o = data.get("output")
+    if isinstance(o, list) and o:
+        parts: list[str] = []
+        for item in o:
+            if isinstance(item, str):
+                parts.append(item)
+            else:
+                parts.append(coerce_runpod_output_text(item))
+        joined = "".join(parts).strip()
+        if joined:
+            return joined
+    return ""
+
+
+def runpod_response_debug_snippet(data: Any, limit: int = 1200) -> str:
+    try:
+        return json.dumps(data, ensure_ascii=False)[:limit]
+    except Exception:
+        return repr(data)[:limit]
 
 
 class RunPodServerlessJobClient:

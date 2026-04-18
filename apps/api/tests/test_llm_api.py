@@ -1,5 +1,6 @@
 """Testes de integração para endpoints da API LLM."""
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 from unittest.mock import Mock, patch, MagicMock
 from datetime import datetime
@@ -10,6 +11,7 @@ from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
 from app.core.database import get_db
 from app.models.user import User
+from app.services.hybrid_llm_service import AllLLMProvidersFailedError
 
 
 @pytest.fixture
@@ -410,10 +412,29 @@ class TestLLMGeneration:
         
         response = client.post("/api/llm/test-connection", json=config_data)
         
-        assert response.status_code == 200
+        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
         data = response.json()
         assert data["success"] is False
         assert "error" in data
+
+    @patch('app.api.llm.get_llm_service')
+    def test_test_llm_connection_all_providers_failed_returns_502(self, mock_get_service, client):
+        mock_service = MagicMock()
+        mock_service.generate_content.side_effect = AllLLMProvidersFailedError(
+            "Todos falharam",
+            original=RuntimeError("quota"),
+            configs_tried=1,
+        )
+        mock_get_service.return_value = mock_service
+        response = client.post(
+            "/api/llm/test-connection",
+            json={"provider": "gemini", "model": "gemini-2.5-flash", "api_key": "x"},
+        )
+        assert response.status_code == status.HTTP_502_BAD_GATEWAY
+        data = response.json()
+        assert data["success"] is False
+        assert data.get("configs_tried") == 1
+        assert "original_error" in data
 
 
 def _expert_script_response():

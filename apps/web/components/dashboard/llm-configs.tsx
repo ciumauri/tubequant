@@ -337,11 +337,13 @@ export function LLMConfigs() {
 
       const result = await response.json()
 
-      if (result.success) {
+      const httpHint = response.ok ? '' : `[HTTP ${response.status}] `
+
+      if (result.success && response.ok) {
         setMessage({ type: 'success', text: t('llmGen.testConnectionOk', 'Conexão OK! Tempo de resposta: {{ms}}ms').replace('{{ms}}', String(result.response_time_ms)) })
       } else {
         const parts = [result.error, result.original_error].filter(Boolean)
-        setMessage({ type: 'error', text: `Falha no teste: ${parts.join(' — ')}` })
+        setMessage({ type: 'error', text: `${httpHint}Falha no teste: ${parts.join(' — ')}` })
       }
 
     } catch (error: any) {

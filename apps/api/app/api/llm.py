@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -1216,23 +1216,41 @@ def test_llm_connection(
         }
         
     except AllLLMProvidersFailedError as e:
-        return {
-            "success": False,
-            "provider": config_data.provider,
-            "model": config_data.model,
-            "config_id": cid,
-            "error": str(e),
-            "original_error": str(e.original),
-            "configs_tried": getattr(e, "configs_tried", 0),
-        }
+        # 502: falha do upstream (BYOK / RunPod / Gemini), não “erro de validação” do pedido.
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+                "original_error": str(e.original),
+                "configs_tried": getattr(e, "configs_tried", 0),
+            },
+        )
+    except ValueError as e:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+            },
+        )
     except Exception as e:
-        return {
-            "success": False,
-            "provider": config_data.provider,
-            "model": config_data.model,
-            "config_id": cid,
-            "error": str(e),
-        }
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+            },
+        )
 
 
 # Endpoints específicos para o Starter AI
