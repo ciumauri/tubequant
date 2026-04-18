@@ -340,7 +340,8 @@ export function LLMConfigs() {
       if (result.success) {
         setMessage({ type: 'success', text: t('llmGen.testConnectionOk', 'Conexão OK! Tempo de resposta: {{ms}}ms').replace('{{ms}}', String(result.response_time_ms)) })
       } else {
-        setMessage({ type: 'error', text: `Falha no teste: ${result.error}` })
+        const parts = [result.error, result.original_error].filter(Boolean)
+        setMessage({ type: 'error', text: `Falha no teste: ${parts.join(' — ')}` })
       }
 
     } catch (error: any) {

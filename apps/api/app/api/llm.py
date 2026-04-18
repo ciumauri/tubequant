@@ -1198,7 +1198,8 @@ def test_llm_connection(
             request_type="connection_test",
             provider=config_data.provider,
             model=config_data.model,
-            max_tokens=50,
+            # Margem para modelos com thinking (Gemini 2.5+) e respostas curtas sem corpo vazio.
+            max_tokens=256,
             temperature=0.1,
             connection_test_filter=True,
             connection_test_config_id=cid,

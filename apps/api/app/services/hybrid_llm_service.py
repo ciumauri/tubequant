@@ -781,7 +781,10 @@ class HybridLLMService:
                 ]
                 cid = (connection_test_config_id or "").strip()
                 if cid:
-                    filtered = [c for c in filtered if str(c.get("config_id")) == cid]
+                    cid_norm = cid.lower()
+                    filtered = [
+                        c for c in filtered if str(c.get("config_id") or "").lower() == cid_norm
+                    ]
                     if not filtered:
                         raise ValueError(
                             f"Nenhuma configuração ativa para {p} / {m} com id={cid}. "
@@ -883,12 +886,14 @@ class HybridLLMService:
                         "estão ligadas na UI (não desativadas), se a ENCRYPTION_KEY da API descriptografa "
                         "todas as chaves gravadas, e se você está logado no usuário certo."
                     )
+                tech = str(last_exc).strip() if last_exc else ""
+                tech_suffix = f" Último erro técnico: {tech[:1500]}" if tech else ""
                 msg = (
                     f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam.{hint} "
                     "Se usa só Groq: o limite diário (RPD) pode ter sido atingido. "
                     "Se usa só Gemini no free tier: há limite diário de pedidos por modelo — "
-                    "adicione outro provedor, outra chave/projeto ou faturamento no Google AI. "
-                    "Detalhes no corpo JSON da resposta (campo detail)."
+                    "adicione outro provedor, outra chave/projeto ou faturamento no Google AI."
+                    f"{tech_suffix}"
                 )
                 raise AllLLMProvidersFailedError(
                     msg,
