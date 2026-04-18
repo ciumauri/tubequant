@@ -1,5 +1,5 @@
 """
-Geração real do pipeline Expert (vários nichos) usando BYOK já salvo no Postgres.
+Geração real de roteiro (uma chamada LLM) usando BYOK já salvo no Postgres.
 
 Rodar a partir de `apps/api` (o conftest carrega `.env` quando `LIVE_EXPERT_SCRIPT_TEST=1`):
 
@@ -169,16 +169,12 @@ def test_live_expert_script_diverse_with_db_byok(
     script = (result.get("script") or "").strip()
     narr = (result.get("narration_ready_text") or "").strip()
 
-    assert result.get("metadata", {}).get("script_pipeline") == "expert"
+    assert result.get("metadata", {}).get("script_pipeline") == "single_call"
     assert _markers_ok(script), f"marcadores ausentes ou script vazio (niche={niche})"
     assert len(narr) > 800, f"narracao muito curta ({len(narr)} chars) niche={niche}"
 
     wc = int(result.get("metadata", {}).get("word_count") or len(narr.split()))
     assert wc >= 500, f"poucas palavras ({wc}) — possível falha parcial da LLM niche={niche}"
-
-    expert = result.get("metadata", {}).get("expert") or {}
-    assert expert.get("outlier"), "expert.outlier vazio"
-    assert expert.get("sections"), "expert.sections vazio"
 
     _assert_sem_padroes_proibidos(narr, contaminacao_proibida, niche=niche)
     if (language or "").lower().startswith("en"):

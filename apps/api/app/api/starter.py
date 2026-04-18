@@ -1505,7 +1505,7 @@ def generate_plan_day_scripts(
                 "byok_provider": sm.get("byok_provider"),
                 "byok_model": sm.get("byok_model"),
                 "byok_config_id": sm.get("byok_config_id"),
-                "script_pipeline": sm.get("script_pipeline", "expert"),
+                "script_pipeline": sm.get("script_pipeline", "single_call"),
             },
         }
         video_entry.pop("mirror_warnings", None)

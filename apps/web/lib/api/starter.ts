@@ -1076,7 +1076,7 @@ export interface ScriptGenerationRequest {
   hook_style?: import('@/lib/hook-templates').HookStyle;
   /** default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação */
   retention_level?: 'default' | 'hardcore';
-  /** Retomar pipeline expert (retry por seção); enviar `state` devolvido em metadata.expert.state */
+  /** Legado: ignorado pela API atual (geração em uma chamada). */
   expert_pipeline_state?: Record<string, unknown>;
 }
 
@@ -1103,8 +1103,8 @@ export interface ScriptGenerationResponse {
     word_count?: number;
     word_limit?: number;
     exceeded_limit?: boolean;
-    /** Sempre `expert` em /api/llm/generate-script */
-    script_pipeline?: 'expert';
+    /** `single_call` = uma chamada LLM; `expert` apenas em dados antigos. */
+    script_pipeline?: 'single_call' | 'expert';
     expert?: Record<string, unknown>;
   };
 }
