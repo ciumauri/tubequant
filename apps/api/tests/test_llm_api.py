@@ -362,7 +362,39 @@ class TestLLMGeneration:
         data = response.json()
         assert data["success"] is True
         assert "provider" in data
-    
+        mock_service.generate_content.assert_called_once()
+        assert mock_service.generate_content.call_args.kwargs.get("connection_test_config_id") is None
+
+    @patch('app.api.llm.get_llm_service')
+    def test_test_llm_connection_passes_config_id(self, mock_get_service, client):
+        """Com config_id, o backend restringe o teste a uma linha BYOK."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "ok",
+            "provider": "gemini",
+            "model": "gemini-2.5-flash",
+            "tokens_used": 5,
+            "response_time_ms": 100,
+            "cost_usd": "0",
+            "config_id": "abc-uuid",
+        }
+        mock_get_service.return_value = mock_service
+
+        response = client.post(
+            "/api/llm/test-connection",
+            json={
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_id": "abc-uuid",
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert data.get("config_id") == "abc-uuid"
+        kw = mock_service.generate_content.call_args.kwargs
+        assert kw.get("connection_test_config_id") == "abc-uuid"
+
     @patch('app.api.llm.get_llm_service')
     def test_test_llm_connection_error(self, mock_get_service, client):
         """Testa falha na conexão com LLM."""

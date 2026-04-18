@@ -198,6 +198,23 @@ class LLMConfigCreate(BaseModel):
     )
 
 
+class LLMTestConnectionRequest(BaseModel):
+    """POST /test-connection — não persiste. `config_id` restringe o teste a uma linha BYOK salva."""
+
+    provider: str
+    model: str
+    api_key: Optional[str] = Field(
+        None,
+        description="Opcional se config_id for enviado (usa a chave descriptografada da BD).",
+    )
+    config_id: Optional[str] = Field(
+        None,
+        description="UUID da config em /configs — testa só essa chave (várias gemini-2.5-flash).",
+    )
+    custom_settings: Optional[Dict[str, Any]] = None
+    config_name: Optional[str] = None
+
+
 class LLMConfigUpdate(BaseModel):
     """PATCH parcial: só campos enviados são atualizados."""
 
@@ -1163,13 +1180,15 @@ def get_llm_usage(
 
 @router.post("/test-connection")
 def test_llm_connection(
-    config_data: LLMConfigCreate,
+    config_data: LLMTestConnectionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Testa conexão com provedor LLM sem salvar configuração.
+    Com `config_id`, testa apenas essa linha BYOK (útil para várias chaves com o mesmo modelo).
     """
+    cid = (config_data.config_id or "").strip() or None
     try:
         llm_service = get_llm_service(db)
         # Testar geração simples
@@ -1182,12 +1201,14 @@ def test_llm_connection(
             max_tokens=50,
             temperature=0.1,
             connection_test_filter=True,
+            connection_test_config_id=cid,
         )
         
         return {
             "success": True,
             "provider": config_data.provider,
             "model": config_data.model,
+            "config_id": result.get("config_id"),
             "test_response": result["content"],
             "response_time_ms": result["response_time_ms"],
             "cost_usd": result["cost_usd"]
@@ -1198,6 +1219,7 @@ def test_llm_connection(
             "success": False,
             "provider": config_data.provider,
             "model": config_data.model,
+            "config_id": cid,
             "error": str(e),
             "original_error": str(e.original),
             "configs_tried": getattr(e, "configs_tried", 0),
@@ -1207,6 +1229,7 @@ def test_llm_connection(
             "success": False,
             "provider": config_data.provider,
             "model": config_data.model,
+            "config_id": cid,
             "error": str(e),
         }
 

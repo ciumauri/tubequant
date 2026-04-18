@@ -662,6 +662,7 @@ class HybridLLMService:
         temperature: float = 0.7,
         *,
         connection_test_filter: bool = False,
+        connection_test_config_id: Optional[str] = None,
         system_instruction: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
@@ -672,6 +673,8 @@ class HybridLLMService:
 
         `connection_test_filter=True` (endpoint “Testar conexão”): mantém a ordem, mas só entre configs
         que coincidem com esse provedor+modelo (para testar o cartão certo).
+        `connection_test_config_id`: se definido com `connection_test_filter=True`, testa **apenas** essa
+        linha BYOK (uma chave específica), em vez de todas com o mesmo provedor+modelo.
 
         Args:
             max_tokens: Tokens máximos (opcional)
@@ -776,6 +779,14 @@ class HybridLLMService:
                 filtered = [
                     c for c in queue if c.get("provider") == p and c.get("model") == m
                 ]
+                cid = (connection_test_config_id or "").strip()
+                if cid:
+                    filtered = [c for c in filtered if str(c.get("config_id")) == cid]
+                    if not filtered:
+                        raise ValueError(
+                            f"Nenhuma configuração ativa para {p} / {m} com id={cid}. "
+                            "Confirme o cartão certo ou que a chave não está desativada."
+                        )
                 if not filtered:
                     raise ValueError(
                         f"Nenhuma configuração ativa para {p} / {m}. "
