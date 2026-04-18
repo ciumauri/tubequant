@@ -1,5 +1,5 @@
 import logging
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -16,9 +16,23 @@ class LLMGateway:
     def __init__(self, db: Session, user_id: str):
         self.db = db
         self.user_id = user_id
+        # Última chamada BYOK bem-sucedida (o pipeline Expert faz várias; isto reflete a última).
+        self.last_byok_meta: Dict[str, Any] = {}
 
-    def ask(self, prompt: str, temperature: float = 0.3, provider: Optional[str] = None) -> str:
-        """Envia prompt para LLM e retorna resposta (ordem = fila BYOK nas Configurações)."""
+    def ask(
+        self,
+        prompt: str,
+        temperature: float = 0.3,
+        provider: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+    ) -> str:
+        """
+        Envia prompt para LLM e retorna resposta (ordem = fila BYOK nas Configurações).
+
+        Quando `system_instruction` é informado, ele vai para o canal nativo do provedor
+        (system em OpenAI/Groq, systemInstruction no Gemini), e `prompt` deve ser só a tarefa —
+        isola o “contrato” do nicho/idioma do texto variável a cada passo.
+        """
         try:
             from app.api.llm import get_llm_service
 
@@ -31,12 +45,20 @@ class LLMGateway:
                 model=None,
                 temperature=temperature,
                 max_tokens=4000,
+                system_instruction=system_instruction,
             )
 
             content = result.get("content", "").strip()
             if not content:
                 raise Exception("LLM retornou resposta vazia")
 
+            self.last_byok_meta = {
+                "byok_provider": result.get("provider"),
+                "byok_model": result.get("model"),
+                "byok_config_id": result.get("config_id"),
+                "response_time_ms": result.get("response_time_ms"),
+                "tokens_used": result.get("tokens_used"),
+            }
             return content
 
         except Exception as e:

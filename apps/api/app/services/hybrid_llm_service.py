@@ -1,6 +1,7 @@
 """Serviço híbrido de LLMs com suporte a múltiplos provedores BYOK."""
 import json
 import logging
+import os
 import time
 import random
 from typing import Dict, List, Optional, Any, Union
@@ -200,7 +201,7 @@ class HybridLLMService:
             "401", "403", "forbidden"
         ]):
             return ErrorType.AUTHENTICATION
-        
+
         # Quota/billing explícito (antes do 429 genérico)
         if any(keyword in error_str for keyword in [
             "payment required", "insufficient quota", "402", "usage limit",
@@ -648,6 +649,7 @@ class HybridLLMService:
         temperature: float = 0.7,
         *,
         connection_test_filter: bool = False,
+        system_instruction: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Gera conteúdo usando as LLMs BYOK do usuário.
@@ -670,13 +672,21 @@ class HybridLLMService:
         def _run_with_config(cfg: Dict) -> Dict[str, Any]:
             prov = cfg["provider"]
             if prov == LLMProvider.OPENAI.value:
-                return self._generate_openai_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_openai_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             elif prov == LLMProvider.GEMINI.value:
-                return self._generate_gemini_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_gemini_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             elif prov == LLMProvider.GROQ.value:
-                return self._generate_groq_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_groq_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             elif prov == LLMProvider.ANTHROPIC.value:
-                return self._generate_anthropic_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_anthropic_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             else:
                 raise ValueError(f"Unsupported provider: {prov}")
 
@@ -757,6 +767,29 @@ class HybridLLMService:
                     "e mantenha-o ativado. A ordem de tentativa segue a lista de prioridade das chaves."
                 )
 
+            # Diagnóstico: muitas linhas no DB mas poucas na fila = toggle desligado, chave vazia ou decrypt falhou.
+            try:
+                raw_active = (
+                    self.db.query(func.count(UserLLMConfig.id))
+                    .filter(
+                        UserLLMConfig.user_id == user_id,
+                        UserLLMConfig.is_active == True,
+                    )
+                    .scalar()
+                )
+                raw_active = int(raw_active or 0)
+                if raw_active > len(queue):
+                    logger.warning(
+                        "BYOK fila incompleta: user_id=%s tem %d user_llm_configs ativas no banco, "
+                        "mas só %d entram na geração (custom_settings._enabled=false, api_key vazia, "
+                        "ou falha ao descriptografar — confira ENCRYPTION_KEY igual à da API).",
+                        user_id,
+                        raw_active,
+                        len(queue),
+                    )
+            except Exception as diag_exc:
+                logger.debug("BYOK fila diagnóstico ignorado: %s", diag_exc)
+
             last_exc: Optional[Exception] = None
             result: Optional[Dict[str, Any]] = None
             used_config: Optional[Dict[str, Any]] = None
@@ -765,7 +798,19 @@ class HybridLLMService:
             for cfg in queue:
                 configs_tried += 1
                 try:
-                    result = _run_with_retry(cfg)
+                    cand = _run_with_retry(cfg)
+                    body = (cand.get("content") or "").strip()
+                    if not body:
+                        # Gemini (thinking / safety) e outros podem devolver candidato sem texto visível.
+                        logger.warning(
+                            "LLM retornou corpo vazio; tentando próximo BYOK na fila: %s / %s",
+                            cfg.get("provider"),
+                            cfg.get("model"),
+                        )
+                        raise ValueError(
+                            f"LLM retornou resposta vazia (provider={cfg.get('provider')}, model={cfg.get('model')})"
+                        )
+                    result = cand
                     used_config = cfg
                     if last_exc is not None:
                         logger.info(
@@ -798,8 +843,15 @@ class HybridLLMService:
 
             if result is None or used_config is None:
                 assert last_exc is not None
+                hint = ""
+                if configs_tried <= 1:
+                    hint = (
+                        " Só 1 cartão BYOK entrou na fila para este usuário: confira se as outras configs "
+                        "estão ligadas na UI (não desativadas), se a ENCRYPTION_KEY da API descriptografa "
+                        "todas as chaves gravadas, e se você está logado no usuário certo."
+                    )
                 msg = (
-                    f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam. "
+                    f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam.{hint} "
                     "Se usa só Groq: o limite diário (RPD) pode ter sido atingido. "
                     "Se usa só Gemini no free tier: há limite diário de pedidos por modelo — "
                     "adicione outro provedor, outra chave/projeto ou faturamento no Google AI. "
@@ -831,6 +883,7 @@ class HybridLLMService:
                 "content": result["content"],
                 "provider": used_config["provider"],
                 "model": used_config["model"],
+                "config_id": str(used_config["config_id"]),
                 "tokens_used": result.get("tokens_used", 0),
                 "response_time_ms": response_time,
                 "cost_usd": result.get("cost_usd", "0.00")
@@ -855,25 +908,34 @@ class HybridLLMService:
             logger.error(f"Error generating content: {e}")
             raise
     
-    def _generate_openai_content(self, config: Dict, prompt: str, max_tokens: Optional[int], 
-                               temperature: float) -> Dict[str, Any]:
+    def _default_chat_system_message(self) -> str:
+        return (
+            "Você é um assistente especialista em conteúdo para YouTube. "
+            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+            "Siga rigorosamente o formato solicitado pelo usuário."
+        )
+
+    def _generate_openai_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando OpenAI."""
         try:
             from openai import OpenAI
             
             client = OpenAI(api_key=config["api_key"])
-            
+            system_msg = (
+                (system_instruction or "").strip() or self._default_chat_system_message()
+            )
             response = client.chat.completions.create(
                 model=config["model"],
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "Você é um assistente especialista em conteúdo para YouTube. "
-                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
-                            "Siga rigorosamente o formato solicitado pelo usuário."
-                        ),
-                    },
+                    {"role": "system", "content": system_msg},
                     {"role": "user", "content": prompt},
                 ],
                 max_tokens=max_tokens or 2000,
@@ -920,23 +982,33 @@ class HybridLLMService:
             candidates = getattr(response, "candidates", None) or []
             if not candidates:
                 return ""
-            cand = candidates[0]
-            content = getattr(cand, "content", None)
-            parts = getattr(content, "parts", None) if content else None
-            if not parts:
-                return ""
-            for part in parts:
-                if getattr(part, "thought", False):
+            # Alguns modelos devolvem o 1º candidato só com "thought"; percorrer todos.
+            for cand in candidates:
+                content = getattr(cand, "content", None)
+                parts = getattr(content, "parts", None) if content else None
+                if not parts:
                     continue
-                pt = getattr(part, "text", None)
-                if isinstance(pt, str) and pt.strip():
-                    chunks.append(pt.strip())
+                for part in parts:
+                    if getattr(part, "thought", False):
+                        continue
+                    pt = getattr(part, "text", None)
+                    if isinstance(pt, str) and pt.strip():
+                        chunks.append(pt.strip())
+                if chunks:
+                    break
         except (TypeError, AttributeError, IndexError):
             return ""
         return "\n".join(chunks) if chunks else ""
 
-    def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
-                               temperature: float) -> Dict[str, Any]:
+    def _generate_gemini_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
             from google import genai
@@ -953,13 +1025,18 @@ class HybridLLMService:
             desired_output = max(max_tokens or 2048, 2048)
             output_budget = (desired_output + 6000) if is_thinking_model else desired_output
 
+            cfg_kwargs: Dict[str, Any] = {
+                "max_output_tokens": output_budget,
+                "temperature": temperature,
+            }
+            sys_inst = (system_instruction or "").strip()
+            if sys_inst:
+                cfg_kwargs["system_instruction"] = sys_inst
+
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
-                config=genai.types.GenerateContentConfig(
-                    max_output_tokens=output_budget,
-                    temperature=temperature,
-                )
+                config=genai.types.GenerateContentConfig(**cfg_kwargs),
             )
 
             content = self._gemini_response_text(response) or ""
@@ -1136,8 +1213,71 @@ class HybridLLMService:
             "response_time_ms": response_time,
         }
 
-    def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
-                             temperature: float) -> Dict[str, Any]:
+    @staticmethod
+    def _groq_max_request_chars(model_name: str) -> int:
+        """
+        Limite conservador de caracteres (system + user) para evitar HTTP 413 na Groq.
+        Modelos compound tendem a limites mais baixos no gateway.
+        """
+        m = (model_name or "").lower()
+        if "compound" in m:
+            return int(os.environ.get("GROQ_COMPOUND_MAX_REQUEST_CHARS", "96000"))
+        return int(os.environ.get("GROQ_MAX_REQUEST_CHARS", "240000"))
+
+    def _shrink_messages_for_groq(
+        self, system_msg: str, user_prompt: str, model_name: str
+    ) -> tuple[str, str]:
+        """Encaixa system+user no teto da Groq; preserva início e fim do user (instruções finais)."""
+        cap = self._groq_max_request_chars(model_name)
+        sep = (
+            "\n\n[… trecho omitido: pedido excedeu o limite de tamanho da API Groq; "
+            "usa o contexto acima e abaixo e cumpre a mesma tarefa.]\n\n"
+        )
+        s = (system_msg or "").strip()
+        u = user_prompt or ""
+        orig = len(s) + len(u)
+        if orig <= cap:
+            return s, u
+
+        # 1) System: guarda só o início do contrato (regras de nicho/idioma costumam vir primeiro).
+        max_sys = min(len(s), max(2500, int(cap * 0.22)))
+        if len(s) > max_sys:
+            s = s[:max_sys] + "\n[… contract truncado (limite Groq) …]\n"
+
+        budget = cap - len(s) - len(sep) - 64
+        if len(u) <= budget:
+            logger.warning(
+                "Groq: só system encolhido (model=%s cap=%d orig=%d).",
+                model_name,
+                cap,
+                orig,
+            )
+            return s, u
+
+        head = max(2500, int(budget * 0.45))
+        tail = budget - head - len(sep)
+        if tail < 2500:
+            tail = 2500
+            head = max(2000, budget - tail - len(sep))
+        u2 = u[:head] + sep + u[-tail:]
+        logger.warning(
+            "Groq: truncado head+tail (model=%s cap=%d orig=%d novo=%d)",
+            model_name,
+            cap,
+            orig,
+            len(s) + len(u2),
+        )
+        return s, u2
+
+    def _generate_groq_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando Groq (API compatível com OpenAI)."""
         try:
             from openai import OpenAI
@@ -1146,25 +1286,25 @@ class HybridLLMService:
                 api_key=config["api_key"],
                 base_url=config["base_url"]
             )
-
+            system_msg = (
+                (system_instruction or "").strip() or self._default_chat_system_message()
+            )
+            system_msg, user_body = self._shrink_messages_for_groq(
+                system_msg, prompt or "", config.get("model") or ""
+            )
             response = client.chat.completions.create(
                 model=config["model"],
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "Você é um assistente especialista em conteúdo para YouTube. "
-                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
-                            "Siga rigorosamente o formato solicitado no prompt do usuário."
-                        ),
-                    },
-                    {"role": "user", "content": prompt},
+                    {"role": "system", "content": system_msg},
+                    {"role": "user", "content": user_body},
                 ],
                 max_tokens=max_tokens or 2000,
                 temperature=temperature,
             )
             
             content = response.choices[0].message.content
+            if content is None:
+                content = ""
             tokens_used = response.usage.total_tokens if response.usage else 0
             
             return {
@@ -1180,20 +1320,30 @@ class HybridLLMService:
             logger.error(f"Groq generation error: {e}")
             raise
     
-    def _generate_anthropic_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
-                                  temperature: float) -> Dict[str, Any]:
+    def _generate_anthropic_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando Anthropic Claude."""
         try:
             import anthropic
             
             client = anthropic.Anthropic(api_key=config["api_key"])
-            
-            response = client.messages.create(
-                model=config["model"],
-                max_tokens=max_tokens or 1000,
-                temperature=temperature,
-                messages=[{"role": "user", "content": prompt}]
-            )
+            sys_inst = (system_instruction or "").strip() or None
+            kwargs: Dict[str, Any] = {
+                "model": config["model"],
+                "max_tokens": max_tokens or 1000,
+                "temperature": temperature,
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            if sys_inst:
+                kwargs["system"] = sys_inst
+            response = client.messages.create(**kwargs)
             
             content = response.content[0].text
             tokens_used = response.usage.input_tokens + response.usage.output_tokens

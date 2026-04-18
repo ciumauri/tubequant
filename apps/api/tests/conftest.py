@@ -1,16 +1,37 @@
 """
 Configuração de testes: DB em SQLite em memória, client com override de get_db.
-Para usar Postgres, defina TEST_DATABASE_URL e use DATABASE_URL=... ao rodar pytest.
+Para usar Postgres, defina TEST_DATABASE_URL ou LIVE_EXPERT_SCRIPT_TEST=1 com DATABASE_URL no `.env`.
 """
 import os
+from pathlib import Path
 from unittest.mock import Mock
 
-# Força SQLite em memória para testes (sobrescreve .env), antes de importar app.
-# Para usar Postgres: TEST_DATABASE_URL=postgresql://... pytest
+_LIVE_SCRIPT = os.environ.get("LIVE_EXPERT_SCRIPT_TEST", "").strip().lower() in ("1", "true", "yes")
+
+# Testes live (BYOK no Postgres): carregar `apps/api/.env` antes de fixar DATABASE_URL,
+# para alinhar ENCRYPTION_KEY / DATABASE_URL com a API sem export manual.
+if _LIVE_SCRIPT:
+    try:
+        from dotenv import load_dotenv
+
+        _env_file = Path(__file__).resolve().parent.parent / ".env"
+        if _env_file.is_file():
+            load_dotenv(_env_file, override=False)
+    except Exception:
+        pass
+
 if "TEST_DATABASE_URL" in os.environ:
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+elif _LIVE_SCRIPT and (os.environ.get("DATABASE_URL") or "").strip():
+    pass  # Postgres (etc.) vindo do .env
 else:
     os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+
+# HybridLLMService / BYOK exigem Fernet válido antes de importar a app.
+if not os.environ.get("ENCRYPTION_KEY"):
+    from cryptography.fernet import Fernet
+
+    os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 
 import pytest
 from sqlalchemy import create_engine

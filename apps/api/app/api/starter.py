@@ -1495,11 +1495,18 @@ def generate_plan_day_scripts(
         if "[GANCHO]" not in (script or "").upper():
             script = ensure_modeled_script_markers(script, hook)
             hook = _extract_gancho_from_marked_script(script) or hook
+        sm = script_result.get("metadata") or {}
         video_entry = {
             **prev_slot,
             "title": idea_title,
             "hook": hook,
             "script": script,
+            "llm": {
+                "byok_provider": sm.get("byok_provider"),
+                "byok_model": sm.get("byok_model"),
+                "byok_config_id": sm.get("byok_config_id"),
+                "script_pipeline": sm.get("script_pipeline", "expert"),
+            },
         }
         video_entry.pop("mirror_warnings", None)
         if modeling and (ref_id or ref_title):

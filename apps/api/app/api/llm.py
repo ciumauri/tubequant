@@ -3398,6 +3398,7 @@ def generate_script_impl(
     narration_ready_text = get_clean_narration_text(raw_script)
     word_count = len(narration_ready_text.split())
     exceeded_limit = bool(max_words and word_count > max_words)
+    byok_last = expert.get("llm_byok_last") or {}
 
     return {
         "script": raw_script,
@@ -3411,6 +3412,9 @@ def generate_script_impl(
             "language": language or "pt-br",
             "provider": "expert_pipeline",
             "model": "multi_step",
+            "byok_provider": byok_last.get("byok_provider"),
+            "byok_model": byok_last.get("byok_model"),
+            "byok_config_id": byok_last.get("byok_config_id"),
             "tokens_used": 0,
             "cost_usd": "0",
             "reference_video_title": reference_video_title,
