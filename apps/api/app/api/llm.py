@@ -1408,16 +1408,16 @@ VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retenti
 
 OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~5s of voice at ~155 wpm). One scene = one UNIQUE image prompt + one UNIQUE stock search query.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt + one UNIQUE stock search query.
 
 PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
 - Early hook: faster beats; still ONE distinct visual per scene.
-- Main body: ~4–6 s per scene in timestamps.
+- Main body: ~7 s per scene in timestamps (typical stock B-roll floor).
 - Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
 Rules — timestamp_estimated, audio_segment:
 - "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
-- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~12–18 words at ~155 wpm, ~7s).
 
 Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
 - ONE English line per scene; must match THAT beat only.
@@ -1436,14 +1436,15 @@ CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT 
 
 # Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
 _VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
-# Alinhado ao Kit Viral (~5s de fala a ~155 wpm → ~13 palavras por linha do guia).
+# Alinhado ao Kit Viral (~7s de fala a ~155 wpm → ~18 palavras por linha do guia).
 _VISUAL_SCRIPT_WPM = 155.0
-_WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * 5 / 60))
+_KIT_VIRAL_GUIDE_BEAT_SECONDS = 7
+_WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * _KIT_VIRAL_GUIDE_BEAT_SECONDS / 60))
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
-    Número de cenas = batidas do guia Kit Viral (~5s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
+    Número de cenas = batidas do guia Kit Viral (~7s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
     igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
     """
     wpm = 155.0
@@ -1461,7 +1462,7 @@ def _visual_script_max_tokens(target_scenes: int) -> int:
     return min(32768, max(6144, target_scenes * 95))
 
 
-def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
+def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
     start = index * step_seconds
     end = (index + 1) * step_seconds
     sm, ss = divmod(start, 60)
@@ -1606,7 +1607,7 @@ def _build_visual_scene_items_from_parsed(
         if not isinstance(item, dict):
             continue
         idx = scene_index_offset + i
-        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx, 5)
+        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx)
         audio = (item.get("audio_segment") or "").strip() or "—"
         prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
         if prompt_en and prompt_en != "—":
@@ -1625,7 +1626,7 @@ def _build_visual_scene_items_from_parsed(
                 scenes.append(
                     VisualSceneItem(
                         timestamp_estimated=item.get(
-                            "timestamp_estimated", _fallback_timestamp_estimated(idx, 5)
+                            "timestamp_estimated", _fallback_timestamp_estimated(idx)
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
@@ -1694,7 +1695,7 @@ def _run_visual_script_llm_chunk(
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~5s beats).
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~7s beats).
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---

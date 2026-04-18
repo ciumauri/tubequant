@@ -762,8 +762,8 @@ export interface ViralProductionGuideRow {
 }
 
 const WPM = 155;
-/** Batida ~5s de fala no guia (alinhado ao Motor F / llm.py _WORDS_PER_GUIDE_ROW). */
-const GUIDE_SECONDS_PER_BEAT = 5;
+/** Batida ~7s de fala no guia (alinhado ao Motor F / llm.py _WORDS_PER_GUIDE_ROW; stock típico ≥7s). */
+const GUIDE_SECONDS_PER_BEAT = 7;
 const GUIDE_MAX_WORDS_PER_ROW = Math.max(10, Math.round((WPM * GUIDE_SECONDS_PER_BEAT) / 60));
 const GUIDE_MAX_ROWS = 260;
 
@@ -795,7 +795,7 @@ function formatMMSS(sec: number): string {
 function formatTimestampEstimatedForDisplay(ts: string): string {
   const raw = (ts || '').trim().replace(/[–—]/g, '-');
   const m = raw.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!m) return raw || `${formatMMSS(0)} - ${formatMMSS(5)}`;
+  if (!m) return raw || `${formatMMSS(0)} - ${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
   const p2 = (x: string) => x.padStart(2, '0');
   return `${p2(m[1]!)}:${p2(m[2]!)} - ${p2(m[3]!)}:${p2(m[4]!)}`;
 }
@@ -832,7 +832,7 @@ function buildGuideFromAlignedVisualScenes(visualScenes: VisualSceneLike[]): Vir
 /** Converte timeLabel "00:00 - 00:10" em duração em segundos (ex.: 10). Sincronizado com o guia. */
 function parseDurationFromTimeLabel(timeLabel: string): number {
   const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!match) return 5;
+  if (!match) return GUIDE_SECONDS_PER_BEAT;
   const [, m1, s1, m2, s2] = match;
   const startSec = parseInt(m1!, 10) * 60 + parseInt(s1!, 10);
   const endSec = parseInt(m2!, 10) * 60 + parseInt(s2!, 10);
@@ -849,7 +849,7 @@ function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
 }
 
 /**
- * Linhas do guia por batida (~5s de fala): dinamismo no vídeo (cortes frequentes).
+ * Linhas do guia por batida (~7s de fala): alinha duração típica de clipes stock (≥7s).
  * Usado só quando o Motor F não traz todas as cenas com narração+preenchidas — senão prefira
  * `buildGuideFromAlignedVisualScenes` (uma linha por cena, sem repetir o prompt da 1.ª linha).
  */
@@ -2203,7 +2203,7 @@ export function KitViralDashboard() {
     const rows = viralProductionGuide;
     if (!rows.length) return undefined;
     const end = parseEndSecondsFromTimeLabel(rows[rows.length - 1]!.timeLabel);
-    return end != null && end >= 5 ? end : undefined;
+    return end != null && end >= GUIDE_SECONDS_PER_BEAT ? end : undefined;
   }, [viralProductionGuide]);
 
   const sceneImageBatchTaskCount = useMemo(
