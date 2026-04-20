@@ -25,6 +25,8 @@ class LLMGateway:
         temperature: float = 0.3,
         provider: Optional[str] = None,
         system_instruction: Optional[str] = None,
+        *,
+        request_type: Optional[str] = None,
     ) -> str:
         """
         Envia prompt para LLM e retorna resposta (ordem = fila BYOK nas Configurações).
@@ -32,6 +34,8 @@ class LLMGateway:
         Quando `system_instruction` é informado, ele vai para o canal nativo do provedor
         (system em OpenAI/Groq, systemInstruction no Gemini), e `prompt` deve ser só a tarefa —
         isola o “contrato” do nicho/idioma do texto variável a cada passo.
+
+        `request_type`: classifica o pedido para roteamento Groq vs outros (default: outlier_processing).
         """
         try:
             from app.api.llm import get_llm_service
@@ -40,7 +44,7 @@ class LLMGateway:
             result = llm_service.generate_content(
                 user_id=self.user_id,
                 prompt=prompt,
-                request_type="outlier_processing",
+                request_type=request_type or "outlier_processing",
                 provider=provider,
                 model=None,
                 temperature=temperature,

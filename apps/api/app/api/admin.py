@@ -208,6 +208,13 @@ class VideoRunpodIntegrationResponse(BaseModel):
     video_runpod_webhook_secret: str = ""
     runpod_api_key_configured: bool = False
     video_runpod_webhook_secret_configured: bool = False
+    # Refinaria de roteiro (LLM Qwen+Granite) — opcional; se script_runpod_api_key vazia, usa runpod_api_key.
+    script_runpod_api_key: str = ""
+    script_qwen_endpoint_id: str = ""
+    script_granite_endpoint_id: str = ""
+    script_runpod_serverless_api_base_url: str = ""
+    script_runpod_api_key_configured: bool = False
+    platform_script_llm_ready: bool = False
 
 
 class VideoRunpodIntegrationUpdate(BaseModel):
@@ -224,6 +231,10 @@ class VideoRunpodIntegrationUpdate(BaseModel):
     runpod_pod_startup_timeout_seconds: int | None = None
     runpod_api_key: str | None = None
     video_runpod_webhook_secret: str | None = None
+    script_runpod_api_key: str | None = None
+    script_qwen_endpoint_id: str | None = None
+    script_granite_endpoint_id: str | None = None
+    script_runpod_serverless_api_base_url: str | None = None
 
 
 @router.get("/video-runpod-integration", response_model=VideoRunpodIntegrationResponse)

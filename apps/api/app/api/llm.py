@@ -14,10 +14,14 @@ from sqlalchemy import func
 
 from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
-from app.models.user import User, SubscriptionPlan
+from app.models.user import User, SubscriptionPlan, subscription_allows_platform_script_runpod
 from app.models.llm_config import UserLLMConfig
 from app.models.thumbnail_history import ThumbnailHistory
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
+from app.services.video_runpod_integration_service import (
+    platform_script_runpod_api_key_configured,
+    resolve_platform_script_runpod_llm_config,
+)
 from app.services.image_service import (
     apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
@@ -186,7 +190,7 @@ class LLMProviderSchema(BaseModel):
 class LLMConfigCreate(BaseModel):
     provider: str = Field(
         ...,
-        description="Provider name (openai, gemini, groq, anthropic, runpod)",
+        description="Provider name (openai, gemini, groq, anthropic). RunPod não é BYOK.",
     )
     api_key: str = Field(..., description="API key for the provider")
     model: str = Field(..., description="Model name")
@@ -218,7 +222,7 @@ class LLMTestConnectionRequest(BaseModel):
 class LLMConfigUpdate(BaseModel):
     """PATCH parcial: só campos enviados são atualizados."""
 
-    provider: Optional[str] = Field(None, description="Provider name (incl. runpod)")
+    provider: Optional[str] = Field(None, description="Provider name (openai, gemini, groq, anthropic)")
     model: Optional[str] = Field(None, description="Model name")
     api_key: Optional[str] = Field(None, description="Nova chave; omitir ou vazio mantém a atual")
     config_name: Optional[str] = Field(
@@ -299,6 +303,14 @@ class ScriptGenerationRequest(BaseModel):
     idea_description: Optional[str] = Field(None, description="Idea description (for script based on an idea)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     key_points: Optional[List[str]] = Field(None, description="Key points to include")
+    llm_config_id: Optional[str] = Field(
+        None,
+        description="UUID de uma config BYOK: tentar primeiro nesta geração (ignorado se use_platform_runpod).",
+    )
+    use_platform_runpod: bool = Field(
+        False,
+        description="Usar refinaria RunPod da plataforma (Pro/Enterprise + chave no Admin).",
+    )
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
@@ -887,6 +899,53 @@ def get_available_providers(
         )
 
 
+class ScriptEngineByokOption(BaseModel):
+    id: str
+    label: str
+    provider: str
+    model: str
+
+
+class ScriptEngineOptionsResponse(BaseModel):
+    """Opções para o utilizador escolher a IA ao gerar roteiro (BYOK + RunPod plataforma)."""
+
+    byok_configs: List[ScriptEngineByokOption]
+    platform_runpod_available: bool
+
+
+@router.get("/script-engine-options", response_model=ScriptEngineOptionsResponse)
+def get_script_engine_options(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista configs BYOK ativas (para tentar primeiro) e se RunPod da plataforma está disponível
+    (plano Pro/Enterprise + chave no Admin).
+    """
+    llm_service = get_llm_service(db)
+    raw = llm_service.get_user_llm_configs(str(current_user.id))
+    byok: List[ScriptEngineByokOption] = []
+    for x in raw:
+        if not x.get("is_enabled", True):
+            continue
+        name = (x.get("config_name") or "").strip()
+        label = name if name else f"{x.get('provider', '')} / {x.get('model', '')}"
+        byok.append(
+            ScriptEngineByokOption(
+                id=str(x["id"]),
+                label=label,
+                provider=str(x.get("provider") or ""),
+                model=str(x.get("model") or ""),
+            )
+        )
+    plat = (
+        subscription_allows_platform_script_runpod(current_user.subscription_plan)
+        and platform_script_runpod_api_key_configured(db)
+        and resolve_platform_script_runpod_llm_config(db) is not None
+    )
+    return ScriptEngineOptionsResponse(byok_configs=byok, platform_runpod_available=bool(plat))
+
+
 @router.post("/configs", response_model=LLMConfigResponse)
 def create_llm_config(
     config_data: LLMConfigCreate,
@@ -1190,6 +1249,17 @@ def test_llm_connection(
     """
     cid = (config_data.config_id or "").strip() or None
     try:
+        if str(config_data.provider or "").strip().lower() == "runpod":
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "success": False,
+                    "provider": config_data.provider,
+                    "model": config_data.model,
+                    "config_id": cid,
+                    "error": "RunPod não é cadastrável como BYOK. A refinaria RunPod usa a chave definida no Admin.",
+                },
+            )
         llm_service = get_llm_service(db)
         # Testar geração simples
         result = llm_service.generate_content(
@@ -1266,6 +1336,20 @@ def generate_video_script(
     """
     try:
         llm_service = get_llm_service(db)
+        allow_rp = subscription_allows_platform_script_runpod(current_user.subscription_plan)
+        if request_data.use_platform_runpod:
+            if not allow_rp:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="RunPod da plataforma está disponível apenas nos planos Pro e Enterprise.",
+                )
+            if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+                db
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="RunPod da plataforma não está configurado. Defina a chave em Admin → Integração RunPod.",
+                )
 
         language_map = {
             "pt-br": "português do Brasil",
@@ -1363,6 +1447,9 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
             request_type="script_generation",
             max_tokens=request_data.max_tokens or 2000,
             temperature=request_data.temperature or 0.7,
+            preferred_llm_config_id=(None if request_data.use_platform_runpod else request_data.llm_config_id),
+            use_platform_runpod=bool(request_data.use_platform_runpod),
+            allow_platform_runpod=allow_rp,
         )
 
         raw_script = result["content"] or ""
@@ -3453,6 +3540,10 @@ def generate_script_impl(
     reference_video_title: Optional[str] = None,
     hook_style: Optional[str] = None,
     max_words: Optional[int] = None,
+    *,
+    subscription_plan: Optional[str] = None,
+    llm_config_id: Optional[str] = None,
+    use_platform_runpod: bool = False,
 ) -> Dict[str, Any]:
     """
     Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
@@ -3536,6 +3627,19 @@ def generate_script_impl(
     )
     script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
 
+    allow_rp = subscription_allows_platform_script_runpod(subscription_plan)
+    if use_platform_runpod:
+        if not allow_rp:
+            raise ValueError(
+                "RunPod da plataforma está disponível apenas nos planos Pro e Enterprise."
+            )
+        if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+            db
+        ):
+            raise ValueError(
+                "RunPod da plataforma não está configurado. O administrador deve definir a chave em Admin."
+            )
+
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
@@ -3544,6 +3648,9 @@ def generate_script_impl(
         temperature=0.7,
         provider=provider,
         model=model,
+        preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+        use_platform_runpod=bool(use_platform_runpod),
+        allow_platform_runpod=allow_rp,
     )
     raw_script = result["content"] or ""
     narration_ready_text = get_clean_narration_text(raw_script)
@@ -3560,6 +3667,9 @@ def generate_script_impl(
             "subniche": subniche,
             "provider": result["provider"],
             "model": result["model"],
+            "byok_provider": result["provider"],
+            "byok_model": result["model"],
+            "byok_config_id": result.get("config_id"),
             "tokens_used": result["tokens_used"],
             "cost_usd": result["cost_usd"],
             "reference_video_title": reference_video_title,
@@ -3569,6 +3679,7 @@ def generate_script_impl(
             "word_limit": max_words,
             "exceeded_limit": exceeded_limit,
             "script_pipeline": "single_call",
+            "use_platform_runpod": bool(use_platform_runpod),
         },
     }
 

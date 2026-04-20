@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
 from app.models.user import User
 
+_PLATFORM_RUNPOD_CONFIG_ID = "__platform_runpod__"
+
 logger = logging.getLogger(__name__)
 
 
@@ -87,6 +89,70 @@ class ErrorType(Enum):
     TIMEOUT = "timeout"
     SERVER_ERROR = "server_error"
     UNKNOWN = "unknown"
+
+
+# Pedidos curtos / baratos: se o usuário tiver BYOK Groq, tenta Groq antes dos outros
+# (mantendo a ordem relativa entre configs Groq e entre não-Groq).
+GROQ_PREFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
+    {
+        "idea_generation",
+        "content_ideas",
+        "video_idea_one",
+        "title_generation",
+        "title_translation",
+        "seed_viral_us",
+        "ctr_predict",
+        "ctr_advisor",
+        "channel_model_titles",
+        "channel_model_strategy",
+        "seo_extraction",
+        "light_completion",
+    }
+)
+
+# Prompts grandes ou fluxos longos: não enviar primeiro ao Groq (evita 413 e modelos curtos).
+GROQ_DEFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
+    {
+        "script_generation",
+        "visual_context",
+        "visual_context_fallback",
+        "script_mirroring",
+        "script_mirroring_audit",
+        "script_mirroring_expand",
+        "outlier_processing",
+    }
+)
+
+
+def reorder_byok_queue_for_request_type(
+    request_type: str,
+    queue: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Ajusta a fila BYOK consoante o tipo de pedido.
+
+    - Tarefas leves: configs Groq primeiro (se existirem); senão mantém a ordem do utilizador.
+    - Tarefas pesadas: configs não-Groq primeiro; Groq só no fim (fallback).
+    - Sem Groq na lista: devolve a mesma ordem.
+    """
+    if not queue:
+        return queue
+    rt = (request_type or "").strip().lower()
+    groq_cfgs: List[Dict[str, Any]] = []
+    other_cfgs: List[Dict[str, Any]] = []
+    for c in queue:
+        if c.get("provider") == LLMProvider.GROQ.value:
+            groq_cfgs.append(c)
+        else:
+            other_cfgs.append(c)
+
+    if rt in GROQ_PREFERRED_REQUEST_TYPES and groq_cfgs:
+        return groq_cfgs + other_cfgs
+    if rt in GROQ_DEFERRED_REQUEST_TYPES and groq_cfgs:
+        if other_cfgs:
+            return other_cfgs + groq_cfgs
+        return groq_cfgs
+    return list(queue)
 
 
 class HybridLLMService:
@@ -302,7 +368,7 @@ class HybridLLMService:
         return min(delay, max_delay)
     
     def get_available_providers(self) -> List[Dict[str, Any]]:
-        """Retorna lista de provedores disponíveis."""
+        """Retorna lista de provedores disponíveis para BYOK (RunPod é só plataforma/admin)."""
         return [
             {
                 "name": provider,
@@ -310,9 +376,10 @@ class HybridLLMService:
                 "models": config["models"],
                 "max_tokens": config["max_tokens"],
                 "supports_streaming": config["supports_streaming"],
-                "supports_functions": config["supports_functions"]
+                "supports_functions": config["supports_functions"],
             }
             for provider, config in self.providers_cache.items()
+            if provider != LLMProvider.RUNPOD.value
         ]
     
     def encrypt_api_key(self, api_key: str) -> str:
@@ -350,6 +417,11 @@ class HybridLLMService:
     ) -> UserLLMConfig:
         """Cria uma nova configuração BYOK (várias por provedor)."""
         try:
+            if str(provider or "").strip().lower() == LLMProvider.RUNPOD.value:
+                raise ValueError(
+                    "RunPod não pode ser cadastrado como BYOK. A chave da refinaria de roteiro "
+                    "é definida no painel Admin (integração RunPod)."
+                )
             encrypted_key = self.encrypt_api_key(api_key)
             max_ord = (
                 self.db.query(func.max(UserLLMConfig.sort_order))
@@ -394,8 +466,16 @@ class HybridLLMService:
             )
             if not config:
                 raise ValueError("Config not found")
+            if config.provider_id == LLMProvider.RUNPOD.value:
+                raise ValueError(
+                    "Configuração RunPod legada não pode ser editada; exclua e use outro provedor BYOK "
+                    "ou RunPod da plataforma (Pro/Enterprise) se disponível."
+                )
             if "provider" in patch and (patch["provider"] or "").strip():
-                config.provider_id = str(patch["provider"]).strip()
+                new_p = str(patch["provider"]).strip()
+                if new_p.lower() == LLMProvider.RUNPOD.value:
+                    raise ValueError("RunPod não é um provedor BYOK.")
+                config.provider_id = new_p
             if "model" in patch and (patch["model"] or "").strip():
                 config.model_name = str(patch["model"]).strip()
             if "api_key" in patch and patch["api_key"] and str(patch["api_key"]).strip():
@@ -442,6 +522,8 @@ class HybridLLMService:
 
             result = []
             for config in configs:
+                if config.provider_id == LLMProvider.RUNPOD.value:
+                    continue
                 provider_info = self.providers_cache.get(config.provider_id, {})
                 settings = config.custom_settings or {}
                 # is_enabled e is_primary são armazenados em custom_settings para evitar migração
@@ -547,12 +629,13 @@ class HybridLLMService:
     def _reassign_sort_orders(
         self, user_id: str, ordered_ids: List[str]
     ) -> List[UserLLMConfig]:
-        """Atribui sort_order 0..n-1 conforme ordered_ids (sem commit)."""
+        """Atribui sort_order 0..n-1 conforme ordered_ids (sem commit). Ignora linhas RunPod legadas no BYOK."""
         all_cfgs = self.db.query(UserLLMConfig).filter(
             UserLLMConfig.user_id == user_id,
             UserLLMConfig.is_active == True,
         ).all()
-        id_set = {str(c.id) for c in all_cfgs}
+        byok_cfgs = [c for c in all_cfgs if c.provider_id != LLMProvider.RUNPOD.value]
+        id_set = {str(c.id) for c in byok_cfgs}
         if not id_set:
             raise ValueError("Nenhuma configuração ativa")
         if len(ordered_ids) != len(id_set) or set(ordered_ids) != id_set:
@@ -560,8 +643,11 @@ class HybridLLMService:
                 "ordered_ids deve conter exatamente os ids de todas as configurações ativas, sem duplicatas"
             )
         order_map = {oid: idx for idx, oid in enumerate(ordered_ids)}
-        for c in all_cfgs:
+        for c in byok_cfgs:
             c.sort_order = order_map[str(c.id)]
+        for c in all_cfgs:
+            if c.provider_id == LLMProvider.RUNPOD.value:
+                c.sort_order = 9999
         return all_cfgs
 
     def reorder_user_llm_configs(self, user_id: str, ordered_ids: List[str]) -> None:
@@ -586,6 +672,7 @@ class HybridLLMService:
                 .order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc())
                 .all()
             )
+            all_configs = [c for c in all_configs if c.provider_id != LLMProvider.RUNPOD.value]
             ids = [str(c.id) for c in all_configs]
             if config_id not in ids:
                 raise ValueError("Config not found")
@@ -664,17 +751,22 @@ class HybridLLMService:
         connection_test_filter: bool = False,
         connection_test_config_id: Optional[str] = None,
         system_instruction: Optional[str] = None,
+        preferred_llm_config_id: Optional[str] = None,
+        use_platform_runpod: bool = False,
+        allow_platform_runpod: bool = False,
     ) -> Dict[str, Any]:
         """
         Gera conteúdo usando as LLMs BYOK do usuário.
 
-        A fila segue **sempre** a ordem guardada (sort_order): 1ª = favorita, depois as demais.
-        `provider` / `model` nos argumentos **não** alteram essa ordem (não há “pulo” para Groq/Gemini).
+        A fila base segue `sort_order`. Em seguida, `request_type` pode reordenar:
+        tarefas leves (ideias, títulos, SEO, CTR, …) colocam Groq à frente se existir BYOK Groq;
+        tarefas pesadas (roteiro, espelho, contexto visual, outlier_processing) tentam não-Groq primeiro
+        e deixam Groq como fallback no fim (reduz 413 e uso indevido em prompts grandes).
 
-        `connection_test_filter=True` (endpoint “Testar conexão”): mantém a ordem, mas só entre configs
-        que coincidem com esse provedor+modelo (para testar o cartão certo).
-        `connection_test_config_id`: se definido com `connection_test_filter=True`, testa **apenas** essa
-        linha BYOK (uma chave específica), em vez de todas com o mesmo provedor+modelo.
+        `connection_test_filter=True`: não reordena; só filtra o cartão a testar.
+        `connection_test_config_id`: com o filtro acima, restringe a uma linha BYOK por id.
+        `preferred_llm_config_id`: para roteiros, tenta primeiro essa config BYOK (uuid).
+        `use_platform_runpod` + `allow_platform_runpod`: insere RunPod da plataforma (chave admin) no topo.
 
         Args:
             max_tokens: Tokens máximos (opcional)
@@ -768,7 +860,7 @@ class HybridLLMService:
             raise Exception(f"All retry attempts failed for {cfg.get('provider')} / {cfg.get('model')}")
 
         try:
-            # Ordem fixa: sort_order do utilizador (favorita primeiro). Sem reordenar por provider/model.
+            # Ordem base: sort_order do usuário; depois `reorder_byok_queue_for_request_type` (exceto teste BYOK).
             queue = self._get_ordered_full_configs_for_generation(user_id)
             if connection_test_filter:
                 if not (provider and model):
@@ -796,6 +888,40 @@ class HybridLLMService:
                         "Guarde e ative a chave em Configurações antes de testar."
                     )
                 queue = filtered
+            else:
+                queue = reorder_byok_queue_for_request_type(request_type, queue)
+
+            if not connection_test_filter:
+                if use_platform_runpod and allow_platform_runpod:
+                    from app.services.video_runpod_integration_service import (
+                        resolve_platform_script_runpod_llm_config,
+                    )
+
+                    plat = resolve_platform_script_runpod_llm_config(self.db)
+                    if plat:
+                        tail = [
+                            c
+                            for c in queue
+                            if str(c.get("config_id") or "") != _PLATFORM_RUNPOD_CONFIG_ID
+                        ]
+                        queue = [plat] + tail
+                else:
+                    pref = (preferred_llm_config_id or "").strip().lower()
+                    if pref:
+                        match = next(
+                            (
+                                c
+                                for c in queue
+                                if str(c.get("config_id") or "").lower() == pref
+                            ),
+                            None,
+                        )
+                        if match:
+                            queue = [match] + [
+                                c
+                                for c in queue
+                                if str(c.get("config_id") or "").lower() != pref
+                            ]
 
             if not queue:
                 raise ValueError(
@@ -915,7 +1041,9 @@ class HybridLLMService:
                 metadata=result.get("metadata", {})
             )
 
-            self._update_last_used(str(used_config["config_id"]))
+            cid_used = str(used_config.get("config_id") or "")
+            if cid_used and not cid_used.startswith("__"):
+                self._update_last_used(cid_used)
 
             return {
                 "content": result["content"],
@@ -1457,9 +1585,14 @@ class HybridLLMService:
             niche_desc = extract_niche_descriptor_from_system_instruction(system_instruction)
             q_temp = float(custom.get("runpod_qwen_temperature", min(float(temperature), 0.5)))
 
+            serverless_base = str(
+                custom.get("runpod_serverless_api_base_url")
+                or settings.runpod_serverless_api_base_url
+            ).strip() or str(settings.runpod_serverless_api_base_url).strip()
+
             adapter = RunPodDualPassScriptAdapter(
                 api_key=config["api_key"],
-                serverless_base_url=settings.runpod_serverless_api_base_url,
+                serverless_base_url=serverless_base,
                 qwen_endpoint_id=qwen_ep,
                 granite_endpoint_id=granite_ep,
                 dual_pass=bool(dual),
@@ -1581,6 +1714,8 @@ class HybridLLMService:
             ).order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc()).all()
             result = []
             for c in configs:
+                if c.provider_id == LLMProvider.RUNPOD.value:
+                    continue
                 if not self._config_is_enabled(c):
                     continue
                 provider_info = self.providers_cache.get(c.provider_id, {})

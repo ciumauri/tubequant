@@ -111,6 +111,48 @@ def resolve_runpod_integration(db: Session) -> ResolvedRunPodIntegration:
     )
 
 
+def platform_script_runpod_api_key_configured(db: Session) -> bool:
+    """True se houver chave RunPod utilizável pela refinaria de roteiro (LLM) no admin/env."""
+    s = _load_stored_dict(db)
+    if _s(s.get("script_runpod_api_key")):
+        return True
+    return bool(_s(resolve_runpod_integration(db).runpod_api_key))
+
+
+def resolve_platform_script_runpod_llm_config(db: Session) -> Optional[Dict[str, Any]]:
+    """
+    Config sintética para HybridLLMService (RunPod Qwen+Granite) com chave da plataforma.
+    Usa script_runpod_api_key no JSON se definida; senão runpod_api_key (vídeo).
+    Endpoints Qwen/Granite e base serverless podem ser sobrescritos no admin.
+    """
+    from app.models.llm_config import LLMProvider
+
+    s = _load_stored_dict(db)
+    r = resolve_runpod_integration(db)
+    api_key = _s(s.get("script_runpod_api_key")) or _s(r.runpod_api_key)
+    if not api_key:
+        return None
+    custom: Dict[str, Any] = {}
+    q = _s(s.get("script_qwen_endpoint_id"))
+    g = _s(s.get("script_granite_endpoint_id"))
+    if q:
+        custom["runpod_qwen_endpoint_id"] = q
+    if g:
+        custom["runpod_granite_endpoint_id"] = g
+    sv = _s(s.get("script_runpod_serverless_api_base_url"))
+    if sv:
+        custom["runpod_serverless_api_base_url"] = sv
+    return {
+        "config_id": "__platform_runpod__",
+        "provider": LLMProvider.RUNPOD.value,
+        "config_name": "RunPod (plataforma)",
+        "api_key": api_key,
+        "model": "runpod-qwen3-granite-dual",
+        "base_url": r.runpod_serverless_api_base_url,
+        "custom_settings": custom,
+    }
+
+
 def get_runpod_integration_for_admin(db: Session) -> Dict[str, Any]:
     """Valores efetivos (merge BD + config) para o painel admin; chaves em claro só para admin autenticado."""
     s = _load_stored_dict(db)
@@ -129,6 +171,15 @@ def get_runpod_integration_for_admin(db: Session) -> Dict[str, Any]:
         "video_runpod_webhook_secret": r.video_runpod_webhook_secret,
         "runpod_api_key_configured": bool(_s(s.get("runpod_api_key"))),
         "video_runpod_webhook_secret_configured": bool(_s(s.get("video_runpod_webhook_secret"))),
+        # Refinaria de roteiro (LLM) — mesma platform_setting; não é BYOK do utilizador.
+        "script_runpod_api_key": _s(s.get("script_runpod_api_key")),
+        "script_qwen_endpoint_id": _s(s.get("script_qwen_endpoint_id")),
+        "script_granite_endpoint_id": _s(s.get("script_granite_endpoint_id")),
+        "script_runpod_serverless_api_base_url": _merge_str(
+            s, "script_runpod_serverless_api_base_url", settings.runpod_serverless_api_base_url
+        ),
+        "script_runpod_api_key_configured": bool(_s(s.get("script_runpod_api_key"))),
+        "platform_script_llm_ready": platform_script_runpod_api_key_configured(db),
     }
 
 
@@ -139,7 +190,7 @@ def merge_runpod_integration_patch(db: Session, patch: Dict[str, Any]) -> None:
     runpod_api_key / video_runpod_webhook_secret: omit = manter; "" = remover do banco; valor = gravar.
     """
     current = _load_stored_dict(db)
-    secret_fields = ("runpod_api_key", "video_runpod_webhook_secret")
+    secret_fields = ("runpod_api_key", "video_runpod_webhook_secret", "script_runpod_api_key")
     text_fields = (
         "api_public_base_url",
         "runpod_serverless_endpoint_id",
@@ -147,6 +198,9 @@ def merge_runpod_integration_patch(db: Session, patch: Dict[str, Any]) -> None:
         "runpod_rest_base_url",
         "runpod_serverless_api_base_url",
         "runpod_pod_render_path",
+        "script_qwen_endpoint_id",
+        "script_granite_endpoint_id",
+        "script_runpod_serverless_api_base_url",
     )
     int_fields = ("runpod_pod_http_port", "runpod_pod_startup_timeout_seconds")
     float_fields = ("runpod_pod_poll_interval_seconds",)

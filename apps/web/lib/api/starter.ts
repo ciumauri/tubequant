@@ -998,13 +998,23 @@ export interface GenerateDayModelingContext {
   hook_style?: import('@/lib/hook-templates').HookStyle;
   max_words?: number;
   video_index?: number;
+  /** UUID de uma config BYOK: tentar primeiro ao gerar roteiros (ignorado se use_platform_runpod). */
+  llm_config_id?: string;
+  /** RunPod da plataforma (Pro/Enterprise + chave no Admin). */
+  use_platform_runpod?: boolean;
 }
+
+/** Corpo de generate-ideas: referência + gancho (sem max_words). */
+export type GenerateDayIdeasModeling = Pick<
+  GenerateDayModelingContext,
+  'reference_video_id' | 'reference_video_title' | 'hook_style'
+>;
 
 /** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
 export async function generatePlanDayIdeas(
   planId: string,
   dayNumber: number,
-  modeling?: GenerateDayModelingContext
+  modeling?: GenerateDayIdeasModeling
 ): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
@@ -1056,6 +1066,29 @@ export async function generatePlanDayScripts(
   return response.json();
 }
 
+export interface ScriptEngineByokOption {
+  id: string;
+  label: string;
+  provider: string;
+  model: string;
+}
+
+export interface ScriptEngineOptionsResponse {
+  byok_configs: ScriptEngineByokOption[];
+  platform_runpod_available: boolean;
+}
+
+/** Opções de IA para geração de roteiro (BYOK + RunPod plataforma). */
+export async function getScriptEngineOptions(): Promise<ScriptEngineOptionsResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/script-engine-options`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao carregar opções de IA para roteiro');
+  return response.json();
+}
+
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
   niche: string;
@@ -1065,6 +1098,8 @@ export interface ScriptGenerationRequest {
   language?: string;
   topic?: string;
   idea_description?: string;
+  llm_config_id?: string;
+  use_platform_runpod?: boolean;
   provider?: string;
   model?: string;
   max_tokens?: number;

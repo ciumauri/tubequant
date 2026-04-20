@@ -19,6 +19,7 @@ import {
   updatePlanDay,
   generatePlanDayIdeas,
   generatePlanDayScripts,
+  getScriptEngineOptions,
   resetLaunchState,
   setActiveLaunch,
   createLaunch,
@@ -38,6 +39,7 @@ import {
   type LaunchLimitExceededError,
   type LaunchListItem,
   type OutlierFavoriteItem,
+  type ScriptEngineOptionsResponse,
 } from '@/lib/api/starter';
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
@@ -414,6 +416,13 @@ function MyLaunchPageContent() {
   const [selectedHookStyle, setSelectedHookStyle] = useState<Record<number, HookStyle>>({});
   /** Mapa dayNumber → limite de palavras para roteiros. */
   const [maxWordsPerDay, setMaxWordsPerDay] = useState<Record<number, number | undefined>>({});
+  /** Dia → `_auto` | uuid BYOK | `__platform__` (RunPod plataforma). */
+  const [scriptEngineByDay, setScriptEngineByDay] = useState<Record<number, string>>({});
+  const [scriptEngineOptions, setScriptEngineOptions] = useState<ScriptEngineOptionsResponse | null>(
+    null
+  );
+  /** Aba ativa no bloco “Dia X de 10” (ideias vs vídeo) — limite de palavras só nas abas de roteiro. */
+  const [recordingDayTab, setRecordingDayTab] = useState<Record<number, string>>({});
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev);
@@ -468,6 +477,13 @@ function MyLaunchPageContent() {
       refreshRoadmap();
     }
   }, [user, launchIdFromUrl, refreshRoadmap]);
+
+  useEffect(() => {
+    if (!user) return;
+    getScriptEngineOptions()
+      .then(setScriptEngineOptions)
+      .catch(() => setScriptEngineOptions(null));
+  }, [user]);
 
   const launchId = data?.launch_id ?? launchIdFromUrl;
 
@@ -966,6 +982,13 @@ function MyLaunchPageContent() {
     persisted?: ScriptGenPersistedRef
   ) => {
     const maxWords = maxWordsPerDay[dayNumber];
+    const eng = scriptEngineByDay[dayNumber] ?? '';
+    const engineBits =
+      eng === '__platform__'
+        ? { use_platform_runpod: true as const }
+        : eng && eng !== '_auto'
+          ? { llm_config_id: eng }
+          : {};
     const videoId = selectedOutlierRef[dayNumber];
     const fav = outlierFavorites.find((f) => f.video_id === videoId);
     if (fav) {
@@ -974,6 +997,7 @@ function MyLaunchPageContent() {
         reference_video_title: fav.title ?? undefined,
         hook_style: selectedHookStyle[dayNumber],
         max_words: maxWords || 300,
+        ...engineBits,
       };
     }
     if (persisted?.reference_video_id) {
@@ -982,11 +1006,34 @@ function MyLaunchPageContent() {
         reference_video_title: persisted.reference_video_title,
         hook_style: persisted.hook_style || selectedHookStyle[dayNumber],
         max_words: maxWords || 300,
+        ...engineBits,
       };
     }
     return {
       max_words: maxWords || 300,
+      ...engineBits,
     };
+  };
+
+  /** Só referência + gancho — ideias não usam limite de palavras (é só para roteiros). */
+  const _getIdeasModelingPayload = (dayNumber: number, persisted?: ScriptGenPersistedRef) => {
+    const videoId = selectedOutlierRef[dayNumber];
+    const fav = outlierFavorites.find((f) => f.video_id === videoId);
+    if (fav) {
+      return {
+        reference_video_id: fav.video_id,
+        reference_video_title: fav.title ?? undefined,
+        hook_style: selectedHookStyle[dayNumber],
+      };
+    }
+    if (persisted?.reference_video_id) {
+      return {
+        reference_video_id: persisted.reference_video_id,
+        reference_video_title: persisted.reference_video_title,
+        hook_style: persisted.hook_style || selectedHookStyle[dayNumber],
+      };
+    }
+    return {};
   };
 
   const handleGenerateDayIdeas = async (dayNumber: number) => {
@@ -1004,12 +1051,12 @@ function MyLaunchPageContent() {
       );
       return;
     }
-    const modeling = _getScriptGenerationContext(dayNumber);
+    const modeling = _getIdeasModelingPayload(dayNumber);
     setGeneratingIdeasDay(dayNumber);
     try {
       await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling);
       await refreshPlanDays();
-      const msg = modeling
+      const msg = modeling.reference_video_title
         ? t('dashboard.myLaunch.ideasGeneratedModeled', 'Ideias modeladas geradas!')
         : t('dashboard.myLaunch.ideasGenerated', 'Ideias geradas!');
       toast.success(msg, {
@@ -1968,8 +2015,9 @@ function MyLaunchPageContent() {
                                       </span>
                                     </div>
 
-                                    {/* ── Modelagem: Seletor de Outlier de referência ── */}
-                                    {!isLocked && (
+                                    {/* ── Mesmo slot: Ideias = referência + gancho | Vídeos = limite de palavras do roteiro ── */}
+                                    {!isLocked ? (
+                                      (recordingDayTab[task.day_number] ?? 'ideias') === 'ideias' ? (
                                       <div className="w-full min-w-0 rounded-lg border border-border bg-muted/20 p-3 space-y-2">
                                         <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                                           🎯{' '}
@@ -2097,132 +2145,218 @@ function MyLaunchPageContent() {
                                           </div>
                                         )}
 
-                                        {/* ── Limite de Palavras (sempre visível) ── */}
-                                        <div className="pt-1 space-y-1.5">
-                                          {(() => {
-                                            const currentWords = maxWordsPerDay[task.day_number] ?? 300;
-                                            const numberLocale =
-                                              appLocale === 'pt-BR'
-                                                ? 'pt-BR'
-                                                : appLocale === 'es'
-                                                  ? 'es'
-                                                  : 'en';
-                                            const refLine1 = t(
-                                              'dashboard.myLaunch.wordLimitReferenceLine1',
-                                              '~2 mil palavras ≈ ~15 min de narração'
-                                            );
-                                            const refLine2 = t(
-                                              'dashboard.myLaunch.wordLimitReferenceLine2',
-                                              '~1.500 palavras ≈ ~10 min de narração'
-                                            );
-                                            const refLine3 = t(
-                                              'dashboard.myLaunch.wordLimitReferenceLine3',
-                                              '~800 palavras ≈ ~5 min de narração'
-                                            );
-                                            const refNote = t(
-                                              'dashboard.myLaunch.wordLimitReferenceNote',
-                                              'Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo.'
-                                            );
-                                            const refAria = t(
-                                              'dashboard.myLaunch.wordLimitReferenceAria',
-                                              'Referência: quantidade de palavras e duração aproximada da narração'
-                                            );
-                                            const titleFallback = [refLine1, refLine2, refLine3, refNote].join(
-                                              ' '
-                                            );
-                                            const setWords = (val: number) => {
-                                              const safeVal = Number.isFinite(val) ? val : 300;
-                                              const clamped = Math.max(300, Math.min(2000, safeVal));
-                                              setMaxWordsPerDay((prev) => {
-                                                const next = { ...prev, [task.day_number]: clamped };
-                                                if (launchId) {
-                                                  localStorage.setItem(
-                                                    `maxWords_${launchId}`,
-                                                    JSON.stringify(next)
-                                                  );
-                                                }
-                                                return next;
-                                              });
-                                            };
-                                            return (
-                                              <div className="max-w-md space-y-2">
-                                                <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                                  <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-                                                    📝{' '}
-                                                    {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
-                                                  </span>
-                                                  <span className="text-xs tabular-nums text-muted-foreground">
-                                                    {currentWords.toLocaleString(numberLocale)}{' '}
-                                                    {t(
-                                                      'dashboard.myLaunch.wordLimitWordsUnit',
-                                                      'palavras'
-                                                    )}
-                                                  </span>
-                                                  <span className="relative inline-flex">
-                                                    <button
-                                                      type="button"
-                                                      className="peer rounded-full border border-border bg-muted/50 p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                      aria-label={refAria}
-                                                      title={titleFallback}
-                                                    >
-                                                      <Info className="size-3.5 shrink-0" aria-hidden />
-                                                    </button>
-                                                    <div
-                                                      role="tooltip"
-                                                      className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] left-1/2 z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-2 text-left text-[11px] leading-snug text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 sm:peer-hover:visible sm:peer-hover:opacity-100 sm:peer-focus-visible:visible sm:peer-focus-visible:opacity-100"
-                                                    >
-                                                      <p className="font-medium text-foreground mb-1.5">
-                                                        {refAria}
-                                                      </p>
-                                                      <ul className="space-y-1 text-muted-foreground">
-                                                        <li>{refLine1}</li>
-                                                        <li>{refLine2}</li>
-                                                        <li>{refLine3}</li>
-                                                      </ul>
-                                                      <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-                                                        {refNote}
-                                                      </p>
-                                                    </div>
-                                                  </span>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                  <input
-                                                    type="range"
-                                                    min={300}
-                                                    max={2000}
-                                                    step={10}
-                                                    value={currentWords}
-                                                    onChange={(e) => setWords(parseInt(e.target.value, 10))}
-                                                    className="w-full accent-brand"
-                                                  />
-                                                  <Input
-                                                    type="number"
-                                                    value={currentWords}
-                                                    onChange={(e) =>
-                                                      setWords(parseInt(e.target.value || '300', 10))
-                                                    }
-                                                    className="h-7 w-24 text-xs"
-                                                    min="300"
-                                                    max="2000"
-                                                  />
-                                                </div>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                  {t(
-                                                    'dashboard.myLaunch.wordLimitHint',
-                                                    'Esse limite é aplicado na geração de cada roteiro deste dia.'
-                                                  )}
-                                                </p>
-                                              </div>
-                                            );
-                                          })()}
+                                        <div className="border-t border-border pt-2 mt-2 space-y-1">
+                                          <p className="text-[11px] font-medium text-foreground">
+                                            {t(
+                                              'dashboard.myLaunch.recordingModelingFootnote',
+                                              'Antes das ideias'
+                                            )}
+                                          </p>
+                                          <p className="text-[11px] text-muted-foreground leading-snug">
+                                            {t(
+                                              'dashboard.myLaunch.recordingIdeasOnlyHint',
+                                              'Escolha o vídeo de referência e o estilo de gancho, depois gere as ideias (títulos e descrições). Nas abas de cada vídeo você ajusta o limite de palavras e gera o roteiro.'
+                                            )}
+                                          </p>
                                         </div>
                                       </div>
-                                    )}
+                                      ) : (
+                                      <div className="w-full min-w-0 max-w-md rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                                        {(() => {
+                                          const currentWords =
+                                            maxWordsPerDay[task.day_number] ?? 300;
+                                          const numberLocale =
+                                            appLocale === 'pt-BR'
+                                              ? 'pt-BR'
+                                              : appLocale === 'es'
+                                                ? 'es'
+                                                : 'en';
+                                          const refLine1 = t(
+                                            'dashboard.myLaunch.wordLimitReferenceLine1',
+                                            '~2 mil palavras ≈ ~15 min de narração'
+                                          );
+                                          const refLine2 = t(
+                                            'dashboard.myLaunch.wordLimitReferenceLine2',
+                                            '~1.500 palavras ≈ ~10 min de narração'
+                                          );
+                                          const refLine3 = t(
+                                            'dashboard.myLaunch.wordLimitReferenceLine3',
+                                            '~800 palavras ≈ ~5 min de narração'
+                                          );
+                                          const refNote = t(
+                                            'dashboard.myLaunch.wordLimitReferenceNote',
+                                            'Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo.'
+                                          );
+                                          const refAria = t(
+                                            'dashboard.myLaunch.wordLimitReferenceAria',
+                                            'Referência: quantidade de palavras e duração aproximada da narração'
+                                          );
+                                          const titleFallback = [
+                                            refLine1,
+                                            refLine2,
+                                            refLine3,
+                                            refNote,
+                                          ].join(' ');
+                                          const setWords = (val: number) => {
+                                            const safeVal = Number.isFinite(val) ? val : 300;
+                                            const clamped = Math.max(300, Math.min(2000, safeVal));
+                                            setMaxWordsPerDay((prev) => {
+                                              const next = { ...prev, [task.day_number]: clamped };
+                                              if (launchId) {
+                                                localStorage.setItem(
+                                                  `maxWords_${launchId}`,
+                                                  JSON.stringify(next)
+                                                );
+                                              }
+                                              return next;
+                                            });
+                                          };
+                                          return (
+                                            <>
+                                              <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                <span className="text-xs font-semibold text-foreground flex items-center gap-1">
+                                                  📝{' '}
+                                                  {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
+                                                </span>
+                                                <span className="text-xs tabular-nums text-muted-foreground">
+                                                  {currentWords.toLocaleString(numberLocale)}{' '}
+                                                  {t(
+                                                    'dashboard.myLaunch.wordLimitWordsUnit',
+                                                    'palavras'
+                                                  )}
+                                                </span>
+                                                <span className="relative inline-flex">
+                                                  <button
+                                                    type="button"
+                                                    className="peer rounded-full border border-border bg-muted/50 p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                    aria-label={refAria}
+                                                    title={titleFallback}
+                                                  >
+                                                    <Info className="size-3.5 shrink-0" aria-hidden />
+                                                  </button>
+                                                  <div
+                                                    role="tooltip"
+                                                    className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] left-1/2 z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-2 text-left text-[11px] leading-snug text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 sm:peer-hover:visible sm:peer-hover:opacity-100 sm:peer-focus-visible:visible sm:peer-focus-visible:opacity-100"
+                                                  >
+                                                    <p className="font-medium text-foreground mb-1.5">
+                                                      {refAria}
+                                                    </p>
+                                                    <ul className="space-y-1 text-muted-foreground">
+                                                      <li>{refLine1}</li>
+                                                      <li>{refLine2}</li>
+                                                      <li>{refLine3}</li>
+                                                    </ul>
+                                                    <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+                                                      {refNote}
+                                                    </p>
+                                                  </div>
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-2">
+                                                <input
+                                                  type="range"
+                                                  min={300}
+                                                  max={2000}
+                                                  step={10}
+                                                  value={currentWords}
+                                                  onChange={(e) =>
+                                                    setWords(parseInt(e.target.value, 10))
+                                                  }
+                                                  className="w-full accent-brand"
+                                                />
+                                                <Input
+                                                  type="number"
+                                                  value={currentWords}
+                                                  onChange={(e) =>
+                                                    setWords(parseInt(e.target.value || '300', 10))
+                                                  }
+                                                  className="h-7 w-24 text-xs"
+                                                  min="300"
+                                                  max="2000"
+                                                />
+                                              </div>
+                                              <p className="text-[11px] text-muted-foreground">
+                                                {t(
+                                                  'dashboard.myLaunch.wordLimitHint',
+                                                  'Esse limite é aplicado na geração de cada roteiro deste dia.'
+                                                )}
+                                              </p>
+                                              {scriptEngineOptions &&
+                                                (scriptEngineOptions.byok_configs.length > 0 ||
+                                                  scriptEngineOptions.platform_runpod_available) && (
+                                                  <div className="space-y-1.5 border-t border-border pt-2">
+                                                    <p className="text-xs font-semibold text-foreground">
+                                                      {t(
+                                                        'dashboard.myLaunch.scriptEngineLabel',
+                                                        'IA para gerar os roteiros'
+                                                      )}
+                                                    </p>
+                                                    <Select
+                                                      value={
+                                                        scriptEngineByDay[task.day_number] || '_auto'
+                                                      }
+                                                      onValueChange={(v) =>
+                                                        setScriptEngineByDay((prev) => ({
+                                                          ...prev,
+                                                          [task.day_number]: v === '_auto' ? '' : v,
+                                                        }))
+                                                      }
+                                                    >
+                                                      <SelectTrigger className="h-8 w-full text-xs">
+                                                        <SelectValue
+                                                          placeholder={t(
+                                                            'dashboard.myLaunch.scriptEnginePlaceholder',
+                                                            'Escolha a IA'
+                                                          )}
+                                                        />
+                                                      </SelectTrigger>
+                                                      <SelectContent>
+                                                        <SelectItem value="_auto">
+                                                          {t(
+                                                            'dashboard.myLaunch.scriptEngineAuto',
+                                                            'Automático (fila BYOK)'
+                                                          )}
+                                                        </SelectItem>
+                                                        {scriptEngineOptions.byok_configs.map((c) => (
+                                                          <SelectItem key={c.id} value={c.id}>
+                                                            {c.label}
+                                                          </SelectItem>
+                                                        ))}
+                                                        {scriptEngineOptions.platform_runpod_available ? (
+                                                          <SelectItem value="__platform__">
+                                                            {t(
+                                                              'dashboard.myLaunch.scriptEnginePlatformRunpod',
+                                                              'RunPod refinaria (plataforma — Pro/Enterprise)'
+                                                            )}
+                                                          </SelectItem>
+                                                        ) : null}
+                                                      </SelectContent>
+                                                    </Select>
+                                                    <p className="text-[11px] text-muted-foreground">
+                                                      {t(
+                                                        'dashboard.myLaunch.scriptEngineHint',
+                                                        'Por padrão segue a ordem das suas chaves em Configurações. RunPod da plataforma exige plano Pro ou Enterprise e chave configurada pelo admin.'
+                                                      )}
+                                                    </p>
+                                                  </div>
+                                                )}
+                                            </>
+                                          );
+                                        })()}
+                                      </div>
+                                      )
+                                    ) : null}
 
                                     {/* ── Tabs: Ideias + 3 Vídeos ── */}
                                     <>
                                       <Tabs
-                                        defaultValue="ideias"
+                                        value={recordingDayTab[task.day_number] ?? 'ideias'}
+                                        onValueChange={(v) =>
+                                          setRecordingDayTab((prev) => ({
+                                            ...prev,
+                                            [task.day_number]: v,
+                                          }))
+                                        }
                                         className="w-full min-w-0"
                                         style={{ width: '100%' }}
                                       >

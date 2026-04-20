@@ -78,6 +78,23 @@ class TestLLMProviders:
         assert len(data) > 0
         assert "name" in data[0]
         assert "display_name" in data[0]
+
+    @patch("app.api.llm.get_llm_service")
+    def test_create_llm_config_rejects_runpod_byok(self, mock_get_service, client):
+        mock_service = MagicMock()
+        mock_service.create_user_llm_config.side_effect = ValueError(
+            "RunPod não pode ser cadastrado como BYOK."
+        )
+        mock_get_service.return_value = mock_service
+        res = client.post(
+            "/api/llm/configs",
+            json={
+                "provider": "runpod",
+                "api_key": "rp-test",
+                "model": "runpod-qwen3-granite-dual",
+            },
+        )
+        assert res.status_code == 400
     
     @patch('app.api.llm.get_llm_service')
     def test_get_available_providers_error(self, mock_get_service, client):
