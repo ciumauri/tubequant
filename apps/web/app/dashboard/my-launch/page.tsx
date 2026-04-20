@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, type Dispatch, type SetStateAction } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Link } from '@/components/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -75,6 +75,125 @@ function scriptEngineSelectItemCaption(c: ScriptEngineByokOption): string {
   }
   return c.label;
 }
+
+/** Cartão «IA para gerar os roteiros» (BYOK / RunPod plataforma) — reutilizado em Ideias e ao lado do limite de palavras. */
+function RecordingDayScriptEngineCard({
+  dayNumber,
+  scriptEngineOptions,
+  scriptEngineByDay,
+  setScriptEngineByDay,
+  scriptEngineLoadError,
+  className,
+}: {
+  dayNumber: number;
+  scriptEngineOptions: ScriptEngineOptionsResponse | undefined;
+  scriptEngineByDay: Record<number, string>;
+  setScriptEngineByDay: Dispatch<SetStateAction<Record<number, string>>>;
+  scriptEngineLoadError: string | null;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'w-full min-w-0 rounded-lg border border-border bg-muted/15 p-3 space-y-2',
+        className
+      )}
+    >
+      <p className="text-xs font-semibold text-foreground">
+        {t('dashboard.myLaunch.scriptEngineLabel', 'IA para gerar os roteiros')}
+      </p>
+      {scriptEngineOptions === undefined ? (
+        <p className="text-xs text-muted-foreground flex items-center gap-2">
+          <Loader2 className="size-3.5 animate-spin shrink-0" />
+          {t('dashboard.myLaunch.scriptEngineLoading', 'Carregando opções…')}
+        </p>
+      ) : (
+        <>
+          <Select
+            value={scriptEngineByDay[dayNumber] || '_auto'}
+            onValueChange={(v) =>
+              setScriptEngineByDay((prev) => ({
+                ...prev,
+                [dayNumber]: v === '_auto' ? '' : v,
+              }))
+            }
+          >
+            <SelectTrigger className="h-9 w-full text-xs">
+              <SelectValue
+                placeholder={t(
+                  'dashboard.myLaunch.scriptEnginePlaceholder',
+                  'Escolha a IA'
+                )}
+              />
+            </SelectTrigger>
+            <SelectContent className="max-h-[min(70vh,24rem)]">
+              <SelectItem value="_auto">
+                {t(
+                  'dashboard.myLaunch.scriptEngineAuto',
+                  'Automático (fila BYOK)'
+                )}
+              </SelectItem>
+              {groupScriptEngineByokOptions(scriptEngineOptions.byok_configs).map(
+                ({ group, items }) => (
+                  <SelectGroup key={group}>
+                    <SelectLabel className="text-[11px] font-semibold text-muted-foreground">
+                      {group}
+                    </SelectLabel>
+                    {items.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="text-xs">
+                        {scriptEngineSelectItemCaption(c)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                )
+              )}
+              {scriptEngineOptions.platform_runpod_available ? (
+                <SelectGroup>
+                  <SelectLabel className="text-[11px] font-semibold text-muted-foreground">
+                    {t(
+                      'dashboard.myLaunch.scriptEngineRunpodGroup',
+                      'RunPod (plataforma)'
+                    )}
+                  </SelectLabel>
+                  <SelectItem value="__platform__" className="text-xs">
+                    {t(
+                      'dashboard.myLaunch.scriptEnginePlatformRunpod',
+                      'Refinaria Qwen+Granite — Pro/Enterprise'
+                    )}
+                  </SelectItem>
+                </SelectGroup>
+              ) : null}
+            </SelectContent>
+          </Select>
+          {scriptEngineLoadError ? (
+            <p className="text-[11px] text-destructive">
+              {t(
+                'dashboard.myLaunch.scriptEngineLoadErrorDetail',
+                'Não foi possível listar as suas chaves BYOK ({{msg}}). Confirme que a API está a correr e atualize a página.'
+              ).replace('{{msg}}', scriptEngineLoadError)}
+            </p>
+          ) : scriptEngineOptions.byok_configs.length === 0 &&
+            !scriptEngineOptions.platform_runpod_available ? (
+            <p className="text-[11px] text-amber-700/90 dark:text-amber-400/90">
+              {t(
+                'dashboard.myLaunch.scriptEngineNoByok',
+                'Nenhuma chave BYOK ativa. Ative as chaves em Configurações (ícone de energia) ou adicione um provedor.'
+              )}
+            </p>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              {t(
+                'dashboard.myLaunch.scriptEngineHint',
+                'Vale para «Gerar roteiros do dia» e para cada vídeo. Padrão: ordem das chaves em Configurações. RunPod da plataforma: Pro/Enterprise com chave no Admin.'
+              )}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
@@ -2059,6 +2178,7 @@ function MyLaunchPageContent() {
                                     {/* ── Mesmo slot: Ideias = referência + gancho | Vídeos = limite de palavras do roteiro ── */}
                                     {!isLocked ? (
                                       (recordingDayTab[task.day_number] ?? 'ideias') === 'ideias' ? (
+                                      <>
                                       <div className="w-full min-w-0 rounded-lg border border-border bg-muted/20 p-3 space-y-2">
                                         <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                                           🎯{' '}
@@ -2201,8 +2321,18 @@ function MyLaunchPageContent() {
                                           </p>
                                         </div>
                                       </div>
+                                      <RecordingDayScriptEngineCard
+                                        dayNumber={task.day_number}
+                                        scriptEngineOptions={scriptEngineOptions}
+                                        scriptEngineByDay={scriptEngineByDay}
+                                        setScriptEngineByDay={setScriptEngineByDay}
+                                        scriptEngineLoadError={scriptEngineLoadError}
+                                        className="max-w-md"
+                                      />
+                                      </>
                                       ) : (
-                                      <div className="w-full min-w-0 max-w-md rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                                      <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-stretch sm:gap-4">
+                                      <div className="w-full min-w-0 flex-1 rounded-lg border border-border bg-muted/20 p-3 space-y-2">
                                         {(() => {
                                           const currentWords =
                                             maxWordsPerDay[task.day_number] ?? 300;
@@ -2326,116 +2456,16 @@ function MyLaunchPageContent() {
                                           );
                                         })()}
                                       </div>
-                                      )
-                                    ) : null}
-
-                                    {/* ── IA para roteiros: visível em qualquer aba (Ideias ou vídeo) ── */}
-                                    {!isLocked ? (
-                                      <div className="w-full min-w-0 max-w-md rounded-lg border border-border bg-muted/15 p-3 space-y-2">
-                                        <p className="text-xs font-semibold text-foreground">
-                                          {t(
-                                            'dashboard.myLaunch.scriptEngineLabel',
-                                            'IA para gerar os roteiros'
-                                          )}
-                                        </p>
-                                        {scriptEngineOptions === undefined ? (
-                                          <p className="text-xs text-muted-foreground flex items-center gap-2">
-                                            <Loader2 className="size-3.5 animate-spin shrink-0" />
-                                            {t(
-                                              'dashboard.myLaunch.scriptEngineLoading',
-                                              'Carregando opções…'
-                                            )}
-                                          </p>
-                                        ) : (
-                                          <>
-                                            <Select
-                                              value={
-                                                scriptEngineByDay[task.day_number] || '_auto'
-                                              }
-                                              onValueChange={(v) =>
-                                                setScriptEngineByDay((prev) => ({
-                                                  ...prev,
-                                                  [task.day_number]: v === '_auto' ? '' : v,
-                                                }))
-                                              }
-                                            >
-                                              <SelectTrigger className="h-9 w-full text-xs">
-                                                <SelectValue
-                                                  placeholder={t(
-                                                    'dashboard.myLaunch.scriptEnginePlaceholder',
-                                                    'Escolha a IA'
-                                                  )}
-                                                />
-                                              </SelectTrigger>
-                                              <SelectContent className="max-h-[min(70vh,24rem)]">
-                                                <SelectItem value="_auto">
-                                                  {t(
-                                                    'dashboard.myLaunch.scriptEngineAuto',
-                                                    'Automático (fila BYOK)'
-                                                  )}
-                                                </SelectItem>
-                                                {groupScriptEngineByokOptions(
-                                                  scriptEngineOptions.byok_configs
-                                                ).map(({ group, items }) => (
-                                                  <SelectGroup key={group}>
-                                                    <SelectLabel className="text-[11px] font-semibold text-muted-foreground">
-                                                      {group}
-                                                    </SelectLabel>
-                                                    {items.map((c) => (
-                                                      <SelectItem
-                                                        key={c.id}
-                                                        value={c.id}
-                                                        className="text-xs"
-                                                      >
-                                                        {scriptEngineSelectItemCaption(c)}
-                                                      </SelectItem>
-                                                    ))}
-                                                  </SelectGroup>
-                                                ))}
-                                                {scriptEngineOptions.platform_runpod_available ? (
-                                                  <SelectGroup>
-                                                    <SelectLabel className="text-[11px] font-semibold text-muted-foreground">
-                                                      {t(
-                                                        'dashboard.myLaunch.scriptEngineRunpodGroup',
-                                                        'RunPod (plataforma)'
-                                                      )}
-                                                    </SelectLabel>
-                                                    <SelectItem value="__platform__" className="text-xs">
-                                                      {t(
-                                                        'dashboard.myLaunch.scriptEnginePlatformRunpod',
-                                                        'Refinaria Qwen+Granite — Pro/Enterprise'
-                                                      )}
-                                                    </SelectItem>
-                                                  </SelectGroup>
-                                                ) : null}
-                                              </SelectContent>
-                                            </Select>
-                                            {scriptEngineLoadError ? (
-                                              <p className="text-[11px] text-destructive">
-                                                {t(
-                                                  'dashboard.myLaunch.scriptEngineLoadErrorDetail',
-                                                  'Não foi possível listar as suas chaves BYOK ({{msg}}). Confirme que a API está a correr e atualize a página.'
-                                                ).replace('{{msg}}', scriptEngineLoadError)}
-                                              </p>
-                                            ) : scriptEngineOptions.byok_configs.length === 0 &&
-                                              !scriptEngineOptions.platform_runpod_available ? (
-                                              <p className="text-[11px] text-amber-700/90 dark:text-amber-400/90">
-                                                {t(
-                                                  'dashboard.myLaunch.scriptEngineNoByok',
-                                                  'Nenhuma chave BYOK ativa. Ative as chaves em Configurações (ícone de energia) ou adicione um provedor.'
-                                                )}
-                                              </p>
-                                            ) : (
-                                              <p className="text-[11px] text-muted-foreground">
-                                                {t(
-                                                  'dashboard.myLaunch.scriptEngineHint',
-                                                  'Vale para «Gerar roteiros do dia» e para cada vídeo. Padrão: ordem das chaves em Configurações. RunPod da plataforma: Pro/Enterprise com chave no Admin.'
-                                                )}
-                                              </p>
-                                            )}
-                                          </>
-                                        )}
+                                      <RecordingDayScriptEngineCard
+                                        dayNumber={task.day_number}
+                                        scriptEngineOptions={scriptEngineOptions}
+                                        scriptEngineByDay={scriptEngineByDay}
+                                        setScriptEngineByDay={setScriptEngineByDay}
+                                        scriptEngineLoadError={scriptEngineLoadError}
+                                        className="min-w-0 flex-1"
+                                      />
                                       </div>
+                                      )
                                     ) : null}
 
                                     {/* ── Tabs: Ideias + 3 Vídeos ── */}
