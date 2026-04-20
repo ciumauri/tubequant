@@ -17,7 +17,11 @@ from app.api.rate_limit import rate_limit_generation
 from app.models.user import User, SubscriptionPlan, subscription_allows_platform_script_runpod
 from app.models.llm_config import UserLLMConfig
 from app.models.thumbnail_history import ThumbnailHistory
-from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
+from app.services.hybrid_llm_service import (
+    AllLLMProvidersFailedError,
+    HybridLLMService,
+    _coerce_custom_settings_enabled,
+)
 from app.services.video_runpod_integration_service import (
     platform_script_runpod_api_key_configured,
     resolve_platform_script_runpod_llm_config,
@@ -269,7 +273,7 @@ def _user_llm_to_response(config: UserLLMConfig, llm_service: HybridLLMService) 
         custom_settings={k: v for k, v in settings.items() if not str(k).startswith("_")},
         last_used_at=config.last_used_at,
         created_at=config.created_at,
-        is_enabled=bool(settings.get("_enabled", True)),
+        is_enabled=_coerce_custom_settings_enabled(settings.get("_enabled", True)),
         is_primary=bool(settings.get("_primary", False)),
         sort_order=int(getattr(config, "sort_order", 0) or 0),
     )
@@ -904,6 +908,60 @@ class ScriptEngineByokOption(BaseModel):
     label: str
     provider: str
     model: str
+    display_name: str = Field(
+        "",
+        description="Nome amigável do provedor (ex.: Google Gemini, Groq), igual ao BYOK em Configurações.",
+    )
+
+
+def build_script_engine_byok_option_rows(raw: List[Dict[str, Any]]) -> List[ScriptEngineByokOption]:
+    """
+    Uma linha por config BYOK ativa e ligada (`is_enabled`), ordenada por provedor e prioridade.
+    Rótulo usa `display_name` do catálogo (Gemini, Groq, …); chaves repetidas sem nome ganham sufixo ·2, ·3…
+    """
+    from collections import Counter
+
+    enabled = [x for x in raw if _coerce_custom_settings_enabled(x.get("is_enabled", True))]
+    enabled.sort(
+        key=lambda x: (
+            str(x.get("display_name") or x.get("provider") or "").lower(),
+            int(x.get("sort_order") or 0),
+            str(x.get("id") or ""),
+        )
+    )
+
+    def base_label(x: Dict[str, Any]) -> str:
+        display = (x.get("display_name") or x.get("provider") or "BYOK").strip()
+        cn = (x.get("config_name") or "").strip()
+        model = (x.get("model") or "").strip()
+        if cn:
+            return f"{display} — {cn}"
+        if model:
+            return f"{display} — {model}"
+        return display
+
+    bases = [base_label(x) for x in enabled]
+    tally = Counter(bases)
+    seen = Counter()
+    out: List[ScriptEngineByokOption] = []
+    for x in enabled:
+        base = base_label(x)
+        seen[base] += 1
+        if tally[base] > 1:
+            label = f"{base} · {seen[base]}"
+        else:
+            label = base
+        disp = str(x.get("display_name") or x.get("provider") or "").strip()
+        out.append(
+            ScriptEngineByokOption(
+                id=str(x["id"]),
+                label=label,
+                provider=str(x.get("provider") or ""),
+                model=str(x.get("model") or ""),
+                display_name=disp,
+            )
+        )
+    return out
 
 
 class ScriptEngineOptionsResponse(BaseModel):
@@ -919,25 +977,12 @@ def get_script_engine_options(
     db: Session = Depends(get_db),
 ):
     """
-    Lista configs BYOK ativas (para tentar primeiro) e se RunPod da plataforma está disponível
-    (plano Pro/Enterprise + chave no Admin).
+    Lista cada config BYOK ativa (Gemini, Groq, OpenAI, …) para escolher antes de gerar o roteiro,
+    mais se RunPod da plataforma está disponível (Pro/Enterprise + chave no Admin).
     """
     llm_service = get_llm_service(db)
     raw = llm_service.get_user_llm_configs(str(current_user.id))
-    byok: List[ScriptEngineByokOption] = []
-    for x in raw:
-        if not x.get("is_enabled", True):
-            continue
-        name = (x.get("config_name") or "").strip()
-        label = name if name else f"{x.get('provider', '')} / {x.get('model', '')}"
-        byok.append(
-            ScriptEngineByokOption(
-                id=str(x["id"]),
-                label=label,
-                provider=str(x.get("provider") or ""),
-                model=str(x.get("model") or ""),
-            )
-        )
+    byok = build_script_engine_byok_option_rows(raw)
     plat = (
         subscription_allows_platform_script_runpod(current_user.subscription_plan)
         and platform_script_runpod_api_key_configured(db)

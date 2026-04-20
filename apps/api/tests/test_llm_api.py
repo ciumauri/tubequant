@@ -51,6 +51,68 @@ def mock_user():
     )
 
 
+class TestScriptEngineByokLabels:
+    """Rótulos do seletor de IA para roteiro (uma linha por chave BYOK)."""
+
+    def test_build_rows_uses_display_name_and_lists_each_config(self):
+        from app.api.llm import build_script_engine_byok_option_rows
+
+        raw = [
+            {
+                "id": "1",
+                "display_name": "Google Gemini",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_name": None,
+                "sort_order": 0,
+                "is_enabled": True,
+            },
+            {
+                "id": "2",
+                "display_name": "Groq",
+                "provider": "groq",
+                "model": "llama-3.3-70b-versatile",
+                "config_name": "Conta trabalho",
+                "sort_order": 1,
+                "is_enabled": True,
+            },
+        ]
+        rows = build_script_engine_byok_option_rows(raw)
+        assert len(rows) == 2
+        assert rows[0].display_name == "Google Gemini"
+        assert "Google Gemini" in rows[0].label
+        assert rows[1].label.startswith("Groq")
+        assert "Conta trabalho" in rows[1].label
+
+    def test_build_rows_duplicate_same_base_label_gets_numeric_suffix(self):
+        from app.api.llm import build_script_engine_byok_option_rows
+
+        raw = [
+            {
+                "id": "a",
+                "display_name": "Google Gemini",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_name": None,
+                "sort_order": 0,
+                "is_enabled": True,
+            },
+            {
+                "id": "b",
+                "display_name": "Google Gemini",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_name": None,
+                "sort_order": 1,
+                "is_enabled": True,
+            },
+        ]
+        rows = build_script_engine_byok_option_rows(raw)
+        assert len(rows) == 2
+        assert rows[0].label.endswith("· 1")
+        assert rows[1].label.endswith("· 2")
+
+
 class TestLLMProviders:
     """Testes para endpoints de provedores LLM."""
     

@@ -1071,6 +1071,8 @@ export interface ScriptEngineByokOption {
   label: string;
   provider: string;
   model: string;
+  /** Nome amigável do provedor (ex.: Google Gemini, Groq). */
+  display_name?: string;
 }
 
 export interface ScriptEngineOptionsResponse {
@@ -1078,15 +1080,97 @@ export interface ScriptEngineOptionsResponse {
   platform_runpod_available: boolean;
 }
 
+/** Linha de resposta de GET /api/llm/configs (subset usado no fallback). */
+export type LlmConfigRowForScriptSelect = {
+  id: string;
+  provider: string;
+  display_name: string;
+  model: string;
+  config_name?: string | null;
+  is_enabled?: boolean | number | string;
+  sort_order?: number;
+};
+
+/** Alinhado ao backend `_coerce_custom_settings_enabled`: só exclui desligado explícito. */
+export function isLlmConfigRowActiveForScript(c: LlmConfigRowForScriptSelect): boolean {
+  const v = c.is_enabled;
+  if (v === false || v === 0) return false;
+  if (v === true || v === 1) return true;
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false;
+  }
+  return true;
+}
+
+function scriptEngineBaseLabelFromConfig(c: LlmConfigRowForScriptSelect): string {
+  const display = (c.display_name || c.provider || 'BYOK').trim();
+  const cn = (c.config_name || '').trim();
+  const model = (c.model || '').trim();
+  if (cn) return `${display} — ${cn}`;
+  if (model) return `${display} — ${model}`;
+  return display;
+}
+
+/** Monta as mesmas opções do endpoint script-engine-options a partir de GET /configs (fallback). */
+export function buildScriptEngineOptionsFromConfigs(
+  configs: LlmConfigRowForScriptSelect[]
+): ScriptEngineByokOption[] {
+  const active = configs.filter((c) => isLlmConfigRowActiveForScript(c));
+  active.sort((a, b) => {
+    const da = (a.display_name || a.provider || '').toLowerCase();
+    const db = (b.display_name || b.provider || '').toLowerCase();
+    if (da !== db) return da.localeCompare(db);
+    const ao = a.sort_order ?? 0;
+    const bo = b.sort_order ?? 0;
+    if (ao !== bo) return ao - bo;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  const tally: Record<string, number> = {};
+  for (const c of active) {
+    const b = scriptEngineBaseLabelFromConfig(c);
+    tally[b] = (tally[b] ?? 0) + 1;
+  }
+  const seen: Record<string, number> = {};
+  return active.map((c) => {
+    const base = scriptEngineBaseLabelFromConfig(c);
+    seen[base] = (seen[base] ?? 0) + 1;
+    const n = seen[base];
+    const label = (tally[base] ?? 0) > 1 ? `${base} · ${n}` : base;
+    return {
+      id: c.id,
+      label,
+      provider: c.provider,
+      model: c.model,
+      display_name: (c.display_name || c.provider || '').trim(),
+    };
+  });
+}
+
 /** Opções de IA para geração de roteiro (BYOK + RunPod plataforma). */
 export async function getScriptEngineOptions(): Promise<ScriptEngineOptionsResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
-  const response = await fetch(`${getApiBaseUrl()}/api/llm/script-engine-options`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) throw new Error('Falha ao carregar opções de IA para roteiro');
-  return response.json();
+  const base = getApiBaseUrl();
+  const headers = { Authorization: `Bearer ${token}` };
+  const response = await fetch(`${base}/api/llm/script-engine-options`, { headers });
+  if (response.ok) return response.json();
+  const res2 = await fetch(`${base}/api/llm/configs`, { headers });
+  if (!res2.ok) {
+    let detail = 'Falha ao carregar opções de IA para roteiro';
+    try {
+      const msg = (await res2.json()) as { detail?: string };
+      if (typeof msg.detail === 'string') detail = msg.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail);
+  }
+  const configs = (await res2.json()) as LlmConfigRowForScriptSelect[];
+  return {
+    byok_configs: buildScriptEngineOptionsFromConfigs(configs),
+    platform_runpod_available: false,
+  };
 }
 
 // Types para geração de conteúdo com LLM

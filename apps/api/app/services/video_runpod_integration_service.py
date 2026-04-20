@@ -125,7 +125,8 @@ def resolve_platform_script_runpod_llm_config(db: Session) -> Optional[Dict[str,
     Usa script_runpod_api_key no JSON se definida; senão runpod_api_key (vídeo).
     Endpoints Qwen/Granite e base serverless podem ser sobrescritos no admin.
     """
-    from app.models.llm_config import LLMProvider
+    # Enum de provedor (ex.: runpod), não o modelo ORM llm_providers.
+    from app.services.hybrid_llm_service import LLMProvider
 
     s = _load_stored_dict(db)
     r = resolve_runpod_integration(db)

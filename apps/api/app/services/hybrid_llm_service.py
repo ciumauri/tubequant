@@ -155,6 +155,22 @@ def reorder_byok_queue_for_request_type(
     return list(queue)
 
 
+def _coerce_custom_settings_enabled(raw: Any) -> bool:
+    """Interpreta `custom_settings._enabled` (bool, string, etc.) como ligado/desligado."""
+    if raw is None:
+        return True
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return raw != 0
+    s = str(raw).strip().lower()
+    if s in ("false", "0", "no", "off"):
+        return False
+    if s in ("true", "1", "yes", "on", ""):
+        return True
+    return True
+
+
 class HybridLLMService:
     """Serviço híbrido que gerencia múltiplos provedores LLM."""
     
@@ -527,7 +543,7 @@ class HybridLLMService:
                 provider_info = self.providers_cache.get(config.provider_id, {})
                 settings = config.custom_settings or {}
                 # is_enabled e is_primary são armazenados em custom_settings para evitar migração
-                is_enabled = settings.get("_enabled", True)
+                is_enabled = _coerce_custom_settings_enabled(settings.get("_enabled", True))
                 is_primary = settings.get("_primary", False)
                 result.append({
                     "id": str(config.id),
@@ -591,7 +607,10 @@ class HybridLLMService:
             config.custom_settings = settings
             self.db.commit()
             self.db.refresh(config)
-            return {"id": config_id, "is_enabled": settings["_enabled"]}
+            return {
+                "id": config_id,
+                "is_enabled": _coerce_custom_settings_enabled(settings["_enabled"]),
+            }
         except Exception as e:
             logger.error(f"Error toggling LLM config: {e}")
             raise
@@ -619,7 +638,7 @@ class HybridLLMService:
     def _config_is_enabled(self, config: "UserLLMConfig") -> bool:
         """Verifica se o provider está habilitado (não desativado pelo usuário)."""
         settings = config.custom_settings or {}
-        return settings.get("_enabled", True)
+        return _coerce_custom_settings_enabled(settings.get("_enabled", True))
 
     def _config_is_primary(self, config: "UserLLMConfig") -> bool:
         """Verifica se o provider foi definido como padrão pelo usuário."""
