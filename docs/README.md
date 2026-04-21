@@ -4,6 +4,14 @@
 
 ---
 
+## Visão unificada (funcionalidades)
+
+| Documento | Conteúdo |
+|------------|-----------|
+| [**FUNCIONALIDADES_SISTEMA.md**](./FUNCIONALIDADES_SISTEMA.md) | **Inventário resumido** de tudo o que existe (web + API + integrações) num só sítio; ponto de partida antes dos docs temáticos. |
+
+---
+
 ## Início rápido
 
 | Documento | Conteúdo |
