@@ -1,5 +1,7 @@
 # Sistema Multi-LLM com BYOK (Bring Your Own Key)
 
+> Índice geral da pasta `docs/`: **[README.md](./README.md)**.
+
 ## Overview
 
 O TubeQuant agora suporta múltiplos provedores de LLM com sistema BYOK, permitindo que os usuários configurem suas próprias chaves de API para diferentes modelos de IA.
