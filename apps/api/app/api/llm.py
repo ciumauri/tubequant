@@ -1995,6 +1995,8 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             quota_remaining=None,
         )
 
+    llm_service = get_llm_service(db)
+
     if use_meta_ai:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -2088,7 +2090,6 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"model_tier inválido: {raw_tier!r}. Use pro, cloudflare ou meta_ai.",
         )
-    llm_service = get_llm_service(db)
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
         raise HTTPException(
