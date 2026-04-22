@@ -105,7 +105,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_TRY_UI_SINGLE_IMAGE` | `1` (default): tenta seleccionar rádio/opção «1» na UI se existir. `0` desliga. |
 | `META_AI_VIDEO_DEBOUNCE_S` | Segundos de pausa e re-leitura do tile após aparecer URL nova (default `1.15`; `0` desliga). |
 | `META_AI_VIDEO_MIN_NETWORK_S` | Mínimo de espera antes de usar fallback por resposta HTTP `.mp4` (default `55`). |
-| `META_AI_IMAGE_BATCH_PICK` | `first` ou `last` — qual miniatura do lote Meta (~4 imagens) gravar no storage (default **`last`**; a primeira no DOM raramente coincidia com a variação certa para o vídeo). |
+| `META_AI_IMAGE_BATCH_PICK` | `first` ou `last` — qual miniatura do lote Meta (~4 imagens) gravar, após ordenar por posição na grelha (y, x). Default **`first`** (esquerda / variação principal). Use `last` para a extremidade oposta. Só se usa `img[data-testid="generated-image"]` (sem fallback em qualquer `<img>` grande da página). |
 | `META_AI_IMAGE_BATCH_SETTLE_S` | Segundos a aguardar antes de re-ler o lote de miniaturas (default `0.9`). |
 | `platform_settings` | Chaves `meta_ai_playwright_enabled` e `meta_ai_storage_state_path` — gravadas pelo **Admin → Vídeo**; quando preenchidas, **prevalecem** sobre `.env` na resolução via `get_meta_ai_generation_port(db=…)` (API e `meta_ai_worker`). |
 
@@ -154,7 +154,7 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
    - Enter no composer ou botão de envio; tratar filas cheias / erros de política (toasts XPath na extensão são pistas para mensagens na UI).
 
 6. **Espera e captura**  
-   - Imagem: snapshot dos `src` **antes** do envio; após o lote novo, esperar o settle (~1s), re-ler todas as `img[data-testid="generated-image"]` novas e gravar **uma** variação — por defeito a **última** do DOM (`META_AI_IMAGE_BATCH_PICK=last`), porque a Meta devolve ~4 imagens e a primeira costumava desalinhar do frame usado no vídeo.  
+   - Imagem: snapshot dos `src` **antes** do envio; após o lote novo, esperar o settle (~1s), re-ler as `img[data-testid="generated-image"]` novas (ordenadas por posição) e gravar **uma** variação — por defeito a **primeira** da grelha (`META_AI_IMAGE_BATCH_PICK=first`).  
    - Vídeo: snapshot **antes** do envio (lista ordenada de URLs por tile, path canónico sem query); após gerar, comparar listas para detectar **prepend**, **append** ou **substituição in-place** (função ``_diff_pick_new_video_url``); **debounce** (re-leitura); rede `.mp4` só após `META_AI_VIDEO_MIN_NETWORK_S`. Worker: lock Redis + `worker_prefetch_multiplier=1`.  
    - Fallback geral: preferir interceptar **responses** de rede quando possível.  
    - Gravar em ficheiro temporário com **streaming**.

@@ -330,6 +330,15 @@ def test_meta_trigger_text_looks_like_media_mode_only():
     assert _meta_trigger_text_looks_like_media_mode_only("Portrait") is False
 
 
+def test_meta_ai_image_batch_pick_mode_default_first(monkeypatch):
+    from app.integrations.meta_ai_playwright.playwright_adapter import _meta_ai_image_batch_pick_mode
+
+    monkeypatch.delenv("META_AI_IMAGE_BATCH_PICK", raising=False)
+    assert _meta_ai_image_batch_pick_mode() == "first"
+    monkeypatch.setenv("META_AI_IMAGE_BATCH_PICK", "last")
+    assert _meta_ai_image_batch_pick_mode() == "last"
+
+
 def test_compose_meta_image_user_prompt_includes_explicit_aspect():
     from app.integrations.meta_ai_playwright.playwright_adapter import _compose_meta_image_user_prompt
 

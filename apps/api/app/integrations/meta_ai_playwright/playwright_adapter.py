@@ -189,28 +189,28 @@ _META_AI_COLLECT_VIDEO_SRCS_JS = """() => {
 }"""
 
 # Miniaturas novas por lote (Meta costuma devolver ~4 imagens por pedido).
-_META_AI_COLLECT_NEW_IMAGE_BATCH_JS = """([beforeGen, beforeWide]) => {
+# Ordenação por posição (y, depois x) — a ordem do DOM nem sempre é a ordem visual da grelha.
+# Só usamos ``data-testid="generated-image"``; o fallback antigo (qualquer <img> grande) podia
+# apanhar outro conteúdo da página e gravar a imagem errada.
+_META_AI_COLLECT_NEW_IMAGE_BATCH_JS = """([beforeGen]) => {
   const genSet = new Set(beforeGen);
-  const wideSet = new Set(beforeWide);
-  const gen = [];
+  const tmp = [];
   for (const el of document.querySelectorAll('img[data-testid="generated-image"]')) {
     const s = el.getAttribute('src') || '';
-    if (s.startsWith('http') && s.length > 12 && !genSet.has(s)) gen.push(s);
-  }
-  const wide = [];
-  for (const el of document.querySelectorAll('img[src^="https://"]')) {
+    if (!s.startsWith('http') || s.length < 12 || genSet.has(s)) continue;
     const r = el.getBoundingClientRect();
-    if (r.width < 100 || r.height < 100) continue;
-    const s = el.getAttribute('src') || '';
-    if (s.startsWith('http') && s.length > 12 && !wideSet.has(s)) wide.push(s);
+    tmp.push({ s, x: r.left, y: r.top });
   }
-  return { gen, wide };
+  tmp.sort((a, b) => a.y - b.y || a.x - b.x);
+  const gen = tmp.map((o) => o.s);
+  return { gen };
 }"""
 
 
 def _meta_ai_image_batch_pick_mode() -> str:
-    raw = (os.environ.get("META_AI_IMAGE_BATCH_PICK") or "last").strip().lower()
-    return raw if raw in ("first", "last") else "last"
+    """``first`` = esquerda / mais acima (variação principal no layout em linha). ``last`` = extremo oposto."""
+    raw = (os.environ.get("META_AI_IMAGE_BATCH_PICK") or "first").strip().lower()
+    return raw if raw in ("first", "last") else "first"
 
 
 def _meta_ai_image_batch_settle_s() -> float:
@@ -763,15 +763,7 @@ class MetaAiPlaywrightAdapter:
                 before_snap = await page.evaluate(
                     """() => {
                       const genImgs = [...document.querySelectorAll('img[data-testid="generated-image"]')];
-                      const genSrcs = genImgs.map((i) => i.getAttribute('src') || '');
-                      const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
-                        (i) => {
-                          const r = i.getBoundingClientRect();
-                          return r.width >= 100 && r.height >= 100;
-                        }
-                      );
-                      const wideSrcs = wide.map((i) => i.getAttribute('src') || '');
-                      return { genSrcs, wideSrcs };
+                      return { genSrcs: genImgs.map((i) => i.getAttribute('src') || '') };
                     }"""
                 )
                 await self._submit_composer(page)
@@ -1031,15 +1023,7 @@ class MetaAiPlaywrightAdapter:
                 before_snap = await page.evaluate(
                     """() => {
                       const genImgs = [...document.querySelectorAll('img[data-testid="generated-image"]')];
-                      const genSrcs = genImgs.map((i) => i.getAttribute('src') || '');
-                      const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
-                        (i) => {
-                          const r = i.getBoundingClientRect();
-                          return r.width >= 100 && r.height >= 100;
-                        }
-                      );
-                      const wideSrcs = wide.map((i) => i.getAttribute('src') || '');
-                      return { genSrcs, wideSrcs };
+                      return { genSrcs: genImgs.map((i) => i.getAttribute('src') || '') };
                     }"""
                 )
                 await self._submit_composer(page)
@@ -1435,13 +1419,12 @@ class MetaAiPlaywrightAdapter:
         """
         Espera o lote de imagens novo (a Meta devolve várias variações por pedido).
 
-        Antes devolvíamos a **primeira** miniatura nova no DOM — com4 opções isso raramente
-        coincidia com a que o utilizador vê no Kit / com o frame que o vídeo deve animar.
-        Aguarda ``META_AI_IMAGE_BATCH_SETTLE_S`` (default ~0,9s), re-lê a lista e escolhe
-        ``first`` ou ``last`` (default ``last``, variável ``META_AI_IMAGE_BATCH_PICK``).
+        Só considera ``img[data-testid="generated-image"]``, ordenadas por posição (grelha),
+        e escolhe ``first`` ou ``last`` desse conjunto (``META_AI_IMAGE_BATCH_PICK``; default
+        ``first`` = miniatura da esquerda, alinhada ao que a UI mostra em primeiro lugar).
+        Aguarda ``META_AI_IMAGE_BATCH_SETTLE_S`` (default ~0,9s) e re-lê para o lote estabilizar.
         """
         before_gen = list(before_snap.get("genSrcs") or [])
-        before_wide = list(before_snap.get("wideSrcs") or [])
         deadline = time.monotonic() + (timeout_ms / 1000.0)
         pick_mode = _meta_ai_image_batch_pick_mode()
         settle_s = _meta_ai_image_batch_settle_s()
@@ -1454,54 +1437,32 @@ class MetaAiPlaywrightAdapter:
             return str(urls[-1])
 
         while time.monotonic() < deadline:
-            lists1 = await page.evaluate(
-                _META_AI_COLLECT_NEW_IMAGE_BATCH_JS,
-                [before_gen, before_wide],
-            )
+            lists1 = await page.evaluate(_META_AI_COLLECT_NEW_IMAGE_BATCH_JS, [before_gen])
             gen1 = [str(s) for s in (lists1.get("gen") or []) if s]
             if gen1:
                 await asyncio.sleep(settle_s)
-                lists2 = await page.evaluate(
-                    _META_AI_COLLECT_NEW_IMAGE_BATCH_JS,
-                    [before_gen, before_wide],
-                )
+                lists2 = await page.evaluate(_META_AI_COLLECT_NEW_IMAGE_BATCH_JS, [before_gen])
                 gen2 = [str(s) for s in (lists2.get("gen") or []) if s]
                 final_gen = gen2 if len(gen2) >= len(gen1) else gen1
                 picked = _pick_from_list(final_gen)
                 if picked:
+                    logger.info(
+                        "Meta AI: miniatura escolhida (pick=%s, n=%s entre URLs novas)",
+                        pick_mode,
+                        len(final_gen),
+                    )
                     return picked
-
-            wide1 = [str(s) for s in (lists1.get("wide") or []) if s]
-            if wide1:
-                await asyncio.sleep(settle_s)
-                lists2w = await page.evaluate(
-                    _META_AI_COLLECT_NEW_IMAGE_BATCH_JS,
-                    [before_gen, before_wide],
-                )
-                wide2 = [str(s) for s in (lists2w.get("wide") or []) if s]
-                final_wide = wide2 if len(wide2) >= len(wide1) else wide1
-                picked_w = _pick_from_list(final_wide)
-                if picked_w:
-                    return picked_w
 
             await asyncio.sleep(0.45)
         snap = await page.evaluate(
-            """() => {
-              const gen = document.querySelectorAll('img[data-testid="generated-image"]').length;
-              const wide = [...document.querySelectorAll('img[src^="https://"]')].filter(
-                (i) => {
-                  const r = i.getBoundingClientRect();
-                  return r.width >= 100 && r.height >= 100;
-                }
-              ).length;
-              return { gen, wide };
-            }"""
+            """() => ({
+              gen: document.querySelectorAll('img[data-testid="generated-image"]').length
+            })"""
         )
         logger.warning(
-            "Meta AI: timeout à espera de imagem nova por src (antes %s thumbs conhecidas; agora gen=%s wide=%s)",
+            "Meta AI: timeout à espera de imagem nova por src (antes %s thumbs; agora data-testid=%s)",
             len(before_gen),
             snap.get("gen"),
-            snap.get("wide"),
         )
         return None
 

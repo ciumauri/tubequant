@@ -1430,30 +1430,98 @@ export function KitViralDashboard() {
     loadFromPlan();
   }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex, draftContext?.draftId]);
 
-  /** Blob URLs das cenas (path → blob). Cache evita refetch ao reabrir ou trocar de kit. */
+  /** Blob URLs das cenas (path → blob). Chave de cache ``scene-preview:${índice}:${url}`` — só ``fullUrl`` fazia duas linhas partilharem o mesmo blob do cache. */
   const [scenePreviewBlobUrls, setScenePreviewBlobUrls] = useState<Record<number, string>>({});
   const scenePreviewBlobUrlsRef = useRef<Record<number, string>>({});
+  const sceneImagePathByIdxRef = useRef<Record<number, string>>({});
+  /** Regerar com o mesmo `download_url` no servidor: limpar cache+blob; senão a UI ficava com bytes antigos. */
+  const bustSceneImagePreviewForRow = useCallback(
+    (rowIndex: number, downloadPath: string | null | undefined) => {
+      if (!downloadPath?.startsWith('/')) return;
+      setScenePreviewBlobUrls((prev) => {
+        if (prev[rowIndex] == null) return prev;
+        const next = { ...prev };
+        delete next[rowIndex];
+        return next;
+      });
+      if (scenePreviewBlobUrlsRef.current[rowIndex] !== undefined) {
+        const copy = { ...scenePreviewBlobUrlsRef.current };
+        delete copy[rowIndex];
+        scenePreviewBlobUrlsRef.current = copy;
+      }
+      const base = getApiBaseUrl();
+      const fullUrl = `${base}${downloadPath}`;
+      invalidateImageCache(`scene-preview:${rowIndex}:${fullUrl}`);
+      invalidateImageCache(fullUrl);
+    },
+    []
+  );
   useEffect(() => {
     const previews = kit?.scene_previews ?? [];
+    const token = getStoredToken();
+    const base = getApiBaseUrl();
+    const pathByIdx = sceneImagePathByIdxRef.current;
+
+    setScenePreviewBlobUrls((prev) => {
+      let mutated = false;
+      const next = { ...prev };
+      const seenIdx = new Set<number>();
+      previews.forEach((p, idx) => {
+        seenIdx.add(idx);
+        const path = p?.download_url?.startsWith('/') ? p.download_url! : '';
+        const before = pathByIdx[idx];
+        if (path === before) return;
+        if (before) {
+          invalidateImageCache(`scene-preview:${idx}:${base}${before}`);
+          invalidateImageCache(`${base}${before}`);
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+        if (path) pathByIdx[idx] = path;
+        else delete pathByIdx[idx];
+      });
+      for (const key of Object.keys(pathByIdx)) {
+        const idx = Number(key);
+        if (!seenIdx.has(idx) || idx >= previews.length) {
+          const before = pathByIdx[idx];
+          if (before) {
+            invalidateImageCache(`scene-preview:${idx}:${base}${before}`);
+            invalidateImageCache(`${base}${before}`);
+          }
+          delete pathByIdx[idx];
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+      }
+      return mutated ? next : prev;
+    });
+
     const toFetch = previews
-      .map((p, idx) => (p?.download_url?.startsWith('/') ? { idx, url: p.download_url! } : null))
+      .map((p, idx) =>
+        p?.download_url?.startsWith('/') ? { idx, url: p.download_url! } : null
+      )
       .filter((x): x is { idx: number; url: string } => x != null);
     if (toFetch.length === 0) {
+      sceneImagePathByIdxRef.current = {};
       scenePreviewBlobUrlsRef.current = {};
       setScenePreviewBlobUrls({});
       return () => {};
     }
-    const token = getStoredToken();
     if (!token) return () => {};
-    const base = getApiBaseUrl();
     let cancelled = false;
     Promise.all(
       toFetch.map(async ({ idx, url }) => {
         const fullUrl = `${base}${url}`;
-        const blobUrl = await getOrFetchImageBlobUrl(fullUrl, () =>
-          fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) =>
-            r.ok ? r.blob() : null
-          )
+        const cacheKey = `scene-preview:${idx}:${fullUrl}`;
+        const blobUrl = await getOrFetchImageBlobUrl(cacheKey, () =>
+          fetch(fullUrl, {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          }).then((r) => (r.ok ? r.blob() : null))
         );
         if (cancelled || !blobUrl) return null;
         return { idx, url: blobUrl };
@@ -1461,15 +1529,18 @@ export function KitViralDashboard() {
     )
       .then((results) => {
         if (cancelled) return;
-        const next: Record<number, string> = {};
-        results.forEach((r) => {
-          if (r) next[r.idx] = r.url;
+        setScenePreviewBlobUrls((prev) => {
+          const next = { ...prev };
+          results.forEach((r) => {
+            if (r) next[r.idx] = r.url;
+          });
+          scenePreviewBlobUrlsRef.current = next;
+          return next;
         });
-        scenePreviewBlobUrlsRef.current = next;
-        setScenePreviewBlobUrls(next);
       })
       .catch(() => {
         if (cancelled) return;
+        sceneImagePathByIdxRef.current = {};
         scenePreviewBlobUrlsRef.current = {};
         setScenePreviewBlobUrls({});
       });
@@ -1724,6 +1795,7 @@ export function KitViralDashboard() {
           if (st.status !== 'completed' || !st.result_download_url) {
             throw new Error(st.error_message || 'Meta AI: falha ao gerar imagem');
           }
+          bustSceneImagePreviewForRow(rowIndex, st.result_download_url);
           setKit((prev) => {
             if (!prev) return prev;
             const prevPreviews = prev.scene_previews ?? [];
@@ -1759,6 +1831,9 @@ export function KitViralDashboard() {
         const preview = res.download_url
           ? { download_url: res.download_url }
           : { image_url: res.image_url };
+        if (res.download_url?.startsWith('/')) {
+          bustSceneImagePreviewForRow(rowIndex, res.download_url);
+        }
         setKit((prev) => {
           if (!prev) return prev;
           const prevPreviews = prev.scene_previews ?? [];
@@ -1794,6 +1869,7 @@ export function KitViralDashboard() {
       thumbnailProjectId,
       planContext,
       enqueueMetaAiKitRequest,
+      bustSceneImagePreviewForRow,
     ]
   );
 
@@ -2693,6 +2769,7 @@ export function KitViralDashboard() {
     const base = getApiBaseUrl();
     previews.forEach((p, idx) => {
       if (p?.download_url?.startsWith('/')) {
+        invalidateImageCache(`scene-preview:${idx}:${base}${p.download_url}`);
         invalidateImageCache(`${base}${p.download_url}`);
       }
       if (p?.video_download_url?.startsWith('/')) {
@@ -2733,6 +2810,7 @@ export function KitViralDashboard() {
         }
       });
       scenePreviewBlobUrlsRef.current = {};
+      sceneImagePathByIdxRef.current = {};
       sceneVideoBlobUrlsRef.current = {};
       sceneVideoPathByIdxRef.current = {};
       setScenePreviewBlobUrls({});
@@ -2765,6 +2843,7 @@ export function KitViralDashboard() {
         }
       });
       scenePreviewBlobUrlsRef.current = {};
+      sceneImagePathByIdxRef.current = {};
       sceneVideoBlobUrlsRef.current = {};
       sceneVideoPathByIdxRef.current = {};
       setScenePreviewBlobUrls({});
