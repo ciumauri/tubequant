@@ -80,6 +80,7 @@ def generate_video_from_json_task(
     narration_path: str | None = None,
     subtitles_paragraphs: list[str] | None = None,
     use_stock_broll: bool = False,
+    stock_broll_hybrid: bool = False,
     embed_subtitles: bool = True,
 ) -> Dict[str, Any]:
     """
@@ -230,6 +231,7 @@ def generate_video_from_json_task(
                 progress_callback=_progress_callback,
                 stock_broll=use_stock_broll,
                 stock_broll_provider=stock_prov,
+                stock_broll_hybrid=stock_broll_hybrid,
             )
 
             # Upload para storage (R2 ou FS). Retorna IDs; expostos via endpoint /api/video/generated-video/{id}

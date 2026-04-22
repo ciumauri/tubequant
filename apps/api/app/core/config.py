@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
 
+    # Custom Search JSON API (Programmable Search Engine) — pesquisa de imagens.
+    # Painel: https://programmablesearchengine.google.com/ — ativar «pesquisar na web inteira» e «pesquisa de imagem».
+    # API: https://developers.google.com/custom-search/v1/using_rest (searchType=image). Chave em APIs & Services → Credentials.
+    google_custom_search_api_key: str = ""
+    google_custom_search_engine_id: str = ""  # parâmetro cx do motor criado no painel
+
     # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
     # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
@@ -96,6 +102,28 @@ class Settings(BaseSettings):
     generated_videos_storage_path: str = ""
     # Com R2: após upload da narração, apaga o MP3 de storage/audio (default). True = duplicar no disco.
     narration_keep_local_after_r2_upload: bool = False
+
+    # Meta AI via Playwright (opcional, desacoplado). Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md
+    meta_ai_playwright_enabled: bool = False
+    meta_ai_storage_state_path: str = ""
+    meta_ai_headless: bool = True
+    meta_ai_base_url: str = "https://www.meta.ai/create"
+    # Worker Celery dedicado (fila separada do video_worker). Ver app/integrations/meta_ai_playwright/celery_worker.py
+    meta_ai_celery_queue: str = "meta_ai"
+    meta_ai_image_soft_time_limit_seconds: int = 660
+    meta_ai_image_time_limit_seconds: int = 780
+    meta_ai_video_soft_time_limit_seconds: int = 1260
+    meta_ai_video_time_limit_seconds: int = 1380
+    # Cena completa (imagem + vídeo na mesma sessão Playwright); deve ser ≥ imagem + vídeo.
+    meta_ai_scene_soft_time_limit_seconds: int = 1860
+    meta_ai_scene_time_limit_seconds: int = 2100
+    # Anexado ao prompt só em geração de **imagem** (opcional). A Meta UI costuma devolver 4 miniaturas;
+    # por defeito vazio — use só se quiser texto extra (ex. restrições). Não afecta vídeo.
+    meta_ai_image_single_suffix: str = ""
+    # Kit: tarefa ``pending`` sem worker a consumir — marcar falha após N s (evita 409 eterno).
+    meta_ai_kit_stale_pending_seconds: int = 600
+    # ``processing`` sem conclusão (worker morto). 0 = meta_ai_video_time_limit_seconds + 600.
+    meta_ai_kit_stale_processing_seconds: int = 0
 
     # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
     # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).

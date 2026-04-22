@@ -3,7 +3,7 @@ API de administração: listagem e exclusão de usuários, configuração de mó
 Acesso restrito a role ADMIN.
 """
 
-from fastapi import APIRouter, Depends, Query, HTTPException, status
+from fastapi import APIRouter, Depends, File, Query, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 
@@ -16,9 +16,18 @@ from app.models.user import User, UserRole, SubscriptionPlan
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
+from app.core.config import settings as app_settings
+from app.integrations.meta_ai_playwright.storage_state_init import (
+    resolve_meta_ai_storage_write_path,
+    write_meta_ai_storage_state_upload,
+)
 from app.services.platform_settings_service import (
+    build_meta_ai_playwright_admin_response,
+    get_effective_meta_ai_storage_state_path,
     get_video_embed_subtitles_admin_view,
     get_video_render_strategy_admin_view,
+    set_meta_ai_playwright_enabled,
+    set_meta_ai_storage_state_path,
     set_video_embed_subtitles,
     set_video_render_strategy,
 )
@@ -327,3 +336,95 @@ def put_stock_video_pipeline_info(
     merge_stock_video_providers_patch(db, patch)
     data = get_stock_video_providers_admin_view(db)
     return StockVideoPipelineSettingsResponse(**data)
+
+
+class MetaAiPlaywrightSettingsResponse(BaseModel):
+    """Override em platform_settings com fallback para .env (worker Celery lê a mesma regra via ``get_meta_ai_generation_port(db=…)``)."""
+
+    meta_ai_playwright_enabled: bool
+    meta_ai_playwright_enabled_source: Literal["database", "environment"]
+    meta_ai_storage_state_path: str
+    meta_ai_storage_state_path_source: Literal["database", "environment"]
+    meta_ai_storage_state_resolved_path: str
+    storage_state_file_exists: bool
+    meta_ai_headless: bool
+    meta_ai_base_url: str
+    meta_ai_celery_queue: str
+    documentation_repo_path: str
+
+
+class MetaAiPlaywrightSettingsUpdate(BaseModel):
+    meta_ai_playwright_enabled: bool
+    meta_ai_storage_state_path: str = ""
+
+
+_META_STORAGE_UPLOAD_ERRORS: dict[str, str] = {
+    "too_large": "Ficheiro demasiado grande (máx. 4 MB).",
+    "invalid_encoding": "O ficheiro não é UTF-8 válido.",
+    "invalid_json": "Não é JSON válido.",
+    "not_object": "O JSON tem de ser um objecto (formato Playwright).",
+    "missing_cookies": "Falta a chave 'cookies'. Exporte com Playwright (ver docs §5.2).",
+    "cookies_not_list": "O campo 'cookies' tem de ser uma lista.",
+    "origins_not_list": "O campo 'origins', se existir, tem de ser uma lista.",
+    "path_empty": "Caminho de destino vazio. Defina o caminho no Admin ou META_AI_STORAGE_STATE_PATH.",
+}
+
+
+@router.get("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
+def get_meta_ai_playwright_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Lê configuração efectiva Meta AI (admin)."""
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
+def put_meta_ai_playwright_settings(
+    body: MetaAiPlaywrightSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Persiste toggle e caminho do ``storage_state`` Playwright no banco (caminho vazio remove override)."""
+    set_meta_ai_playwright_enabled(db, body.meta_ai_playwright_enabled)
+    set_meta_ai_storage_state_path(db, body.meta_ai_storage_state_path)
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.post("/meta-ai-playwright/storage-state", response_model=MetaAiPlaywrightSettingsResponse)
+async def upload_meta_ai_playwright_storage_state(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Grava ``storage_state`` Playwright no caminho efectivo (Admin ou default).
+    O login na Meta faz-se noutro sítio (script local ou export manual); aqui só se envia o JSON resultante.
+    """
+    _ = current_user
+    raw = await file.read()
+    path = resolve_meta_ai_storage_write_path(
+        configured_path=get_effective_meta_ai_storage_state_path(db),
+        settings=app_settings,
+    )
+    try:
+        write_meta_ai_storage_state_upload(path, raw)
+    except ValueError as exc:
+        code = str(exc)
+        detail = _META_STORAGE_UPLOAD_ERRORS.get(code, "Não foi possível validar o ficheiro.")
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+            if code == "too_large"
+            else status.HTTP_400_BAD_REQUEST,
+            detail=detail,
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Erro ao gravar no disco (permissões ou caminho).",
+        ) from exc
+
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)

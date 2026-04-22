@@ -99,6 +99,54 @@ def test_element_stock_query_wins_over_scene_b_roll():
     assert groups[0].scenes[0].elements[0].stock_query == "specific office desk"
 
 
+def test_parse_video_element_scene():
+    data = [
+        {
+            "resolution": "hd",
+            "scenes": [
+                {
+                    "elements": [
+                        {
+                            "type": "video",
+                            "src": "/api/video/generated-video/clip_abc.mp4",
+                            "position": "center-center",
+                            "duration": 6,
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    groups = parse_video_config(data)
+    el = groups[0].scenes[0].elements[0]
+    assert el.type == "video"
+    assert "/api/video/generated-video/" in el.src
+
+
+def test_parse_video_element_type():
+    data = [
+        {
+            "resolution": "hd",
+            "scenes": [
+                {
+                    "elements": [
+                        {
+                            "type": "video",
+                            "src": "/api/video/generated-video/clip_abc.mp4",
+                            "position": "center-center",
+                            "duration": 6,
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    groups = parse_video_config(data)
+    el = groups[0].scenes[0].elements[0]
+    assert el.type == "video"
+    assert "/api/video/generated-video/" in el.src
+
+
 def test_extra_scene_fields_ignored():
     data = [
         {

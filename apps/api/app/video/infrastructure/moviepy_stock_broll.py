@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import re
+import tempfile
 import shutil
 import subprocess
 import uuid
+from collections.abc import Awaitable
+from io import BytesIO
 from typing import Callable, Iterable, List, Optional
 
 import httpx
@@ -28,11 +32,22 @@ from app.video.infrastructure.moviepy_video_builder import (
     CROSSFADE_DURATION,
     ENABLE_DUST_OVERLAY,
     RESOLUTION_MAP,
+    _choose_scene_effect,
+    _create_synced_scene,
     _make_dust_overlay_clip,
+    _validate_position,
     _write_videofile,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def hybrid_scene_uses_stock_clips(scene_index_1based: int) -> bool:
+    """
+    Padrão «stock / imagem» por cena (1-based): ímpares → clipes stock; pares → imagem do JSON (IA ou URL).
+    Alinha à prática de misturar biblioteca stock com geração para variar a narrativa visual.
+    """
+    return scene_index_1based % 2 == 1
 
 # Download em chunks: evita carregar o MP4/MOV inteiro em RAM (``r.content`` + OOM / SIGKILL no Celery).
 _STOCK_DL_CHUNK = max(64 * 1024, int(os.getenv("STOCK_BROLL_DOWNLOAD_CHUNK_BYTES") or (1024 * 1024)))
@@ -611,6 +626,203 @@ async def build_videos_from_groups_stock_synced_audio(
                     except Exception:
                         pass
                 for p in group_stock_files:
+                    try:
+                        if os.path.isfile(p):
+                            os.remove(p)
+                    except OSError:
+                        pass
+    finally:
+        try:
+            audio.close()
+        except Exception:
+            pass
+
+    return output_files
+
+
+async def build_videos_from_groups_stock_hybrid_synced_audio(
+    groups: Iterable[Group],
+    output_dir: str,
+    audio_path: str,
+    provider: StockBrollProvider,
+    *,
+    image_fetcher: Callable[[httpx.AsyncClient, str], Awaitable[BytesIO]],
+    output_file_base: str = "output_video",
+    fps: int = BASE_RENDER_FPS,
+    crossfade: bool = False,
+    progress_callback: Optional[Callable[[int], None]] = None,
+) -> List[str]:
+    """
+    Áudio mestre: alterna por **cena** (1-based) entre clipe stock (ímpar) e imagem do JSON com Ken Burns (par).
+    Elementos ``type: video`` usam sempre o MP4 indicado em ``src`` (sem alternância por índice).
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    output_files: List[str] = []
+
+    audio = AudioFileClip(audio_path)
+    try:
+        async with httpx.AsyncClient() as client:
+            global_start_sec = 0.0
+            stock_pick_seq = 0
+            for group_idx, group in enumerate(groups, start=1):
+                resolution = RESOLUTION_MAP.get(group.resolution, (1920, 1080))
+                orientation = _orientation_for_resolution(resolution)
+                start_sec = global_start_sec
+                scene_clips_list: list[VideoFileClip] = []
+                group_stock_files: list[str] = []
+                group_video_temps: list[str] = []
+
+                scene_ord = 0
+                for scene in group.scenes:
+                    scene_ord += 1
+                    use_stock = hybrid_scene_uses_stock_clips(scene_ord)
+
+                    if start_sec >= audio.duration:
+                        break
+
+                    for element in scene.elements:
+                        if element.type not in ("image", "video"):
+                            continue
+
+                        end_sec = start_sec + float(element.duration)
+                        seg_end = min(end_sec, audio.duration) if audio.duration else end_sec
+                        if start_sec >= seg_end:
+                            start_sec = end_sec
+                            continue
+                        segment = audio.subclip(start_sec, seg_end)
+                        duration_actual = float(segment.duration)
+                        if duration_actual <= 0:
+                            segment.close()
+                            start_sec = end_sec
+                            continue
+
+                        try:
+                            if element.type == "video":
+                                video_bytes = await image_fetcher(client, element.src)
+                                vhash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
+                                with tempfile.NamedTemporaryFile(
+                                    suffix=f"_{vhash}.mp4",
+                                    delete=False,
+                                    dir=None,
+                                ) as tmp_file:
+                                    tmp_file.write(video_bytes.getvalue())
+                                    temp_path = tmp_file.name
+                                group_video_temps.append(temp_path)
+                                clip = _scene_clip_from_stock_synced(temp_path, segment, resolution)
+                                scene_clips_list.append(clip)
+                            elif use_stock:
+                                query = stock_search_query_for_element(element)
+                                meta = await provider.find_download_url(
+                                    client,
+                                    query,
+                                    orientation=orientation,
+                                    min_width=min(1280, resolution[0]),
+                                    min_height=min(720, resolution[1]),
+                                    min_duration=1.5,
+                                    max_source_duration=max_source_duration_for_scene(duration_actual),
+                                    stock_pick_offset=stock_pick_seq,
+                                )
+                                stock_pick_seq += 1
+                                if not meta or not meta.get("url"):
+                                    segment.close()
+                                    raise RuntimeError(
+                                        f"Sem clipe de stock para a pesquisa {query!r} (modo híbrido, cena stock). "
+                                        "Verifique chaves Pexels/Pixabay/Vecteezy e stock_query."
+                                    )
+                                dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
+                                await _download_stock_file(client, str(meta["url"]), dest)
+                                dest = _prepare_downloaded_stock_file(
+                                    dest,
+                                    output_dir,
+                                    scene_seconds=duration_actual,
+                                    resolution=resolution,
+                                )
+                                group_stock_files.append(dest)
+                                clip = _scene_clip_from_stock_synced(dest, segment, resolution)
+                                scene_clips_list.append(clip)
+                            else:
+                                image_bytes = await image_fetcher(client, element.src)
+                                image_hash = hashlib.md5(element.src.encode("utf-8")).hexdigest()  # noqa: S324
+                                with tempfile.NamedTemporaryFile(
+                                    suffix=f"_{image_hash}.png",
+                                    delete=False,
+                                    dir=None,
+                                ) as tmp_file:
+                                    tmp_file.write(image_bytes.getvalue())
+                                    temp_path = tmp_file.name
+                                try:
+                                    position = _validate_position(element.position)
+                                    seed = int(
+                                        hashlib.md5(
+                                            f"{group_idx}|{scene_ord}|{element.src}".encode("utf-8")
+                                        ).hexdigest(),
+                                        16,
+                                    )
+                                    effect_type = _choose_scene_effect(seed)
+                                    clip = _create_synced_scene(
+                                        temp_path,
+                                        segment,
+                                        position,
+                                        element.zoom,
+                                        resolution,
+                                        effect_type=effect_type,
+                                        seed=seed,
+                                    )
+                                    scene_clips_list.append(clip)
+                                finally:
+                                    try:
+                                        os.remove(temp_path)
+                                    except OSError:
+                                        pass
+                        except Exception:
+                            try:
+                                segment.close()
+                            except Exception:
+                                pass
+                            raise
+
+                        start_sec = end_sec
+
+                global_start_sec = start_sec
+
+                if not scene_clips_list:
+                    for p in group_stock_files + group_video_temps:
+                        try:
+                            if os.path.isfile(p):
+                                os.remove(p)
+                        except OSError:
+                            pass
+                    continue
+
+                if crossfade and len(scene_clips_list) > 1:
+                    d = CROSSFADE_DURATION
+                    faded = []
+                    for c in scene_clips_list:
+                        faded.append(c.fx(crossfadeout, d).fx(crossfadein, d))
+                    final_video = concatenate_videoclips(faded, padding=-d)
+                else:
+                    final_video = concatenate_videoclips(scene_clips_list, method="compose")
+
+                if ENABLE_DUST_OVERLAY:
+                    dust = _make_dust_overlay_clip(
+                        duration=float(getattr(final_video, "duration", 0.0) or 0.0),
+                        resolution=resolution,
+                        seed=group_idx * 1337 + 7,
+                        overlay_loop_duration=5.0,
+                        intensity=0.12,
+                    )
+                    final_video = CompositeVideoClip([final_video, dust], size=resolution)
+
+                output_path = os.path.join(output_dir, f"{output_file_base}_{group_idx}.mp4")
+                _write_videofile(final_video, output_path, fps=fps, progress_callback=progress_callback)
+                output_files.append(os.path.abspath(output_path))
+
+                for c in scene_clips_list:
+                    try:
+                        c.close()
+                    except Exception:
+                        pass
+                for p in group_stock_files + group_video_temps:
                     try:
                         if os.path.isfile(p):
                             os.remove(p)

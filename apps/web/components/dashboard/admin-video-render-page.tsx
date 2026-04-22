@@ -1,7 +1,19 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Film, Loader2, CheckCircle, Server, Clapperboard, Eye, EyeOff } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } from 'react';
+import {
+  Film,
+  Loader2,
+  CheckCircle,
+  Server,
+  Clapperboard,
+  Eye,
+  EyeOff,
+  Sparkles,
+  Upload,
+  ExternalLink,
+  Copy,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -31,6 +43,12 @@ import {
   updateStockVideoPipelineSettings,
   type StockVideoPipelineSettings,
 } from '@/lib/api/admin-stock-video-pipeline';
+import {
+  getMetaAiPlaywrightSettings,
+  updateMetaAiPlaywrightSettings,
+  uploadMetaAiPlaywrightStorageState,
+  type MetaAiPlaywrightSettings,
+} from '@/lib/api/admin-meta-ai';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 
@@ -44,6 +62,11 @@ const STRATEGY_OPTIONS: { value: VideoRenderStrategy; labelKey: string; fallback
     value: 'local_stock',
     labelKey: 'adminVideoRender.strategyLocalStock',
     fallback: 'Local (Celery) + clipes stock (Pexels/Pixabay)',
+  },
+  {
+    value: 'local_stock_hybrid',
+    labelKey: 'adminVideoRender.strategyLocalStockHybrid',
+    fallback: 'Local + stock e imagens (cenas ímpares/pares)',
   },
   {
     value: 'runpod_serverless',
@@ -170,6 +193,12 @@ export function AdminVideoRenderPage() {
   const [showStockPixabayKey, setShowStockPixabayKey] = useState(false);
   const [showStockVecteezyKey, setShowStockVecteezyKey] = useState(false);
   const [savingStock, setSavingStock] = useState(false);
+  const [metaAi, setMetaAi] = useState<MetaAiPlaywrightSettings | null>(null);
+  const [metaEnabledDraft, setMetaEnabledDraft] = useState(false);
+  const [metaPathDraft, setMetaPathDraft] = useState('');
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [uploadingMetaStorage, setUploadingMetaStorage] = useState(false);
+  const metaStorageInputRef = useRef<HTMLInputElement>(null);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -214,6 +243,16 @@ export function AdminVideoRenderPage() {
         .catch(() => {
           toast.error(t('adminStockPipeline.loadError', 'Erro ao carregar status do pipeline stock'));
           setStockInfo(null);
+        }),
+      getMetaAiPlaywrightSettings()
+        .then((m) => {
+          setMetaAi(m);
+          setMetaEnabledDraft(m.meta_ai_playwright_enabled);
+          setMetaPathDraft(m.meta_ai_storage_state_path ?? '');
+        })
+        .catch(() => {
+          toast.error(t('adminMetaAi.loadError', 'Erro ao carregar Meta AI'));
+          setMetaAi(null);
         }),
     ]);
   }, []);
@@ -277,6 +316,97 @@ export function AdminVideoRenderPage() {
       setSavingStock(false);
     }
   };
+
+  const handleSaveMeta = async () => {
+    setSavingMeta(true);
+    try {
+      const next = await updateMetaAiPlaywrightSettings({
+        meta_ai_playwright_enabled: metaEnabledDraft,
+        meta_ai_storage_state_path: metaPathDraft.trim(),
+      });
+      setMetaAi(next);
+      setMetaEnabledDraft(next.meta_ai_playwright_enabled);
+      setMetaPathDraft(next.meta_ai_storage_state_path ?? '');
+      toast.success(t('adminMetaAi.saveSuccess', 'Configuração Meta AI guardada.'));
+    } catch (err) {
+      toast.error(t('adminMetaAi.saveError', 'Erro ao guardar Meta AI'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
+  const handleMetaStorageFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setUploadingMetaStorage(true);
+    try {
+      const next = await uploadMetaAiPlaywrightStorageState(f);
+      setMetaAi(next);
+      setMetaPathDraft(next.meta_ai_storage_state_path ?? '');
+      toast.success(
+        t('adminMetaAi.uploadStorageSuccess', 'Sessão Meta gravada no servidor. O worker passa a usar este ficheiro.')
+      );
+    } catch (err) {
+      toast.error(t('adminMetaAi.uploadStorageError', 'Erro ao enviar storage_state'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setUploadingMetaStorage(false);
+    }
+  };
+
+  /** Comando para colar na raiz do clone (abre Chromium via Playwright neste terminal). */
+  const metaAiExportCommand = useMemo(() => {
+    if (!metaAi) return '';
+    const raw = (metaAi.meta_ai_base_url || '').trim() || 'https://www.meta.ai/create';
+    let safeUrl = raw;
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        safeUrl = 'https://www.meta.ai/create';
+      } else {
+        safeUrl = u.toString();
+      }
+    } catch {
+      safeUrl = 'https://www.meta.ai/create';
+    }
+    return `make meta-ai-login META_AI_EXPORT_URL=${JSON.stringify(safeUrl)} META_AI_EXPORT_FILE=meta_ai/meta_ai_session.json`;
+  }, [metaAi]);
+
+  const handleOpenMetaCreate = useCallback(() => {
+    if (!metaAi) return;
+    const raw = (metaAi.meta_ai_base_url || '').trim() || 'https://www.meta.ai/create';
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad protocol');
+      window.open(u.toString(), '_blank', 'noopener,noreferrer');
+    } catch {
+      window.open('https://www.meta.ai/create', '_blank', 'noopener,noreferrer');
+    }
+  }, [metaAi]);
+
+  const handleCopyMetaExportCommand = useCallback(async () => {
+    if (!metaAiExportCommand) return;
+    try {
+      await navigator.clipboard.writeText(metaAiExportCommand);
+      toast.success(
+        t(
+          'adminMetaAi.copyExportSuccess',
+          'Comando copiado. Na raiz do repositório (bash), cole e Enter — abre o Chromium ligado a esse terminal.'
+        )
+      );
+    } catch {
+      toast.error(
+        t(
+          'adminMetaAi.copyExportFail',
+          'Não foi possível copiar (permissões do browser ou página sem HTTPS). Copie o comando manualmente.'
+        )
+      );
+    }
+  }, [metaAiExportCommand, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -442,6 +572,200 @@ export function AdminVideoRenderPage() {
             )}
           </p>
         </div>
+      </div>
+
+      <div className="card-neon rounded-xl border bg-surface-raised p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Sparkles className="size-4" />
+              {t('adminMetaAi.title', 'Meta AI (Playwright)')}
+            </h3>
+            <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+              {t(
+                'adminMetaAi.description',
+                'Activa geração via meta.ai no servidor e o caminho do ficheiro storage_state (sessão Playwright). O worker Celery meta_ai_worker usa os mesmos valores (merge com .env). Caminho vazio ao guardar remove o override no banco.'
+              )}
+            </p>
+            {metaAi ? (
+              <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                <p>
+                  {metaAi.meta_ai_playwright_enabled_source === 'database'
+                    ? t('adminMetaAi.sourceEnabledDb', 'Ligado/desligado: valor no banco de dados.')
+                    : t('adminMetaAi.sourceEnabledEnv', 'Ligado/desligado: .env / ambiente.')}
+                </p>
+                <p>
+                  {metaAi.meta_ai_storage_state_path_source === 'database'
+                    ? t('adminMetaAi.sourcePathDb', 'Caminho storage_state: banco de dados.')
+                    : t('adminMetaAi.sourcePathEnv', 'Caminho storage_state: .env.')}
+                </p>
+                <p className="font-mono text-[10px] break-all text-foreground-subtle">
+                  {t('adminMetaAi.effectivePathLabel', 'Caminho efectivo (predefinição automática se vazio):')}{' '}
+                  <span className="text-foreground">{metaAi.meta_ai_storage_state_resolved_path}</span>
+                </p>
+                <p>
+                  {metaAi.storage_state_file_exists
+                    ? t('adminMetaAi.fileOk', 'Ficheiro existe no servidor (caminho efectivo).')
+                    : t(
+                        'adminMetaAi.fileMissing',
+                        'Ficheiro ainda não existe — será criado automaticamente (sessão vazia) na primeira chamada ao Kit ou ao worker. Para usar Meta.ai autenticado, substitua por um storage_state exportado após login.'
+                      )}
+                </p>
+                <p className="text-foreground-subtle">
+                  {t('adminMetaAi.queueHint', 'Fila Celery: {queue} (serviço meta_ai_worker no compose; incluído em make dev).').replace(
+                    '{queue}',
+                    metaAi.meta_ai_celery_queue
+                  )}
+                </p>
+              </div>
+            ) : null}
+          </div>
+          <Button onClick={handleSaveMeta} disabled={savingMeta || !metaAi} size="sm" className="shrink-0 gap-2">
+            {savingMeta ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                {t('adminMetaAi.saving', 'A guardar…')}
+              </>
+            ) : (
+              <>
+                <CheckCircle className="size-4" />
+                {t('adminMetaAi.saveButton', 'Guardar no banco')}
+              </>
+            )}
+          </Button>
+        </div>
+        {metaAi ? (
+          <div className="mt-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+              <Label className="text-sm font-medium text-foreground">
+                {t('adminMetaAi.enableLabel', 'Activar Meta AI (Playwright)')}
+              </Label>
+              <Switch checked={metaEnabledDraft} onCheckedChange={setMetaEnabledDraft} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('adminMetaAi.pathLabel', 'Caminho storage_state (JSON Playwright)')}</Label>
+              <Input
+                type="text"
+                autoComplete="off"
+                placeholder={t('adminMetaAi.pathPlaceholder', '/caminho/no/servidor/meta_storage.json')}
+                value={metaPathDraft}
+                onChange={(e) => setMetaPathDraft(e.target.value)}
+                className="font-mono text-xs"
+              />
+              <p className="text-xs text-foreground-subtle">
+                {t(
+                  'adminMetaAi.pathHint',
+                  'Monte o ficheiro no container (Docker) ou use path absoluto no host. HEADLESS e BASE_URL vêm do .env (só leitura abaixo).'
+                )}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/10 p-4 space-y-3">
+              <p className="text-sm font-medium text-foreground">
+                {t('adminMetaAi.loginFlowTitle', 'Onde fazer login na Meta')}
+              </p>
+              <p className="text-xs text-foreground-subtle">
+                {t(
+                  'adminMetaAi.loginFlowIntro',
+                  'O TubeQuant não abre a Meta dentro desta página (o browser do servidor é invisível). O login tem de ser feito numa janela real; depois envia o JSON da sessão aqui.'
+                )}
+              </p>
+              <ol className="list-decimal space-y-2 pl-4 text-xs text-foreground-subtle">
+                <li>
+                  {t(
+                    'adminMetaAi.loginStepScript',
+                    'Na raiz do repo: make meta-ai-login (grava em apps/api/meta_ai/meta_ai_session.json). Ou: python scripts/export_meta_ai_playwright_session.py com cwd em apps/api ou caminho relativo meta_ai/... (sempre relativos a apps/api).'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'adminMetaAi.loginStepUpload',
+                    'Use o botão abaixo para enviar o ficheiro JSON. Ele é gravado no caminho efectivo mostrado acima (API e meta_ai_worker).'
+                  )}
+                </li>
+              </ol>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="gap-2"
+                  disabled={!metaAi || !metaAiExportCommand}
+                  onClick={handleCopyMetaExportCommand}
+                >
+                  <Copy className="size-4" aria-hidden />
+                  {t('adminMetaAi.copyExportCommandButton', 'Copiar make meta-ai-login')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="gap-2"
+                  disabled={!metaAi}
+                  onClick={handleOpenMetaCreate}
+                >
+                  <ExternalLink className="size-4" aria-hidden />
+                  {t('adminMetaAi.openMetaButton', 'Só abrir meta.ai no browser')}
+                </Button>
+              </div>
+              <p className="text-xs text-foreground-subtle">
+                {t(
+                  'adminMetaAi.openMetaDisclaimer',
+                  'O fluxo certo é no terminal na raiz do repo: make meta-ai-login (ou pnpm meta-ai:login). Primeira vez: make meta-ai-playwright-install. O browser normal não grava a sessão do worker.'
+                )}
+              </p>
+              <input
+                ref={metaStorageInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                aria-hidden
+                onChange={handleMetaStorageFileChange}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="gap-2"
+                disabled={uploadingMetaStorage || !metaAi}
+                onClick={() => metaStorageInputRef.current?.click()}
+              >
+                {uploadingMetaStorage ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Upload className="size-4" aria-hidden />
+                )}
+                {t('adminMetaAi.uploadStorageButton', 'Enviar storage_state.json')}
+              </Button>
+            </div>
+            <div className="rounded-md border border-border/60 bg-muted/5 px-3 py-2 text-xs text-foreground-subtle space-y-2">
+              <p>
+                <span className="text-foreground font-medium">meta_ai_headless</span>:{' '}
+                {metaAi.meta_ai_headless ? 'true' : 'false'}
+              </p>
+              <p className="break-all">
+                <span className="text-foreground font-medium">meta_ai_base_url</span>: {metaAi.meta_ai_base_url}
+              </p>
+              <dl className="grid gap-2 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <dt className="text-foreground-subtle">
+                    {t('adminMetaAi.docPath', 'Documentação (repositório)')}
+                  </dt>
+                  <dd>
+                    <code className="mt-0.5 block break-all rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-foreground">
+                      {metaAi.documentation_repo_path}
+                    </code>
+                  </dd>
+                </div>
+              </dl>
+              <p>
+                {t(
+                  'adminMetaAi.docHint',
+                  'Rotação de sessão e condições de uso: siga as secções desse ficheiro no repositório.'
+                )}
+              </p>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="card-neon rounded-xl border bg-surface-raised p-6">

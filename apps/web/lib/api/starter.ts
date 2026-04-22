@@ -1548,7 +1548,7 @@ export interface ThumbnailGenerateResponse {
   /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
   thumbnail_concept_used?: string | null;
   model_used?: string;
-  tier_at_generation?: 'standard' | 'pro' | 'cloudflare';
+  tier_at_generation?: 'standard' | 'pro' | 'cloudflare' | 'meta_ai';
   quota_remaining?: number;
   thumbnail_audit?: ThumbnailAudit | null;
 }
@@ -1673,7 +1673,7 @@ export interface ThumbnailResultMetadata {
 /** Status da tarefa de geração de imagem (thumbnail ou cena). */
 export interface ImageTaskStatusResponse {
   task_id: string;
-  task_type: 'thumbnail' | 'image';
+  task_type: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
   progress: number;
   current_step?: string | null;
@@ -1692,7 +1692,7 @@ export async function generateThumbnailAsync(params: {
   subniche?: string;
   script?: string;
   thumbnail_text_hint?: string;
-  model_tier?: 'pro' | 'cloudflare';
+  model_tier?: 'pro' | 'cloudflare' | 'meta_ai';
   model?: string;
   aspect_ratio?: '16:9' | '9:16' | '1:1';
   project_id?: string;
@@ -1741,6 +1741,154 @@ export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatu
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status');
+  }
+  return response.json();
+}
+
+/** Aguarda até status completed | failed ou timeout (Meta AI / async no mesmo endpoint de status). */
+export async function waitImageTaskUntilTerminal(
+  taskId: string,
+  options?: { intervalMs?: number; timeoutMs?: number }
+): Promise<ImageTaskStatusResponse> {
+  const intervalMs = options?.intervalMs ?? 2500;
+  const timeoutMs = options?.timeoutMs ?? 900_000;
+  const deadline = Date.now() + timeoutMs;
+  let last: ImageTaskStatusResponse | null = null;
+  while (Date.now() < deadline) {
+    last = await getImageTaskStatus(taskId);
+    if (last.status === 'completed' || last.status === 'failed') return last;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  const stuck =
+    last?.status === 'pending' || last?.status === 'processing'
+      ? `A tarefa ficou em “${last.status}” até ao limite de tempo. Para Meta AI, confirme que o contentor meta_ai_worker está a correr (make dev / compose) e que API e worker usam o mesmo REDIS_URL.`
+      : null;
+  throw new Error(
+    last?.error_message ||
+      stuck ||
+      'Tempo esgotado ao aguardar a tarefa. Confirme o worker meta_ai_worker e o Redis.'
+  );
+}
+
+export interface MetaAiKitAvailability {
+  /** True quando sessão Playwright + fila estão OK no processo da API. */
+  available: boolean;
+  /** Toggle Admin / env: UI do Kit pode mostrar opções Meta mesmo se `available` for false. */
+  feature_enabled?: boolean;
+  erro_codigo?: string | null;
+}
+
+export async function getMetaAiKitAvailability(): Promise<MetaAiKitAvailability> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/availability`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar Meta AI');
+  }
+  return response.json();
+}
+
+/** Cena Meta numa sessão: imagem + vídeo (o worker anexa o frame gerado ao modo vídeo). */
+export async function startMetaAiKitScene(params: {
+  prompt: string;
+  video_prompt?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  image_timeout_s?: number;
+  video_timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.video_prompt?.trim()) body.video_prompt = params.video_prompt.trim();
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.image_timeout_s != null) body.image_timeout_s = params.image_timeout_s;
+  if (params.video_timeout_s != null) body.video_timeout_s = params.video_timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-scene`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar cena Meta AI');
+  }
+  return response.json();
+}
+
+export async function startMetaAiKitImage(params: {
+  prompt: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.timeout_s != null) body.timeout_s = params.timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar imagem Meta AI');
+  }
+  return response.json();
+}
+
+export async function startMetaAiKitVideo(params: {
+  prompt: string;
+  /** ID da imagem já gravada (ex. path após /api/llm/generated-image/) — anima esse frame no Meta. */
+  source_image_id?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.source_image_id?.trim()) body.source_image_id = params.source_image_id.trim();
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.timeout_s != null) body.timeout_s = params.timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-video`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar vídeo Meta AI');
+  }
+  return response.json();
+}
+
+/** Apaga ficheiros de cena no storage (R2/disco); envie os IDs extraídos das URLs do kit. */
+export async function deleteKitViralSceneAssets(params: {
+  image_ids: string[];
+  video_ids: string[];
+}): Promise<{ deleted_images: number; deleted_videos: number }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/kit-viral/delete-scene-assets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      image_ids: params.image_ids ?? [],
+      video_ids: params.video_ids ?? [],
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao apagar cenas no servidor');
   }
   return response.json();
 }
@@ -1945,7 +2093,7 @@ export async function generateThumbnail(params: {
   /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
   script?: string;
   thumbnail_text_hint?: string;
-  model_tier?: 'pro' | 'cloudflare';
+  model_tier?: 'pro' | 'cloudflare' | 'meta_ai';
   /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
   model?: string;
   /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */

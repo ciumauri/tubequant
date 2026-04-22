@@ -9,6 +9,7 @@ from app.video.infrastructure.moviepy_stock_broll import (
     _stock_download_max_retries,
     _stock_file_needs_preprocess,
     compact_stock_query_for_api,
+    hybrid_scene_uses_stock_clips,
     max_source_duration_for_scene,
     stock_search_query_for_element,
 )
@@ -91,6 +92,12 @@ def test_stock_preprocess_off(monkeypatch):
 def test_stock_preprocess_always(monkeypatch):
     monkeypatch.setenv("STOCK_BROLL_FFMPEG_PREPROCESS", "always")
     assert _stock_file_needs_preprocess(1024) is True
+
+
+def test_hybrid_scene_uses_stock_on_odd_indices():
+    assert hybrid_scene_uses_stock_clips(1) is True
+    assert hybrid_scene_uses_stock_clips(2) is False
+    assert hybrid_scene_uses_stock_clips(3) is True
 
 
 def test_stock_download_timeout_defaults(monkeypatch):

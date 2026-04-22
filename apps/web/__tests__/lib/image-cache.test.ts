@@ -73,6 +73,13 @@ describe('image-cache', () => {
     expect(r).toBeNull()
   })
 
+  it('getOrFetchImageBlobUrl returns null when fetchBlob throws (rede / API offline)', async () => {
+    const r = await getOrFetchImageBlobUrl('err', async () => {
+      throw new TypeError('NetworkError when attempting to fetch resource.')
+    })
+    expect(r).toBeNull()
+  })
+
   it('expires entries after TTL', () => {
     jest.useFakeTimers()
     jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))

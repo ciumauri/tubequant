@@ -5,6 +5,15 @@
 # Mesmo padrão do photo-events-platform: compose próprio (-f) e nomes prefixados.
 # TubeQuant expõe 8002 (HTTP) e 8444 (HTTPS) via nginx. Se der "port is already allocated":
 # pare containers antigos (down --remove-orphans) ou use outra porta no .env.
+#
+# HOST_UID/HOST_GID (opcional no .env): alinhar ao utilizador do host em bind mounts; make prod exporta id -u/g.
+
+x-tubequant-api-build: &tubequant_api_build
+  context: ./apps/api
+  dockerfile: Dockerfile
+  args:
+    APP_UID: ${HOST_UID:-1000}
+    APP_GID: ${HOST_GID:-1000}
 
 services:
   postgres:
@@ -30,8 +39,8 @@ services:
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-api
     restart: always
     environment:
@@ -62,6 +71,8 @@ services:
       - tubequant_generated_videos:/app/generated_videos
       # Narrações em disco: API grava em storage/audio; video_worker precisa do mesmo volume.
       - tubequant_storage_audio:/app/storage/audio
+      # Sessão Playwright Meta AI: partilhado com meta_ai_worker (mesmo path por defeito).
+      - tubequant_meta_ai:/app/meta_ai
     expose:
       - "8000"
     depends_on:
@@ -80,9 +91,9 @@ services:
 
   workers:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-workers
     restart: always
     environment:
@@ -138,9 +149,9 @@ services:
   # Renderização: MoviePy + FFmpeg (CPU). --concurrency=1 evita OOM (Whisper + vários renders).
   video_worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-video-worker
     restart: always
     env_file:
@@ -176,6 +187,56 @@ services:
       - tubequant-network
     mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
+  # Meta AI (Playwright): fila ``meta_ai``, concorrência 1. Sobe com ``docker compose -f docker-compose.tubequant.yml up``.
+  meta_ai_worker:
+    build:
+      <<: *tubequant_api_build
+    image: tubequant-api
+    # Root só no arranque: chown de ``/app/meta_ai`` (se existir) e Celery como HOST_UID.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/app/scripts/meta_ai_worker_entrypoint.sh"]
+    container_name: tubequant-meta-ai-worker
+    restart: always
+    env_file:
+      - .env
+    environment:
+      - HOST_UID=${HOST_UID:-1000}
+      - HOST_GID=${HOST_GID:-1000}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - META_AI_PLAYWRIGHT_ENABLED=${META_AI_PLAYWRIGHT_ENABLED:-0}
+      - META_AI_STORAGE_STATE_PATH=${META_AI_STORAGE_STATE_PATH:-}
+      - META_AI_HEADLESS=${META_AI_HEADLESS:-1}
+      - META_AI_BASE_URL=${META_AI_BASE_URL:-https://www.meta.ai/create}
+      - META_AI_CELERY_QUEUE=${META_AI_CELERY_QUEUE:-meta_ai}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - tubequant_generated_images:/app/generated_images
+      - tubequant_generated_videos:/app/generated_videos
+      - tubequant_storage_audio:/app/storage/audio
+      - tubequant_meta_ai:/app/meta_ai
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    stop_grace_period: 120s
+    command:
+      - sh
+      - -c
+      - |
+        exec celery -A app.integrations.meta_ai_playwright.celery_worker.celery_app worker \
+          -l info -Q "$${META_AI_CELERY_QUEUE:-meta_ai}" --concurrency=1 --max-tasks-per-child=3
+    networks:
+      - tubequant-network
+    mem_limit: ${META_AI_WORKER_MEM_LIMIT:-3072m}
+
   nginx:
     image: nginx:alpine
     container_name: tubequant-nginx
@@ -209,6 +270,8 @@ volumes:
   tubequant_generated_videos:
     driver: local
   tubequant_storage_audio:
+    driver: local
+  tubequant_meta_ai:
     driver: local
 
 networks:

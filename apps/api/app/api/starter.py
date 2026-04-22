@@ -2,7 +2,7 @@
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from datetime import datetime, timezone
 
@@ -1299,6 +1299,46 @@ def create_kit_draft(
     )
     created = plan_repo.create(plan)
     return KitDraftResponse(draft_id=str(created.id))
+
+
+class KitViralDeleteSceneAssetsBody(BaseModel):
+    """IDs de ficheiros gerados (nomes no storage), não paths completos."""
+
+    image_ids: List[str] = Field(default_factory=list)
+    video_ids: List[str] = Field(default_factory=list)
+
+
+@router.post("/kit-viral/delete-scene-assets")
+def kit_viral_delete_scene_assets(
+    body: KitViralDeleteSceneAssetsBody,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Apaga imagens e vídeos de cena do R2/filesystem (Kit Viral). Só aceita IDs que pertençam ao utilizador.
+    """
+    from app.services.generated_image_storage import delete_generated_image
+    from app.services.generated_video_storage import delete_generated_video
+
+    uid = current_user.id
+    seen_i: set[str] = set()
+    seen_v: set[str] = set()
+    di = 0
+    dv = 0
+    for raw in body.image_ids:
+        s = (raw or "").strip()
+        if not s or s in seen_i:
+            continue
+        seen_i.add(s)
+        if delete_generated_image(s, uid):
+            di += 1
+    for raw in body.video_ids:
+        s = (raw or "").strip()
+        if not s or s in seen_v:
+            continue
+        seen_v.add(s)
+        if delete_generated_video(s, uid):
+            dv += 1
+    return {"deleted_images": di, "deleted_videos": dv}
 
 
 @router.patch("/content-plan/{plan_id}/days/{day_number}")
