@@ -328,3 +328,16 @@ def test_meta_trigger_text_looks_like_media_mode_only():
     assert _meta_trigger_text_looks_like_media_mode_only("Vídeo") is True
     assert _meta_trigger_text_looks_like_media_mode_only("16 : 9") is False
     assert _meta_trigger_text_looks_like_media_mode_only("Portrait") is False
+
+
+def test_compose_meta_image_user_prompt_includes_explicit_aspect():
+    from app.integrations.meta_ai_playwright.playwright_adapter import _compose_meta_image_user_prompt
+
+    out = _compose_meta_image_user_prompt("A cat.", "16:9", suffix="")
+    assert "A cat." in out
+    assert "16:9" in out
+    assert "landscape" in out.lower()
+    out916 = _compose_meta_image_user_prompt("X", "9:16", suffix="extra")
+    assert "X" in out916
+    assert "9:16" in out916
+    assert out916.endswith("extra")

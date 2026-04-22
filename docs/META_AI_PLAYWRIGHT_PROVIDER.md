@@ -100,7 +100,8 @@ Sugestão de variáveis (nomes podem ser alinhados ao padrão do repo):
 | `META_AI_*_TIME_LIMIT_SECONDS` | Soft/hard por tarefa no worker Celery (imagem vs vídeo); ver `config.py` |
 | `META_AI_WORKER_MEM_LIMIT` | Limite Docker do serviço `meta_ai_worker` (ex. `3072m`) |
 | `META_AI_MAX_CONCURRENT` | Idealmente `1` por worker (o compose usa `--concurrency=1`) |
-| `META_AI_IMAGE_SINGLE_SUFFIX` | Texto anexado ao **prompt de imagem** (default em `config.py`: pedido explícito de uma variação). A Meta pode continuar a mostrar 4 miniaturas no produto; o TubeQuant grava **uma** (primeira do lote novo). Vazio desliga o sufixo. |
+| `META_AI_IMAGE_SINGLE_SUFFIX` | Texto **opcional** anexado ao prompt de imagem (default em `config.py`: vazio). A Meta costuma mostrar ~4 miniaturas; o adaptador acrescenta sempre uma instrução explícita de proporção (16:9 / 9:16 / 1:1) em inglês além do selector da UI. O TubeQuant grava **uma** imagem (ver `META_AI_IMAGE_BATCH_PICK`). |
+| `META_AI_ASPECT_RATIO_SETTLE_S` | Segundos após escolher a proporção na UI antes do compositor (default `0.85`; útil em lote). |
 | `META_AI_TRY_UI_SINGLE_IMAGE` | `1` (default): tenta seleccionar rádio/opção «1» na UI se existir. `0` desliga. |
 | `META_AI_VIDEO_DEBOUNCE_S` | Segundos de pausa e re-leitura do tile após aparecer URL nova (default `1.15`; `0` desliga). |
 | `META_AI_VIDEO_MIN_NETWORK_S` | Mínimo de espera antes de usar fallback por resposta HTTP `.mp4` (default `55`). |

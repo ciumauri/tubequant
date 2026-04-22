@@ -117,9 +117,9 @@ class Settings(BaseSettings):
     # Cena completa (imagem + vídeo na mesma sessão Playwright); deve ser ≥ imagem + vídeo.
     meta_ai_scene_soft_time_limit_seconds: int = 1860
     meta_ai_scene_time_limit_seconds: int = 2100
-    # Anexado ao prompt só em geração de **imagem**: pedido explícito de uma variação (a Meta costuma devolver 4).
-    # Vazio (META_AI_IMAGE_SINGLE_SUFFIX=) desliga. Não afecta vídeo.
-    meta_ai_image_single_suffix: str = "\n\n(One image only.)"
+    # Anexado ao prompt só em geração de **imagem** (opcional). A Meta UI costuma devolver 4 miniaturas;
+    # por defeito vazio — use só se quiser texto extra (ex. restrições). Não afecta vídeo.
+    meta_ai_image_single_suffix: str = ""
     # Kit: tarefa ``pending`` sem worker a consumir — marcar falha após N s (evita 409 eterno).
     meta_ai_kit_stale_pending_seconds: int = 600
     # ``processing`` sem conclusão (worker morto). 0 = meta_ai_video_time_limit_seconds + 600.

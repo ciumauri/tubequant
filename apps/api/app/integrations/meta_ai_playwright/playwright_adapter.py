@@ -63,6 +63,45 @@ def _aspect_ratio_to_meta_label(aspect_ratio: str | None) -> str | None:
     return None
 
 
+def _explicit_meta_image_aspect_instruction(aspect_ratio: str | None) -> str:
+    """
+    Reforço em inglês no texto enviado ao compositor Meta (além do selector de proporção na UI).
+    Ajuda quando o modelo ignora o controlo ou em lote rápido.
+    """
+    label = _aspect_ratio_to_meta_label(aspect_ratio)
+    if label == "Landscape":
+        return (
+            "Strict image framing: 16:9 landscape (horizontal widescreen, width:height 16:9). "
+            "Do not use 9:16 portrait or 1:1 square."
+        )
+    if label == "Portrait":
+        return (
+            "Strict image framing: 9:16 portrait (vertical tall frame, width:height 9:16). "
+            "Do not use 16:9 landscape or 1:1 square."
+        )
+    if label == "1:1":
+        return "Strict image framing: square 1:1 (equal width and height). Do not use 16:9 or 9:16."
+    return ""
+
+
+def _compose_meta_image_user_prompt(
+    base_prompt: str,
+    aspect_ratio: str | None,
+    *,
+    suffix: str,
+) -> str:
+    """Junta prompt do utilizador + instrução de proporção + sufixo opcional (settings/.env)."""
+    base = (base_prompt or "").rstrip()
+    explicit = _explicit_meta_image_aspect_instruction(aspect_ratio).strip()
+    suf = (suffix or "").strip()
+    parts: list[str] = [base] if base else []
+    if explicit:
+        parts.append(explicit)
+    if suf:
+        parts.append(suf)
+    return "\n\n".join(parts) if parts else ""
+
+
 def _media_mode_matches_trigger(txt: str, mode: MediaMode) -> bool:
     t = txt.lower()
     if mode == "Image":
@@ -707,8 +746,11 @@ class MetaAiPlaywrightAdapter:
 
                 await self._try_meta_ui_single_variation(page)
 
-                suffix = self._effective_image_single_suffix()
-                prompt_for_meta = f"{prompt.rstrip()}{suffix}" if suffix else prompt
+                prompt_for_meta = _compose_meta_image_user_prompt(
+                    prompt,
+                    aspect_ratio,
+                    suffix=self._effective_image_single_suffix(),
+                )
 
                 filled = await self._fill_composer_meta(page, prompt_for_meta)
                 if not filled:
@@ -972,8 +1014,11 @@ class MetaAiPlaywrightAdapter:
 
                 await self._try_meta_ui_single_variation(page)
 
-                suffix = self._effective_image_single_suffix()
-                prompt_for_meta = f"{image_prompt.rstrip()}{suffix}" if suffix else image_prompt
+                prompt_for_meta = _compose_meta_image_user_prompt(
+                    image_prompt,
+                    aspect_ratio,
+                    suffix=self._effective_image_single_suffix(),
+                )
 
                 filled = await self._fill_composer_meta(page, prompt_for_meta)
                 if not filled:
@@ -1193,7 +1238,7 @@ class MetaAiPlaywrightAdapter:
         """
         A Meta costuma gerar 4 miniaturas por pedido. Se existir controlo de UI (ex.: rádio «1»),
         selecciona-o; caso contrário não falha. O sufixo de prompt em ``meta_ai_image_single_suffix``
-        reforça o pedido de uma só imagem quando a UI não expõe opção.
+        reforça o pedido de uma só imagem quando a UI não expõe opção (``meta_ai_image_single_suffix``).
         """
         if (os.environ.get("META_AI_TRY_UI_SINGLE_IMAGE") or "1").strip().lower() in (
             "0",
