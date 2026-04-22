@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
 
+    # Custom Search JSON API (Programmable Search Engine) — pesquisa de imagens.
+    # Painel: https://programmablesearchengine.google.com/ — ativar «pesquisar na web inteira» e «pesquisa de imagem».
+    # API: https://developers.google.com/custom-search/v1/using_rest (searchType=image). Chave em APIs & Services → Credentials.
+    google_custom_search_api_key: str = ""
+    google_custom_search_engine_id: str = ""  # parâmetro cx do motor criado no painel
+
     # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
     # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
     cors_origins: str = "http://localhost:3000,http://localhost:3001"

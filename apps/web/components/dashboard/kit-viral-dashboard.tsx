@@ -2745,6 +2745,12 @@ export function KitViralDashboard() {
     return kit?.final_broll_source === 'meta_scene_videos' ? 'meta_scene_videos' : 'scene_images';
   }, [metaAiKitFeatureEnabled, kit?.final_broll_source]);
 
+  /** Híbrido stock+imagem: sempre imagens nas cenas pares (Meta B-roll não suportado neste modo). */
+  const effectiveBrollForFinalVideo: 'scene_images' | 'meta_scene_videos' = useMemo(() => {
+    if (effectiveVideoRenderStrategy === 'local_stock_hybrid') return 'scene_images';
+    return effectiveFinalBrollSource;
+  }, [effectiveVideoRenderStrategy, effectiveFinalBrollSource]);
+
   /** Linhas com prompt B-Roll têm imagem (URL ou path) alinhada ao índice do guia. */
   const allSceneImagesReadyForFinalVideo = useMemo(() => {
     const rows = viralProductionGuide;
@@ -2775,14 +2781,29 @@ export function KitViralDashboard() {
     if (viralProductionGuide.length === 0) return false;
     if (effectiveVideoRenderStrategy == null) return false;
     if (effectiveVideoRenderStrategy === 'local_stock') return true;
-    if (effectiveFinalBrollSource === 'meta_scene_videos') {
+    if (effectiveVideoRenderStrategy === 'local_stock_hybrid') {
+      const rows = viralProductionGuide;
+      const bad = rows.findIndex(
+        (row) => !(row.stockVideoQuery?.trim() || row.suggestedVisual?.trim())
+      );
+      if (bad >= 0) return false;
+      for (let idx = 0; idx < rows.length; idx++) {
+        if ((idx + 1) % 2 === 1) continue;
+        const p = kit?.scene_previews?.[idx];
+        const src = (p?.download_url ?? p?.image_url ?? '').trim();
+        if (!src) return false;
+      }
+      return true;
+    }
+    if (effectiveBrollForFinalVideo === 'meta_scene_videos') {
       return allSceneMetaVideosReadyForFinalVideo;
     }
     return allSceneImagesReadyForFinalVideo;
   }, [
-    viralProductionGuide.length,
+    viralProductionGuide,
     effectiveVideoRenderStrategy,
-    effectiveFinalBrollSource,
+    effectiveBrollForFinalVideo,
+    kit?.scene_previews,
     allSceneMetaVideosReadyForFinalVideo,
     allSceneImagesReadyForFinalVideo,
   ]);
@@ -3091,10 +3112,10 @@ export function KitViralDashboard() {
       return;
     }
 
-    let isLocalStock = false;
+    let videoStrategy = '';
     try {
       const strat = await getEffectiveVideoRenderStrategy();
-      isLocalStock = strat.video_render_strategy === 'local_stock';
+      videoStrategy = strat.video_render_strategy;
     } catch {
       toast.error(
         t(
@@ -3105,8 +3126,14 @@ export function KitViralDashboard() {
       return;
     }
 
-    const brollMode = effectiveFinalBrollSource;
-    if (!isLocalStock) {
+    const isPureLocalStock = videoStrategy === 'local_stock';
+    const isHybrid = videoStrategy === 'local_stock_hybrid';
+    const isStockStyle = isPureLocalStock || isHybrid;
+
+    const brollMode =
+      videoStrategy === 'local_stock_hybrid' ? 'scene_images' : effectiveFinalBrollSource;
+
+    if (!isStockStyle) {
       if (brollMode === 'meta_scene_videos') {
         if (!allSceneMetaVideosReadyForFinalVideo) {
           toast.error(
@@ -3128,7 +3155,7 @@ export function KitViralDashboard() {
       }
     }
 
-    if (isLocalStock) {
+    if (isPureLocalStock || isHybrid) {
       const bad = guide.findIndex(
         (row) => !(row.stockVideoQuery?.trim() || row.suggestedVisual?.trim())
       );
@@ -3140,6 +3167,23 @@ export function KitViralDashboard() {
           )
         );
         return;
+      }
+    }
+
+    if (isHybrid) {
+      for (let hi = 0; hi < guide.length; hi++) {
+        if ((hi + 1) % 2 === 1) continue;
+        const p = kit.scene_previews?.[hi];
+        const src = (p?.download_url ?? p?.image_url ?? '').trim();
+        if (!src) {
+          toast.error(
+            t(
+              'kitViral.finalVideoHybridNeedEvenImages',
+              'Na estratégia híbrida, gere imagens para todas as cenas pares (2.º, 4.º, …) antes do vídeo final.'
+            )
+          );
+          return;
+        }
       }
     }
 
@@ -3158,16 +3202,16 @@ export function KitViralDashboard() {
       ),
     });
     try {
-      // local_stock: worker usa Pexels/Pixabay; src é só placeholder (stock_query vem do guia).
+      // local_stock: worker usa só clipes stock. local_stock_hybrid: cenas ímpares stock, pares imagem do kit.
       // local / outros: uma imagem ou vídeo por linha do guia (índice alinhado a scene_previews).
       const metaUrlsAligned =
-        !isLocalStock && brollMode === 'meta_scene_videos'
+        !isStockStyle && brollMode === 'meta_scene_videos'
           ? alignScenePreviewUrls(
               guide.map((_, i) => kit.scene_previews?.[i]?.video_download_url?.trim() ?? '')
             )
           : [];
       const imageUrlsAligned =
-        !isLocalStock && brollMode !== 'meta_scene_videos'
+        isHybrid || (!isStockStyle && brollMode !== 'meta_scene_videos')
           ? alignScenePreviewUrls(
               guide.map((_, i) =>
                 (
@@ -3178,7 +3222,7 @@ export function KitViralDashboard() {
               )
             )
           : [];
-      const scenes = isLocalStock
+      const scenes = isPureLocalStock
         ? guide.map((row) => {
             const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
             return {
@@ -3194,6 +3238,38 @@ export function KitViralDashboard() {
               ],
             };
           })
+        : isHybrid
+          ? guide.map((row, i) => {
+              const duration = parseDurationFromTimeLabel(row.timeLabel);
+              const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
+              if ((i + 1) % 2 === 1) {
+                return {
+                  b_roll_prompt: q,
+                  elements: [
+                    {
+                      type: 'image' as const,
+                      src: 'stock-broll-placeholder',
+                      position: 'center-center' as const,
+                      duration,
+                      zoom: 1.7,
+                    },
+                  ],
+                };
+              }
+              const src = imageUrlsAligned[i] ?? '';
+              return {
+                ...(q ? { b_roll_prompt: q } : {}),
+                elements: [
+                  {
+                    type: 'image' as const,
+                    src,
+                    position: 'center-center' as const,
+                    duration,
+                    zoom: 1.7,
+                  },
+                ],
+              };
+            })
         : guide.map((row, i) => {
             const duration = parseDurationFromTimeLabel(row.timeLabel);
             const bRoll = row.stockVideoQuery?.trim();
@@ -4260,6 +4336,7 @@ export function KitViralDashboard() {
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
                 {effectiveVideoRenderStrategy &&
                 effectiveVideoRenderStrategy !== 'local_stock' &&
+                effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
                 viralProductionGuide.length > 0 ? (
                   <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-md sm:flex-1">
                     <span className="text-xs font-medium text-muted-foreground">
@@ -4311,7 +4388,8 @@ export function KitViralDashboard() {
                             'kitViral.finalVideoStrategyLoading',
                             'A obter estratégia de vídeo…'
                           )
-                        : effectiveVideoRenderStrategy === 'local_stock'
+                        : effectiveVideoRenderStrategy === 'local_stock' ||
+                            effectiveVideoRenderStrategy === 'local_stock_hybrid'
                           ? undefined
                           : effectiveFinalBrollSource === 'meta_scene_videos'
                             ? t(

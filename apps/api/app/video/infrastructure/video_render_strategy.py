@@ -12,6 +12,8 @@ class VideoRenderStrategy(str, Enum):
     # local: imagens do JSON (Ken Burns). local_stock: Pexels e Pixabay por cena (ordem aleatória).
     LOCAL = "local"
     LOCAL_STOCK = "local_stock"
+    # Mistura por cena: ímpares clipes stock, pares imagens do JSON (ver docs/ESTRATEGIA_CANAIS_DARK_OPERACIONAL.md).
+    LOCAL_STOCK_HYBRID = "local_stock_hybrid"
     RUNPOD_SERVERLESS = "runpod_serverless"
     RUNPOD_POD = "runpod_pod"
 
@@ -25,6 +27,10 @@ def resolve_video_render_strategy(raw: str | None) -> VideoRenderStrategy:
         "stock": VideoRenderStrategy.LOCAL_STOCK,
         "local_broll": VideoRenderStrategy.LOCAL_STOCK,
         "celery_stock": VideoRenderStrategy.LOCAL_STOCK,
+        "local_stock_hybrid": VideoRenderStrategy.LOCAL_STOCK_HYBRID,
+        "stock_hybrid": VideoRenderStrategy.LOCAL_STOCK_HYBRID,
+        "hybrid": VideoRenderStrategy.LOCAL_STOCK_HYBRID,
+        "local_stock_mixed": VideoRenderStrategy.LOCAL_STOCK_HYBRID,
         "runpod_serverless": VideoRenderStrategy.RUNPOD_SERVERLESS,
         "serverless": VideoRenderStrategy.RUNPOD_SERVERLESS,
         "runpod_gpu_serverless": VideoRenderStrategy.RUNPOD_SERVERLESS,

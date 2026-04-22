@@ -54,7 +54,7 @@ def enqueue_video_generation_from_json(
     embed_subtitles = get_effective_video_embed_subtitles(db)
     eff_subtitles_paragraphs = (subtitles_paragraphs or None) if embed_subtitles else None
 
-    if strategy == VideoRenderStrategy.LOCAL_STOCK:
+    if strategy in (VideoRenderStrategy.LOCAL_STOCK, VideoRenderStrategy.LOCAL_STOCK_HYBRID):
         from app.services.stock_video_platform_settings_service import stock_broll_any_configured
 
         if not stock_broll_any_configured(db):
@@ -113,7 +113,11 @@ def enqueue_video_generation_from_json(
             "e suba o serviço `video_worker` (Celery) no Docker Compose."
         ) from e
 
-    use_stock_broll = strategy == VideoRenderStrategy.LOCAL_STOCK
+    use_stock_broll = strategy in (
+        VideoRenderStrategy.LOCAL_STOCK,
+        VideoRenderStrategy.LOCAL_STOCK_HYBRID,
+    )
+    stock_broll_hybrid = strategy == VideoRenderStrategy.LOCAL_STOCK_HYBRID
 
     if strategy == VideoRenderStrategy.RUNPOD_POD:
         video_worker_tasks.runpod_pod_orchestrate_video_task.delay(
@@ -134,6 +138,7 @@ def enqueue_video_generation_from_json(
             narration_path=(narration_path or "").strip() or None,
             subtitles_paragraphs=eff_subtitles_paragraphs,
             use_stock_broll=use_stock_broll,
+            stock_broll_hybrid=stock_broll_hybrid,
             embed_subtitles=embed_subtitles,
         )
 

@@ -64,6 +64,11 @@ const STRATEGY_OPTIONS: { value: VideoRenderStrategy; labelKey: string; fallback
     fallback: 'Local (Celery) + clipes stock (Pexels/Pixabay)',
   },
   {
+    value: 'local_stock_hybrid',
+    labelKey: 'adminVideoRender.strategyLocalStockHybrid',
+    fallback: 'Local + stock e imagens (cenas ímpares/pares)',
+  },
+  {
     value: 'runpod_serverless',
     labelKey: 'adminVideoRender.strategyServerless',
     fallback: 'RunPod Serverless (GPU)',

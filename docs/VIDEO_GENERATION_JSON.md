@@ -2,6 +2,8 @@
 
 > **Outro pipeline:** vídeo final a partir de **clipes de stock** (Pexels/Pixabay) + narração — módulo `services/stock_video`, worker `workers/stock_video_worker.py`. Documentação: [`STOCK_VIDEO_PIPELINE.md`](./STOCK_VIDEO_PIPELINE.md).
 
+**Estratégia admin `local_stock_hybrid`:** com narração, o worker alterna **por cena** (1-based): ímpares → clipes stock a partir de `stock_query` / `b_roll_prompt`; pares → imagem em `src` (Ken Burns), como em `local`. Requer as mesmas chaves stock que `local_stock`. Ver [`ESTRATEGIA_CANAIS_DARK_OPERACIONAL.md`](./ESTRATEGIA_CANAIS_DARK_OPERACIONAL.md).
+
 Especificação para implementar no TubeQuant a **criação de vídeos a partir de um payload JSON**. O sistema é **independente**: toda a lógica (validação, geração com moviepy/ffmpeg) fica dentro do TubeQuant, sem depender de serviços externos como o video_editing_api. O fluxo é assíncrono: o cliente envia o JSON, recebe um `task_id`, e faz polling até o vídeo estar pronto.
 
 ---

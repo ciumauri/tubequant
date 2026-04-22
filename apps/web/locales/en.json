@@ -1336,6 +1336,7 @@
     "strategyLabel": "Strategy",
     "strategyLocal": "Local (Celery / CPU)",
     "strategyLocalStock": "Local (Celery) + stock clips (Pexels/Pixabay)",
+    "strategyLocalStockHybrid": "Local hybrid: stock on odd scenes + kit images on even scenes",
     "strategyServerless": "RunPod Serverless (GPU)",
     "strategyPod": "RunPod on-demand Pod",
     "sourceDatabase": "Source: database (override active).",

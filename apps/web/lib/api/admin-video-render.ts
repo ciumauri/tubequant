@@ -6,7 +6,12 @@
 import { getApiBaseUrl } from './config'
 import { getStoredToken } from './auth'
 
-export type VideoRenderStrategy = 'local' | 'local_stock' | 'runpod_serverless' | 'runpod_pod'
+export type VideoRenderStrategy =
+  | 'local'
+  | 'local_stock'
+  | 'local_stock_hybrid'
+  | 'runpod_serverless'
+  | 'runpod_pod'
 
 export type VideoRenderSettingsSource = 'database' | 'environment'
 
