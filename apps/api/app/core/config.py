@@ -150,6 +150,21 @@ class Settings(BaseSettings):
     # Segredo para webhook (query ?token= ou header X-TubeQuant-Webhook-Token). Se vazio, o webhook aceita sem token (apenas dev)
     video_runpod_webhook_secret: str = ""
 
+    # RunPod Serverless — texto (BYOK: provider_id=runpod, API key = chave RunPod)
+    # Endpoints públicos de template no hub (ajuste se o seu ID no console for outro).
+    runpod_script_qwen_endpoint_id: str = "qwen3-32b-awq"
+    runpod_script_granite_endpoint_id: str = "granite-4-0-h-small"
+    runpod_script_dual_pass: bool = True
+    runpod_script_use_runsync: bool = True
+    runpod_script_runsync_wait_ms: int = 300000
+    runpod_script_http_timeout_seconds: float = 360.0
+    runpod_script_qwen_top_p: float = 0.85
+    runpod_script_qwen_top_k: int = -1
+    runpod_script_granite_temperature: float = 0.1
+    runpod_script_granite_top_p: float = 0.9
+    runpod_script_poll_interval_seconds: float = 1.5
+    runpod_script_poll_timeout_seconds: float = 360.0
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

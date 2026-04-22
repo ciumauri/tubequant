@@ -4,7 +4,7 @@ O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (can
 
 **Meta de quantidade (tabela canal dark, ~155 wpm):** ~5 min → 50–75 cenas; ~8 min → 80–110; ~10 min → 100–140; ~15 min → 130–180; ~20 min → 150–220. Roteiros longos: o endpoint **parte o texto em chunks** (~95 cenas por chamada) para evitar JSON truncado. **`max_tokens`** escala com a meta (~85 tokens/cena por chunk).
 
-No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**5 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
+No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**7 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
 
 ---
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, type Dispatch, type SetStateAction } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Link } from '@/components/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -19,6 +19,7 @@ import {
   updatePlanDay,
   generatePlanDayIdeas,
   generatePlanDayScripts,
+  getScriptEngineOptions,
   resetLaunchState,
   setActiveLaunch,
   createLaunch,
@@ -38,6 +39,8 @@ import {
   type LaunchLimitExceededError,
   type LaunchListItem,
   type OutlierFavoriteItem,
+  type ScriptEngineByokOption,
+  type ScriptEngineOptionsResponse,
 } from '@/lib/api/starter';
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
@@ -46,6 +49,291 @@ function toShortOverlay(text: string | undefined, maxWords = 4): string {
   const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean).slice(0, maxWords);
   return words.length ? words.join(' ') : 'WATCH NOW';
 }
+
+/** Agrupa chaves BYOK pelo nome do provedor (Google Gemini, Groq, …) para o seletor de roteiro. */
+function groupScriptEngineByokOptions(
+  configs: ScriptEngineByokOption[]
+): { group: string; items: ScriptEngineByokOption[] }[] {
+  const m = new Map<string, ScriptEngineByokOption[]>();
+  for (const c of configs) {
+    const g = (c.display_name || c.provider || 'BYOK').trim() || 'BYOK';
+    const arr = m.get(g) ?? [];
+    arr.push(c);
+    m.set(g, arr);
+  }
+  return [...m.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'pt', { sensitivity: 'base' }))
+    .map(([group, items]) => ({ group, items }));
+}
+
+/** Texto da linha sem repetir o cabeçalho do grupo (ex.: só o modelo ou o nome da chave). */
+/** Destaca termos envoltos em `**termo**` na string de tradução (UI mais legível). */
+function tWithBoldMarkers(key: string, fallback: string) {
+  const s = t(key, fallback);
+  const parts = s.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <span key={i} className="font-medium text-foreground/85">
+          {part.slice(2, -2)}
+        </span>
+      );
+    }
+    return part ? <span key={i}>{part}</span> : null;
+  });
+}
+
+function scriptEngineSelectItemCaption(c: ScriptEngineByokOption): string {
+  const dn = (c.display_name || c.provider || '').trim();
+  if (dn && c.label.startsWith(dn)) {
+    const rest = c.label.slice(dn.length).replace(/^\s*[—-]\s*/, '').trim();
+    return rest || c.label;
+  }
+  return c.label;
+}
+
+/** Cartão «IA para gerar os roteiros» (BYOK / RunPod plataforma) — reutilizado em Ideias e ao lado do limite de palavras. */
+function RecordingDayScriptEngineCard({
+  dayNumber,
+  scriptEngineOptions,
+  scriptEngineByDay,
+  setScriptEngineByDay,
+  scriptEngineLoadError,
+  className,
+}: {
+  dayNumber: number;
+  scriptEngineOptions: ScriptEngineOptionsResponse | undefined;
+  scriptEngineByDay: Record<number, string>;
+  setScriptEngineByDay: Dispatch<SetStateAction<Record<number, string>>>;
+  scriptEngineLoadError: string | null;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'flex h-full min-h-0 w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-4 shadow-sm',
+        className
+      )}
+    >
+      <p className="text-sm font-semibold tracking-tight text-foreground">
+        {t('dashboard.myLaunch.scriptEngineLabel', 'IA para gerar os roteiros')}
+      </p>
+      {scriptEngineOptions === undefined ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
+          <Loader2 className="size-4 animate-spin shrink-0 opacity-70" />
+          {t('dashboard.myLaunch.scriptEngineLoading', 'Carregando opções…')}
+        </div>
+      ) : (
+        <>
+          <div className="mt-2 min-h-0 shrink-0">
+            <Select
+              value={scriptEngineByDay[dayNumber] || '_auto'}
+              onValueChange={(v) =>
+                setScriptEngineByDay((prev) => ({
+                  ...prev,
+                  [dayNumber]: v === '_auto' ? '' : v,
+                }))
+              }
+            >
+              <SelectTrigger className="h-10 w-full text-xs shadow-sm ring-1 ring-border/50 transition-shadow hover:ring-border/80 data-[state=open]:ring-border">
+                <SelectValue
+                  placeholder={t(
+                    'dashboard.myLaunch.scriptEnginePlaceholder',
+                    'Escolha a IA'
+                  )}
+                />
+              </SelectTrigger>
+              <SelectContent className="max-h-[min(70vh,24rem)]">
+                <SelectItem value="_auto">
+                  {t(
+                    'dashboard.myLaunch.scriptEngineAuto',
+                    'Automático (fila BYOK)'
+                  )}
+                </SelectItem>
+                {groupScriptEngineByokOptions(scriptEngineOptions.byok_configs).map(
+                  ({ group, items }) => (
+                    <SelectGroup key={group}>
+                      <SelectLabel className="text-[11px] font-semibold text-muted-foreground">
+                        {group}
+                      </SelectLabel>
+                      {items.map((c) => (
+                        <SelectItem key={c.id} value={c.id} className="text-xs">
+                          {scriptEngineSelectItemCaption(c)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )
+                )}
+                {scriptEngineOptions.platform_runpod_available ? (
+                  <SelectGroup>
+                    <SelectLabel className="text-[11px] font-semibold text-muted-foreground">
+                      {t(
+                        'dashboard.myLaunch.scriptEngineRunpodGroup',
+                        'RunPod (plataforma)'
+                      )}
+                    </SelectLabel>
+                    <SelectItem value="__platform__" className="text-xs">
+                      {t(
+                        'dashboard.myLaunch.scriptEnginePlatformRunpod',
+                        'Refinaria Qwen+Granite — Pro/Enterprise'
+                      )}
+                    </SelectItem>
+                  </SelectGroup>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="mt-auto border-t border-border/50 pt-2.5">
+            {scriptEngineLoadError ? (
+              <p className="text-[11px] leading-snug text-destructive">
+                {t(
+                  'dashboard.myLaunch.scriptEngineLoadErrorDetail',
+                  'Não foi possível listar as suas chaves BYOK ({{msg}}). Confirme que a API está a correr e atualize a página.'
+                ).replace('{{msg}}', scriptEngineLoadError)}
+              </p>
+            ) : scriptEngineOptions.byok_configs.length === 0 &&
+              !scriptEngineOptions.platform_runpod_available ? (
+              <p className="text-[11px] leading-snug text-amber-800 dark:text-amber-400/95">
+                {t(
+                  'dashboard.myLaunch.scriptEngineNoByok',
+                  'Nenhuma chave BYOK ativa. Ative as chaves em Configurações (ícone de energia) ou adicione um provedor.'
+                )}
+              </p>
+            ) : (
+              <p className="text-[11px] leading-snug text-muted-foreground/95">
+                {tWithBoldMarkers(
+                  'dashboard.myLaunch.scriptEngineHint',
+                  'Vale para «Gerar roteiros do dia» e para cada vídeo. Padrão: ordem das chaves em **Configurações**. **RunPod** da plataforma: **Pro/Enterprise** com chave no **Admin**.'
+                )}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Cartão de limite de palavras por dia de gravação (persiste em localStorage por lançamento). */
+function RecordingDayWordLimitCard({
+  dayNumber,
+  maxWordsPerDay,
+  setMaxWordsPerDay,
+  launchId,
+  appLocale,
+  className,
+}: {
+  dayNumber: number;
+  maxWordsPerDay: Record<number, number | undefined>;
+  setMaxWordsPerDay: Dispatch<SetStateAction<Record<number, number | undefined>>>;
+  launchId: string | null | undefined;
+  appLocale: string;
+  className?: string;
+}) {
+  const currentWords = maxWordsPerDay[dayNumber] ?? 300;
+  const numberLocale =
+    appLocale === 'pt-BR' ? 'pt-BR' : appLocale === 'es' ? 'es' : 'en';
+  const refLine1 = t(
+    'dashboard.myLaunch.wordLimitReferenceLine1',
+    '~2 mil palavras ≈ ~15 min de narração'
+  );
+  const refLine2 = t(
+    'dashboard.myLaunch.wordLimitReferenceLine2',
+    '~1.500 palavras ≈ ~10 min de narração'
+  );
+  const refLine3 = t(
+    'dashboard.myLaunch.wordLimitReferenceLine3',
+    '~800 palavras ≈ ~5 min de narração'
+  );
+  const refNote = t(
+    'dashboard.myLaunch.wordLimitReferenceNote',
+    'Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo.'
+  );
+  const refAria = t(
+    'dashboard.myLaunch.wordLimitReferenceAria',
+    'Referência: quantidade de palavras e duração aproximada da narração'
+  );
+  const titleFallback = [refLine1, refLine2, refLine3, refNote].join(' ');
+  const setWords = (val: number) => {
+    const safeVal = Number.isFinite(val) ? val : 300;
+    const clamped = Math.max(300, Math.min(2000, safeVal));
+    setMaxWordsPerDay((prev) => {
+      const next = { ...prev, [dayNumber]: clamped };
+      if (launchId) {
+        localStorage.setItem(`maxWords_${launchId}`, JSON.stringify(next));
+      }
+      return next;
+    });
+  };
+  return (
+    <div
+      className={cn(
+        'flex h-full min-h-0 w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-4 shadow-sm',
+        className
+      )}
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1">
+          📝 {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
+        </span>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {currentWords.toLocaleString(numberLocale)}{' '}
+          {t('dashboard.myLaunch.wordLimitWordsUnit', 'palavras')}
+        </span>
+        <span className="relative inline-flex">
+          <button
+            type="button"
+            className="peer rounded-full border border-border bg-muted/50 p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={refAria}
+            title={titleFallback}
+          >
+            <Info className="size-3.5 shrink-0" aria-hidden />
+          </button>
+          <div
+            role="tooltip"
+            className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] left-1/2 z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-2 text-left text-[11px] leading-snug text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 sm:peer-hover:visible sm:peer-hover:opacity-100 sm:peer-focus-visible:visible sm:peer-focus-visible:opacity-100"
+          >
+            <p className="font-medium text-foreground mb-1.5">{refAria}</p>
+            <ul className="space-y-1 text-muted-foreground">
+              <li>{refLine1}</li>
+              <li>{refLine2}</li>
+              <li>{refLine3}</li>
+            </ul>
+            <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+              {refNote}
+            </p>
+          </div>
+        </span>
+      </div>
+      <div className="flex min-h-10 items-center gap-2">
+        <input
+          type="range"
+          min={300}
+          max={2000}
+          step={10}
+          value={currentWords}
+          onChange={(e) => setWords(parseInt(e.target.value, 10))}
+          className="recording-day-range min-w-0 flex-1 accent-brand"
+        />
+        <Input
+          type="number"
+          value={currentWords}
+          onChange={(e) => setWords(parseInt(e.target.value || '300', 10))}
+          className="h-10 w-20 shrink-0 rounded-md border-border/80 bg-background/80 text-xs shadow-sm ring-1 ring-border/40 transition-shadow focus-visible:ring-brand/30 sm:w-24"
+          min="300"
+          max="2000"
+        />
+      </div>
+      <p className="mt-auto border-t border-border/50 pt-2.5 text-[11px] leading-snug text-muted-foreground">
+        {t(
+          'dashboard.myLaunch.wordLimitHint',
+          'Esse limite é aplicado na geração de cada roteiro deste dia.'
+        )}
+      </p>
+    </div>
+  );
+}
+
 import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
@@ -82,7 +370,9 @@ import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -414,6 +704,15 @@ function MyLaunchPageContent() {
   const [selectedHookStyle, setSelectedHookStyle] = useState<Record<number, HookStyle>>({});
   /** Mapa dayNumber → limite de palavras para roteiros. */
   const [maxWordsPerDay, setMaxWordsPerDay] = useState<Record<number, number | undefined>>({});
+  /** Dia → `_auto` | uuid BYOK | `__platform__` (RunPod plataforma). */
+  const [scriptEngineByDay, setScriptEngineByDay] = useState<Record<number, string>>({});
+  const [scriptEngineOptions, setScriptEngineOptions] = useState<
+    ScriptEngineOptionsResponse | undefined
+  >(undefined);
+  /** Erro ao carregar opções de IA (não confundir com «sem BYOK»). */
+  const [scriptEngineLoadError, setScriptEngineLoadError] = useState<string | null>(null);
+  /** Aba ativa no bloco “Dia X de 10” (ideias vs vídeo). Limite + IA de roteiro aparecem em Ideias e nas abas de vídeo. */
+  const [recordingDayTab, setRecordingDayTab] = useState<Record<number, string>>({});
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
       const next = new Set(prev);
@@ -468,6 +767,23 @@ function MyLaunchPageContent() {
       refreshRoadmap();
     }
   }, [user, launchIdFromUrl, refreshRoadmap]);
+
+  useEffect(() => {
+    if (!user) return;
+    setScriptEngineLoadError(null);
+    setScriptEngineOptions(undefined);
+    getScriptEngineOptions()
+      .then((opts) => {
+        setScriptEngineOptions(opts);
+        setScriptEngineLoadError(null);
+      })
+      .catch((err: unknown) => {
+        setScriptEngineOptions({ byok_configs: [], platform_runpod_available: false });
+        setScriptEngineLoadError(
+          err instanceof Error ? err.message : 'Falha ao carregar as opções de IA.'
+        );
+      });
+  }, [user]);
 
   const launchId = data?.launch_id ?? launchIdFromUrl;
 
@@ -966,6 +1282,13 @@ function MyLaunchPageContent() {
     persisted?: ScriptGenPersistedRef
   ) => {
     const maxWords = maxWordsPerDay[dayNumber];
+    const eng = scriptEngineByDay[dayNumber] ?? '';
+    const engineBits =
+      eng === '__platform__'
+        ? { use_platform_runpod: true as const }
+        : eng && eng !== '_auto'
+          ? { llm_config_id: eng }
+          : {};
     const videoId = selectedOutlierRef[dayNumber];
     const fav = outlierFavorites.find((f) => f.video_id === videoId);
     if (fav) {
@@ -974,6 +1297,7 @@ function MyLaunchPageContent() {
         reference_video_title: fav.title ?? undefined,
         hook_style: selectedHookStyle[dayNumber],
         max_words: maxWords || 300,
+        ...engineBits,
       };
     }
     if (persisted?.reference_video_id) {
@@ -982,11 +1306,34 @@ function MyLaunchPageContent() {
         reference_video_title: persisted.reference_video_title,
         hook_style: persisted.hook_style || selectedHookStyle[dayNumber],
         max_words: maxWords || 300,
+        ...engineBits,
       };
     }
     return {
       max_words: maxWords || 300,
+      ...engineBits,
     };
+  };
+
+  /** Só referência + gancho — ideias não usam limite de palavras (é só para roteiros). */
+  const _getIdeasModelingPayload = (dayNumber: number, persisted?: ScriptGenPersistedRef) => {
+    const videoId = selectedOutlierRef[dayNumber];
+    const fav = outlierFavorites.find((f) => f.video_id === videoId);
+    if (fav) {
+      return {
+        reference_video_id: fav.video_id,
+        reference_video_title: fav.title ?? undefined,
+        hook_style: selectedHookStyle[dayNumber],
+      };
+    }
+    if (persisted?.reference_video_id) {
+      return {
+        reference_video_id: persisted.reference_video_id,
+        reference_video_title: persisted.reference_video_title,
+        hook_style: persisted.hook_style || selectedHookStyle[dayNumber],
+      };
+    }
+    return {};
   };
 
   const handleGenerateDayIdeas = async (dayNumber: number) => {
@@ -1004,12 +1351,12 @@ function MyLaunchPageContent() {
       );
       return;
     }
-    const modeling = _getScriptGenerationContext(dayNumber);
+    const modeling = _getIdeasModelingPayload(dayNumber);
     setGeneratingIdeasDay(dayNumber);
     try {
       await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling);
       await refreshPlanDays();
-      const msg = modeling
+      const msg = modeling.reference_video_title
         ? t('dashboard.myLaunch.ideasGeneratedModeled', 'Ideias modeladas geradas!')
         : t('dashboard.myLaunch.ideasGenerated', 'Ideias geradas!');
       toast.success(msg, {
@@ -1461,25 +1808,47 @@ function MyLaunchPageContent() {
                             )}
                           </button>
                           <div className="min-w-0 flex-1 w-full">
-                            <div className="flex items-center justify-between gap-2">
-                              <p
-                                className={cn(
-                                  'text-sm font-medium text-foreground sm:text-base',
-                                  isCompleted && 'line-through text-foreground-subtle'
-                                )}
-                              >
-                                {task.action_type === 'video_execution' && task.day_number != null
-                                  ? t(getTaskTitleKey(task), task.title).replace(
-                                      '{{day}}',
-                                      String(task.day_number - 8)
-                                    )
-                                  : t(getTaskTitleKey(task), task.title)}
-                              </p>
+                            <div className="flex items-start justify-between gap-3">
+                              {task.action_type === 'video_execution' && task.day_number != null ? (
+                                <div className={cn('min-w-0 flex-1', isCompleted && 'opacity-80')}>
+                                  <p
+                                    className={cn(
+                                      'text-base font-semibold leading-snug tracking-tight text-foreground sm:text-lg',
+                                      isCompleted && 'line-through text-foreground-subtle'
+                                    )}
+                                  >
+                                    {t(
+                                      'dashboard.myLaunch.videoGenTitleLead',
+                                      'Geração de vídeos — Dia {{day}} de 10'
+                                    ).replace('{{day}}', String(task.day_number - 8))}
+                                    <span
+                                      className={cn(
+                                        'ml-1.5 text-sm font-normal text-muted-foreground sm:text-base',
+                                        isCompleted && 'line-through'
+                                      )}
+                                    >
+                                      {t(
+                                        'dashboard.myLaunch.videoGenTitleMeta',
+                                        '(3 vídeos)'
+                                      )}
+                                    </span>
+                                  </p>
+                                </div>
+                              ) : (
+                                <p
+                                  className={cn(
+                                    'min-w-0 flex-1 text-sm font-medium text-foreground sm:text-base',
+                                    isCompleted && 'line-through text-foreground-subtle'
+                                  )}
+                                >
+                                  {t(getTaskTitleKey(task), task.title)}
+                                </p>
+                              )}
                               {isVideoExecution &&
                                 !isCompleted &&
                                 !canCompleteVideoDay &&
                                 !isLocked && (
-                                  <span className="text-xs text-muted-foreground shrink-0">
+                                  <span className="max-w-44 shrink-0 text-right text-[11px] leading-snug text-muted-foreground/75 sm:max-w-xs sm:text-xs">
                                     {t(
                                       'dashboard.myLaunch.generateIdeasToAdvance',
                                       'Gere ideias e roteiros para avançar'
@@ -1957,21 +2326,29 @@ function MyLaunchPageContent() {
                                     </div>
                                   )}
                                 {isVideoExecution && planDay && (
-                                  <div className="mt-3 w-full min-w-0 rounded-xl border border-border bg-surface p-4 space-y-4">
-                                    <div className="flex items-center gap-2 text-brand">
-                                      <Video className="size-4 shrink-0" />
-                                      <span className="text-xs font-medium sm:text-sm">
-                                        {t(
-                                          'dashboard.myLaunch.dayXOf10',
-                                          'Dia {{day}} de 10 · 3 vídeos'
-                                        ).replace('{{day}}', String(task.day_number - 8))}
-                                      </span>
-                                    </div>
+                                  <div className="mt-3 w-full min-w-0 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm dark:bg-card/80 p-4 sm:p-6">
+                                    <header className="-mx-4 -mt-4 border-b border-border/40 bg-muted/20 px-4 py-2.5 sm:-mx-6 sm:-mt-6 sm:px-6">
+                                      <div className="flex items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+                                        <Video
+                                          className="size-4 shrink-0 text-muted-foreground/70"
+                                          strokeWidth={1.75}
+                                        />
+                                        <span>
+                                          {t(
+                                            'dashboard.myLaunch.dayXOf10',
+                                            'Dia {{day}} de 10 · 3 vídeos'
+                                          ).replace('{{day}}', String(task.day_number - 8))}
+                                        </span>
+                                      </div>
+                                    </header>
 
-                                    {/* ── Modelagem: Seletor de Outlier de referência ── */}
-                                    {!isLocked && (
-                                      <div className="w-full min-w-0 rounded-lg border border-border bg-muted/20 p-3 space-y-2">
-                                        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                    <div className="mt-5 space-y-4">
+                                    {/* ── Mesmo slot: Ideias = referência + gancho | Vídeos = limite de palavras do roteiro ── */}
+                                    {!isLocked ? (
+                                      (recordingDayTab[task.day_number] ?? 'ideias') === 'ideias' ? (
+                                      <>
+                                      <div className="w-full min-w-0 space-y-2 rounded-xl border border-border/70 bg-muted/15 p-3.5 shadow-sm ring-1 ring-border/30 sm:p-4">
+                                        <p className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1.5">
                                           🎯{' '}
                                           {t(
                                             'dashboard.myLaunch.referenceVideo',
@@ -2097,149 +2474,112 @@ function MyLaunchPageContent() {
                                           </div>
                                         )}
 
-                                        {/* ── Limite de Palavras (sempre visível) ── */}
-                                        <div className="pt-1 space-y-1.5">
-                                          {(() => {
-                                            const currentWords = maxWordsPerDay[task.day_number] ?? 300;
-                                            const numberLocale =
-                                              appLocale === 'pt-BR'
-                                                ? 'pt-BR'
-                                                : appLocale === 'es'
-                                                  ? 'es'
-                                                  : 'en';
-                                            const refLine1 = t(
-                                              'dashboard.myLaunch.wordLimitReferenceLine1',
-                                              '~2 mil palavras ≈ ~15 min de narração'
-                                            );
-                                            const refLine2 = t(
-                                              'dashboard.myLaunch.wordLimitReferenceLine2',
-                                              '~1.500 palavras ≈ ~10 min de narração'
-                                            );
-                                            const refLine3 = t(
-                                              'dashboard.myLaunch.wordLimitReferenceLine3',
-                                              '~800 palavras ≈ ~5 min de narração'
-                                            );
-                                            const refNote = t(
-                                              'dashboard.myLaunch.wordLimitReferenceNote',
-                                              'Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo.'
-                                            );
-                                            const refAria = t(
-                                              'dashboard.myLaunch.wordLimitReferenceAria',
-                                              'Referência: quantidade de palavras e duração aproximada da narração'
-                                            );
-                                            const titleFallback = [refLine1, refLine2, refLine3, refNote].join(
-                                              ' '
-                                            );
-                                            const setWords = (val: number) => {
-                                              const safeVal = Number.isFinite(val) ? val : 300;
-                                              const clamped = Math.max(300, Math.min(2000, safeVal));
-                                              setMaxWordsPerDay((prev) => {
-                                                const next = { ...prev, [task.day_number]: clamped };
-                                                if (launchId) {
-                                                  localStorage.setItem(
-                                                    `maxWords_${launchId}`,
-                                                    JSON.stringify(next)
-                                                  );
-                                                }
-                                                return next;
-                                              });
-                                            };
-                                            return (
-                                              <div className="max-w-md space-y-2">
-                                                <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                                  <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-                                                    📝{' '}
-                                                    {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
-                                                  </span>
-                                                  <span className="text-xs tabular-nums text-muted-foreground">
-                                                    {currentWords.toLocaleString(numberLocale)}{' '}
-                                                    {t(
-                                                      'dashboard.myLaunch.wordLimitWordsUnit',
-                                                      'palavras'
-                                                    )}
-                                                  </span>
-                                                  <span className="relative inline-flex">
-                                                    <button
-                                                      type="button"
-                                                      className="peer rounded-full border border-border bg-muted/50 p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                      aria-label={refAria}
-                                                      title={titleFallback}
-                                                    >
-                                                      <Info className="size-3.5 shrink-0" aria-hidden />
-                                                    </button>
-                                                    <div
-                                                      role="tooltip"
-                                                      className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] left-1/2 z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-2 text-left text-[11px] leading-snug text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 sm:peer-hover:visible sm:peer-hover:opacity-100 sm:peer-focus-visible:visible sm:peer-focus-visible:opacity-100"
-                                                    >
-                                                      <p className="font-medium text-foreground mb-1.5">
-                                                        {refAria}
-                                                      </p>
-                                                      <ul className="space-y-1 text-muted-foreground">
-                                                        <li>{refLine1}</li>
-                                                        <li>{refLine2}</li>
-                                                        <li>{refLine3}</li>
-                                                      </ul>
-                                                      <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-                                                        {refNote}
-                                                      </p>
-                                                    </div>
-                                                  </span>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                  <input
-                                                    type="range"
-                                                    min={300}
-                                                    max={2000}
-                                                    step={10}
-                                                    value={currentWords}
-                                                    onChange={(e) => setWords(parseInt(e.target.value, 10))}
-                                                    className="w-full accent-brand"
-                                                  />
-                                                  <Input
-                                                    type="number"
-                                                    value={currentWords}
-                                                    onChange={(e) =>
-                                                      setWords(parseInt(e.target.value || '300', 10))
-                                                    }
-                                                    className="h-7 w-24 text-xs"
-                                                    min="300"
-                                                    max="2000"
-                                                  />
-                                                </div>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                  {t(
-                                                    'dashboard.myLaunch.wordLimitHint',
-                                                    'Esse limite é aplicado na geração de cada roteiro deste dia.'
-                                                  )}
-                                                </p>
-                                              </div>
-                                            );
-                                          })()}
+                                        <div className="border-t border-border pt-2 mt-2 space-y-1">
+                                          <p className="text-[11px] font-medium text-foreground">
+                                            {t(
+                                              'dashboard.myLaunch.recordingModelingFootnote',
+                                              'Antes das ideias'
+                                            )}
+                                          </p>
+                                          <p className="text-[11px] text-muted-foreground leading-snug">
+                                            {t(
+                                              'dashboard.myLaunch.recordingIdeasOnlyHint',
+                                              'Escolha o vídeo de referência e o estilo de gancho, depois gere as ideias. Abaixo ajuste o limite de palavras e a IA dos roteiros; nas abas de cada vídeo use «Gerar roteiro».'
+                                            )}
+                                          </p>
                                         </div>
                                       </div>
-                                    )}
+                                      <div className="mt-2 w-full min-w-0 space-y-3 rounded-xl border border-border/70 bg-muted/15 p-4 shadow-sm sm:p-5">
+                                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                          {t(
+                                            'dashboard.myLaunch.recordingScriptPrefsHeading',
+                                            'Roteiros deste dia'
+                                          )}
+                                        </p>
+                                        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-stretch sm:gap-4">
+                                          <RecordingDayWordLimitCard
+                                            dayNumber={task.day_number}
+                                            maxWordsPerDay={maxWordsPerDay}
+                                            setMaxWordsPerDay={setMaxWordsPerDay}
+                                            launchId={launchId}
+                                            appLocale={appLocale}
+                                            className="min-h-48 min-w-0"
+                                          />
+                                          <RecordingDayScriptEngineCard
+                                            dayNumber={task.day_number}
+                                            scriptEngineOptions={scriptEngineOptions}
+                                            scriptEngineByDay={scriptEngineByDay}
+                                            setScriptEngineByDay={setScriptEngineByDay}
+                                            scriptEngineLoadError={scriptEngineLoadError}
+                                            className="min-h-48 min-w-0"
+                                          />
+                                        </div>
+                                      </div>
+                                      </>
+                                      ) : (
+                                      <div className="w-full min-w-0 space-y-3 rounded-xl border border-border/70 bg-muted/15 p-4 shadow-sm sm:p-5">
+                                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                          {t(
+                                            'dashboard.myLaunch.recordingScriptPrefsHeadingVideo',
+                                            'Opções de roteiro'
+                                          )}
+                                        </p>
+                                        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-stretch sm:gap-4">
+                                          <RecordingDayWordLimitCard
+                                            dayNumber={task.day_number}
+                                            maxWordsPerDay={maxWordsPerDay}
+                                            setMaxWordsPerDay={setMaxWordsPerDay}
+                                            launchId={launchId}
+                                            appLocale={appLocale}
+                                            className="min-h-48 min-w-0"
+                                          />
+                                          <RecordingDayScriptEngineCard
+                                            dayNumber={task.day_number}
+                                            scriptEngineOptions={scriptEngineOptions}
+                                            scriptEngineByDay={scriptEngineByDay}
+                                            setScriptEngineByDay={setScriptEngineByDay}
+                                            scriptEngineLoadError={scriptEngineLoadError}
+                                            className="min-h-48 min-w-0"
+                                          />
+                                        </div>
+                                      </div>
+                                      )
+                                    ) : null}
 
-                                    {/* ── Tabs: Ideias + 3 Vídeos ── */}
-                                    <>
                                       <Tabs
-                                        defaultValue="ideias"
+                                        value={recordingDayTab[task.day_number] ?? 'ideias'}
+                                        onValueChange={(v) =>
+                                          setRecordingDayTab((prev) => ({
+                                            ...prev,
+                                            [task.day_number]: v,
+                                          }))
+                                        }
                                         className="w-full min-w-0"
                                         style={{ width: '100%' }}
                                       >
-                                        <TabsList className="grid w-full grid-cols-4">
+                                        <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-xl border border-border/60 bg-muted/30 p-1.5 shadow-inner sm:grid-cols-4">
                                           <TabsTrigger
                                             value="ideias"
-                                            className="text-xs sm:text-sm"
+                                            className="relative rounded-lg px-2 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground data-[state=active]:bg-background data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-md data-[state=active]:ring-1 data-[state=active]:ring-border/70 sm:px-3 sm:text-sm data-[state=active]:after:pointer-events-none data-[state=active]:after:absolute data-[state=active]:after:inset-x-2 data-[state=active]:after:top-1 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-brand"
                                           >
                                             {t('dashboard.myLaunch.ideas', 'Ideias')}
                                           </TabsTrigger>
-                                          <TabsTrigger value="video-1">
+                                          <TabsTrigger
+                                            value="video-1"
+                                            className="relative rounded-lg px-2 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground data-[state=active]:bg-background data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-md data-[state=active]:ring-1 data-[state=active]:ring-border/70 sm:px-3 sm:text-sm data-[state=active]:after:pointer-events-none data-[state=active]:after:absolute data-[state=active]:after:inset-x-2 data-[state=active]:after:top-1 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-brand"
+                                          >
                                             {t('dashboard.myLaunch.video1', '1º vídeo')}
                                           </TabsTrigger>
-                                          <TabsTrigger value="video-2">
+                                          <TabsTrigger
+                                            value="video-2"
+                                            className="relative rounded-lg px-2 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground data-[state=active]:bg-background data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-md data-[state=active]:ring-1 data-[state=active]:ring-border/70 sm:px-3 sm:text-sm data-[state=active]:after:pointer-events-none data-[state=active]:after:absolute data-[state=active]:after:inset-x-2 data-[state=active]:after:top-1 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-brand"
+                                          >
                                             {t('dashboard.myLaunch.video2', '2º vídeo')}
                                           </TabsTrigger>
-                                          <TabsTrigger value="video-3">
+                                          <TabsTrigger
+                                            value="video-3"
+                                            className="relative rounded-lg px-2 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground data-[state=active]:bg-background data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-md data-[state=active]:ring-1 data-[state=active]:ring-border/70 sm:px-3 sm:text-sm data-[state=active]:after:pointer-events-none data-[state=active]:after:absolute data-[state=active]:after:inset-x-2 data-[state=active]:after:top-1 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-brand"
+                                          >
                                             {t('dashboard.myLaunch.video3', '3º vídeo')}
                                           </TabsTrigger>
                                         </TabsList>
@@ -2268,9 +2608,10 @@ function MyLaunchPageContent() {
                                                   )}
                                                 </div>
                                               ))}
+                                              <div className="flex flex-col items-end gap-2 pt-1">
                                               {(!planDay.videos || planDay.videos.length === 0) &&
                                                 !isLocked && (
-                                                  <p className="text-xs text-muted-foreground">
+                                                  <p className="text-xs text-muted-foreground text-right max-w-md">
                                                     {t(
                                                       'dashboard.myLaunch.generateScriptsByVideoHint',
                                                       'Gere o roteiro individualmente em cada aba de vídeo.'
@@ -2283,7 +2624,6 @@ function MyLaunchPageContent() {
                                                   variant="outline"
                                                   onClick={() => handleResetDay(task.day_number)}
                                                   disabled={resettingDay !== null}
-                                                  className="ml-2"
                                                 >
                                                   {resettingDay === task.day_number ? (
                                                     <>
@@ -2298,6 +2638,7 @@ function MyLaunchPageContent() {
                                                   )}
                                                 </Button>
                                               )}
+                                              </div>
                                             </>
                                           ) : (
                                             <>
@@ -2316,7 +2657,7 @@ function MyLaunchPageContent() {
                                                       selectedHookStyle[task.day_number]
                                                     );
                                                     return (
-                                                      <>
+                                                      <div className="flex flex-col items-end gap-1.5">
                                                         <Button
                                                           size="sm"
                                                           variant={
@@ -2357,7 +2698,7 @@ function MyLaunchPageContent() {
                                                           )}
                                                         </Button>
                                                         {!canGenerateModeled && (
-                                                          <p className="text-xs text-muted-foreground mt-1">
+                                                          <p className="max-w-md text-right text-xs text-muted-foreground">
                                                             {!refStillInFavorites &&
                                                             !selectedHookStyle[task.day_number]
                                                               ? t(
@@ -2375,7 +2716,7 @@ function MyLaunchPageContent() {
                                                                   )}
                                                           </p>
                                                         )}
-                                                      </>
+                                                      </div>
                                                     );
                                                   })()}
                                                 </>
@@ -2422,52 +2763,71 @@ function MyLaunchPageContent() {
                                               className="mt-3 space-y-3"
                                             >
                                               {!isLocked && data?.content_plan_id && (
-                                                <div className="flex items-center gap-2">
-                                                  <Button
-                                                    size="sm"
-                                                    variant={v?.script ? 'outline' : 'default'}
-                                                    onClick={() =>
-                                                      handleGenerateDayScripts(
-                                                        task.day_number,
-                                                        undefined,
-                                                        num,
-                                                        _buildPersistedRefFromSlot(
-                                                          planDay.videos?.[num - 1]
-                                                        )
-                                                      )
-                                                    }
-                                                    disabled={
-                                                      generatingScriptsDay !== null || !canGenerateThisVideo
-                                                    }
-                                                  >
-                                                    {generatingScriptsDay === task.day_number ? (
-                                                      <>
-                                                        <Loader2 className="size-4 animate-spin mr-1" />
-                                                        {t(
-                                                          'dashboard.myLaunch.generatingScripts',
-                                                          'Gerando roteiros…'
-                                                        )}
-                                                      </>
-                                                    ) : v?.script ? (
-                                                      t(
-                                                        'dashboard.myLaunch.regenerateScriptForVideo',
-                                                        'Regenerar roteiro deste vídeo'
-                                                      )
-                                                    ) : (
-                                                      t(
-                                                        'dashboard.myLaunch.generateScriptForVideo',
-                                                        'Gerar roteiro deste vídeo'
-                                                      )
-                                                    )}
-                                                  </Button>
-                                                  {!canGenerateThisVideo && (
-                                                    <p className="text-xs text-muted-foreground">
-                                                      {t(
-                                                        'dashboard.myLaunch.generateIdeasFirst',
-                                                        'Gere as ideias primeiro.'
+                                                <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3.5 shadow-sm ring-1 ring-border/30">
+                                                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                                                    <p
+                                                      className={cn(
+                                                        'min-w-0 flex-1 text-left text-xs leading-relaxed',
+                                                        !canGenerateThisVideo
+                                                          ? 'text-amber-800 dark:text-amber-400/95'
+                                                          : 'text-muted-foreground/80'
                                                       )}
+                                                    >
+                                                      {!canGenerateThisVideo
+                                                        ? t(
+                                                            'dashboard.myLaunch.generateIdeasFirst',
+                                                            'Gere as ideias primeiro na aba «Ideias».'
+                                                          )
+                                                        : hasScriptText
+                                                          ? t(
+                                                              'dashboard.myLaunch.scriptActionBarHasScript',
+                                                              'Quer outra versão? Regenere; o texto abaixo é atualizado.'
+                                                            )
+                                                          : t(
+                                                              'dashboard.myLaunch.scriptWillAppearHere',
+                                                              'O roteiro aparece aqui em blocos depois de gerar.'
+                                                            )}
                                                     </p>
-                                                  )}
+                                                    <Button
+                                                      size="sm"
+                                                      variant={v?.script ? 'outline' : 'default'}
+                                                      className="h-9 w-full shrink-0 px-4 font-semibold tracking-tight shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99] sm:w-auto sm:min-w-44"
+                                                      onClick={() =>
+                                                        handleGenerateDayScripts(
+                                                          task.day_number,
+                                                          undefined,
+                                                          num,
+                                                          _buildPersistedRefFromSlot(
+                                                            planDay.videos?.[num - 1]
+                                                          )
+                                                        )
+                                                      }
+                                                      disabled={
+                                                        generatingScriptsDay !== null ||
+                                                        !canGenerateThisVideo
+                                                      }
+                                                    >
+                                                      {generatingScriptsDay === task.day_number ? (
+                                                        <>
+                                                          <Loader2 className="size-4 animate-spin mr-1" />
+                                                          {t(
+                                                            'dashboard.myLaunch.generatingScripts',
+                                                            'Gerando roteiros…'
+                                                          )}
+                                                        </>
+                                                      ) : v?.script ? (
+                                                        t(
+                                                          'dashboard.myLaunch.regenerateScriptForVideo',
+                                                          'Regenerar roteiro deste vídeo'
+                                                        )
+                                                      ) : (
+                                                        t(
+                                                          'dashboard.myLaunch.generateScriptForVideo',
+                                                          'Gerar roteiro deste vídeo'
+                                                        )
+                                                      )}
+                                                    </Button>
+                                                  </div>
                                                 </div>
                                               )}
                                               {v ? (
@@ -2571,6 +2931,7 @@ function MyLaunchPageContent() {
                                                       {!isLocked &&
                                                         (_hasOutlierUiSelection(task.day_number) ||
                                                           Boolean(v.reference_video_id)) && (
+                                                        <div className="flex justify-end pt-1">
                                                           <Button
                                                             type="button"
                                                             variant="outline"
@@ -2615,53 +2976,49 @@ function MyLaunchPageContent() {
                                                               )
                                                             )}
                                                           </Button>
+                                                        </div>
                                                         )}
                                                     </div>
                                                   )}
 
                                                   {v.script && (
-                                                    <div className="mt-1 space-y-1.5">
-                                                      <Button
-                                                        type="button"
-                                                        variant="default"
-                                                        size="sm"
-                                                        className="gap-1.5"
-                                                        onClick={() => {
-                                                          router.push(
-                                                            launchId
-                                                              ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}`
-                                                              : '/dashboard/kit-viral'
-                                                          );
-                                                        }}
-                                                      >
-                                                        <ExternalLink className="size-3.5" />
-                                                        {t(
-                                                          'dashboard.myLaunch.openKitViral',
-                                                          'Abrir no Kit Viral'
-                                                        )}
-                                                      </Button>
-                                                      <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
-                                                        {t(
-                                                          'dashboard.myLaunch.openKitViralHint',
-                                                          'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
-                                                        )}
-                                                      </p>
+                                                    <div className="mt-2 rounded-xl border border-border/70 bg-muted/15 p-3 sm:p-4">
+                                                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                                                        <p className="min-w-0 flex-1 text-left text-xs leading-relaxed text-muted-foreground">
+                                                          {t(
+                                                            'dashboard.myLaunch.openKitViralHint',
+                                                            'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
+                                                          )}
+                                                        </p>
+                                                        <Button
+                                                          type="button"
+                                                          variant="default"
+                                                          size="sm"
+                                                          className="h-9 w-full shrink-0 gap-1.5 sm:w-auto"
+                                                          onClick={() => {
+                                                            router.push(
+                                                              launchId
+                                                                ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}`
+                                                                : '/dashboard/kit-viral'
+                                                            );
+                                                          }}
+                                                        >
+                                                          <ExternalLink className="size-3.5" />
+                                                          {t(
+                                                            'dashboard.myLaunch.openKitViral',
+                                                            'Abrir no Kit Viral'
+                                                          )}
+                                                        </Button>
+                                                      </div>
                                                     </div>
                                                   )}
                                                 </>
-                                              ) : (
-                                                <p className="text-sm text-foreground-subtle">
-                                                  {t(
-                                                    'dashboard.myLaunch.scriptWillAppearHere',
-                                                    'Use o botão acima para gerar o roteiro. Ele aparecerá aqui.'
-                                                  )}
-                                                </p>
-                                              )}
+                                              ) : null}
                                             </TabsContent>
                                           );
                                         })}
                                       </Tabs>
-                                    </>
+                                    </div>
                                   </div>
                                 )}
                                 {isVideoExecution && !planDay && data?.content_plan_id && (

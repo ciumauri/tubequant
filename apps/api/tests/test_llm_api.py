@@ -1,5 +1,6 @@
 """Testes de integração para endpoints da API LLM."""
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 from unittest.mock import Mock, patch, MagicMock
 from datetime import datetime
@@ -10,6 +11,7 @@ from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
 from app.core.database import get_db
 from app.models.user import User
+from app.services.hybrid_llm_service import AllLLMProvidersFailedError
 
 
 @pytest.fixture
@@ -49,6 +51,68 @@ def mock_user():
     )
 
 
+class TestScriptEngineByokLabels:
+    """Rótulos do seletor de IA para roteiro (uma linha por chave BYOK)."""
+
+    def test_build_rows_uses_display_name_and_lists_each_config(self):
+        from app.api.llm import build_script_engine_byok_option_rows
+
+        raw = [
+            {
+                "id": "1",
+                "display_name": "Google Gemini",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_name": None,
+                "sort_order": 0,
+                "is_enabled": True,
+            },
+            {
+                "id": "2",
+                "display_name": "Groq",
+                "provider": "groq",
+                "model": "llama-3.3-70b-versatile",
+                "config_name": "Conta trabalho",
+                "sort_order": 1,
+                "is_enabled": True,
+            },
+        ]
+        rows = build_script_engine_byok_option_rows(raw)
+        assert len(rows) == 2
+        assert rows[0].display_name == "Google Gemini"
+        assert "Google Gemini" in rows[0].label
+        assert rows[1].label.startswith("Groq")
+        assert "Conta trabalho" in rows[1].label
+
+    def test_build_rows_duplicate_same_base_label_gets_numeric_suffix(self):
+        from app.api.llm import build_script_engine_byok_option_rows
+
+        raw = [
+            {
+                "id": "a",
+                "display_name": "Google Gemini",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_name": None,
+                "sort_order": 0,
+                "is_enabled": True,
+            },
+            {
+                "id": "b",
+                "display_name": "Google Gemini",
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_name": None,
+                "sort_order": 1,
+                "is_enabled": True,
+            },
+        ]
+        rows = build_script_engine_byok_option_rows(raw)
+        assert len(rows) == 2
+        assert rows[0].label.endswith("· 1")
+        assert rows[1].label.endswith("· 2")
+
+
 class TestLLMProviders:
     """Testes para endpoints de provedores LLM."""
     
@@ -76,6 +140,23 @@ class TestLLMProviders:
         assert len(data) > 0
         assert "name" in data[0]
         assert "display_name" in data[0]
+
+    @patch("app.api.llm.get_llm_service")
+    def test_create_llm_config_rejects_runpod_byok(self, mock_get_service, client):
+        mock_service = MagicMock()
+        mock_service.create_user_llm_config.side_effect = ValueError(
+            "RunPod não pode ser cadastrado como BYOK."
+        )
+        mock_get_service.return_value = mock_service
+        res = client.post(
+            "/api/llm/configs",
+            json={
+                "provider": "runpod",
+                "api_key": "rp-test",
+                "model": "runpod-qwen3-granite-dual",
+            },
+        )
+        assert res.status_code == 400
     
     @patch('app.api.llm.get_llm_service')
     def test_get_available_providers_error(self, mock_get_service, client):
@@ -362,7 +443,39 @@ class TestLLMGeneration:
         data = response.json()
         assert data["success"] is True
         assert "provider" in data
-    
+        mock_service.generate_content.assert_called_once()
+        assert mock_service.generate_content.call_args.kwargs.get("connection_test_config_id") is None
+
+    @patch('app.api.llm.get_llm_service')
+    def test_test_llm_connection_passes_config_id(self, mock_get_service, client):
+        """Com config_id, o backend restringe o teste a uma linha BYOK."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "ok",
+            "provider": "gemini",
+            "model": "gemini-2.5-flash",
+            "tokens_used": 5,
+            "response_time_ms": 100,
+            "cost_usd": "0",
+            "config_id": "abc-uuid",
+        }
+        mock_get_service.return_value = mock_service
+
+        response = client.post(
+            "/api/llm/test-connection",
+            json={
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "config_id": "abc-uuid",
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert data.get("config_id") == "abc-uuid"
+        kw = mock_service.generate_content.call_args.kwargs
+        assert kw.get("connection_test_config_id") == "abc-uuid"
+
     @patch('app.api.llm.get_llm_service')
     def test_test_llm_connection_error(self, mock_get_service, client):
         """Testa falha na conexão com LLM."""
@@ -378,40 +491,48 @@ class TestLLMGeneration:
         
         response = client.post("/api/llm/test-connection", json=config_data)
         
-        assert response.status_code == 200
+        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
         data = response.json()
         assert data["success"] is False
         assert "error" in data
 
-
-def _expert_script_response():
-    body = ("word " * 1950).strip() + " mas?"
-    wc = len(body.split())
-    return {
-        "status": "success",
-        "script": body,
-        "word_count": wc,
-        "outlier": "90% teste outlier frase longa suficiente",
-        "title": "T",
-        "titles": ["a", "b", "c", "d", "e"],
-        "hook": "h",
-        "outline": ["Hook"],
-        "sections": {},
-        "validation": {"word_count_ok": True, "word_count": wc},
-        "state": {},
-        "state_json": "{}",
-    }
+    @patch('app.api.llm.get_llm_service')
+    def test_test_llm_connection_all_providers_failed_returns_502(self, mock_get_service, client):
+        mock_service = MagicMock()
+        mock_service.generate_content.side_effect = AllLLMProvidersFailedError(
+            "Todos falharam",
+            original=RuntimeError("quota"),
+            configs_tried=1,
+        )
+        mock_get_service.return_value = mock_service
+        response = client.post(
+            "/api/llm/test-connection",
+            json={"provider": "gemini", "model": "gemini-2.5-flash", "api_key": "x"},
+        )
+        assert response.status_code == status.HTTP_502_BAD_GATEWAY
+        data = response.json()
+        assert data["success"] is False
+        assert data.get("configs_tried") == 1
+        assert "original_error" in data
 
 
 class TestStarterAIEndpoints:
     """Testes para endpoints específicos do Starter AI."""
 
-    @patch(
-        "app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute",
-        return_value=_expert_script_response(),
-    )
-    def test_generate_video_script_success(self, mock_ex, client):
-        """Testa geração de script de vídeo (pipeline expert)."""
+    @patch("app.api.llm.get_llm_service")
+    def test_generate_video_script_success(self, mock_get_service, client):
+        """Testa geração de script de vídeo (uma chamada LLM)."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "[GANCHO]\nOi.\n[DESENVOLVIMENTO]\nCtx.\n[CONTEÚDO PRINCIPAL]\nCorpo.\n[FECHAMENTO]\nFim.\n",
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "tokens_used": 400,
+            "response_time_ms": 900,
+            "cost_usd": "0.001",
+        }
+        mock_get_service.return_value = mock_service
+
         request_data = {
             "niche": "Technology",
             "subniche": "AI",
@@ -426,7 +547,8 @@ class TestStarterAIEndpoints:
         data = response.json()
         assert "script" in data
         assert "metadata" in data
-        assert data["metadata"].get("script_pipeline") == "expert"
+        assert data["metadata"].get("script_pipeline") == "single_call"
+        mock_service.generate_content.assert_called_once()
     
     @patch('app.api.llm.get_llm_service')
     def test_generate_video_titles_success(self, mock_get_service, client):
@@ -485,12 +607,19 @@ class TestStarterAIEndpoints:
         assert "ideas" in data
         assert "metadata" in data
     
-    @patch(
-        "app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute",
-        return_value=_expert_script_response(),
-    )
-    def test_generate_video_script_different_languages(self, mock_ex, client):
-        """Idioma permanece nos metadados; geração é sempre pipeline expert."""
+    @patch("app.api.llm.get_llm_service")
+    def test_generate_video_script_different_languages(self, mock_get_service, client):
+        """Idioma permanece nos metadados; geração é uma chamada LLM."""
+        mock_service = MagicMock()
+        mock_service.generate_content.return_value = {
+            "content": "[GANCHO]\nx\n[DESENVOLVIMENTO]\nx\n[CONTEÚDO PRINCIPAL]\nx\n[FECHAMENTO]\nx\n",
+            "provider": "p",
+            "model": "m",
+            "tokens_used": 1,
+            "response_time_ms": 1,
+            "cost_usd": "0",
+        }
+        mock_get_service.return_value = mock_service
         for lang in ("pt-pt", "es", "en"):
             response = client.post(
                 "/api/llm/generate-script",

@@ -2,7 +2,7 @@
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from datetime import datetime, timezone
 
@@ -290,13 +290,23 @@ class OutlierFavoriteMetadata(BaseModel):
     published_time_text: str | None = None
 
 
+class GenerateDayIdeasModeling(BaseModel):
+    """Corpo de POST …/generate-ideas: só referência + gancho (sem max_words — limite é só para roteiros)."""
+    model_config = ConfigDict(extra="ignore")
+    reference_video_id: str | None = None
+    reference_video_title: str | None = None
+    hook_style: str | None = None
+
+
 class GenerateDayModelingContext(BaseModel):
-    """Contexto de modelagem opcional para geração de ideias e roteiros por dia."""
+    """Contexto de modelagem para geração de roteiros por dia (inclui max_words)."""
     reference_video_id: str | None = None
     reference_video_title: str | None = None
     hook_style: str | None = None
     max_words: int | None = None
     video_index: int | None = None
+    llm_config_id: str | None = None
+    use_platform_runpod: bool = False
 
 
 @router.get("/launches/{launch_id}/outlier-favorites")
@@ -1364,13 +1374,13 @@ def update_plan_day(
 def generate_plan_day_ideas(
     plan_id: str,
     day_number: int,
-    modeling: GenerateDayModelingContext | None = None,
+    modeling: GenerateDayIdeasModeling | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Gera 3 ideias de vídeo para o dia (9-18) via IA e persiste no plano. Meu Lançamento.
-    Aceita contexto opcional de modelagem (vídeo Outlier de referência).
+    Aceita contexto opcional de modelagem (vídeo Outlier de referência). Não usa limite de palavras.
     """
     if day_number < 9 or day_number > 18:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="day_number must be 9-18")
@@ -1480,6 +1490,11 @@ def generate_plan_day_scripts(
         _extract_gancho_from_marked_script,
         enforce_max_words_preserving_script_markers,
     )
+    from app.models.user import subscription_allows_platform_script_runpod
+    from app.services.video_runpod_integration_service import (
+        platform_script_runpod_api_key_configured,
+        resolve_platform_script_runpod_llm_config,
+    )
 
     ref_title = modeling.reference_video_title if modeling else None
     ref_id = modeling.reference_video_id if modeling else None
@@ -1487,6 +1502,22 @@ def generate_plan_day_scripts(
     max_words_m = modeling.max_words if modeling else None
 
     requested_video_index = modeling.video_index if modeling else None
+    use_platform_rp = bool(modeling and modeling.use_platform_runpod)
+    preferred_llm = (modeling.llm_config_id if modeling else None) if not use_platform_rp else None
+    if use_platform_rp:
+        if not subscription_allows_platform_script_runpod(current_user.subscription_plan):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="RunPod da plataforma está disponível apenas nos planos Pro e Enterprise.",
+            )
+        if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+            db
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="RunPod da plataforma não está configurado no Admin.",
+            )
+
     requested_max_words = modeling.max_words if modeling and modeling.max_words else None
     if requested_max_words is not None:
         # Alinhado ao Meu Lançamento: mínimo 300 palavras no slider.
@@ -1527,6 +1558,9 @@ def generate_plan_day_scripts(
             reference_video_title=ref_title,
             hook_style=hook_style_m,
             max_words=max_words_m,
+            subscription_plan=str(current_user.subscription_plan or ""),
+            llm_config_id=preferred_llm,
+            use_platform_runpod=use_platform_rp,
         )
         raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
         if not (raw or "").strip() and (idea_desc or "").strip():
@@ -1535,11 +1569,18 @@ def generate_plan_day_scripts(
         if "[GANCHO]" not in (script or "").upper():
             script = ensure_modeled_script_markers(script, hook)
             hook = _extract_gancho_from_marked_script(script) or hook
+        sm = script_result.get("metadata") or {}
         video_entry = {
             **prev_slot,
             "title": idea_title,
             "hook": hook,
             "script": script,
+            "llm": {
+                "byok_provider": sm.get("byok_provider"),
+                "byok_model": sm.get("byok_model"),
+                "byok_config_id": sm.get("byok_config_id"),
+                "script_pipeline": sm.get("script_pipeline", "single_call"),
+            },
         }
         video_entry.pop("mirror_warnings", None)
         if modeling and (ref_id or ref_title):

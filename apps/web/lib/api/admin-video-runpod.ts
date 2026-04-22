@@ -19,6 +19,13 @@ export interface VideoRunpodIntegration {
   video_runpod_webhook_secret: string
   runpod_api_key_configured: boolean
   video_runpod_webhook_secret_configured: boolean
+  /** Chave dedicada à refinaria de roteiro (LLM); se vazia no save, usa runpod_api_key no runtime. */
+  script_runpod_api_key: string
+  script_qwen_endpoint_id: string
+  script_granite_endpoint_id: string
+  script_runpod_serverless_api_base_url: string
+  script_runpod_api_key_configured: boolean
+  platform_script_llm_ready: boolean
 }
 
 export type VideoRunpodIntegrationPatch = {
@@ -33,6 +40,10 @@ export type VideoRunpodIntegrationPatch = {
   runpod_pod_startup_timeout_seconds?: number | null
   runpod_api_key?: string | null
   video_runpod_webhook_secret?: string | null
+  script_runpod_api_key?: string | null
+  script_qwen_endpoint_id?: string | null
+  script_granite_endpoint_id?: string | null
+  script_runpod_serverless_api_base_url?: string | null
 }
 
 const url = () => `${getApiBaseUrl()}/api/admin/video-runpod-integration`

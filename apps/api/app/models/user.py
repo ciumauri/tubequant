@@ -30,6 +30,16 @@ PLAN_LAUNCH_LIMITS: dict[str, int] = {
     SubscriptionPlan.ENTERPRISE.value: 999,
 }
 
+# RunPod refinaria de roteiro (chave da plataforma no admin): só Pro e Enterprise.
+PLATFORM_SCRIPT_RUNPOD_PLANS: frozenset[str] = frozenset(
+    {SubscriptionPlan.PRO.value, SubscriptionPlan.ENTERPRISE.value}
+)
+
+
+def subscription_allows_platform_script_runpod(plan: str | None) -> bool:
+    p = (plan or "").strip().lower()
+    return p in PLATFORM_SCRIPT_RUNPOD_PLANS
+
 
 class User(Base):
     __tablename__ = "users"

@@ -1,0 +1,106 @@
+{
+  "FINANCAS_ESTOICO": {
+    "name": "Finanças e Patrimônio",
+    "style": "Pragmático, direto, sem rodeios. Foco em lógica matemática e sobrevivência financeira.",
+    "allowed_terms": [
+      "aporte",
+      "equity",
+      "juros compostos",
+      "alocação",
+      "caixa",
+      "patrimônio",
+      "dividendos"
+    ],
+    "forbidden": [
+      "avião",
+      "decolagem",
+      "cockpit",
+      "universo",
+      "energia",
+      "jornada",
+      "incrível",
+      "essencial",
+      "crucial",
+      "vibrante"
+    ]
+  },
+  "TECH_OUTLIER": {
+    "name": "Tecnologia e Programação Sênior",
+    "style": "Linguagem técnica de alto nível. Foco em arquitetura, performance e código limpo.",
+    "allowed_terms": [
+      "deploy",
+      "backend",
+      "latência",
+      "escalabilidade",
+      "refatoração",
+      "adapter",
+      "infraestrutura"
+    ],
+    "forbidden": [
+      "dinheiro rápido",
+      "fique rico",
+      "jornada",
+      "pouso",
+      "voo",
+      "mindset",
+      "segredo revelado"
+    ]
+  },
+  "LIFESTYLE_MASCULINO": {
+    "name": "Desenvolvimento e Alto Desempenho",
+    "style": "Agressivo, motivacional focado em disciplina. Sem papo furado.",
+    "allowed_terms": [
+      "disciplina",
+      "rotina",
+      "foco",
+      "execução",
+      "resultados",
+      "estratégia",
+      "hábito"
+    ],
+    "forbidden": [
+      "planilha",
+      "selic",
+      "servidor",
+      "database",
+      "nuvem",
+      "fantástico",
+      "mágico"
+    ]
+  },
+  "CURIOSIDADES_DOCUMENTARIO": {
+    "name": "Documentário de Retenção",
+    "style": "Narrativa de mistério e fatos. Frases curtas que geram curiosidade imediata.",
+    "allowed_terms": [
+      "evidência",
+      "descoberta",
+      "mistério",
+      "registro",
+      "consequência",
+      "impacto"
+    ],
+    "forbidden": [
+      "hoje vamos ver",
+      "bem-vindos",
+      "clique no link",
+      "jornada fascinante"
+    ]
+  },
+  "GENERAL_OUTLIER": {
+    "name": "Outlier genérico (retenção)",
+    "style": "Ritmo de cold reading, punchy, sem saudações de YouTube.",
+    "allowed_terms": [],
+    "forbidden": [
+      "em um mundo",
+      "prepare-se",
+      "fascinante",
+      "crucial",
+      "nesta jornada",
+      "é essencial",
+      "decolagem",
+      "cockpit",
+      "avião",
+      "pouso"
+    ]
+  }
+}

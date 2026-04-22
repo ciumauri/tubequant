@@ -167,8 +167,13 @@ export function AdminVideoRenderPage() {
   const [rpForm, setRpForm] = useState<RpForm>(emptyRpForm);
   const [rpRunpodApiKey, setRpRunpodApiKey] = useState('');
   const [rpWebhookSecret, setRpWebhookSecret] = useState('');
+  const [rpScriptRunpodApiKey, setRpScriptRunpodApiKey] = useState('');
+  const [rpScriptQwenEndpoint, setRpScriptQwenEndpoint] = useState('');
+  const [rpScriptGraniteEndpoint, setRpScriptGraniteEndpoint] = useState('');
+  const [rpScriptServerlessBase, setRpScriptServerlessBase] = useState('');
   const [showRpApiKey, setShowRpApiKey] = useState(false);
   const [showRpWebhookSecret, setShowRpWebhookSecret] = useState(false);
+  const [showRpScriptApiKey, setShowRpScriptApiKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingRp, setSavingRp] = useState(false);
@@ -212,6 +217,10 @@ export function AdminVideoRenderPage() {
           setRpForm(integrationToForm(r));
           setRpRunpodApiKey(r.runpod_api_key ?? '');
           setRpWebhookSecret(r.video_runpod_webhook_secret ?? '');
+          setRpScriptRunpodApiKey(r.script_runpod_api_key ?? '');
+          setRpScriptQwenEndpoint(r.script_qwen_endpoint_id ?? '');
+          setRpScriptGraniteEndpoint(r.script_granite_endpoint_id ?? '');
+          setRpScriptServerlessBase(r.script_runpod_serverless_api_base_url ?? '');
         })
         .catch(() => {
           toast.error(t('adminVideoRunpod.loadError', 'Erro ao carregar integração RunPod'));
@@ -433,10 +442,18 @@ export function AdminVideoRenderPage() {
       const patch = formToPatch(rpForm);
       patch.runpod_api_key = rpRunpodApiKey.trim();
       patch.video_runpod_webhook_secret = rpWebhookSecret.trim();
+      patch.script_runpod_api_key = rpScriptRunpodApiKey.trim();
+      patch.script_qwen_endpoint_id = rpScriptQwenEndpoint.trim();
+      patch.script_granite_endpoint_id = rpScriptGraniteEndpoint.trim();
+      patch.script_runpod_serverless_api_base_url = rpScriptServerlessBase.trim();
       const next = await updateVideoRunpodIntegration(patch);
       setRpForm(integrationToForm(next));
       setRpRunpodApiKey(next.runpod_api_key ?? '');
       setRpWebhookSecret(next.video_runpod_webhook_secret ?? '');
+      setRpScriptRunpodApiKey(next.script_runpod_api_key ?? '');
+      setRpScriptQwenEndpoint(next.script_qwen_endpoint_id ?? '');
+      setRpScriptGraniteEndpoint(next.script_granite_endpoint_id ?? '');
+      setRpScriptServerlessBase(next.script_runpod_serverless_api_base_url ?? '');
       toast.success(t('adminVideoRunpod.saveSuccess', 'Integração RunPod salva.'));
     } catch (err) {
       toast.error(t('adminVideoRunpod.saveError', 'Erro ao salvar integração'), {
@@ -1179,6 +1196,88 @@ export function AdminVideoRenderPage() {
               inputMode="numeric"
               autoComplete="off"
             />
+          </div>
+        </div>
+
+        <div className="mt-6 space-y-3 rounded-lg border border-border bg-muted/10 p-4">
+          <p className="text-xs font-medium text-foreground">
+            {t('adminVideoRunpod.scriptLlmTitle', 'Refinaria de roteiro (LLM Qwen + Granite)')}
+          </p>
+          <p className="text-[11px] text-foreground-subtle max-w-3xl">
+            {t(
+              'adminVideoRunpod.scriptLlmDescription',
+              'Chaves e endpoints usados na geração de roteiros (RunPod da plataforma). Pro e Enterprise podem escolher esta opção no Meu Lançamento. Se a chave dedicada estiver vazia, usa a RUNPOD_API_KEY do bloco de vídeo acima.'
+            )}
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="script_runpod_key">
+                {t('adminVideoRunpod.scriptApiKey', 'Chave RunPod (só roteiro, opcional)')}
+              </Label>
+              <div className="relative">
+                <Input
+                  id="script_runpod_key"
+                  type={showRpScriptApiKey ? 'text' : 'password'}
+                  placeholder={t('adminVideoRunpod.scriptApiKeyPlaceholder', 'Deixe vazio para reutilizar RUNPOD_API_KEY')}
+                  value={rpScriptRunpodApiKey}
+                  onChange={(e) => setRpScriptRunpodApiKey(e.target.value)}
+                  autoComplete="new-password"
+                  className="pr-10 font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+                  onClick={() => setShowRpScriptApiKey((v) => !v)}
+                  aria-pressed={showRpScriptApiKey}
+                  aria-label={
+                    showRpScriptApiKey
+                      ? t('adminStockPipeline.hideKey', 'Ocultar chave')
+                      : t('adminStockPipeline.showKey', 'Mostrar chave')
+                  }
+                >
+                  {showRpScriptApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="script_qwen">{t('adminVideoRunpod.scriptQwenEndpoint', 'Endpoint ID Qwen')}</Label>
+              <Input
+                id="script_qwen"
+                placeholder="qwen3-32b-awq"
+                value={rpScriptQwenEndpoint}
+                onChange={(e) => setRpScriptQwenEndpoint(e.target.value)}
+                autoComplete="off"
+                className="font-mono text-xs"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="script_granite">
+                {t('adminVideoRunpod.scriptGraniteEndpoint', 'Endpoint ID Granite')}
+              </Label>
+              <Input
+                id="script_granite"
+                placeholder="granite-4-0-h-small"
+                value={rpScriptGraniteEndpoint}
+                onChange={(e) => setRpScriptGraniteEndpoint(e.target.value)}
+                autoComplete="off"
+                className="font-mono text-xs"
+              />
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="script_sv_base">
+                {t('adminVideoRunpod.scriptServerlessBase', 'Base Serverless API (opcional)')}
+              </Label>
+              <Input
+                id="script_sv_base"
+                placeholder="https://api.runpod.ai/v2"
+                value={rpScriptServerlessBase}
+                onChange={(e) => setRpScriptServerlessBase(e.target.value)}
+                autoComplete="off"
+                className="font-mono text-xs"
+              />
+            </div>
           </div>
         </div>
 

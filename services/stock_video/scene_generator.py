@@ -96,7 +96,7 @@ class SceneGenerator:
         # Process each segment/scene from the script
         for i, segment in enumerate(script_data.get('segments', []), 1):
             narration = segment.get('text', '')
-            duration = segment.get('duration', 5.0)  # Default 5 seconds
+            duration = segment.get('duration', 7.0)  # Default 7s (alinhado ao guia Kit Viral / stock típico)
             
             scene = Scene(i, narration, duration)
             

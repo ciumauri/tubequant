@@ -247,7 +247,7 @@ Testes devem ser previstos desde a implementação, seguindo o padrão já usado
   - **Domain:** `app/music/domain/prompt_builder.py` — testes unitários puros: dado um `StyleConfig` (gênero, energy=85, nostalgia=75, era, instrumental), o prompt gerado contém as tags de fidelidade, as camadas de energia/nostalgia e não contém I/O. Ex.: `test_prompt_includes_high_energy_tags_when_energy_above_80`, `test_prompt_includes_nostalgia_tags_when_nostalgia_above_70`.
   - **Use cases:** `GenerateAudioPromptUseCase`, `GenerateMusicKitUseCase` — mock de `db`, LLM service e Suno client; verificar que `execute(...)` chama os serviços corretos e retorna o DTO esperado (e que em caso de erro da API Suno o use case propaga ou trata conforme regra).
   - **API:** endpoints `POST /api/music/generate-audio-prompt` e `POST /api/music/generate-music-kit` — cliente autenticado, body válido retorna 200 e estrutura esperada; body inválido retorna 400; sem auth retorna 401. Opcional: mock do Suno para não depender da API externa nos testes.
-- **Referência:** ver `tests/test_starter_api.py`, `tests/test_use_case_generate_modeled_script.py`, `tests/test_services/` e `docs/TEST_STATUS_UPDATE.md` para convenções do projeto.
+- **Referência:** ver `tests/test_starter_api.py`, `tests/test_use_case_generate_modeled_script.py`, `tests/test_services/` e o índice em `docs/README.md` para convenções do projeto.
 
 ### Frontend (Web – React/TypeScript)
 

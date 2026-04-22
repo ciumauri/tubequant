@@ -7,17 +7,25 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
-from app.models.user import User, SubscriptionPlan
+from app.models.user import User, SubscriptionPlan, subscription_allows_platform_script_runpod
 from app.models.llm_config import UserLLMConfig
 from app.models.thumbnail_history import ThumbnailHistory
-from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
+from app.services.hybrid_llm_service import (
+    AllLLMProvidersFailedError,
+    HybridLLMService,
+    _coerce_custom_settings_enabled,
+)
+from app.services.video_runpod_integration_service import (
+    platform_script_runpod_api_key_configured,
+    resolve_platform_script_runpod_llm_config,
+)
 from app.services.image_service import (
     apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
@@ -184,7 +192,10 @@ class LLMProviderSchema(BaseModel):
 
 
 class LLMConfigCreate(BaseModel):
-    provider: str = Field(..., description="Provider name (openai, gemini, groq, anthropic)")
+    provider: str = Field(
+        ...,
+        description="Provider name (openai, gemini, groq, anthropic). RunPod não é BYOK.",
+    )
     api_key: str = Field(..., description="API key for the provider")
     model: str = Field(..., description="Model name")
     custom_settings: Optional[Dict[str, Any]] = None
@@ -195,10 +206,27 @@ class LLMConfigCreate(BaseModel):
     )
 
 
+class LLMTestConnectionRequest(BaseModel):
+    """POST /test-connection — não persiste. `config_id` restringe o teste a uma linha BYOK salva."""
+
+    provider: str
+    model: str
+    api_key: Optional[str] = Field(
+        None,
+        description="Opcional se config_id for enviado (usa a chave descriptografada da BD).",
+    )
+    config_id: Optional[str] = Field(
+        None,
+        description="UUID da config em /configs — testa só essa chave (várias gemini-2.5-flash).",
+    )
+    custom_settings: Optional[Dict[str, Any]] = None
+    config_name: Optional[str] = None
+
+
 class LLMConfigUpdate(BaseModel):
     """PATCH parcial: só campos enviados são atualizados."""
 
-    provider: Optional[str] = Field(None, description="Provider name")
+    provider: Optional[str] = Field(None, description="Provider name (openai, gemini, groq, anthropic)")
     model: Optional[str] = Field(None, description="Model name")
     api_key: Optional[str] = Field(None, description="Nova chave; omitir ou vazio mantém a atual")
     config_name: Optional[str] = Field(
@@ -245,7 +273,7 @@ def _user_llm_to_response(config: UserLLMConfig, llm_service: HybridLLMService) 
         custom_settings={k: v for k, v in settings.items() if not str(k).startswith("_")},
         last_used_at=config.last_used_at,
         created_at=config.created_at,
-        is_enabled=bool(settings.get("_enabled", True)),
+        is_enabled=_coerce_custom_settings_enabled(settings.get("_enabled", True)),
         is_primary=bool(settings.get("_primary", False)),
         sort_order=int(getattr(config, "sort_order", 0) or 0),
     )
@@ -279,6 +307,14 @@ class ScriptGenerationRequest(BaseModel):
     idea_description: Optional[str] = Field(None, description="Idea description (for script based on an idea)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     key_points: Optional[List[str]] = Field(None, description="Key points to include")
+    llm_config_id: Optional[str] = Field(
+        None,
+        description="UUID de uma config BYOK: tentar primeiro nesta geração (ignorado se use_platform_runpod).",
+    )
+    use_platform_runpod: bool = Field(
+        False,
+        description="Usar refinaria RunPod da plataforma (Pro/Enterprise + chave no Admin).",
+    )
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
@@ -291,7 +327,7 @@ class ScriptGenerationRequest(BaseModel):
     retention_level: Optional[str] = Field("default", description="default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação")
     expert_pipeline_state: Optional[Dict[str, Any]] = Field(
         None,
-        description="Estado JSON para retomar o pipeline expert (retry por seção).",
+        description="Legado: ignorado (geração atual usa uma chamada LLM).",
     )
 
 
@@ -867,6 +903,94 @@ def get_available_providers(
         )
 
 
+class ScriptEngineByokOption(BaseModel):
+    id: str
+    label: str
+    provider: str
+    model: str
+    display_name: str = Field(
+        "",
+        description="Nome amigável do provedor (ex.: Google Gemini, Groq), igual ao BYOK em Configurações.",
+    )
+
+
+def build_script_engine_byok_option_rows(raw: List[Dict[str, Any]]) -> List[ScriptEngineByokOption]:
+    """
+    Uma linha por config BYOK ativa e ligada (`is_enabled`), ordenada por provedor e prioridade.
+    Rótulo usa `display_name` do catálogo (Gemini, Groq, …); chaves repetidas sem nome ganham sufixo ·2, ·3…
+    """
+    from collections import Counter
+
+    enabled = [x for x in raw if _coerce_custom_settings_enabled(x.get("is_enabled", True))]
+    enabled.sort(
+        key=lambda x: (
+            str(x.get("display_name") or x.get("provider") or "").lower(),
+            int(x.get("sort_order") or 0),
+            str(x.get("id") or ""),
+        )
+    )
+
+    def base_label(x: Dict[str, Any]) -> str:
+        display = (x.get("display_name") or x.get("provider") or "BYOK").strip()
+        cn = (x.get("config_name") or "").strip()
+        model = (x.get("model") or "").strip()
+        if cn:
+            return f"{display} — {cn}"
+        if model:
+            return f"{display} — {model}"
+        return display
+
+    bases = [base_label(x) for x in enabled]
+    tally = Counter(bases)
+    seen = Counter()
+    out: List[ScriptEngineByokOption] = []
+    for x in enabled:
+        base = base_label(x)
+        seen[base] += 1
+        if tally[base] > 1:
+            label = f"{base} · {seen[base]}"
+        else:
+            label = base
+        disp = str(x.get("display_name") or x.get("provider") or "").strip()
+        out.append(
+            ScriptEngineByokOption(
+                id=str(x["id"]),
+                label=label,
+                provider=str(x.get("provider") or ""),
+                model=str(x.get("model") or ""),
+                display_name=disp,
+            )
+        )
+    return out
+
+
+class ScriptEngineOptionsResponse(BaseModel):
+    """Opções para o utilizador escolher a IA ao gerar roteiro (BYOK + RunPod plataforma)."""
+
+    byok_configs: List[ScriptEngineByokOption]
+    platform_runpod_available: bool
+
+
+@router.get("/script-engine-options", response_model=ScriptEngineOptionsResponse)
+def get_script_engine_options(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista cada config BYOK ativa (Gemini, Groq, OpenAI, …) para escolher antes de gerar o roteiro,
+    mais se RunPod da plataforma está disponível (Pro/Enterprise + chave no Admin).
+    """
+    llm_service = get_llm_service(db)
+    raw = llm_service.get_user_llm_configs(str(current_user.id))
+    byok = build_script_engine_byok_option_rows(raw)
+    plat = (
+        subscription_allows_platform_script_runpod(current_user.subscription_plan)
+        and platform_script_runpod_api_key_configured(db)
+        and resolve_platform_script_runpod_llm_config(db) is not None
+    )
+    return ScriptEngineOptionsResponse(byok_configs=byok, platform_runpod_available=bool(plat))
+
+
 @router.post("/configs", response_model=LLMConfigResponse)
 def create_llm_config(
     config_data: LLMConfigCreate,
@@ -1160,14 +1284,27 @@ def get_llm_usage(
 
 @router.post("/test-connection")
 def test_llm_connection(
-    config_data: LLMConfigCreate,
+    config_data: LLMTestConnectionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Testa conexão com provedor LLM sem salvar configuração.
+    Com `config_id`, testa apenas essa linha BYOK (útil para várias chaves com o mesmo modelo).
     """
+    cid = (config_data.config_id or "").strip() or None
     try:
+        if str(config_data.provider or "").strip().lower() == "runpod":
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "success": False,
+                    "provider": config_data.provider,
+                    "model": config_data.model,
+                    "config_id": cid,
+                    "error": "RunPod não é cadastrável como BYOK. A refinaria RunPod usa a chave definida no Admin.",
+                },
+            )
         llm_service = get_llm_service(db)
         # Testar geração simples
         result = llm_service.generate_content(
@@ -1176,27 +1313,59 @@ def test_llm_connection(
             request_type="connection_test",
             provider=config_data.provider,
             model=config_data.model,
-            max_tokens=50,
+            # Margem para modelos com thinking (Gemini 2.5+) e respostas curtas sem corpo vazio.
+            max_tokens=256,
             temperature=0.1,
             connection_test_filter=True,
+            connection_test_config_id=cid,
         )
         
         return {
             "success": True,
             "provider": config_data.provider,
             "model": config_data.model,
+            "config_id": result.get("config_id"),
             "test_response": result["content"],
             "response_time_ms": result["response_time_ms"],
             "cost_usd": result["cost_usd"]
         }
         
+    except AllLLMProvidersFailedError as e:
+        # 502: falha do upstream (BYOK / RunPod / Gemini), não “erro de validação” do pedido.
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+                "original_error": str(e.original),
+                "configs_tried": getattr(e, "configs_tried", 0),
+            },
+        )
+    except ValueError as e:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+            },
+        )
     except Exception as e:
-        return {
-            "success": False,
-            "provider": config_data.provider,
-            "model": config_data.model,
-            "error": str(e)
-        }
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+            },
+        )
 
 
 # Endpoints específicos para o Starter AI
@@ -1208,56 +1377,130 @@ def generate_video_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Gera roteiro longo apenas via pipeline Expert (anti-drift por seções).
-    Único caminho público — sem fallback para prompt monolítico.
+    Gera script para vídeo usando LLM do usuário (uma chamada; respeita max_tokens / max_words).
     """
-    from app.use_cases.generate_outlier_script_expert import (
-        GenerateOutlierScriptExpertUseCase,
-        expert_script_to_four_markers,
-    )
-
     try:
-        topic = (request_data.topic or "").strip() or f"{request_data.niche}: {request_data.subniche}"
-        objective_parts: List[str] = []
-        if request_data.idea_description and request_data.idea_description.strip():
-            objective_parts.append(request_data.idea_description.strip())
-        if request_data.reference_video_title and request_data.reference_video_title.strip():
-            objective_parts.append(
-                f"Referência estrutural (outlier/molde): {request_data.reference_video_title.strip()}"
-            )
-        if request_data.target_audience and request_data.target_audience.strip():
-            objective_parts.append(f"Público-alvo: {request_data.target_audience.strip()}")
-        if request_data.key_points:
-            objective_parts.append("Pontos-chave: " + "; ".join(request_data.key_points[:12]))
-        if (request_data.retention_level or "").lower() == "hardcore":
-            objective_parts.append("Retenção: hardcore — gancho curto, zero enrolação, tensão constante.")
-        objective = (
-            " ".join(objective_parts)
-            if objective_parts
-            else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
-        )
+        llm_service = get_llm_service(db)
+        allow_rp = subscription_allows_platform_script_runpod(current_user.subscription_plan)
+        if request_data.use_platform_runpod:
+            if not allow_rp:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="RunPod da plataforma está disponível apenas nos planos Pro e Enterprise.",
+                )
+            if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+                db
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="RunPod da plataforma não está configurado. Defina a chave em Admin → Integração RunPod.",
+                )
 
-        user_niche = f"{request_data.niche} / {request_data.subniche}".strip()
+        language_map = {
+            "pt-br": "português do Brasil",
+            "pt-pt": "português de Portugal",
+            "en": "english",
+            "es": "español",
+        }
+        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
 
-        if request_data.max_words is not None:
-            target_words = max(1900, min(2100, int(request_data.max_words)))
+        if request_data.language and request_data.language.startswith("pt"):
+            language_instruction = f"""
+            IMPORTANTE: Gere todo o conteúdo em {content_language}.
+            Use termos e expressões naturais do idioma.
+            """
+        elif request_data.language == "es":
+            language_instruction = f"""
+            IMPORTANTE: Gere todo el contenido en {content_language}.
+            Use términos y expresiones naturales del idioma.
+            """
         else:
-            target_words = min(2100, max(1900, int((request_data.duration_minutes or 10) * 150)))
+            language_instruction = f"""
+            IMPORTANT: Generate all content in {content_language}.
+            Use natural language terms and expressions.
+            """
 
-        use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=str(current_user.id))
-        expert = use_case.execute(
-            topic=topic,
-            objective=objective,
-            user_niche=user_niche,
-            hook_style=(request_data.hook_style or "contra_intuitivo"),
-            target_words=target_words,
+        modeling_block = _build_modeling_block(
+            reference_video_title=request_data.reference_video_title,
+            hook_style=request_data.hook_style,
+            niche=request_data.niche,
+            subniche=request_data.subniche,
+        )
+        hook_style_label = request_data.hook_style or "beneficio"
+        hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
+
+        retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
+
+        word_limit_instruction = ""
+        if request_data.max_words:
+            word_limit_instruction = (
+                f"LIMITE MÁXIMO DE PALAVRAS: {request_data.max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
+            )
+
+        professional_extra = _professional_script_prompt_extra(
             language=request_data.language or "pt-br",
-            state=request_data.expert_pipeline_state,
+            niche=request_data.niche,
+            subniche=request_data.subniche,
+            max_words=request_data.max_words,
         )
 
-        raw_script = expert_script_to_four_markers(expert)
+        prompt = f"""
+{language_instruction}
+
+{RETENTION_COPYWRITER_RULES}
+{retention_extra}
+{modeling_block}
+{word_limit_instruction}
+{professional_extra}
+
+ESTILO DE GANCHO SOLICITADO: {hook_style_label}
+Template de referência: {hook_template}
+NICHO: {request_data.niche} / {request_data.subniche}
+IMPORTANTE: Use exemplos e analogias que reflitam EXATAMENTE este nicho. NUNCA use exemplos de aviação, aviões, aeronaves ou similares, exceto se o nicho for sobre isso.
+Duração alvo: {request_data.duration_minutes} minutos.
+Estilo do vídeo: {request_data.style or 'educational'}
+"""
+        if request_data.reference_video_title:
+            prompt += f"\nVÍDEO DE REFERÊNCIA (modele a espinha dorsal, não copie): {request_data.reference_video_title}\n"
+        if request_data.topic or request_data.idea_description:
+            prompt += f"""
+Baseie o conteúdo nesta ideia:
+Título/tema: {request_data.topic or 'Não especificado'}
+Descrição: {request_data.idea_description or 'Não especificada'}
+"""
+        prompt += """
+ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
+
+[GANCHO]
+(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá". Não antecipe aqui a lista inteira de itens do título.)
+
+[DESENVOLVIMENTO]
+(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os hacks/itens; isso vai no bloco seguinte.)
+
+[CONTEÚDO PRINCIPAL]
+(toda a substância: pontos, números, ensino; punchline a cada ~30s onde fizer sentido.)
+
+[FECHAMENTO]
+(síntese breve + CTA que cria loop. NÃO repita a lista completa do conteúdo principal.)
+
+Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
+"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="script_generation",
+            max_tokens=request_data.max_tokens or 2000,
+            temperature=request_data.temperature or 0.7,
+            preferred_llm_config_id=(None if request_data.use_platform_runpod else request_data.llm_config_id),
+            use_platform_runpod=bool(request_data.use_platform_runpod),
+            allow_platform_runpod=allow_rp,
+        )
+
+        raw_script = result["content"] or ""
         narration_ready_text = get_clean_narration_text(raw_script)
-        word_count = expert.get("word_count") or len(narration_ready_text.split())
+
+        word_count = len(narration_ready_text.split())
         exceeded_limit = bool(request_data.max_words and word_count > request_data.max_words)
 
         return {
@@ -1270,10 +1513,10 @@ def generate_video_script(
                 "duration_minutes": request_data.duration_minutes,
                 "style": request_data.style or "educational",
                 "language": request_data.language or "pt-br",
-                "provider": "expert_pipeline",
-                "model": "multi_step",
-                "tokens_used": 0,
-                "cost_usd": "0",
+                "provider": result["provider"],
+                "model": result["model"],
+                "tokens_used": result["tokens_used"],
+                "cost_usd": result["cost_usd"],
                 "reference_video_title": request_data.reference_video_title,
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
@@ -1281,17 +1524,7 @@ def generate_video_script(
                 "word_count": word_count,
                 "word_limit": request_data.max_words,
                 "exceeded_limit": exceeded_limit,
-                "script_pipeline": "expert",
-                "expert": {
-                    "outlier": expert.get("outlier"),
-                    "titles": expert.get("titles"),
-                    "hook": expert.get("hook"),
-                    "outline": expert.get("outline"),
-                    "sections": expert.get("sections"),
-                    "validation": expert.get("validation"),
-                    "state": expert.get("state"),
-                    "state_json": expert.get("state_json"),
-                },
+                "script_pipeline": "single_call",
             },
         }
 
@@ -1307,16 +1540,16 @@ VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retenti
 
 OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~5s of voice at ~155 wpm). One scene = one UNIQUE image prompt + one UNIQUE stock search query.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt + one UNIQUE stock search query.
 
 PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
 - Early hook: faster beats; still ONE distinct visual per scene.
-- Main body: ~4–6 s per scene in timestamps.
+- Main body: ~7 s per scene in timestamps (typical stock B-roll floor).
 - Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
 Rules — timestamp_estimated, audio_segment:
 - "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
-- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~12–18 words at ~155 wpm, ~7s).
 
 Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
 - ONE English line per scene; must match THAT beat only.
@@ -1335,14 +1568,15 @@ CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT 
 
 # Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
 _VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
-# Alinhado ao Kit Viral (~5s de fala a ~155 wpm → ~13 palavras por linha do guia).
+# Alinhado ao Kit Viral (~7s de fala a ~155 wpm → ~18 palavras por linha do guia).
 _VISUAL_SCRIPT_WPM = 155.0
-_WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * 5 / 60))
+_KIT_VIRAL_GUIDE_BEAT_SECONDS = 7
+_WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * _KIT_VIRAL_GUIDE_BEAT_SECONDS / 60))
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
-    Número de cenas = batidas do guia Kit Viral (~5s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
+    Número de cenas = batidas do guia Kit Viral (~7s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
     igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
     """
     wpm = 155.0
@@ -1360,7 +1594,7 @@ def _visual_script_max_tokens(target_scenes: int) -> int:
     return min(32768, max(6144, target_scenes * 95))
 
 
-def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
+def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
     start = index * step_seconds
     end = (index + 1) * step_seconds
     sm, ss = divmod(start, 60)
@@ -1505,7 +1739,7 @@ def _build_visual_scene_items_from_parsed(
         if not isinstance(item, dict):
             continue
         idx = scene_index_offset + i
-        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx, 5)
+        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx)
         audio = (item.get("audio_segment") or "").strip() or "—"
         prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
         if prompt_en and prompt_en != "—":
@@ -1524,7 +1758,7 @@ def _build_visual_scene_items_from_parsed(
                 scenes.append(
                     VisualSceneItem(
                         timestamp_estimated=item.get(
-                            "timestamp_estimated", _fallback_timestamp_estimated(idx, 5)
+                            "timestamp_estimated", _fallback_timestamp_estimated(idx)
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
@@ -1593,7 +1827,7 @@ def _run_visual_script_llm_chunk(
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~5s beats).
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~7s beats).
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---
@@ -3405,12 +3639,6 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 """
 
 
-def _target_words_for_expert(max_words: Optional[int], duration_minutes: int) -> int:
-    if max_words is not None:
-        return max(1900, min(2100, int(max_words)))
-    return min(2100, max(1900, int((duration_minutes or 10) * 150)))
-
-
 def generate_script_impl(
     db: Session,
     user_id: str,
@@ -3426,45 +3654,121 @@ def generate_script_impl(
     reference_video_title: Optional[str] = None,
     hook_style: Optional[str] = None,
     max_words: Optional[int] = None,
+    *,
+    subscription_plan: Optional[str] = None,
+    llm_config_id: Optional[str] = None,
+    use_platform_runpod: bool = False,
 ) -> Dict[str, Any]:
     """
-    Gera roteiro longo apenas via pipeline Expert (mesmo caminho que POST /api/llm/generate-script).
-    Saída nos 4 marcadores [GANCHO]…[FECHAMENTO] para Meu Lançamento e narração.
-    Os parâmetros provider/model são ignorados (o expert usa LLMGateway com a chave do usuário).
+    Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
+    Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
+    Retorna {"script": str, "metadata": {...}}.
     """
-    from app.use_cases.generate_outlier_script_expert import (
-        GenerateOutlierScriptExpertUseCase,
-        expert_script_to_four_markers,
+    llm_service = get_llm_service(db)
+    language_map = {
+        "pt-br": "português do Brasil",
+        "pt-pt": "português de Portugal",
+        "en": "english",
+        "es": "español",
+    }
+    content_language = language_map.get(language or "pt-br", "português do Brasil")
+    if language and language.startswith("pt"):
+        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
+    elif language == "es":
+        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
+    else:
+        language_instruction = (
+            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
+            "RULES:\n"
+            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
+            "2. Adapt cultural references for an American audience.\n"
+            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
+            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
+        )
+
+    modeling_block = _build_modeling_block(
+        reference_video_title, hook_style, niche=niche, subniche=subniche
+    )
+    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
+
+    list_count = 0
+    if topic:
+        _m = re.search(r"\b(?:top|os?|as?)\s*(\d+)\b", topic, re.I)
+        if _m:
+            list_count = int(_m.group(1))
+
+    content_instruction = (
+        f"Desenvolva TODOS os {list_count} itens prometidos no título, numerados de 1 a {list_count}, "
+        f"cada um com descrição detalhada e uma frase de impacto (punchline)."
+        if list_count >= 4
+        else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
     )
 
-    topic_f = (topic or "").strip() or f"{niche}: {subniche}"
-    objective_parts: List[str] = []
-    if idea_description and str(idea_description).strip():
-        objective_parts.append(str(idea_description).strip())
-    if reference_video_title and str(reference_video_title).strip():
-        objective_parts.append(
-            "Referência estrutural (molde de ritmo apenas; NÃO copiar domínio/tema nem exemplos do vídeo): "
-            + str(reference_video_title).strip()
-        )
-    objective = (
-        " ".join(objective_parts)
-        if objective_parts
-        else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
-    )
-    user_niche = f"{niche} / {subniche}".strip()
-    tw = _target_words_for_expert(max_words, duration_minutes)
-    use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=user_id)
-    expert = use_case.execute(
-        topic=topic_f,
-        objective=objective,
-        user_niche=user_niche,
-        hook_style=(hook_style or "contra_intuitivo"),
-        target_words=tw,
+    word_limit_instruction = ""
+    if max_words:
+        word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
+
+    professional_extra = _professional_script_prompt_extra(
         language=language or "pt-br",
-        state=None,
+        niche=niche,
+        subniche=subniche,
+        max_words=max_words,
     )
-    raw_script = expert_script_to_four_markers(expert)
+
+    prompt = (
+        f"{language_instruction}\n\n"
+        f"{RETENTION_COPYWRITER_RULES}\n"
+        + (f"{modeling_block}\n" if modeling_block else "")
+        + f"{word_limit_instruction}"
+        + professional_extra
+        + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
+        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
+    )
+    if topic or idea_description:
+        prompt += (
+            f"\nBaseie o conteúdo nesta ideia:\n"
+            f"Título/tema: {topic or 'Não especificado'}\n"
+            f"Descrição: {idea_description or 'Não especificada'}\n"
+        )
+
+    prompt += (
+        f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
+        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'. Não antecipe aqui a lista inteira de itens do título.)\n\n"
+        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os itens; isso fica no bloco principal.)\n\n"
+        f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
+        f"[FECHAMENTO]\n(síntese breve + CTA com loop. NÃO repita a lista completa do conteúdo principal nem reenumere todos os itens.)\n\n"
+        f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
+    )
+    script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
+
+    allow_rp = subscription_allows_platform_script_runpod(subscription_plan)
+    if use_platform_runpod:
+        if not allow_rp:
+            raise ValueError(
+                "RunPod da plataforma está disponível apenas nos planos Pro e Enterprise."
+            )
+        if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+            db
+        ):
+            raise ValueError(
+                "RunPod da plataforma não está configurado. O administrador deve definir a chave em Admin."
+            )
+
+    result = llm_service.generate_content(
+        user_id=user_id,
+        prompt=prompt,
+        request_type="script_generation",
+        max_tokens=script_max_tokens,
+        temperature=0.7,
+        provider=provider,
+        model=model,
+        preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+        use_platform_runpod=bool(use_platform_runpod),
+        allow_platform_runpod=allow_rp,
+    )
+    raw_script = result["content"] or ""
     narration_ready_text = get_clean_narration_text(raw_script)
+
     word_count = len(narration_ready_text.split())
     exceeded_limit = bool(max_words and word_count > max_words)
 
@@ -3475,28 +3779,21 @@ def generate_script_impl(
         "metadata": {
             "niche": niche,
             "subniche": subniche,
-            "duration_minutes": duration_minutes,
-            "style": style,
-            "language": language or "pt-br",
-            "provider": "expert_pipeline",
-            "model": "multi_step",
-            "tokens_used": 0,
-            "cost_usd": "0",
+            "provider": result["provider"],
+            "model": result["model"],
+            "byok_provider": result["provider"],
+            "byok_model": result["model"],
+            "byok_config_id": result.get("config_id"),
+            "tokens_used": result["tokens_used"],
+            "cost_usd": result["cost_usd"],
             "reference_video_title": reference_video_title,
             "hook_style": hook_style,
             "modeled": bool(reference_video_title),
             "word_count": word_count,
             "word_limit": max_words,
             "exceeded_limit": exceeded_limit,
-            "script_pipeline": "expert",
-            "expert": {
-                "outlier": expert.get("outlier"),
-                "titles": expert.get("titles"),
-                "hook": expert.get("hook"),
-                "outline": expert.get("outline"),
-                "sections": expert.get("sections"),
-                "validation": expert.get("validation"),
-            },
+            "script_pipeline": "single_call",
+            "use_platform_runpod": bool(use_platform_runpod),
         },
     }
 
