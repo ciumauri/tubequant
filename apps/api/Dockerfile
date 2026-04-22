@@ -46,6 +46,7 @@ RUN groupadd --gid ${APP_GID} tubequant \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --no-log-init --home-dir /app --shell /usr/sbin/nologin tubequant
 
 COPY . .
+RUN chmod +x scripts/meta_ai_worker_entrypoint.sh
 RUN chown -R tubequant:tubequant /app /opt/ms-playwright
 
 USER tubequant

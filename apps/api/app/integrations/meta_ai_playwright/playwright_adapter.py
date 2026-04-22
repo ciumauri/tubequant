@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 import re
@@ -19,6 +20,34 @@ from app.integrations.meta_ai_playwright.types import ResultadoMetaAi
 logger = logging.getLogger(__name__)
 
 MediaMode = Literal["Image", "Video"]
+
+
+def _map_meta_ai_playwright_exception(exc: BaseException, *, operation: str) -> ResultadoMetaAi:
+    """Traduz ``PermissionError``/EACCES ao ler ``storage_state`` em resposta estável para o Kit."""
+    if isinstance(exc, PermissionError) or (
+        isinstance(exc, OSError) and getattr(exc, "errno", None) == errno.EACCES
+    ):
+        logger.exception("Meta AI Playwright: permissão ao storage_state (%s)", operation)
+        return ResultadoMetaAi(
+            ok=False,
+            erro_codigo="meta_ai_storage_state_permission",
+            metadados={
+                "detail": str(exc)[:500],
+                "hint": (
+                    "API e meta_ai_worker usam HOST_UID no docker-compose; o JSON de sessão e a pasta "
+                    "`meta_ai` têm de ser legíveis por esse utilizador (evite ficheiros criados como root). "
+                    "No host: sudo chown -R \"$USER:$USER\" apps/api/meta_ai && chmod 755 apps/api/meta_ai; "
+                    "ou reenvie o ficheiro em Admin → Vídeo → Meta AI. Gravações pela API usam modo 640. "
+                    "Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md."
+                ),
+            },
+        )
+    logger.exception("Meta AI Playwright: falha em %s", operation)
+    return ResultadoMetaAi(
+        ok=False,
+        erro_codigo="meta_ai_playwright_error",
+        metadados={"detail": str(exc)[:500]},
+    )
 
 
 def _aspect_ratio_to_meta_label(aspect_ratio: str | None) -> str | None:
@@ -555,12 +584,7 @@ class MetaAiPlaywrightAdapter:
                 project_id=(project_id or "").strip() or None,
             )
         except Exception as exc:
-            logger.exception("Meta AI Playwright: falha em gerar_imagem")
-            return ResultadoMetaAi(
-                ok=False,
-                erro_codigo="meta_ai_playwright_error",
-                metadados={"detail": str(exc)[:500]},
-            )
+            return _map_meta_ai_playwright_exception(exc, operation="gerar_imagem")
 
     async def gerar_video(
         self,
@@ -592,12 +616,7 @@ class MetaAiPlaywrightAdapter:
                 reference_paths=ref_list or None,
             )
         except Exception as exc:
-            logger.exception("Meta AI Playwright: falha em gerar_video")
-            return ResultadoMetaAi(
-                ok=False,
-                erro_codigo="meta_ai_playwright_error",
-                metadados={"detail": str(exc)[:500]},
-            )
+            return _map_meta_ai_playwright_exception(exc, operation="gerar_video")
 
     async def gerar_cena_imagem_e_video(
         self,
@@ -632,12 +651,7 @@ class MetaAiPlaywrightAdapter:
                 project_id=(project_id or "").strip() or None,
             )
         except Exception as exc:
-            logger.exception("Meta AI Playwright: falha em gerar_cena_imagem_e_video")
-            return ResultadoMetaAi(
-                ok=False,
-                erro_codigo="meta_ai_playwright_error",
-                metadados={"detail": str(exc)[:500]},
-            )
+            return _map_meta_ai_playwright_exception(exc, operation="gerar_cena_imagem_e_video")
 
     async def _run_image_generation(
         self,

@@ -178,6 +178,11 @@ async def _finalize_storage_state(page, context, start_url: str, out: Path) -> N
         )
     await asyncio.sleep(1.5)
     await context.storage_state(path=str(out))
+    # Alinhar com storage_state_init (640): API + meta_ai_worker no Docker leem o mesmo ficheiro (mesmo uid/gid).
+    try:
+        os.chmod(str(out), 0o640)
+    except OSError:
+        pass
 
 
 async def _run(

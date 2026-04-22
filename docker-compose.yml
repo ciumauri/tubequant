@@ -265,11 +265,15 @@ services:
     build:
       <<: *tubequant_api_build
     image: tubequant-api
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # Root só no arranque: entrypoint faz chown de ``/app/meta_ai`` no bind mount e executa Celery como HOST_UID.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/app/scripts/meta_ai_worker_entrypoint.sh"]
     container_name: tubequant-meta-ai-worker
     env_file:
       - .env
     environment:
+      - HOST_UID=${HOST_UID:-1000}
+      - HOST_GID=${HOST_GID:-1000}
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - REDIS_URL=redis://redis:6379/0
       - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}

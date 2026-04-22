@@ -14,6 +14,24 @@ logger = logging.getLogger(__name__)
 # Formato mínimo aceite por ``browser.new_context(storage_state=...)``.
 _PLAYWRIGHT_EMPTY_STORAGE_STATE: dict[str, Any] = {"cookies": [], "origins": []}
 
+# Ficheiro: dono rw, grupo r (API e meta_ai_worker no Docker usam o mesmo HOST_GID).
+# Evita ``PermissionError`` quando o worker precisa de ler o JSON gravado pela API.
+_STORAGE_STATE_FILE_MODE = 0o640
+
+
+def _chmod_meta_ai_parent_only(parent: str) -> None:
+    """Garante que o directório ``…/meta_ai`` é atravessável (x) sem alterar permissões de ``/app`` sozinho."""
+    p = (parent or "").strip().rstrip(os.sep)
+    if not p:
+        return
+    base = os.path.basename(p)
+    if base != "meta_ai":
+        return
+    try:
+        os.chmod(p, 0o755)
+    except OSError:
+        pass
+
 
 def meta_ai_playwright_storage_basename() -> str:
     """
@@ -58,12 +76,13 @@ def ensure_meta_ai_storage_state_file(path: str) -> None:
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+        _chmod_meta_ai_parent_only(parent)
     body = json.dumps(_PLAYWRIGHT_EMPTY_STORAGE_STATE, ensure_ascii=False)
     with open(path, "w", encoding="utf-8") as f:
         f.write(body)
         f.write("\n")
     try:
-        os.chmod(path, 0o600)
+        os.chmod(path, _STORAGE_STATE_FILE_MODE)
     except OSError:
         pass
 
@@ -142,6 +161,7 @@ def write_meta_ai_storage_state_upload(
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+        _chmod_meta_ai_parent_only(parent)
     out = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     fd, tmp = tempfile.mkstemp(dir=parent or None, suffix=".json")
     try:
@@ -155,7 +175,7 @@ def write_meta_ai_storage_state_upload(
             pass
         raise
     try:
-        os.chmod(path, 0o600)
+        os.chmod(path, _STORAGE_STATE_FILE_MODE)
     except OSError:
         pass
 
