@@ -106,6 +106,20 @@ def _clamp_timeout_s(timeout_s: float, *, max_s: float) -> float:
     return max(30.0, min(float(timeout_s), max_s))
 
 
+def _meta_ai_aspect_ratio_settle_s() -> float:
+    """
+    Pausa após escolher a proporção na UI Meta (antes do compositor / rádio «1»).
+    Em lote («gerar todas as imagens») o estado React por vezes ainda está em 9:16 se avançarmos cedo.
+    Override: ``META_AI_ASPECT_RATIO_SETTLE_S`` (segundos, típico 0,7–1,2).
+    """
+    raw = (os.environ.get("META_AI_ASPECT_RATIO_SETTLE_S") or "").strip() or "0.85"
+    try:
+        v = float(raw.replace(",", "."))
+    except ValueError:
+        v = 0.85
+    return max(0.15, min(v, 4.0))
+
+
 def _video_url_canonical(url: str) -> str:
     """Path do MP4 sem query/fragment — o fbcdn roda ``oh``/``oe`` e comparações por string falham."""
     u = (url or "").strip()
@@ -689,7 +703,7 @@ class MetaAiPlaywrightAdapter:
                 label = _aspect_ratio_to_meta_label(aspect_ratio)
                 if label:
                     await self._select_aspect_ratio(page, label)
-                    await asyncio.sleep(0.35)
+                    await asyncio.sleep(_meta_ai_aspect_ratio_settle_s())
 
                 await self._try_meta_ui_single_variation(page)
 
@@ -799,7 +813,7 @@ class MetaAiPlaywrightAdapter:
                 # Com imagem anexada, a proporção segue o frame; só texto livre usa o selector Meta.
                 if label and not ref_paths:
                     await self._select_aspect_ratio(page, label)
-                    await asyncio.sleep(0.35)
+                    await asyncio.sleep(_meta_ai_aspect_ratio_settle_s())
 
                 if ref_paths:
                     ok_attach = await self._attach_reference_file_to_meta(page, ref_paths[0])
@@ -954,7 +968,7 @@ class MetaAiPlaywrightAdapter:
                 label = _aspect_ratio_to_meta_label(aspect_ratio)
                 if label:
                     await self._select_aspect_ratio(page, label)
-                    await asyncio.sleep(0.35)
+                    await asyncio.sleep(_meta_ai_aspect_ratio_settle_s())
 
                 await self._try_meta_ui_single_variation(page)
 
@@ -1236,7 +1250,7 @@ class MetaAiPlaywrightAdapter:
                 opt = page.locator('[role="option"]').filter(has_text=pat)
                 if await opt.count() > 0:
                     await opt.first.click()
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(0.35)
                     return True
             try:
                 await page.keyboard.press("Escape")
