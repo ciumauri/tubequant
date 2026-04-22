@@ -317,3 +317,14 @@ def test_pick_new_video_max_tile_index_second_video_after_first_in_before():
         "https://cdn.example/v2.mp4",
     ]
     assert _pick_new_video_url_max_tile_index(b, a) == "https://cdn.example/v2.mp4"
+
+
+def test_meta_trigger_text_looks_like_media_mode_only():
+    from app.integrations.meta_ai_playwright.playwright_adapter import (
+        _meta_trigger_text_looks_like_media_mode_only,
+    )
+
+    assert _meta_trigger_text_looks_like_media_mode_only("Image") is True
+    assert _meta_trigger_text_looks_like_media_mode_only("Vídeo") is True
+    assert _meta_trigger_text_looks_like_media_mode_only("16 : 9") is False
+    assert _meta_trigger_text_looks_like_media_mode_only("Portrait") is False

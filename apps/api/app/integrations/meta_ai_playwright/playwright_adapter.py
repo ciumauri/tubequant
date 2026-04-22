@@ -75,6 +75,14 @@ def _media_dropdown_looks_like_mode_switch(txt: str) -> bool:
     return any(x in t for x in ("video", "vídeo", "image", "imagem"))
 
 
+def _meta_trigger_text_looks_like_media_mode_only(text: str) -> bool:
+    """Texto típico do 1.º select (Imagem/Vídeo sem proporção) — não usar para abrir o menu da proporção."""
+    t = (text or "").strip().lower()
+    if re.search(r"\d\s*:\s*\d", t):
+        return False
+    return bool(re.search(r"\b(image|imagem)\b", t, re.I) or re.search(r"\b(video|vídeo)\b", t, re.I))
+
+
 def _aspect_ratio_option_patterns(label: str) -> list[re.Pattern[str]]:
     if label == "Landscape":
         return [
@@ -1190,20 +1198,62 @@ class MetaAiPlaywrightAdapter:
             return
 
     async def _select_aspect_ratio(self, page, label: str) -> None:
+        """
+        A ordem dos ``select-trigger`` na meta.ai/create muda: antes o 2.º era quase sempre a
+        proporção; agora pode vir antes do modo ou depois de mais selects. Percorremos vários
+        índices e fechamos com Escape se o menu não for o da proporção.
+        """
+        patterns = _aspect_ratio_option_patterns(label)
         triggers = page.locator('button[data-slot="select-trigger"]')
         n = await triggers.count()
-        if n < 2:
+        if n < 1:
             return
-        second = triggers.nth(1)
-        await second.click()
-        await asyncio.sleep(0.35)
-        for pat in _aspect_ratio_option_patterns(label):
-            opt = page.locator('[role="option"]').filter(has_text=pat)
-            if await opt.count() > 0:
-                await opt.first.click()
-                await asyncio.sleep(0.25)
+        if n == 1:
+            order = [0]
+        else:
+            # 1º tenta índices 1..n-1 (regra antiga Meta); 0 só se não for só o interruptor Imagem/Vídeo.
+            order = list(range(1, n))
+            try:
+                first_txt = (await triggers.nth(0).inner_text()).strip()
+            except Exception:
+                first_txt = ""
+            if not _meta_trigger_text_looks_like_media_mode_only(first_txt):
+                order.append(0)
+
+        async def _try_pick_at(idx: int) -> bool:
+            trig = triggers.nth(idx)
+            try:
+                if not await trig.is_visible():
+                    return False
+            except Exception:
+                return False
+            try:
+                await trig.click(timeout=10_000)
+            except Exception:
+                return False
+            await asyncio.sleep(0.35)
+            for pat in patterns:
+                opt = page.locator('[role="option"]').filter(has_text=pat)
+                if await opt.count() > 0:
+                    await opt.first.click()
+                    await asyncio.sleep(0.25)
+                    return True
+            try:
+                await page.keyboard.press("Escape")
+            except Exception:
+                pass
+            await asyncio.sleep(0.2)
+            return False
+
+        for idx in order:
+            if await _try_pick_at(idx):
                 return
-        await asyncio.sleep(0.25)
+        logger.warning(
+            "Meta AI: não foi possível seleccionar a proporção %s após tentar %s select-trigger(s); "
+            "a UI pode ter mudado (ver _select_aspect_ratio).",
+            label,
+            n,
+        )
 
     async def _attach_reference_file_to_meta(self, page, path: str) -> bool:
         """
