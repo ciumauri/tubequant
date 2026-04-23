@@ -92,7 +92,7 @@ function scriptEngineSelectItemCaption(c: ScriptEngineByokOption): string {
   return c.label;
 }
 
-/** Cartão «IA para gerar os roteiros» (BYOK / RunPod plataforma) — reutilizado em Ideias e ao lado do limite de palavras. */
+/** Cartão «IA para gerar os roteiros» (BYOK / RunPod plataforma) — ao lado do limite de palavras nas abas de vídeo. */
 function RecordingDayScriptEngineCard({
   dayNumber,
   scriptEngineOptions,
@@ -111,7 +111,7 @@ function RecordingDayScriptEngineCard({
   return (
     <div
       className={cn(
-        'flex h-full min-h-0 w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-4 shadow-sm',
+        'flex w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-3 shadow-sm',
         className
       )}
     >
@@ -119,7 +119,7 @@ function RecordingDayScriptEngineCard({
         {t('dashboard.myLaunch.scriptEngineLabel', 'IA para gerar os roteiros')}
       </p>
       {scriptEngineOptions === undefined ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
+        <div className="flex flex-col items-center justify-center gap-2 py-3 text-xs text-muted-foreground">
           <Loader2 className="size-4 animate-spin shrink-0 opacity-70" />
           {t('dashboard.myLaunch.scriptEngineLoading', 'Carregando opções…')}
         </div>
@@ -183,7 +183,7 @@ function RecordingDayScriptEngineCard({
               </SelectContent>
             </Select>
           </div>
-          <div className="mt-auto border-t border-border/50 pt-2.5">
+          <div className="mt-2 border-t border-border/50 pt-2">
             {scriptEngineLoadError ? (
               <p className="text-[11px] leading-snug text-destructive">
                 {t(
@@ -268,11 +268,11 @@ function RecordingDayWordLimitCard({
   return (
     <div
       className={cn(
-        'flex h-full min-h-0 w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-4 shadow-sm',
+        'flex w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-3 shadow-sm',
         className
       )}
     >
-      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1">
           📝 {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
         </span>
@@ -324,7 +324,7 @@ function RecordingDayWordLimitCard({
           max="2000"
         />
       </div>
-      <p className="mt-auto border-t border-border/50 pt-2.5 text-[11px] leading-snug text-muted-foreground">
+      <p className="mt-2 border-t border-border/50 pt-2 text-[11px] leading-snug text-muted-foreground">
         {t(
           'dashboard.myLaunch.wordLimitHint',
           'Esse limite é aplicado na geração de cada roteiro deste dia.'
@@ -714,7 +714,7 @@ function MyLaunchPageContent() {
   >(undefined);
   /** Erro ao carregar opções de IA (não confundir com «sem BYOK»). */
   const [scriptEngineLoadError, setScriptEngineLoadError] = useState<string | null>(null);
-  /** Aba ativa no bloco “Dia X de 10” (ideias vs vídeo). Limite + IA de roteiro aparecem em Ideias e nas abas de vídeo. */
+  /** Aba ativa no bloco “Dia X de 10” (ideias vs vídeo). Limite + IA de roteiro só nas abas de vídeo. */
   const [recordingDayTab, setRecordingDayTab] = useState<Record<number, string>>({});
   const toggleTaskExpanded = (taskId: string) => {
     setExpandedTasks((prev) => {
@@ -2408,7 +2408,7 @@ function MyLaunchPageContent() {
                                     </header>
 
                                     <div className="mt-5 space-y-4">
-                                    {/* ── Mesmo slot: Ideias = referência + gancho | Vídeos = limite de palavras do roteiro ── */}
+                                    {/* ── Ideias = referência + gancho | Abas de vídeo = limite de palavras + IA de roteiro ── */}
                                     {!isLocked ? (
                                       (recordingDayTab[task.day_number] ?? 'ideias') === 'ideias' ? (
                                       <>
@@ -2431,7 +2431,7 @@ function MyLaunchPageContent() {
                                             )}
                                           </p>
                                         ) : (
-                                          <div className="flex w-full flex-wrap gap-2">
+                                          <div className="grid w-full grid-cols-1 gap-2 min-[520px]:grid-cols-2 lg:grid-cols-3">
                                             {outlierFavorites.map((fav) => {
                                               const displayTitle =
                                                 fav.title_translated ?? fav.title ?? fav.video_id;
@@ -2444,7 +2444,7 @@ function MyLaunchPageContent() {
                                                 <div
                                                   key={fav.video_id}
                                                   className={cn(
-                                                    'group/card relative flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors sm:flex-1 sm:min-w-[200px] sm:w-auto',
+                                                    'group/card relative flex min-w-0 w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors',
                                                     selectedOutlierRef[task.day_number] ===
                                                       fav.video_id
                                                       ? 'border-brand bg-brand/10 text-brand'
@@ -2549,35 +2549,9 @@ function MyLaunchPageContent() {
                                           <p className="text-[11px] text-muted-foreground leading-snug">
                                             {t(
                                               'dashboard.myLaunch.recordingIdeasOnlyHint',
-                                              'Escolha o vídeo de referência e o estilo de gancho, depois gere as ideias. Abaixo ajuste o limite de palavras e a IA dos roteiros; nas abas de cada vídeo use «Gerar roteiro».'
+                                              'Escolha o vídeo de referência e o estilo de gancho, depois gere as ideias. Nas abas «1º», «2º» e «3º vídeo» ajuste o limite de palavras e a IA dos roteiros e use «Gerar roteiro».'
                                             )}
                                           </p>
-                                        </div>
-                                      </div>
-                                      <div className="mt-2 w-full min-w-0 space-y-3 rounded-xl border border-border/70 bg-muted/15 p-4 shadow-sm sm:p-5">
-                                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                                          {t(
-                                            'dashboard.myLaunch.recordingScriptPrefsHeading',
-                                            'Roteiros deste dia'
-                                          )}
-                                        </p>
-                                        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-stretch sm:gap-4">
-                                          <RecordingDayWordLimitCard
-                                            dayNumber={task.day_number}
-                                            maxWordsPerDay={maxWordsPerDay}
-                                            setMaxWordsPerDay={setMaxWordsPerDay}
-                                            launchId={launchId}
-                                            appLocale={appLocale}
-                                            className="min-h-48 min-w-0"
-                                          />
-                                          <RecordingDayScriptEngineCard
-                                            dayNumber={task.day_number}
-                                            scriptEngineOptions={scriptEngineOptions}
-                                            scriptEngineByDay={scriptEngineByDay}
-                                            setScriptEngineByDay={setScriptEngineByDay}
-                                            scriptEngineLoadError={scriptEngineLoadError}
-                                            className="min-h-48 min-w-0"
-                                          />
                                         </div>
                                       </div>
                                       </>
@@ -2589,14 +2563,14 @@ function MyLaunchPageContent() {
                                             'Opções de roteiro'
                                           )}
                                         </p>
-                                        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-stretch sm:gap-4">
+                                        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start sm:gap-4">
                                           <RecordingDayWordLimitCard
                                             dayNumber={task.day_number}
                                             maxWordsPerDay={maxWordsPerDay}
                                             setMaxWordsPerDay={setMaxWordsPerDay}
                                             launchId={launchId}
                                             appLocale={appLocale}
-                                            className="min-h-48 min-w-0"
+                                            className="min-w-0"
                                           />
                                           <RecordingDayScriptEngineCard
                                             dayNumber={task.day_number}
@@ -2604,7 +2578,7 @@ function MyLaunchPageContent() {
                                             scriptEngineByDay={scriptEngineByDay}
                                             setScriptEngineByDay={setScriptEngineByDay}
                                             scriptEngineLoadError={scriptEngineLoadError}
-                                            className="min-h-48 min-w-0"
+                                            className="min-w-0"
                                           />
                                         </div>
                                       </div>
