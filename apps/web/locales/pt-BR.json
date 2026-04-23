@@ -2113,6 +2113,7 @@
     "searchPlaceholder": "Ex: tutorial, review..."
   },
   "myLaunchExt": {
+    "launchActionsToolbar": "Ações do lançamento",
     "loadRoadmapError": "Erro ao carregar roadmap",
     "roadmapLoadFailed": "Não foi possível carregar o roadmap.",
     "referenceChannels": "Canais de referência",

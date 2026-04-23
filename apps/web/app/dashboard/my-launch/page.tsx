@@ -359,6 +359,9 @@ import {
   Copy,
   X,
   Info,
+  Pencil,
+  RotateCcw,
+  Plus,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/utils/toast';
@@ -1441,8 +1444,8 @@ function MyLaunchPageContent() {
   return (
     <DashboardShell>
       <div data-slot="my-launch-page" className="w-full min-w-0 max-w-full flex-1 space-y-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
             <LaunchSelector
               currentLaunchId={launchId}
               onSelect={handleLaunchSelect}
@@ -1454,22 +1457,28 @@ function MyLaunchPageContent() {
             />
             {data?.can_generate_content_plan && (
               <Badge
-                className="bg-green-600/20 text-green-700 dark:text-green-400"
+                className="shrink-0 bg-green-600/20 text-green-700 dark:text-green-400"
                 data-slot="eligibility-badge"
               >
                 {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
               </Badge>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div
+            className="flex w-full shrink-0 flex-wrap items-stretch justify-end gap-1.5 rounded-xl border border-border/80 bg-muted/25 p-1 sm:w-auto sm:gap-2 sm:p-1.5"
+            role="toolbar"
+            aria-label={t('myLaunchExt.launchActionsToolbar', 'Ações do lançamento')}
+          >
             {data?.launch_id && (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={handleEditLaunch}
                 disabled={loading || isUpdatingLaunch}
+                className="min-h-9 border-border/80 shadow-sm"
               >
+                <Pencil className="size-3.5 shrink-0 opacity-80" aria-hidden />
                 {t('myLaunchExt.editLaunch', 'Editar lançamento')}
               </Button>
             )}
@@ -1479,18 +1488,28 @@ function MyLaunchPageContent() {
               size="sm"
               onClick={handleResetLaunchClick}
               disabled={isResettingLaunch || loading}
+              className="min-h-9 border-destructive/45 text-destructive hover:border-destructive/70 hover:bg-destructive/10 hover:text-destructive"
             >
-              {isResettingLaunch ? <Loader2 className="size-4 animate-spin mr-1" /> : null}
+              {isResettingLaunch ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
+              ) : (
+                <RotateCcw className="size-3.5 shrink-0 opacity-90" aria-hidden />
+              )}
               {t('myLaunchExt.resetLaunch', 'Resetar lançamento')}
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="default"
               size="sm"
               onClick={handleCreateNewLaunch}
               disabled={isResettingLaunch || loading}
+              className="min-h-9 shadow-sm"
             >
-              {isResettingLaunch ? <Loader2 className="size-4 animate-spin mr-1" /> : null}
+              {isResettingLaunch ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
+              ) : (
+                <Plus className="size-3.5 shrink-0" aria-hidden />
+              )}
               {t('myLaunchExt.createNewLaunch', 'Criar novo lançamento')}
             </Button>
           </div>
