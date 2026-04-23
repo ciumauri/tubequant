@@ -37,6 +37,10 @@ class GetLaunchRoadmapUseCase:
             )
             task_id_to_locked[tid] = not prev_all_done
 
+        # Ordem antiga era Validação → Escolha; quem já marcou Validação sem Escolha não fica bloqueado.
+        if "day_1_niche" in completed_ids and "day_2_niche" not in completed_ids:
+            task_id_to_locked["day_1_niche"] = False
+
         can_generate = all(
             status_map.get(tid) == "completed" for tid in PHASE_2_COMPLETE_TASK_IDS
         )

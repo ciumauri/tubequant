@@ -1067,7 +1067,7 @@
   "dashboard": {
     "myLaunch": {
       "title": "Meu Lançamento",
-      "subtitle": "Trilha First 21 Days: Escolha do Nicho (1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).",
+      "subtitle": "Trilha First 21 Days: Escolha do nicho no Starter antes da Validação no Explorador (dias 1-3) → Configuração do Canal (4-8) → 10 dias com 3 vídeos por dia (9-18) → Upload (19-21).",
       "days": "Dias",
       "firstStepGoogle": "Primeiro passo: conta Google",
       "firstStepGoogleDescription": "Crie ou use uma conta Google segura antes de criar o canal.",
@@ -1103,7 +1103,7 @@
       "phaseGeneratingVideos": "Seus primeiros 30 vídeos (3 por dia em 10 dias)",
       "phaseUploadVideos": "Upload de vídeos",
       "taskDay1NicheTitle": "Validação de Nicho",
-      "taskDay1NicheDesc": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
+      "taskDay1NicheDesc": "Depois de confirmar o nicho: alerta de nichos, pesquisa de keywords, favoritos de keywords e outliers no Explorador.",
       "taskDay1ValidationDesc": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
       "taskDay2NicheTitle": "Escolha do Nicho",
       "taskDay2NicheDesc": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco.",

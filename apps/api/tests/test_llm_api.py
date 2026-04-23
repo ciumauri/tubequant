@@ -398,6 +398,25 @@ class TestLLMGeneration:
         response = client.post("/api/llm/generate", json=request_data)
         
         assert response.status_code == 400
+
+    @patch('app.api.llm.get_llm_service')
+    def test_generate_content_all_providers_failed_returns_502(self, mock_get_service, client):
+        """BYOK inválido ou todos falham → 502 (não 500 genérico)."""
+        mock_service = MagicMock()
+        mock_service.generate_content.side_effect = AllLLMProvidersFailedError(
+            "Todos falharam",
+            original=ValueError("401"),
+            configs_tried=1,
+        )
+        mock_get_service.return_value = mock_service
+
+        response = client.post(
+            "/api/llm/generate",
+            json={"prompt": "Test", "request_type": "general"},
+        )
+
+        assert response.status_code == 502
+        assert "Todos falharam" in (response.json().get("detail") or "")
     
     @patch('app.api.llm.get_llm_service')
     def test_get_llm_usage_success(self, mock_get_service, client):

@@ -1757,11 +1757,16 @@ function MyLaunchPageContent() {
                         ? (planDay.ideas?.length ?? 0) >= 3 && (planDay.videos?.length ?? 0) >= 3
                         : true;
                     const vp = validationProgress;
+                    const hasNicheChosen = Boolean(
+                      (nicheStatus?.selected_niche ?? '').trim() ||
+                        (nicheStatus?.selected_subniche ?? '').trim()
+                    );
                     const canCompleteDay1 =
                       isDay1Niche &&
                       (vp?.alert_viewed ?? false) &&
                       (vp?.keyword_favorites_count ?? 0) >= 3 &&
                       (vp?.favorites_count ?? 0) >= 3;
+                    const canCompleteDay2Choice = isDay2Niche && hasNicheChosen;
                     return (
                       <div
                         key={task.task_id}
@@ -1780,13 +1785,15 @@ function MyLaunchPageContent() {
                               updating === task.task_id ||
                               isLocked ||
                               (isVideoExecution && !isCompleted && !canCompleteVideoDay) ||
-                              (isDay1Niche && !isCompleted && !canCompleteDay1)
+                              (isDay1Niche && !isCompleted && !canCompleteDay1) ||
+                              (isDay2Niche && !isCompleted && !canCompleteDay2Choice)
                             }
                             className={cn(
                               'shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                               (isLocked ||
                                 (isVideoExecution && !isCompleted && !canCompleteVideoDay) ||
-                                (isDay1Niche && !isCompleted && !canCompleteDay1)) &&
+                                (isDay1Niche && !isCompleted && !canCompleteDay1) ||
+                                (isDay2Niche && !isCompleted && !canCompleteDay2Choice)) &&
                                 'cursor-not-allowed'
                             )}
                             aria-label={
@@ -3325,7 +3332,10 @@ function MyLaunchPageContent() {
                                       variant="outline"
                                       size="sm"
                                       onClick={() => handleTaskToggle(task)}
-                                      disabled={updating === task.task_id}
+                                      disabled={
+                                        updating === task.task_id ||
+                                        (!isCompleted && !hasNicheChosen)
+                                      }
                                     >
                                       {task.status === 'completed'
                                         ? t('dashboard.myLaunch.undo', 'Desfazer')

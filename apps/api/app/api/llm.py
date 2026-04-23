@@ -1252,6 +1252,12 @@ def generate_content(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+    except AllLLMProvidersFailedError as e:
+        # Mesma semântica que POST /test-connection: BYOK/upstream falhou, não bug da API.
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(e),
+        ) from e
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
