@@ -414,6 +414,10 @@ interface PlanDayVideo {
 /** Dia do plano (plan_json.days[i]) para exibir no card de execução (Dias 9-18). */
 interface PlanDay {
   day: number;
+  /** Metadados da última geração modelada de ideias (persistido no plano). */
+  modeled?: boolean;
+  reference_video_title?: string;
+  hook_style?: string;
   /** 3 ideias geradas para este dia (Meu Lançamento). */
   ideas?: Array<{
     title?: string;
@@ -1399,10 +1403,114 @@ function MyLaunchPageContent() {
     try {
       await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling);
       await refreshPlanDays();
+      if (launchId) {
+        if (modeling.reference_video_id && isHookStyle(modeling.hook_style)) {
+          localStorage.setItem(
+            `ideasGenSnap_${launchId}_${dayNumber}`,
+            JSON.stringify({
+              reference_video_id: modeling.reference_video_id,
+              hook_style: modeling.hook_style,
+            })
+          );
+        } else {
+          localStorage.removeItem(`ideasGenSnap_${launchId}_${dayNumber}`);
+        }
+      }
       const msg = modeling.reference_video_title
         ? t('dashboard.myLaunch.ideasGeneratedModeled', 'Ideias modeladas geradas!')
         : t('dashboard.myLaunch.ideasGenerated', 'Ideias geradas!');
       toast.success(msg, {
+        description: t(
+          'dashboard.myLaunch.ideasGeneratedDesc',
+          'Agora você pode gerar os roteiros do dia.'
+        ),
+      });
+    } catch (e) {
+      toast.error(t('myLaunchExt.generateIdeasError', 'Erro ao gerar ideias'), {
+        description: e instanceof Error ? e.message : undefined,
+      });
+    } finally {
+      setGeneratingIdeasDay(null);
+    }
+  };
+
+  /** Snapshot da última geração modelada (ref+gancho) para decidir «Regerar» vs «Resetar ideias». */
+  const readIdeasGenerationSnapshot = (dayNumber: number) => {
+    if (!launchId) return null;
+    try {
+      const raw = localStorage.getItem(`ideasGenSnap_${launchId}_${dayNumber}`);
+      if (!raw) return null;
+      const o = JSON.parse(raw) as { reference_video_id?: string; hook_style?: unknown };
+      if (!o.reference_video_id || !isHookStyle(o.hook_style)) return null;
+      return {
+        reference_video_id: o.reference_video_id,
+        hook_style: o.hook_style,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const ideasModelingChangedFromLastGen = (dayNumber: number, pd: PlanDay | null) => {
+    const snap = readIdeasGenerationSnapshot(dayNumber);
+    const curId = selectedOutlierRef[dayNumber];
+    const curHook = selectedHookStyle[dayNumber];
+    if (snap) {
+      if (!isHookStyle(curHook)) return false;
+      return curId !== snap.reference_video_id || curHook !== snap.hook_style;
+    }
+    if (pd?.modeled && isHookStyle(pd.hook_style)) {
+      if (!isHookStyle(curHook)) return false;
+      if (curHook !== pd.hook_style) return true;
+      const fav = outlierFavorites.find((f) => f.video_id === curId);
+      const persistedTitle = (pd.reference_video_title ?? '').trim();
+      const curTitle = (fav?.title ?? '').trim();
+      if (persistedTitle && fav && curTitle !== persistedTitle) return true;
+      const vidFromScripts = pd.videos?.find((v) => v?.reference_video_id)?.reference_video_id;
+      if (vidFromScripts && curId && curId !== vidFromScripts) return true;
+      return false;
+    }
+    return false;
+  };
+
+  /** Limpa ideias+roteiros e gera novas ideias com a modelagem atual (referência + gancho). */
+  const handleRegenerateModeledIdeas = async (dayNumber: number) => {
+    if (!data?.content_plan_id || generatingIdeasDay !== null || resettingDay !== null) return;
+    const refId = selectedOutlierRef[dayNumber];
+    const hasReference = Boolean(refId && outlierFavorites.some((f) => f.video_id === refId));
+    const hasHookStyle = isHookStyle(selectedHookStyle[dayNumber]);
+    if (!hasReference || !hasHookStyle) {
+      toast.error(
+        t(
+          'dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas',
+          'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.'
+        )
+      );
+      return;
+    }
+    const modeling = _getIdeasModelingPayload(dayNumber);
+    setGeneratingIdeasDay(dayNumber);
+    try {
+      await updatePlanDay(data.content_plan_id, dayNumber, { ideas: [], videos: [] });
+      await generatePlanDayIdeas(data.content_plan_id, dayNumber, modeling);
+      await refreshPlanDays();
+      if (launchId) {
+        if (modeling.reference_video_id && isHookStyle(modeling.hook_style)) {
+          localStorage.setItem(
+            `ideasGenSnap_${launchId}_${dayNumber}`,
+            JSON.stringify({
+              reference_video_id: modeling.reference_video_id,
+              hook_style: modeling.hook_style,
+            })
+          );
+        } else {
+          localStorage.removeItem(`ideasGenSnap_${launchId}_${dayNumber}`);
+        }
+      }
+      const regenMsg = modeling.reference_video_title
+        ? t('dashboard.myLaunch.ideasGeneratedModeled', 'Ideias modeladas geradas!')
+        : t('dashboard.myLaunch.ideasGenerated', 'Ideias geradas!');
+      toast.success(regenMsg, {
         description: t(
           'dashboard.myLaunch.ideasGeneratedDesc',
           'Agora você pode gerar os roteiros do dia.'
@@ -1451,10 +1559,13 @@ function MyLaunchPageContent() {
   };
 
   const handleResetDay = async (dayNumber: number) => {
-    if (!data?.content_plan_id || resettingDay !== null) return;
+    if (!data?.content_plan_id || resettingDay !== null || generatingIdeasDay !== null) return;
     setResettingDay(dayNumber);
     try {
       await updatePlanDay(data.content_plan_id, dayNumber, { ideas: [], videos: [] });
+      if (launchId) {
+        localStorage.removeItem(`ideasGenSnap_${launchId}_${dayNumber}`);
+      }
       await refreshPlanDays();
       toast.success(t('dashboard.myLaunch.dayCleared', 'Dia limpo.'), {
         description: t(
@@ -2245,7 +2356,7 @@ function MyLaunchPageContent() {
                                         </div>
                                       </div>
                                     )}
-                                    <Link
+                                      <Link
                                       href={
                                         launchId
                                           ? `/dashboard/keyword-analyzer?launch_id=${launchId}`
@@ -2694,26 +2805,75 @@ function MyLaunchPageContent() {
                                                     )}
                                                   </p>
                                                 )}
-                                              {!isLocked && data?.content_plan_id && (
-                                                <Button
-                                                  size="sm"
-                                                  variant="outline"
-                                                  onClick={() => handleResetDay(task.day_number)}
-                                                  disabled={resettingDay !== null}
-                                                >
-                                                  {resettingDay === task.day_number ? (
-                                                    <>
-                                                      <Loader2 className="size-4 animate-spin mr-1" />
-                                                      {t(
-                                                        'dashboard.myLaunch.clearingDay',
-                                                        'Limpando…'
+                                              {!isLocked && data?.content_plan_id &&
+                                                (() => {
+                                                  const refVideoId =
+                                                    selectedOutlierRef[task.day_number];
+                                                  const refStillInFavorites =
+                                                    Boolean(refVideoId) &&
+                                                    outlierFavorites.some(
+                                                      (f) => f.video_id === refVideoId
+                                                    );
+                                                  const hookOk = isHookStyle(
+                                                    selectedHookStyle[task.day_number]
+                                                  );
+                                                  const canGenModeledIdeas =
+                                                    refStillInFavorites && hookOk;
+                                                  const modelingChanged =
+                                                    ideasModelingChangedFromLastGen(
+                                                      task.day_number,
+                                                      planDay
+                                                    );
+                                                  const useRegenerate =
+                                                    modelingChanged && canGenModeledIdeas;
+                                                  const busyIdeasOrReset =
+                                                    resettingDay !== null ||
+                                                    generatingIdeasDay !== null;
+                                                  return (
+                                                    <Button
+                                                      size="sm"
+                                                      type="button"
+                                                      variant="default"
+                                                      className="h-9 min-w-44 px-4 font-semibold tracking-tight shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99]"
+                                                      onClick={() =>
+                                                        useRegenerate
+                                                          ? handleRegenerateModeledIdeas(
+                                                              task.day_number
+                                                            )
+                                                          : handleResetDay(task.day_number)
+                                                      }
+                                                      disabled={busyIdeasOrReset}
+                                                    >
+                                                      {generatingIdeasDay === task.day_number ? (
+                                                        <>
+                                                          <Loader2 className="size-4 animate-spin mr-1" />
+                                                          {t(
+                                                            'dashboard.myLaunch.generatingIdeas',
+                                                            'Gerando ideias…'
+                                                          )}
+                                                        </>
+                                                      ) : resettingDay === task.day_number ? (
+                                                        <>
+                                                          <Loader2 className="size-4 animate-spin mr-1" />
+                                                          {t(
+                                                            'dashboard.myLaunch.clearingDay',
+                                                            'Limpando…'
+                                                          )}
+                                                        </>
+                                                      ) : useRegenerate ? (
+                                                        t(
+                                                          'dashboard.myLaunch.regenerateIdeas',
+                                                          'Regerar ideias'
+                                                        )
+                                                      ) : (
+                                                        t(
+                                                          'dashboard.myLaunch.resetIdeasOnly',
+                                                          'Resetar ideias'
+                                                        )
                                                       )}
-                                                    </>
-                                                  ) : (
-                                                    t('dashboard.myLaunch.resetDay', 'Resetar dia')
-                                                  )}
-                                                </Button>
-                                              )}
+                                                    </Button>
+                                                  );
+                                                })()}
                                               </div>
                                             </>
                                           ) : (
@@ -2906,12 +3066,12 @@ function MyLaunchPageContent() {
                                                       ) : v?.script ? (
                                                         t(
                                                           'dashboard.myLaunch.regenerateScriptForVideo',
-                                                          'Regenerar roteiro deste vídeo'
+                                                          'Regenerar roteiro'
                                                         )
                                                       ) : (
                                                         t(
                                                           'dashboard.myLaunch.generateScriptForVideo',
-                                                          'Gerar roteiro deste vídeo'
+                                                          'Gerar roteiro'
                                                         )
                                                       )}
                                                     </Button>
@@ -2965,7 +3125,7 @@ function MyLaunchPageContent() {
                                                       <p className="text-foreground-subtle text-xs">
                                                         {t(
                                                           'dashboard.myLaunch.scriptMissingHint',
-                                                          'Se o provedor de IA estiver no limite (ex.: erro 429), a modelagem pela transcrição pode falhar — o sistema tenta um roteiro alternativo. Toque em «Regenerar roteiro deste vídeo» ou aguarde alguns minutos.'
+                                                          'Se o provedor de IA estiver no limite (ex.: erro 429), a modelagem pela transcrição pode falhar — o sistema tenta um roteiro alternativo. Toque em «Regenerar roteiro» ou aguarde alguns minutos.'
                                                         )}
                                                       </p>
                                                       {(mirrorWarnings.length > 0 ||
