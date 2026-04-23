@@ -1444,20 +1444,23 @@ function MyLaunchPageContent() {
   return (
     <DashboardShell>
       <div data-slot="my-launch-page" className="w-full min-w-0 max-w-full flex-1 space-y-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
-            <LaunchSelector
-              currentLaunchId={launchId}
-              onSelect={handleLaunchSelect}
-              currentLaunchDisplay={
-                data
-                  ? { name: data.launch_name ?? '', target_market: data.target_market ?? 'BR' }
-                  : undefined
-              }
-            />
+        <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
+          <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="min-w-0 w-full sm:w-auto sm:max-w-md">
+              <LaunchSelector
+                className="w-full min-w-0 sm:max-w-md [&_button]:w-full [&_button]:min-w-0 [&_button]:justify-between sm:[&_button]:w-auto sm:[&_button]:justify-start"
+                currentLaunchId={launchId}
+                onSelect={handleLaunchSelect}
+                currentLaunchDisplay={
+                  data
+                    ? { name: data.launch_name ?? '', target_market: data.target_market ?? 'BR' }
+                    : undefined
+                }
+              />
+            </div>
             {data?.can_generate_content_plan && (
               <Badge
-                className="shrink-0 bg-green-600/20 text-green-700 dark:text-green-400"
+                className="w-fit shrink-0 bg-green-600/20 text-green-700 dark:text-green-400"
                 data-slot="eligibility-badge"
               >
                 {t('dashboard.myLaunch.contentPlanUnlocked', 'Plano de conteúdo desbloqueado')}
@@ -1465,7 +1468,7 @@ function MyLaunchPageContent() {
             )}
           </div>
           <div
-            className="flex w-full shrink-0 flex-wrap items-stretch justify-end gap-1.5 rounded-xl border border-border/80 bg-muted/25 p-1 sm:w-auto sm:gap-2 sm:p-1.5"
+            className="flex w-full min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-border/80 bg-muted/25 p-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-stretch sm:justify-end sm:gap-2 sm:p-1.5"
             role="toolbar"
             aria-label={t('myLaunchExt.launchActionsToolbar', 'Ações do lançamento')}
           >
@@ -1476,7 +1479,7 @@ function MyLaunchPageContent() {
                 size="sm"
                 onClick={handleEditLaunch}
                 disabled={loading || isUpdatingLaunch}
-                className="min-h-9 border-border/80 shadow-sm"
+                className="min-h-10 w-full justify-center border-border/80 shadow-sm sm:min-h-9 sm:w-auto"
               >
                 <Pencil className="size-3.5 shrink-0 opacity-80" aria-hidden />
                 {t('myLaunchExt.editLaunch', 'Editar lançamento')}
@@ -1488,7 +1491,7 @@ function MyLaunchPageContent() {
               size="sm"
               onClick={handleResetLaunchClick}
               disabled={isResettingLaunch || loading}
-              className="min-h-9 border-destructive/45 text-destructive hover:border-destructive/70 hover:bg-destructive/10 hover:text-destructive"
+              className="min-h-10 w-full justify-center border-destructive/45 text-destructive hover:border-destructive/70 hover:bg-destructive/10 hover:text-destructive sm:min-h-9 sm:w-auto"
             >
               {isResettingLaunch ? (
                 <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
@@ -1503,7 +1506,7 @@ function MyLaunchPageContent() {
               size="sm"
               onClick={handleCreateNewLaunch}
               disabled={isResettingLaunch || loading}
-              className="min-h-9 shadow-sm"
+              className="min-h-10 w-full justify-center shadow-sm sm:min-h-9 sm:w-auto"
             >
               {isResettingLaunch ? (
                 <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
@@ -2718,66 +2721,74 @@ function MyLaunchPageContent() {
                                                       refStillInFavorites &&
                                                       selectedHookStyle[task.day_number]
                                                     );
+                                                    const ideasHint =
+                                                      !refStillInFavorites &&
+                                                      !selectedHookStyle[task.day_number]
+                                                        ? t(
+                                                            'dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas',
+                                                            'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.'
+                                                          )
+                                                        : !refStillInFavorites
+                                                          ? t(
+                                                              'dashboard.myLaunch.selectRefVideoToGenerateIdeas',
+                                                              'Selecione um vídeo de referência acima para gerar ideias.'
+                                                            )
+                                                          : !selectedHookStyle[task.day_number]
+                                                            ? t(
+                                                                'dashboard.myLaunch.selectHookStyleToGenerateIdeas',
+                                                                'Selecione o estilo de gancho acima para gerar ideias.'
+                                                              )
+                                                            : '';
                                                     return (
-                                                      <div className="flex flex-col items-end gap-1.5">
-                                                        <Button
-                                                          size="sm"
-                                                          variant={
-                                                            canGenerateModeled
-                                                              ? 'default'
-                                                              : 'outline'
-                                                          }
-                                                          className={
-                                                            !canGenerateModeled
-                                                              ? 'opacity-60 cursor-not-allowed'
-                                                              : ''
-                                                          }
-                                                          onClick={() =>
-                                                            handleGenerateDayIdeas(task.day_number)
-                                                          }
-                                                          disabled={
-                                                            generatingIdeasDay !== null ||
-                                                            !canGenerateModeled
-                                                          }
-                                                        >
-                                                          {generatingIdeasDay ===
-                                                          task.day_number ? (
-                                                            <>
-                                                              <Loader2 className="size-4 animate-spin mr-1" />
-                                                              {t(
-                                                                'dashboard.myLaunch.generatingIdeas',
-                                                                'Gerando ideias…'
-                                                              )}
-                                                            </>
-                                                          ) : (
-                                                            <>
-                                                              {t(
+                                                      <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3.5 shadow-sm ring-1 ring-border/30">
+                                                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                                                          <p
+                                                            className={cn(
+                                                              'min-w-0 flex-1 text-left text-xs leading-relaxed',
+                                                              !canGenerateModeled
+                                                                ? 'text-amber-800 dark:text-amber-400/95'
+                                                                : 'text-muted-foreground/80'
+                                                            )}
+                                                          >
+                                                            {!canGenerateModeled
+                                                              ? ideasHint
+                                                              : t(
+                                                                  'dashboard.myLaunch.ideasActionBarReady',
+                                                                  'Referência e gancho definidos. Gere as ideias para preencher os 3 slots do dia.'
+                                                                )}
+                                                          </p>
+                                                          <Button
+                                                            size="sm"
+                                                            type="button"
+                                                            variant="default"
+                                                            className="h-9 w-full shrink-0 px-4 font-semibold tracking-tight shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99] sm:w-auto sm:min-w-44"
+                                                            onClick={() =>
+                                                              handleGenerateDayIdeas(
+                                                                task.day_number
+                                                              )
+                                                            }
+                                                            disabled={
+                                                              generatingIdeasDay !== null ||
+                                                              !canGenerateModeled
+                                                            }
+                                                          >
+                                                            {generatingIdeasDay ===
+                                                            task.day_number ? (
+                                                              <>
+                                                                <Loader2 className="size-4 animate-spin mr-1" />
+                                                                {t(
+                                                                  'dashboard.myLaunch.generatingIdeas',
+                                                                  'Gerando ideias…'
+                                                                )}
+                                                              </>
+                                                            ) : (
+                                                              t(
                                                                 'dashboard.myLaunch.generateModeledIdeas',
                                                                 'Gerar ideias modeladas'
-                                                              )}
-                                                              {canGenerateModeled ? ' 🎯' : ''}
-                                                            </>
-                                                          )}
-                                                        </Button>
-                                                        {!canGenerateModeled && (
-                                                          <p className="max-w-md text-right text-xs text-muted-foreground">
-                                                            {!refStillInFavorites &&
-                                                            !selectedHookStyle[task.day_number]
-                                                              ? t(
-                                                                  'dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas',
-                                                                  'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.'
-                                                                )
-                                                              : !refStillInFavorites
-                                                                ? t(
-                                                                    'dashboard.myLaunch.selectRefVideoToGenerateIdeas',
-                                                                    'Selecione um vídeo de referência acima para gerar ideias.'
-                                                                  )
-                                                                : t(
-                                                                    'dashboard.myLaunch.selectHookStyleToGenerateIdeas',
-                                                                    'Selecione o estilo de gancho acima para gerar ideias.'
-                                                                  )}
-                                                          </p>
-                                                        )}
+                                                              )
+                                                            )}
+                                                          </Button>
+                                                        </div>
                                                       </div>
                                                     );
                                                   })()}
