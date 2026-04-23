@@ -338,6 +338,7 @@ import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
   SCRIPT_BLOCK_CONFIG,
+  isHookStyle,
   parseScriptBlocks,
   scriptForStructuredDisplay,
   type HookStyle,
@@ -824,18 +825,37 @@ function MyLaunchPageContent() {
         try {
           const savedRefs = localStorage.getItem(`outlierRefs_${launchId}`);
           const savedHooks = localStorage.getItem(`hookStyles_${launchId}`);
+          let mergedRefs: Record<number, string> = {};
           if (savedRefs) {
             const parsed = JSON.parse(savedRefs) as Record<string, string>;
             const sanitized: Record<number, string> = {};
             for (const [dayStr, videoId] of Object.entries(parsed)) {
               if (favIds.has(videoId)) sanitized[Number(dayStr)] = videoId;
             }
+            mergedRefs = sanitized;
             setSelectedOutlierRef(sanitized);
             if (Object.keys(sanitized).length !== Object.keys(parsed).length) {
               localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(sanitized));
             }
           }
-          if (savedHooks) setSelectedHookStyle(JSON.parse(savedHooks));
+          if (savedHooks) {
+            try {
+              const parsedHooks = JSON.parse(savedHooks) as Record<string, unknown>;
+              const sanitizedHooks: Record<number, HookStyle> = {};
+              for (const [dayStr, style] of Object.entries(parsedHooks)) {
+                const d = Number(dayStr);
+                const vid = mergedRefs[d];
+                if (!vid || !favIds.has(vid) || !isHookStyle(style)) continue;
+                sanitizedHooks[d] = style;
+              }
+              setSelectedHookStyle(sanitizedHooks);
+              if (JSON.stringify(sanitizedHooks) !== savedHooks) {
+                localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(sanitizedHooks));
+              }
+            } catch {
+              /* ignore */
+            }
+          }
 
           // Carregar limite de palavras salvo
           const savedMaxWords = localStorage.getItem(`maxWords_${launchId}`);
@@ -870,13 +890,20 @@ function MyLaunchPageContent() {
 
   const handleSelectOutlierRef = (dayNumber: number, fav: OutlierFavoriteItem) => {
     const next = { ...selectedOutlierRef };
-    if (next[dayNumber] === fav.video_id) {
+    const togglingOff = next[dayNumber] === fav.video_id;
+    if (togglingOff) {
       delete next[dayNumber];
     } else {
       next[dayNumber] = fav.video_id;
     }
     setSelectedOutlierRef(next);
     if (launchId) localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(next));
+    if (togglingOff) {
+      const nextHooks = { ...selectedHookStyle };
+      delete nextHooks[dayNumber];
+      setSelectedHookStyle(nextHooks);
+      if (launchId) localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(nextHooks));
+    }
   };
 
   const handleSelectHookStyle = (dayNumber: number, style: HookStyle) => {
@@ -904,6 +931,9 @@ function MyLaunchPageContent() {
         published_time_text: fav.published_time_text,
       });
       if (!res.is_favorited) {
+        const daysToClearHooks = Object.entries(selectedOutlierRef)
+          .filter(([, videoId]) => videoId === fav.video_id)
+          .map(([dayStr]) => Number(dayStr));
         setOutlierFavorites((prev) => prev.filter((f) => f.video_id !== fav.video_id));
         setSelectedOutlierRef((prev) => {
           const next = { ...prev };
@@ -918,6 +948,15 @@ function MyLaunchPageContent() {
             localStorage.setItem(`outlierRefs_${launchId}`, JSON.stringify(next));
           return next;
         });
+        if (daysToClearHooks.length) {
+          setSelectedHookStyle((prevHooks) => {
+            const nh = { ...prevHooks };
+            for (const d of daysToClearHooks) delete nh[d];
+            if (launchId)
+              localStorage.setItem(`hookStyles_${launchId}`, JSON.stringify(nh));
+            return nh;
+          });
+        }
         toast.success(
           t('dashboard.myLaunch.outlierRemoved', 'Vídeo removido dos favoritos e da referência.')
         );
@@ -1341,10 +1380,11 @@ function MyLaunchPageContent() {
 
   const handleGenerateDayIdeas = async (dayNumber: number) => {
     if (!data?.content_plan_id || generatingIdeasDay !== null) return;
-    const hasReference =
-      Boolean(selectedOutlierRef[dayNumber]) &&
-      outlierFavorites.some((f) => f.video_id === selectedOutlierRef[dayNumber]);
-    const hasHookStyle = Boolean(selectedHookStyle[dayNumber]);
+    const refId = selectedOutlierRef[dayNumber];
+    const hasReference = Boolean(
+      refId && outlierFavorites.some((f) => f.video_id === refId)
+    );
+    const hasHookStyle = isHookStyle(selectedHookStyle[dayNumber]);
     if (!hasReference || !hasHookStyle) {
       toast.error(
         t(
@@ -2418,10 +2458,7 @@ function MyLaunchPageContent() {
                                           {t(
                                             'dashboard.myLaunch.referenceVideo',
                                             'Vídeo de referência (Outlier)'
-                                          )}
-                                          <span className="font-normal text-muted-foreground">
-                                            — opcional
-                                          </span>
+                                          )}                    
                                         </p>
                                         {outlierFavorites.length === 0 ? (
                                           <p className="text-xs text-muted-foreground">
@@ -2687,17 +2724,18 @@ function MyLaunchPageContent() {
                                                     const refVideoId =
                                                       selectedOutlierRef[task.day_number];
                                                     const refStillInFavorites =
-                                                      refVideoId &&
+                                                      Boolean(refVideoId) &&
                                                       outlierFavorites.some(
                                                         (f) => f.video_id === refVideoId
                                                       );
-                                                    const canGenerateModeled = Boolean(
-                                                      refStillInFavorites &&
+                                                    const hookOk = isHookStyle(
                                                       selectedHookStyle[task.day_number]
                                                     );
+                                                    const canGenerateModeled = Boolean(
+                                                      refStillInFavorites && hookOk
+                                                    );
                                                     const ideasHint =
-                                                      !refStillInFavorites &&
-                                                      !selectedHookStyle[task.day_number]
+                                                      !refStillInFavorites && !hookOk
                                                         ? t(
                                                             'dashboard.myLaunch.selectRefVideoAndHookToGenerateIdeas',
                                                             'Selecione um vídeo de referência e o estilo de gancho para gerar ideias.'
@@ -2707,7 +2745,7 @@ function MyLaunchPageContent() {
                                                               'dashboard.myLaunch.selectRefVideoToGenerateIdeas',
                                                               'Selecione um vídeo de referência acima para gerar ideias.'
                                                             )
-                                                          : !selectedHookStyle[task.day_number]
+                                                          : !hookOk
                                                             ? t(
                                                                 'dashboard.myLaunch.selectHookStyleToGenerateIdeas',
                                                                 'Selecione o estilo de gancho acima para gerar ideias.'
@@ -2790,16 +2828,19 @@ function MyLaunchPageContent() {
                                             : '';
                                           const hasScriptText = rawScriptForBlocks.trim().length > 0;
                                           const displayScriptForBlocks = rawScriptForBlocks
-                                            ? scriptForStructuredDisplay(rawScriptForBlocks, v.hook)
+                                            ? scriptForStructuredDisplay(
+                                                rawScriptForBlocks,
+                                                v?.hook
+                                              )
                                             : '';
                                           const scriptBlocks = displayScriptForBlocks
                                             ? parseScriptBlocks(displayScriptForBlocks)
                                             : null;
                                           const mirrorWarnings = Array.isArray(v?.mirror_warnings)
-                                            ? v.mirror_warnings
+                                            ? (v?.mirror_warnings ?? [])
                                             : [];
                                           const genWarnings = Array.isArray(v?.generation_warnings)
-                                            ? v.generation_warnings
+                                            ? (v?.generation_warnings ?? [])
                                             : [];
                                           const isModeled = v?.modeled === true;
                                           const videoKit = null;

@@ -18,6 +18,10 @@ export const VALID_HOOK_STYLES: HookStyle[] = [
   'pergunta',
 ]
 
+export function isHookStyle(value: unknown): value is HookStyle {
+  return typeof value === 'string' && VALID_HOOK_STYLES.includes(value as HookStyle);
+}
+
 export interface HookTemplateInfo {
   label: string
   template: string
