@@ -93,8 +93,8 @@ class GetLaunchRoadmapUseCase:
                 raw_opt = getattr(launch, "optimizer_channel_ids", None)
                 if isinstance(raw_opt, list):
                     optimizer_channel_ids = raw_opt
-        if content_plan_id is None and state and state.content_plan_id:
-            content_plan_id = str(state.content_plan_id)
+        # Plano só do `user_launches.content_plan_id` do lançamento ativo — não usar
+        # `user_launch_state.content_plan_id` legado (novo lançamento herdava o plano anterior).
 
         # suggested_global_seed_keywords: preencher apenas com fonte real (ex.: tendências BR vs Global). Nada mocado.
         suggested_global_seeds = []

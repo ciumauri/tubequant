@@ -522,6 +522,13 @@ class StarterService:
                     sub = self.subniche_repo.get_by_id(subniche_id)
                     if sub:
                         selected_subniche = sub.name
+                if niche_id is None and launch.subniche_id is not None:
+                    sub_parent = self.subniche_repo.get_by_id(int(launch.subniche_id))
+                    if sub_parent:
+                        niche_id = int(sub_parent.niche_id)
+                        parent_niche = self.niche_repo.get_by_id(niche_id)
+                        if parent_niche and not selected_niche:
+                            selected_niche = parent_niche.name
                 if launch.content_plan_id:
                     last_plan_id = str(launch.content_plan_id)
 

@@ -140,7 +140,7 @@ def get_phases_grouped() -> list[dict]:
     return [
         _phase("choose_niche", "Escolha do Nicho", "1-3", phase_1),
         _phase("channel_setup", "Configuração do Canal", "4-8", phase_2),
-        _phase("generating_videos", "Seus primeiros 30 vídeos (3 por dia em 10 dias)", "9-18", phase_3),
+        _phase("generating_videos", "Plano de Ação e Ideias", "9-18", phase_3),
         _phase("upload_videos", "Upload de vídeos", "19-21", phase_4),
     ]
 

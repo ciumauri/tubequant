@@ -479,14 +479,27 @@ class UserLaunchStateRepository:
         from uuid import UUID
         uid = UUID(user_id) if isinstance(user_id, str) else user_id
         lid = UUID(launch_id) if isinstance(launch_id, str) else launch_id
+        launch = self.db.get(UserLaunch, lid)
+        sync_plan = launch.content_plan_id if launch else None
+        sync_niche = launch.niche_id if launch else None
+        sync_sub = launch.subniche_id if launch else None
         row = self.get_by_user_id(user_id)
         if row:
             row.active_launch_id = lid
+            row.content_plan_id = sync_plan
+            row.niche_id = int(sync_niche) if sync_niche is not None else None
+            row.subniche_id = int(sync_sub) if sync_sub is not None else None
             row.updated_at = datetime.now(timezone.utc)
             self.db.commit()
             self.db.refresh(row)
             return row
-        new_row = UserLaunchState(user_id=uid, active_launch_id=lid)
+        new_row = UserLaunchState(
+            user_id=uid,
+            active_launch_id=lid,
+            content_plan_id=sync_plan,
+            niche_id=int(sync_niche) if sync_niche is not None else None,
+            subniche_id=int(sync_sub) if sync_sub is not None else None,
+        )
         self.db.add(new_row)
         self.db.commit()
         self.db.refresh(new_row)

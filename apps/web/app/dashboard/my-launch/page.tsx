@@ -1117,10 +1117,10 @@ function MyLaunchPageContent() {
               }
             : null
         );
-        if (status.niche_id && status.selected_niche) {
+        if (status.niche_id && (status.selected_niche || status.selected_subniche)) {
           setPlanGenerationPayload({
-            nicheName: status.selected_niche,
-            subnicheId: status.subniche_id,
+            nicheName: (status.selected_niche ?? status.selected_subniche) as string,
+            subnicheId: status.subniche_id ?? undefined,
           });
         } else {
           setPlanGenerationPayload(null);
@@ -1148,7 +1148,7 @@ function MyLaunchPageContent() {
         setNicheStatus(null);
         setPlanGenerationPayload(null);
       });
-  }, [user, data]);
+  }, [user, data?.launch_id, data?.content_plan_id]);
 
   const handleGeneratePlan = async () => {
     if (!planGenerationPayload || isGeneratingPlan) return;
@@ -1512,9 +1512,15 @@ function MyLaunchPageContent() {
                   <h2 className="text-base font-semibold text-foreground sm:text-lg">
                     {t(PHASE_TITLE_KEYS[phase.phase_id] ?? '', phase.title)}
                   </h2>
-                  <span className="text-xs text-foreground-subtle sm:text-sm">
-                    {t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}
-                  </span>
+                  {!(
+                    phase.phase_id === 'generating_videos' &&
+                    data &&
+                    !data.content_plan_id
+                  ) && (
+                    <span className="text-xs text-foreground-subtle sm:text-sm">
+                      {t('dashboard.myLaunch.days', 'Dias')} {phase.days_range}
+                    </span>
+                  )}
                 </div>
                 <div className="w-full min-w-0 divide-y divide-border">
                   {phase.phase_id === 'channel_setup' &&
@@ -1728,7 +1734,37 @@ function MyLaunchPageContent() {
                         </Button>
                       </div>
                     )}
-                  {phase.tasks.map((task) => {
+                  {phase.phase_id === 'generating_videos' &&
+                    data &&
+                    !data.content_plan_id &&
+                    !data.can_generate_content_plan && (
+                      <div className="px-6 py-4 border-b border-border bg-muted/10">
+                        <p className="text-sm text-muted-foreground">
+                          {t(
+                            'dashboard.myLaunch.actionPlanPhaseLockedHint',
+                            'Conclua as etapas dos dias 1–8 para desbloquear a criação do seu plano de ação e ideias.'
+                          )}
+                        </p>
+                      </div>
+                    )}
+                  {phase.phase_id === 'generating_videos' &&
+                    data &&
+                    !data.content_plan_id &&
+                    data.can_generate_content_plan &&
+                    !planGenerationPayload && (
+                      <div className="px-6 py-4 border-b border-border bg-muted/10">
+                        <p className="text-sm text-muted-foreground">
+                          {t(
+                            'dashboard.myLaunch.actionPlanNicheSyncHint',
+                            'Quando o nicho estiver sincronizado com o Starter, o botão Criar meu plano ficará disponível abaixo.'
+                          )}
+                        </p>
+                      </div>
+                    )}
+                  {(phase.phase_id === 'generating_videos' && data && !data.content_plan_id
+                    ? phase.tasks.filter((t) => t.action_type !== 'video_execution')
+                    : phase.tasks
+                  ).map((task) => {
                     const isDay1Niche = task.task_id === 'day_1_niche';
                     const isDay2Niche = task.task_id === 'day_2_niche';
                     const isDay6Channels = task.task_id === 'day_6_optimize';
