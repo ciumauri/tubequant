@@ -2998,38 +2998,161 @@ function MyLaunchPageContent() {
                                               value={`video-${num}`}
                                               className="mt-3 space-y-3"
                                             >
-                                              {v?.script && (
-                                                <div className="mt-2 rounded-xl border border-border/70 bg-muted/15 p-3 sm:p-4">
-                                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                                                    <p className="min-w-0 flex-1 text-left text-xs leading-relaxed text-muted-foreground">
-                                                      {t(
-                                                        'dashboard.myLaunch.openKitViralHint',
-                                                        'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
-                                                      )}
-                                                    </p>
-                                                    <Button
-                                                      type="button"
-                                                      variant="default"
-                                                      size="sm"
-                                                      className="h-9 w-full shrink-0 gap-1.5 sm:w-auto"
-                                                      onClick={() => {
-                                                        router.push(
-                                                          launchId
-                                                            ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}`
-                                                            : '/dashboard/kit-viral'
-                                                        );
-                                                      }}
-                                                    >
-                                                      <ExternalLink className="size-3.5" />
-                                                      {t(
-                                                        'dashboard.myLaunch.openKitViral',
-                                                        'Abrir no Kit Viral'
-                                                      )}
-                                                    </Button>
-                                                  </div>
+                                              {!isLocked && data?.content_plan_id && (
+                                                <div className="rounded-2xl border border-border/70 bg-muted/20 px-3.5 py-3.5 shadow-sm ring-1 ring-border/30 sm:px-4 sm:py-4">
+                                                  {hasScriptText ? (
+                                                    <>
+                                                      <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4 sm:gap-y-0">
+                                                        <Button
+                                                          type="button"
+                                                          variant="default"
+                                                          size="sm"
+                                                          className="h-9 w-full min-w-0 justify-center gap-2 px-3.5 font-medium shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/20 active:scale-[0.99] sm:h-9 sm:w-auto sm:max-w-[16rem] sm:shrink-0"
+                                                          onClick={() => {
+                                                            router.push(
+                                                              launchId
+                                                                ? `/dashboard/kit-viral?launch_id=${launchId}&day=${task.day_number}&video=${num}`
+                                                                : '/dashboard/kit-viral'
+                                                            );
+                                                          }}
+                                                        >
+                                                          <ExternalLink
+                                                            className="size-3.5 shrink-0"
+                                                            aria-hidden
+                                                          />
+                                                          <span className="truncate">
+                                                            {t(
+                                                              'dashboard.myLaunch.openKitViral',
+                                                              'Abrir no Kit Viral'
+                                                            )}
+                                                          </span>
+                                                        </Button>
+                                                        <p
+                                                          className={cn(
+                                                            'min-w-0 self-center text-left text-xs leading-relaxed sm:py-0.5 sm:text-[13px] sm:leading-snug',
+                                                            !canGenerateThisVideo
+                                                              ? 'text-amber-800 dark:text-amber-400/95'
+                                                              : 'text-muted-foreground/90'
+                                                          )}
+                                                        >
+                                                          {!canGenerateThisVideo
+                                                            ? t(
+                                                                'dashboard.myLaunch.generateIdeasFirst',
+                                                                'Gere as ideias primeiro na aba «Ideias».'
+                                                              )
+                                                            : t(
+                                                                'dashboard.myLaunch.scriptActionBarHasScript',
+                                                                'Quer outra versão? Regenere; o texto abaixo é atualizado.'
+                                                              )}
+                                                        </p>
+                                                        <Button
+                                                          size="sm"
+                                                          type="button"
+                                                          variant="default"
+                                                          className="h-9 w-full min-w-0 justify-center px-4 font-semibold tracking-tight shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99] sm:w-auto sm:min-w-42 sm:max-w-48 sm:shrink-0"
+                                                          onClick={() =>
+                                                            handleGenerateDayScripts(
+                                                              task.day_number,
+                                                              undefined,
+                                                              num,
+                                                              _buildPersistedRefFromSlot(
+                                                                planDay.videos?.[num - 1]
+                                                              )
+                                                            )
+                                                          }
+                                                          disabled={
+                                                            generatingScriptsDay !== null ||
+                                                            !canGenerateThisVideo
+                                                          }
+                                                        >
+                                                          {generatingScriptsDay ===
+                                                          task.day_number ? (
+                                                            <>
+                                                              <Loader2 className="size-4 shrink-0 animate-spin" />
+                                                              <span className="ml-1">
+                                                                {t(
+                                                                  'dashboard.myLaunch.generatingScripts',
+                                                                  'Gerando roteiros…'
+                                                                )}
+                                                              </span>
+                                                            </>
+                                                          ) : (
+                                                            t(
+                                                              'dashboard.myLaunch.regenerateScriptForVideo',
+                                                              'Regenerar roteiro'
+                                                            )
+                                                          )}
+                                                        </Button>
+                                                      </div>
+                                                      <p className="mt-3.5 border-t border-border/45 pt-3.5 text-left text-xs leading-relaxed text-muted-foreground/90 sm:mt-4 sm:pt-4">
+                                                        {t(
+                                                          'dashboard.myLaunch.openKitViralHint',
+                                                          'O mesmo roteiro abre na central: lá você gera narração, thumbnail e exportações. Não é outra etapa de “modelar” o texto.'
+                                                        )}
+                                                      </p>
+                                                    </>
+                                                  ) : (
+                                                    <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                                                      <p
+                                                        className={cn(
+                                                          'min-w-0 flex-1 text-left text-xs leading-relaxed sm:text-[13px]',
+                                                          !canGenerateThisVideo
+                                                            ? 'text-amber-800 dark:text-amber-400/95'
+                                                            : 'text-muted-foreground/80'
+                                                        )}
+                                                      >
+                                                        {!canGenerateThisVideo
+                                                          ? t(
+                                                              'dashboard.myLaunch.generateIdeasFirst',
+                                                              'Gere as ideias primeiro na aba «Ideias».'
+                                                            )
+                                                          : t(
+                                                              'dashboard.myLaunch.scriptWillAppearHere',
+                                                              'O roteiro aparece aqui em blocos depois de gerar.'
+                                                            )}
+                                                      </p>
+                                                      <Button
+                                                        size="sm"
+                                                        type="button"
+                                                        variant="default"
+                                                        className="h-9 w-full shrink-0 px-4 font-semibold tracking-tight shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99] sm:min-w-44 sm:max-w-sm"
+                                                        onClick={() =>
+                                                          handleGenerateDayScripts(
+                                                            task.day_number,
+                                                            undefined,
+                                                            num,
+                                                            _buildPersistedRefFromSlot(
+                                                              planDay.videos?.[num - 1]
+                                                            )
+                                                          )
+                                                        }
+                                                        disabled={
+                                                          generatingScriptsDay !== null ||
+                                                          !canGenerateThisVideo
+                                                        }
+                                                      >
+                                                        {generatingScriptsDay ===
+                                                        task.day_number ? (
+                                                          <>
+                                                            <Loader2 className="size-4 shrink-0 animate-spin" />
+                                                            <span className="ml-1">
+                                                              {t(
+                                                                'dashboard.myLaunch.generatingScripts',
+                                                                'Gerando roteiros…'
+                                                              )}
+                                                            </span>
+                                                          </>
+                                                        ) : (
+                                                          t(
+                                                            'dashboard.myLaunch.generateScriptForVideo',
+                                                            'Gerar roteiro'
+                                                          )
+                                                        )}
+                                                      </Button>
+                                                    </div>
+                                                  )}
                                                 </div>
                                               )}
-
                                               {v ? (
                                                 <>
                                                   {/* Badge de modelagem */}
@@ -3135,77 +3258,6 @@ function MyLaunchPageContent() {
                                                     </div>
                                                   )}
 
-                                                  {!isLocked && data?.content_plan_id && (
-                                                    <div className="rounded-xl border border-border/70 bg-muted/25 px-4 py-3.5 shadow-sm ring-1 ring-border/30">
-                                                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                                                        <p
-                                                          className={cn(
-                                                            'min-w-0 flex-1 text-left text-xs leading-relaxed',
-                                                            !canGenerateThisVideo
-                                                              ? 'text-amber-800 dark:text-amber-400/95'
-                                                              : 'text-muted-foreground/80'
-                                                          )}
-                                                        >
-                                                          {!canGenerateThisVideo
-                                                            ? t(
-                                                                'dashboard.myLaunch.generateIdeasFirst',
-                                                                'Gere as ideias primeiro na aba «Ideias».'
-                                                              )
-                                                            : hasScriptText
-                                                              ? t(
-                                                                  'dashboard.myLaunch.scriptActionBarHasScript',
-                                                                  'Quer outra versão? Regenere; o texto abaixo é atualizado.'
-                                                                )
-                                                              : t(
-                                                                  'dashboard.myLaunch.scriptWillAppearHere',
-                                                                  'O roteiro aparece aqui em blocos depois de gerar.'
-                                                                )}
-                                                        </p>
-                                                        <Button
-                                                          size="sm"
-                                                          variant={
-                                                            v?.script ? 'outline' : 'default'
-                                                          }
-                                                          className="h-9 w-full shrink-0 px-4 font-semibold tracking-tight shadow-md shadow-primary/15 transition-[transform,box-shadow] hover:shadow-lg hover:shadow-primary/25 active:scale-[0.99] sm:w-auto sm:min-w-44"
-                                                          onClick={() =>
-                                                            handleGenerateDayScripts(
-                                                              task.day_number,
-                                                              undefined,
-                                                              num,
-                                                              _buildPersistedRefFromSlot(
-                                                                planDay.videos?.[num - 1]
-                                                              )
-                                                            )
-                                                          }
-                                                          disabled={
-                                                            generatingScriptsDay !== null ||
-                                                            !canGenerateThisVideo
-                                                          }
-                                                        >
-                                                          {generatingScriptsDay ===
-                                                          task.day_number ? (
-                                                            <>
-                                                              <Loader2 className="size-4 animate-spin mr-1" />
-                                                              {t(
-                                                                'dashboard.myLaunch.generatingScripts',
-                                                                'Gerando roteiros…'
-                                                              )}
-                                                            </>
-                                                          ) : v?.script ? (
-                                                            t(
-                                                              'dashboard.myLaunch.regenerateScriptForVideo',
-                                                              'Regenerar roteiro'
-                                                            )
-                                                          ) : (
-                                                            t(
-                                                              'dashboard.myLaunch.generateScriptForVideo',
-                                                              'Gerar roteiro'
-                                                            )
-                                                          )}
-                                                        </Button>
-                                                      </div>
-                                                    </div>
-                                                  )}
                                                 </>
                                               ) : null}
                                             </TabsContent>
