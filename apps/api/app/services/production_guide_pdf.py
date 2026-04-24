@@ -39,7 +39,7 @@ _EMPTY = "-"
 # --- Layout ---
 
 _PAGE_MARGIN_CM = 1.5
-_COL_WIDTHS_CM = (2.6, 6.8, 8.8)
+_COL_WIDTHS_CM = (2.4, 5.2, 4.8, 5.2)
 _WRAP_NARRATION = 55
 _WRAP_PROMPT = 48
 _WRAP_THUMB_CONCEPT = 90
@@ -178,18 +178,21 @@ def _sync_table_rows(
     header = [
         Paragraph(_escape_para("Tempo (est.)"), ps.header_cell),
         Paragraph(_escape_para("Narração (roteiro)"), ps.header_cell),
-        Paragraph(_escape_para("Prompt B-Roll (EN)"), ps.header_cell),
+        Paragraph(_escape_para("Imagem (EN)"), ps.header_cell),
+        Paragraph(_escape_para("Vídeo IA (EN)"), ps.header_cell),
     ]
     rows: list[list[Paragraph]] = [header]
     for row in sync_guide:
         ts = (row.get("timestamp") or _EMPTY).strip()
         nar = (row.get("narration") or _EMPTY).strip()
         pr = (row.get("prompt") or _EMPTY).strip()
+        vpr = (row.get("video_prompt") or _EMPTY).strip()
         rows.append(
             [
                 _cell_flowable(ts, ps.cell),
                 _cell_flowable(nar, ps.cell, wrap_at=_WRAP_NARRATION),
                 _cell_flowable(pr, ps.cell, wrap_at=_WRAP_PROMPT),
+                _cell_flowable(vpr, ps.cell, wrap_at=_WRAP_PROMPT),
             ]
         )
     return rows

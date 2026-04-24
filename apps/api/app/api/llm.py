@@ -390,6 +390,13 @@ class VisualSceneItem(BaseModel):
         default="",
         description="Opcional; não preenchido neste modo (compat UI).",
     )
+    video_prompt_en: str = Field(
+        default="",
+        description=(
+            "English prompt for text-to-video AI (Runway, Pika, Kling, etc.): motion, camera move, "
+            "subject over time. NOT a still frame; do not copy scene_prompt_en verbatim."
+        ),
+    )
 
 
 class VisualScriptRequest(BaseModel):
@@ -1546,7 +1553,7 @@ VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retenti
 
 OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt + one UNIQUE stock search query.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
 
 PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
 - Early hook: faster beats; still ONE distinct visual per scene.
@@ -1567,6 +1574,12 @@ Rules — stock_video_query (Pexels/Pixabay search; NOT the image prompt):
 - 4–12 words; concrete nouns and actions; NO "8k", NO "cinematic lighting", NO copying scene_prompt_en verbatim.
 - FORBIDDEN: repeating the same stock_video_query as the previous scene (case-insensitive near-duplicate). If the theme persists, shift focus: action vs object vs environment vs B-roll insert (e.g. "man typing laptop office" then "mechanical keyboard close up" then "open plan office wide").
 - Prefer searchable phrases: "silver coins stacking slow motion", "stock ticker red numbers night", not abstract words like "success" alone.
+
+Rules — video_prompt_en (AI text-to-video: Runway, Pika, Kling, Luma, etc.):
+- English; 1-3 short sentences (about 30-140 words). Describe MOTION, CAMERA (slow push-in, pan left, dolly, handheld, orbit), and SUBJECT action OVER TIME. This is a CLIP, not a single keyframe.
+- The image prompt (scene_prompt_en) = one frozen frame. video_prompt_en = what moves and how — must NOT be a copy-paste of scene_prompt_en. If the same subject continues, change camera or action (e.g. wide → close-up, static → parallax).
+- FORBIDDEN: repeating the same video_prompt_en as the previous scene. FORBIDDEN: only pasting "8k, cinematic lighting" without motion verbs.
+- OK: words like "slow motion", "gimbal", "rack focus", "aerial drone descending".
 
 Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no preamble or meta commentary.
 
@@ -1596,8 +1609,8 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: scene_prompt_en + stock_video_query (~95 tok/cena)."""
-    return min(32768, max(6144, target_scenes * 95))
+    """Orçamento de saída: scene_prompt_en + video_prompt_en + stock_video_query (~130 tok/cena)."""
+    return min(32768, max(6144, target_scenes * 130))
 
 
 def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
@@ -1725,6 +1738,16 @@ def _normalize_visual_scene_dict(item: dict) -> dict:
     )
     if raw_sv is not None and str(raw_sv).strip():
         out["stock_video_query"] = str(raw_sv).strip()
+    raw_vp = (
+        out.get("video_prompt_en")
+        or out.get("videoPromptEn")
+        or out.get("ai_video_prompt")
+        or out.get("ai_video_prompt_en")
+        or out.get("t2v_prompt")
+        or out.get("text_to_video_prompt")
+    )
+    if raw_vp is not None and str(raw_vp).strip():
+        out["video_prompt_en"] = str(raw_vp).strip()
     return out
 
 
@@ -1755,6 +1778,7 @@ def _build_visual_scene_items_from_parsed(
                     audio_segment=audio,
                     scene_prompt_en=prompt_en,
                     stock_video_query=_resolved_stock_video_query(item, prompt_en),
+                    video_prompt_en=(item.get("video_prompt_en") or "").strip(),
                 )
             )
     if not scenes and parsed:
@@ -1771,6 +1795,7 @@ def _build_visual_scene_items_from_parsed(
                         stock_video_query=_resolved_stock_video_query(
                             item, str(item.get("scene_prompt_en") or "")
                         ),
+                        video_prompt_en=(item.get("video_prompt_en") or "").strip(),
                     )
                 )
     return scenes
@@ -1895,8 +1920,8 @@ def generate_visual_script(
             if _visual_scenes_degenerate(scenes, target_scenes):
                 retry_suffix = (
                     f"CRITICAL: Output EXACTLY {target_scenes} scenes. Each row MUST have a DISTINCT "
-                    "scene_prompt_en (different subject/camera every row) and a DISTINCT stock_video_query. "
-                    "Do NOT copy scene 1's English prompt or stock phrase into scenes 2, 3, …"
+                    "scene_prompt_en, a DISTINCT video_prompt_en (motion/camera, not a copy of the image line), "
+                    "and a DISTINCT stock_video_query. Do NOT copy scene 1's prompts or stock phrase into scenes 2, 3, …"
                 )
                 part2, last_raw = _run_visual_script_llm_chunk(
                     llm_service,

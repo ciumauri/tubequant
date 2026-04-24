@@ -83,7 +83,9 @@ import { getOrFetchImageBlobUrl, invalidateImageCache } from '@/lib/image-cache'
 import { toast } from '@/lib/utils/toast';
 
 /** ID no storage (R2/fs) a partir da URL de preview da cena — usado para animar imagem no Meta. */
-function metaAiSourceImageIdFromPreviewUrl(downloadUrl: string | null | undefined): string | undefined {
+function metaAiSourceImageIdFromPreviewUrl(
+  downloadUrl: string | null | undefined
+): string | undefined {
   const dl = downloadUrl?.trim();
   if (!dl?.startsWith('/api/llm/generated-image/')) return undefined;
   const id = dl.replace('/api/llm/generated-image/', '').split('?')[0]?.trim();
@@ -349,9 +351,7 @@ function kitFromPlanVideo(
       (v.visual_scenes as unknown[] | null | undefined) ?? undefined
     ),
     visual_scenes_from_script_id: v.visual_scenes_from_script_id as string | undefined,
-    visual_scenes_failed_for_script_id: v.visual_scenes_failed_for_script_id as
-      | string
-      | undefined,
+    visual_scenes_failed_for_script_id: v.visual_scenes_failed_for_script_id as string | undefined,
     short_thumb_options: v.short_thumb_options as string[] | undefined,
     selected_thumb_option_index: (v.selected_thumb_option_index as number) ?? 0,
     extracted_from_script_id: v.extracted_from_script_id as string | undefined,
@@ -656,14 +656,14 @@ function getCleanNarrationText(script: string): string {
 
 /** Fingerprint do texto de narração (detectar se o roteiro mudou após gerar áudio). */
 function fingerprintNarrationText(cleanText: string): string {
-  const t = (cleanText || '').trim().slice(0, 4000)
-  if (!t) return ''
-  let h = 2166136261
+  const t = (cleanText || '').trim().slice(0, 4000);
+  if (!t) return '';
+  let h = 2166136261;
   for (let i = 0; i < t.length; i++) {
-    h ^= t.charCodeAt(i)
-    h = Math.imul(h, 16777619)
+    h ^= t.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  return (h >>> 0).toString(36)
+  return (h >>> 0).toString(36);
 }
 
 /**
@@ -728,11 +728,13 @@ function normalizeVisualScenesFromApi(scenes: unknown[] | null | undefined): Vis
     const prompt = r.scene_prompt_en ?? r.scenePromptEn;
     const stockQ =
       r.stock_video_query ?? r.stockVideoQuery ?? r.video_stock_query ?? r.stock_search_query;
+    const vp = r.video_prompt_en ?? r.videoPromptEn;
     return {
       timestamp_estimated: typeof ts === 'string' ? ts : String(ts ?? ''),
       audio_segment: typeof audio === 'string' ? audio : String(audio ?? ''),
       scene_description_pt: typeof desc === 'string' ? desc : String(desc ?? ''),
       scene_prompt_en: typeof prompt === 'string' ? prompt : String(prompt ?? ''),
+      video_prompt_en: typeof vp === 'string' ? vp : vp != null ? String(vp) : undefined,
       stock_video_query:
         typeof stockQ === 'string' ? stockQ : stockQ != null ? String(stockQ) : undefined,
     };
@@ -798,9 +800,7 @@ function getSubtitlesParagraphs(script: string): string[] {
     }
   }
 
-  return paragraphs.filter(
-    (p) => p.length >= 3 && !/^\d{1,3}$/.test(p) && !/^[\d.,\s]+$/.test(p)
-  );
+  return paragraphs.filter((p) => p.length >= 3 && !/^\d{1,3}$/.test(p) && !/^[\d.,\s]+$/.test(p));
 }
 
 /** Uma linha do Guia Viral de Produção: tempo, narração literal, descrição da cena (PT), prompt B-roll (EN). */
@@ -812,6 +812,8 @@ export interface ViralProductionGuideRow {
   sceneDescriptionPt: string;
   /** Prompt EN para imagem (IA). */
   suggestedVisual: string;
+  /** Prompt EN para vídeo por IA (text-to-video: movimento, câmera, ação). */
+  videoPromptEn: string;
   /** Frase curta EN para busca em stock de vídeo (não é o prompt de imagem). */
   stockVideoQuery: string;
 }
@@ -846,13 +848,18 @@ function formatMMSS(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/** Normaliza `0:00-0:05` / `0:00 - 0:05` para o rótulo do guia `00:00 - 00:05`. */
-function formatTimestampEstimatedForDisplay(ts: string): string {
-  const raw = (ts || '').trim().replace(/[–—]/g, '-');
-  const m = raw.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!m) return raw || `${formatMMSS(0)} - ${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
+/**
+ * Rótulo de intervalo do guia: `00:00-00:06` (sem espaço antes/depois do hífen).
+ * Aceita `0:00-0:05`, `0:00 - 0:05`, travessões, etc.
+ */
+function formatTimeLabelCompact(raw: string): string {
+  const s = (raw || '').trim().replace(/[–—]/g, '-');
+  const m = s.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!m) {
+    return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
+  }
   const p2 = (x: string) => x.padStart(2, '0');
-  return `${p2(m[1]!)}:${p2(m[2]!)} - ${p2(m[3]!)}:${p2(m[4]!)}`;
+  return `${p2(m[1]!)}:${p2(m[2]!)}-${p2(m[3]!)}:${p2(m[4]!)}`;
 }
 
 type VisualSceneLike = {
@@ -860,6 +867,7 @@ type VisualSceneLike = {
   audio_segment?: string;
   scene_description_pt?: string;
   scene_prompt_en?: string;
+  video_prompt_en?: string;
   stock_video_query?: string;
 };
 
@@ -867,24 +875,27 @@ type VisualSceneLike = {
  * Uma linha do guia por cena do Motor F (áudio + prompt já alinhados).
  * Evita calculateSyncGuide, que com poucas cenas vs. muitas linhas repetia o prompt da 1.ª cena.
  */
-function buildGuideFromAlignedVisualScenes(visualScenes: VisualSceneLike[]): ViralProductionGuideRow[] {
+function buildGuideFromAlignedVisualScenes(
+  visualScenes: VisualSceneLike[]
+): ViralProductionGuideRow[] {
   const rows: ViralProductionGuideRow[] = [];
   for (const s of visualScenes) {
     const nar = (s.audio_segment || '').trim();
     const pr = (s.scene_prompt_en || '').trim();
     if (!nar || !pr) continue;
     rows.push({
-      timeLabel: formatTimestampEstimatedForDisplay(s.timestamp_estimated || ''),
+      timeLabel: formatTimeLabelCompact(s.timestamp_estimated || ''),
       narrationText: nar,
       sceneDescriptionPt: (s.scene_description_pt || '').trim(),
       suggestedVisual: pr,
+      videoPromptEn: (s.video_prompt_en || '').trim(),
       stockVideoQuery: (s.stock_video_query || '').trim(),
     });
   }
   return rows;
 }
 
-/** Converte timeLabel "00:00 - 00:10" em duração em segundos (ex.: 10). Sincronizado com o guia. */
+/** Converte timeLabel `00:00-00:10` (ou com espaços) em duração em segundos. Sincronizado com o guia. */
 function parseDurationFromTimeLabel(timeLabel: string): number {
   const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
   if (!match) return GUIDE_SECONDS_PER_BEAT;
@@ -912,6 +923,7 @@ function calculateSyncGuide(
   cleanScript: string,
   visualScenes: Array<{
     scene_prompt_en?: string;
+    video_prompt_en?: string;
     scene_description_pt?: string;
     stock_video_query?: string;
   }>,
@@ -955,10 +967,11 @@ function calculateSyncGuide(
     const slot = sceneSlotForRow(i);
     const scene = visualScenes[slot]!;
     guide.push({
-      timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
+      timeLabel: `${formatMMSS(currentTime)}-${formatMMSS(endTime)}`,
       narrationText: sceneText,
       sceneDescriptionPt: (scene.scene_description_pt || '').trim(),
       suggestedVisual: scene.scene_prompt_en ?? '',
+      videoPromptEn: (scene.video_prompt_en ?? '').trim(),
       stockVideoQuery: (scene.stock_video_query ?? '').trim(),
     });
     currentTime = endTime;
@@ -986,10 +999,11 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
     const durationSec = wordCount / wordsPerSec;
     const endSec = startSec + durationSec;
     rows.push({
-      timeLabel: `${formatMMSS(startSec)} - ${formatMMSS(endSec)}`,
+      timeLabel: `${formatMMSS(startSec)}-${formatMMSS(endSec)}`,
       narrationText: seg,
       sceneDescriptionPt: '',
       suggestedVisual: '',
+      videoPromptEn: '',
       stockVideoQuery: '',
     });
     startSec = endSec;
@@ -1123,6 +1137,7 @@ export function KitViralDashboard() {
   });
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null);
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null);
+  const [copiedVideoPromptIndex, setCopiedVideoPromptIndex] = useState<number | null>(null);
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false);
@@ -1178,9 +1193,7 @@ export function KitViralDashboard() {
       (metaAiKitStatus.feature_enabled == null && metaAiKitStatus.available === true));
   const [deletingAllSceneAssets, setDeletingAllSceneAssets] = useState(false);
   const sceneModelsByTier =
-    thumbnailModelTier === 'pro'
-      ? GEMINI_SCENE_MODELS
-      : CLOUDFLARE_SCENE_MODELS;
+    thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS;
   const effectiveSceneModel = sceneModelsByTier.some((m) => m.id === sceneImageModel)
     ? sceneImageModel
     : sceneModelsByTier[0].id;
@@ -1501,9 +1514,7 @@ export function KitViralDashboard() {
     });
 
     const toFetch = previews
-      .map((p, idx) =>
-        p?.download_url?.startsWith('/') ? { idx, url: p.download_url! } : null
-      )
+      .map((p, idx) => (p?.download_url?.startsWith('/') ? { idx, url: p.download_url! } : null))
       .filter((x): x is { idx: number; url: string } => x != null);
     if (toFetch.length === 0) {
       sceneImagePathByIdxRef.current = {};
@@ -2533,12 +2544,15 @@ export function KitViralDashboard() {
   const narrationText = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '');
   /** Mesma base do Motor F e da tabela Guia Viral: roteiro original primeiro (não só o espelho TTS). */
   const guideNarrationText = getScriptTextForKitGuide(kit);
-  const narrationFingerprint = useMemo(() => fingerprintNarrationText(narrationText), [narrationText]);
+  const narrationFingerprint = useMemo(
+    () => fingerprintNarrationText(narrationText),
+    [narrationText]
+  );
   const selectedNarrationEntry = kit?.narration_by_config?.[selectedAudioConfigId];
   const narrationStaleForSelected = Boolean(
     selectedNarrationEntry?.download_url &&
-      selectedNarrationEntry.script_fingerprint &&
-      selectedNarrationEntry.script_fingerprint !== narrationFingerprint
+    selectedNarrationEntry.script_fingerprint &&
+    selectedNarrationEntry.script_fingerprint !== narrationFingerprint
   );
   const savedNarrationSummaries = useMemo(() => {
     const m = kit?.narration_by_config;
@@ -2592,7 +2606,7 @@ export function KitViralDashboard() {
     for (let idx = 0; idx < viralProductionGuide.length; idx++) {
       if (!viralProductionGuide[idx]?.suggestedVisual?.trim()) continue;
       const p = kit?.scene_previews?.[idx];
-      if (!((p?.download_url ?? p?.image_url ?? '').trim())) n += 1;
+      if (!(p?.download_url ?? p?.image_url ?? '').trim()) n += 1;
     }
     return n;
   }, [viralProductionGuide, kit?.scene_previews]);
@@ -2601,8 +2615,7 @@ export function KitViralDashboard() {
   const hasKitScenePreviewsToClear = useMemo(() => {
     return (kit?.scene_previews ?? []).some(
       (p) =>
-        p != null &&
-        Boolean((p.download_url ?? p.video_download_url ?? p.image_url ?? '').trim())
+        p != null && Boolean((p.download_url ?? p.video_download_url ?? p.image_url ?? '').trim())
     );
   }, [kit?.scene_previews]);
 
@@ -2697,62 +2710,59 @@ export function KitViralDashboard() {
   ]);
 
   const handleGenerateAllSceneImages = useCallback(async () => {
-    if (!kit || batchSceneImagesLockRef.current) return
+    if (!kit || batchSceneImagesLockRef.current) return;
     const tasks = viralProductionGuide
       .map((row, idx) => ({ prompt: row.suggestedVisual?.trim(), idx }))
-      .filter((x): x is { prompt: string; idx: number } => Boolean(x.prompt))
+      .filter((x): x is { prompt: string; idx: number } => Boolean(x.prompt));
     if (tasks.length === 0) {
-      toast.error(t('kitViral.batchSceneImagesNoPrompts', 'Nenhuma cena com prompt B-Roll para gerar.'))
-      return
+      toast.error(
+        t('kitViral.batchSceneImagesNoPrompts', 'Nenhuma cena com prompt B-Roll para gerar.')
+      );
+      return;
     }
     const toRun = tasks.filter(({ idx }) => {
-      const p = kit.scene_previews?.[idx]
-      return !((p?.download_url ?? p?.image_url ?? '').trim())
-    })
+      const p = kit.scene_previews?.[idx];
+      return !(p?.download_url ?? p?.image_url ?? '').trim();
+    });
     if (toRun.length === 0) {
       toast.info(
-        t('kitViral.batchSceneImagesAllExist', 'Todas as cenas com prompt já têm imagem. Use o botão por linha para regerar.')
-      )
-      return
+        t(
+          'kitViral.batchSceneImagesAllExist',
+          'Todas as cenas com prompt já têm imagem. Use o botão por linha para regerar.'
+        )
+      );
+      return;
     }
-    batchSceneImagesLockRef.current = true
-    setGeneratingAllSceneImages(true)
-    let ok = 0
-    let fail = 0
+    batchSceneImagesLockRef.current = true;
+    setGeneratingAllSceneImages(true);
+    let ok = 0;
+    let fail = 0;
     try {
       for (const { prompt, idx } of toRun) {
         try {
-          await runGenerateSceneImage(prompt, idx)
-          ok += 1
+          await runGenerateSceneImage(prompt, idx);
+          ok += 1;
         } catch {
-          fail += 1
+          fail += 1;
         }
       }
-      const total = toRun.length
+      const total = toRun.length;
       if (fail === 0) {
         toast.success(
           `${t('kitViral.batchSceneImagesSuccessLabel', 'Imagens geradas')}: ${ok}/${total}.`
-        )
+        );
       } else if (ok === 0) {
-        toast.error(
-          t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.')
-        )
+        toast.error(t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.'));
       } else {
         toast.warning(
           `${t('kitViral.batchSceneImagesPartialLabel', 'Resumo')}: ${ok}/${total} ${t('kitViral.batchSceneImagesOk', 'ok')}, ${fail} ${t('kitViral.batchSceneImagesFailed', 'falharam')}.`
-        )
+        );
       }
     } finally {
-      batchSceneImagesLockRef.current = false
-      setGeneratingAllSceneImages(false)
+      batchSceneImagesLockRef.current = false;
+      setGeneratingAllSceneImages(false);
     }
-  }, [
-    kit,
-    viralProductionGuide,
-    runGenerateSceneImage,
-    t,
-    thumbnailModelTier,
-  ]);
+  }, [kit, viralProductionGuide, runGenerateSceneImage, t, thumbnailModelTier]);
 
   const handleDeleteAllKitSceneAssets = useCallback(async () => {
     if (!kit) return;
@@ -2817,7 +2827,10 @@ export function KitViralDashboard() {
       setSceneVideoBlobUrls({});
       clearLocalKit();
       toast.info(
-        t('kitViral.deleteAllScenesLocalOnly', 'Pré-visualizações de cena removidas do kit (sem ficheiros no storage).')
+        t(
+          'kitViral.deleteAllScenesLocalOnly',
+          'Pré-visualizações de cena removidas do kit (sem ficheiros no storage).'
+        )
       );
       return;
     }
@@ -2850,7 +2863,10 @@ export function KitViralDashboard() {
       setSceneVideoBlobUrls({});
       clearLocalKit();
       toast.success(
-        t('kitViral.deleteAllScenesSuccess', 'Removidos {{img}} imagem(ns) e {{vid}} vídeo(s) no servidor. As cenas foram limpas.')
+        t(
+          'kitViral.deleteAllScenesSuccess',
+          'Removidos {{img}} imagem(ns) e {{vid}} vídeo(s) no servidor. As cenas foram limpas.'
+        )
           .replace('{{img}}', String(r.deleted_images))
           .replace('{{vid}}', String(r.deleted_videos))
       );
@@ -2869,11 +2885,12 @@ export function KitViralDashboard() {
   const scenesForExport = useMemo((): VisualSceneItem[] => {
     if (kit?.visual_scenes?.length) return kit.visual_scenes;
     return viralProductionGuide.map((row) => ({
-      timestamp_estimated: row.timeLabel.replace(/\s+/g, ' ').trim(),
+      timestamp_estimated: formatTimeLabelCompact(row.timeLabel),
       audio_segment: row.narrationText,
       scene_description_pt: row.sceneDescriptionPt || '',
       scene_prompt_en: row.suggestedVisual || '—',
       stock_video_query: row.stockVideoQuery || '',
+      video_prompt_en: row.videoPromptEn || '',
     }));
   }, [kit?.visual_scenes, viralProductionGuide]);
 
@@ -3080,38 +3097,38 @@ export function KitViralDashboard() {
                 ],
               };
             })
-        : guide.map((row, i) => {
-            const duration = parseDurationFromTimeLabel(row.timeLabel);
-            const bRoll = row.stockVideoQuery?.trim();
-            if (brollMode === 'meta_scene_videos') {
-              const vd = metaUrlsAligned[i] ?? '';
+          : guide.map((row, i) => {
+              const duration = parseDurationFromTimeLabel(row.timeLabel);
+              const bRoll = row.stockVideoQuery?.trim();
+              if (brollMode === 'meta_scene_videos') {
+                const vd = metaUrlsAligned[i] ?? '';
+                return {
+                  ...(bRoll ? { b_roll_prompt: bRoll } : {}),
+                  elements: [
+                    {
+                      type: 'video' as const,
+                      src: vd,
+                      position: 'center-center' as const,
+                      duration,
+                      zoom: 1.7,
+                    },
+                  ],
+                };
+              }
+              const src = imageUrlsAligned[i] ?? '';
               return {
                 ...(bRoll ? { b_roll_prompt: bRoll } : {}),
                 elements: [
                   {
-                    type: 'video' as const,
-                    src: vd,
+                    type: 'image' as const,
+                    src,
                     position: 'center-center' as const,
                     duration,
                     zoom: 1.7,
                   },
                 ],
               };
-            }
-            const src = imageUrlsAligned[i] ?? '';
-            return {
-              ...(bRoll ? { b_roll_prompt: bRoll } : {}),
-              elements: [
-                {
-                  type: 'image' as const,
-                  src,
-                  position: 'center-center' as const,
-                  duration,
-                  zoom: 1.7,
-                },
-              ],
-            };
-          });
+            });
       const config = [{ resolution: 'full-hd' as const, scenes }];
       const projectId =
         planContext?.type === 'launch'
@@ -3787,7 +3804,7 @@ export function KitViralDashboard() {
                   </div>
                 )}
               </div>
-              {/* Overlay e copiar prompt: acima da geração da thumb */}
+              {/* Overlay e Prompt: acima da geração da thumb */}
               {currentOverlayText && (
                 <div className="min-w-0 space-y-1">
                   <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
@@ -3808,7 +3825,7 @@ export function KitViralDashboard() {
                   <Copy className="h-3 w-3" />
                   {copied === 'thumb'
                     ? t('common.copied', 'Copiado!')
-                    : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
+                    : t('kitViral.copyThumbPrompt', 'Prompt da thumb')}
                 </Button>
                 {canStrategicPivot && (
                   <Button
@@ -4121,10 +4138,7 @@ export function KitViralDashboard() {
                     generatingFinalVideo || canEnableFinalVideoButton
                       ? undefined
                       : effectiveVideoRenderStrategy == null
-                        ? t(
-                            'kitViral.finalVideoStrategyLoading',
-                            'A obter estratégia de vídeo…'
-                          )
+                        ? t('kitViral.finalVideoStrategyLoading', 'A obter estratégia de vídeo…')
                         : effectiveVideoRenderStrategy === 'local_stock' ||
                             effectiveVideoRenderStrategy === 'local_stock_hybrid'
                           ? undefined
@@ -4277,7 +4291,7 @@ export function KitViralDashboard() {
               </div>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-6 pt-0 sm:px-6 sm:pb-6 lg:px-8">
             {finalVideoProgress ? (
               <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3">
                 <div className="flex items-center justify-between gap-3">
@@ -4314,26 +4328,31 @@ export function KitViralDashboard() {
                 ) : null}
               </div>
             ) : null}
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[860px] text-left text-sm sm:min-w-[960px]">
+            <div className="overflow-x-auto rounded-lg border border-border pl-1 pr-2 sm:pl-2 sm:pr-3 md:pr-4">
+              <table className="w-full min-w-[920px] text-left text-xs sm:min-w-[1000px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
-                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
-                      {t('kitViral.viralProductionTime', 'Tempo (est.)')}
+                    <th className="w-20 shrink-0 px-0.5 py-1 text-left text-[8px] font-medium leading-[1.15] text-foreground sm:w-20 sm:px-1 sm:text-[9px]">
+                      <span className="block min-w-0 whitespace-normal wrap-break-word">
+                        {t('kitViral.viralProductionTime', 'Tempo (est.)')}
+                      </span>
                     </th>
-                    <th className="min-w-[160px] px-2 py-2 font-medium text-foreground sm:min-w-[200px] sm:px-3">
+                    <th className="min-w-[140px] max-w-[min(32vw,18rem)] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[180px] sm:px-2 sm:text-[11px]">
                       {t('kitViral.viralProductionNarration', 'Narração (roteiro)')}
                     </th>
-                    <th className="min-w-[180px] px-2 py-2 font-medium text-foreground sm:min-w-[240px] sm:px-3">
+                    <th className="min-w-[150px] max-w-[min(40vw,22rem)] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[200px] sm:px-2 sm:text-[11px]">
                       {t('kitViral.viralProductionBroll', 'Prompt imagem (EN)')}
                     </th>
-                    <th className="min-w-[140px] px-2 py-2 font-medium text-foreground sm:min-w-[180px] sm:px-3">
+                    <th className="min-w-[120px] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[160px] sm:px-2 sm:text-[11px]">
+                      {t('kitViral.viralProductionVideoPrompt', 'Prompt vídeo IA (EN)')}
+                    </th>
+                    <th className="min-w-[110px] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[150px] sm:px-2 sm:text-[11px]">
                       {t('kitViral.viralProductionStockVideo', 'Busca vídeo stock (EN)')}
                     </th>
-                    <th className="w-20 shrink-0 px-2 py-2 font-medium text-foreground sm:w-24">
+                    <th className="w-16 shrink-0 px-1.5 py-1.5 pr-2 text-[10px] font-medium leading-tight text-foreground sm:w-20 sm:pr-2.5 sm:text-[11px]">
                       {t('kitViral.scenePreview', 'Preview')}
                     </th>
-                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
+                    <th className="w-18 shrink-0 py-1.5 pl-1.5 pr-2.5 text-[10px] font-medium leading-tight text-foreground sm:w-24 sm:pl-2 sm:pr-3 sm:text-[11px]">
                       {t('kitViral.viralProductionAction', 'Ação')}
                     </th>
                   </tr>
@@ -4341,19 +4360,31 @@ export function KitViralDashboard() {
                 <tbody>
                   {viralProductionGuide.map((row, idx) => (
                     <tr key={idx} className="border-b border-border last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
-                        {row.timeLabel}
+                      <td
+                        className="w-20 max-w-20 shrink-0 whitespace-nowrap py-1 pl-1 pr-0.5 font-mono text-[9px] leading-tight [font-variant-numeric:tabular-nums] text-muted-foreground sm:pl-1.5 sm:pr-1 sm:text-[10px]"
+                        title={formatTimeLabelCompact(row.timeLabel)}
+                      >
+                        {formatTimeLabelCompact(row.timeLabel)}
                       </td>
-                      <td className="max-w-[280px] px-3 py-2 text-foreground">
+                      <td className="max-w-[min(32vw,18rem)] px-2 py-1.5 text-[11px] leading-snug text-foreground sm:text-xs">
                         {row.narrationText}
                       </td>
-                      <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
+                      <td className="max-w-[min(40vw,22rem)] px-2 py-1.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
                         {row.suggestedVisual || '—'}
                       </td>
-                      <td className="max-w-[240px] px-3 py-2 text-xs text-muted-foreground">
+                      <td className="max-w-[16rem] min-w-[120px] px-2 py-1.5 align-top text-[11px] leading-snug text-muted-foreground sm:max-w-[20rem] sm:text-xs">
+                        {row.videoPromptEn?.trim() ? (
+                          <p className="whitespace-pre-wrap wrap-break-word text-muted-foreground">
+                            {row.videoPromptEn}
+                          </p>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="max-w-[200px] px-2 py-1.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
                         {row.stockVideoQuery || '—'}
                       </td>
-                      <td className="w-24 px-2 py-2 align-middle">
+                      <td className="w-20 px-1.5 py-1.5 pr-2 align-middle sm:w-24 sm:pr-2.5">
                         <div className="flex min-h-14 flex-col items-center justify-center gap-1">
                           {(() => {
                             const p = kit?.scene_previews?.[idx];
@@ -4426,55 +4457,88 @@ export function KitViralDashboard() {
                           })()}
                         </div>
                       </td>
-                      <td className="px-3 py-2">
-                        {row.suggestedVisual ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              onClick={async () => {
-                                await navigator.clipboard.writeText(row.suggestedVisual);
-                                setCopiedSceneIndex(idx);
-                                setTimeout(() => setCopiedSceneIndex(null), 2000);
-                              }}
-                            >
-                              <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                              <span className="whitespace-nowrap">
-                                {copiedSceneIndex === idx
-                                  ? t('common.copied', 'Copiado!')
-                                  : t('kitViral.copyPrompt', 'Copiar prompt')}
-                              </span>
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              disabled={
-                                generatingAllSceneImages || generatingSceneImageIndices.has(idx)
-                              }
-                              onClick={() => handleGenerateSceneImage(row.suggestedVisual!, idx)}
-                            >
-                              {generatingSceneImageIndices.has(idx) ? (
-                                <Loader2
-                                  className="h-3.5 w-3.5 shrink-0 animate-spin"
-                                  aria-hidden
-                                />
-                              ) : (
-                                <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                              )}
-                              <span className="whitespace-nowrap">
-                                {generatingSceneImageIndices.has(idx)
-                                  ? t('kitViral.generating', 'Gerando...')
-                                  : thumbnailModelTier === 'meta_ai'
-                                    ? t('kitViral.generateImageMeta', 'Imagem (Meta)')
-                                    : t('kitViral.generateImage', 'Gerar imagem')}
-                              </span>
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
+                      <td className="px-2 py-1.5 pl-2 pr-3 align-top sm:pr-4">
+                        {(() => {
+                          const hasImg = Boolean(row.suggestedVisual?.trim());
+                          const hasVid = Boolean(row.videoPromptEn?.trim());
+                          if (!hasImg && !hasVid) {
+                            return <span className="text-xs text-muted-foreground">—</span>;
+                          }
+                          return (
+                            <div className="flex flex-col items-stretch gap-1 sm:gap-1.5">
+                              {hasImg ? (
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 min-w-0 gap-1 rounded-md border-border bg-surface px-2 text-[11px] text-foreground antialiased shadow-none hover:bg-muted sm:min-w-22 sm:h-8 sm:text-xs"
+                                    disabled={
+                                      generatingAllSceneImages ||
+                                      generatingSceneImageIndices.has(idx)
+                                    }
+                                    onClick={() =>
+                                      handleGenerateSceneImage(row.suggestedVisual!, idx)
+                                    }
+                                  >
+                                    {generatingSceneImageIndices.has(idx) ? (
+                                      <Loader2
+                                        className="h-3.5 w-3.5 shrink-0 animate-spin"
+                                        aria-hidden
+                                      />
+                                    ) : (
+                                      <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                    )}
+                                    <span className="whitespace-nowrap">
+                                      {generatingSceneImageIndices.has(idx)
+                                        ? t('kitViral.generating', 'Gerando...')
+                                        : thumbnailModelTier === 'meta_ai'
+                                          ? t('kitViral.generateImageMeta', 'Imagem (Meta)')
+                                          : t('kitViral.generateImage', 'Gerar imagem')}
+                                    </span>
+                                  </Button>
+
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 min-w-0 gap-1 rounded-md border-border bg-surface px-2 text-[11px] text-foreground antialiased shadow-none hover:bg-muted sm:min-w-24 sm:h-8 sm:text-xs"
+                                    onClick={async () => {
+                                      await navigator.clipboard.writeText(row.suggestedVisual!);
+                                      setCopiedSceneIndex(idx);
+                                      setTimeout(() => setCopiedSceneIndex(null), 2000);
+                                    }}
+                                  >
+                                    <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                    <span className="whitespace-nowrap">
+                                      {copiedSceneIndex === idx
+                                        ? t('common.copied', 'Copiado!')
+                                        : t('kitViral.copyPrompt', 'Prompt imagem')}
+                                    </span>
+                                  </Button>
+                                </>
+                              ) : null}
+                              {hasVid ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 min-w-0 gap-1 rounded-md border-border bg-surface px-2 text-[11px] text-foreground antialiased shadow-none hover:bg-muted sm:h-8 sm:text-xs"
+                                  onClick={async () => {
+                                    await navigator.clipboard.writeText(row.videoPromptEn);
+                                    setCopiedVideoPromptIndex(idx);
+                                    setTimeout(() => setCopiedVideoPromptIndex(null), 2000);
+                                  }}
+                                >
+                                  <Copy className="h-3 w-3 shrink-0" aria-hidden />
+                                  <span className="whitespace-nowrap">
+                                    {copiedVideoPromptIndex === idx
+                                      ? t('common.copied', 'Copiado!')
+                                      : t('kitViral.copyVideoPrompt', 'Prompt vídeo')}
+                                  </span>
+                                </Button>
+                              ) : null}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}
