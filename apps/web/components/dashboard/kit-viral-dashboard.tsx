@@ -2903,10 +2903,15 @@ export function KitViralDashboard() {
     }
     setExportingPdf(true);
     try {
+      const thumbnailConceptForPdf =
+        kit?.thumbnail_concept?.trim() ||
+        kit?.generated_prompt_used?.trim() ||
+        thumbPrompt.trim() ||
+        '';
       const blob = await exportProductionGuide({
         script: guideNarrationText,
         scenes: scenesForExport,
-        thumbnail_concept: kit?.thumbnail_concept ?? '',
+        thumbnail_concept: thumbnailConceptForPdf,
         thumbnail_text: currentOverlayText ?? kit?.thumbnail_text ?? '',
         dark_mode: false,
       });
