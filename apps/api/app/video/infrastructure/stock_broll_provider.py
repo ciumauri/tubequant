@@ -457,9 +457,9 @@ class StockBrollProvider:
             and self._can_use_scraper()
         ):
             return (
-                "Com Scraper (ex. Mixkit): no Admin → Vídeo, «Usar Scraper» e pelo menos uma fonte marcada; o worker "
-                "Celery precisa de `from_resolved(..., db=...)` (já padrão). Tente `stock_query` com 2–4 palavras. "
-                "Se nada houver, confira `FEATURE_SCRAPER_BROLL` / `scraper_broll_enabled` e logs do Mixkit."
+                "O Scraper já tenta automaticamente a query original e variações mais curtas; se ainda não houver "
+                "clipe, o sítio pode não ter resultados (Mixkit) — use `stock_query` mais curto (2–4 palavras) no JSON. "
+                "Admin: «Usar Scraper» + fonte marcada; `FEATURE_SCRAPER_BROLL` / `scraper_broll_enabled`."
             )
         if self.broll_mode == "api" and not self._any_api_configured() and not self._can_use_scraper():
             return (
@@ -505,10 +505,27 @@ class StockBrollProvider:
                 "Stock B-roll Scraper: ligue o provider com from_resolved(..., db=session) no worker"
             )
             return None
-        for sid in self._scraper_source_ids:
-            hit = await self._scrape_one_source(sid, query)
-            if hit:
-                return hit
+        # Alinhar com o caminho das APIs: pedidos muito longos ou de nicho (ex. Mixkit) muitas vezes não têm
+        # listagem com itens; tenta subconjuntos de palavras e fallbacks genéricos antes de desistir.
+        variants = _stock_query_variants(query)
+        for i, vq in enumerate(variants):
+            if i > 0:
+                logger.info(
+                    "Stock B-roll Scraper: termo alternativo (%s/%s) q=%r",
+                    i + 1,
+                    len(variants),
+                    vq[:80],
+                )
+            for sid in self._scraper_source_ids:
+                hit = await self._scrape_one_source(sid, vq)
+                if hit:
+                    if i > 0:
+                        logger.info(
+                            "Stock B-roll Scraper: sucesso com variante (fonte=%s) q=%r",
+                            sid,
+                            vq[:80],
+                        )
+                    return hit
         return None
 
     async def find_download_url(
