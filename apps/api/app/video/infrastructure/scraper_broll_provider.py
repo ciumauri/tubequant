@@ -1,14 +1,14 @@
 """
 Ponto de extensão para B-roll a partir de cache de scraper (fontes sem API).
-Não integra ainda a prioridade Pexels/Pixabay; use lookup explícito ou o admin.
+A prioridade global (API vs Mixkit) em tempo de produção vem de ``stock_video_providers`` (admin).
 """
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.services.asset_scraper_query import normalize_asset_scraper_query
 from app.services.asset_scraper_service import SOURCE_MIXKIT, lookup
+from app.services.stock_video_platform_settings_service import resolve_stock_video_runtime_config
 
 
 def get_mixkit_scraped_public_url_if_enabled(
@@ -16,10 +16,13 @@ def get_mixkit_scraped_public_url_if_enabled(
     query: str,
 ) -> str | None:
     """
-    Se FEATURE_SCRAPER_BROLL estiver activo, devolve URL pública em cache
-    (Mixkit) ou None se não existir entrada — não dispara scrape.
+    Se a config global permitir o scraper (Mixkit), devolve URL pública em cache
+    ou None se não existir — não dispara HTTP ao Mixkit.
     """
-    if not settings.feature_scraper_broll:
+    r = resolve_stock_video_runtime_config(db)
+    if r.broll_mode not in ("scraper", "both"):
+        return None
+    if not (r.mixkit_enabled and r.scraper_broll_enabled):
         return None
     qn = normalize_asset_scraper_query(query)
     if not qn:

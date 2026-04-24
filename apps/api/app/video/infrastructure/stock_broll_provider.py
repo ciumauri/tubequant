@@ -18,11 +18,15 @@ import os
 import random
 import re
 import time
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 import httpx
 
+from app.core.config import settings
 from app.services.stock_video_platform_settings_service import ResolvedStockVideoConfig
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -309,7 +313,10 @@ async def _vecteezy_wait_download_url(
 
 
 class StockBrollProvider:
-    """Ordem aleatória entre Pexels / Pixabay / Vecteezy (só os configurados e ativos), com fallback."""
+    """
+    Pexels / Pixabay / Vecteezy (ordem aleatória entre os activos) e, se configurado no *admin* global,
+    Mixkit como fallback (modo *APIs e scraper*) ou única fonte (modo *só scraper*).
+    """
 
     def __init__(
         self,
@@ -324,6 +331,10 @@ class StockBrollProvider:
         stock_broll_ai_only: bool = True,
         ai_only_use_pixabay: bool = True,
         ai_only_use_vecteezy: bool = True,
+        broll_mode: str = "api",
+        mixkit_enabled: bool = False,
+        scraper_broll_enabled: bool = False,
+        db: "Optional[Session]" = None,
     ) -> None:
         self.pexels_enabled = pexels_enabled
         self.pixabay_enabled = pixabay_enabled
@@ -331,6 +342,12 @@ class StockBrollProvider:
         self.stock_broll_ai_only = stock_broll_ai_only
         self.ai_only_use_pixabay = ai_only_use_pixabay
         self.ai_only_use_vecteezy = ai_only_use_vecteezy
+        self.broll_mode = (broll_mode or "api").strip().lower()
+        if self.broll_mode not in ("api", "scraper", "both"):
+            self.broll_mode = "api"
+        self.mixkit_enabled = mixkit_enabled
+        self.scraper_broll_enabled = scraper_broll_enabled
+        self._db = db
         self.pexels_key = (pexels_key or "").strip() if pexels_enabled else ""
         self.pixabay_key = (pixabay_key or "").strip() if pixabay_enabled else ""
         self.vecteezy_key = (vecteezy_key or "").strip() if vecteezy_enabled else ""
@@ -367,10 +384,18 @@ class StockBrollProvider:
             stock_broll_ai_only=ai,
             ai_only_use_pixabay=apx,
             ai_only_use_vecteezy=avz,
+            broll_mode="api",
+            mixkit_enabled=False,
+            scraper_broll_enabled=bool(getattr(settings, "feature_scraper_broll", False)),
+            db=None,
         )
 
     @classmethod
-    def from_resolved(cls, r: ResolvedStockVideoConfig) -> StockBrollProvider:
+    def from_resolved(
+        cls,
+        r: ResolvedStockVideoConfig,
+        db: "Optional[Session]" = None,
+    ) -> StockBrollProvider:
         """Config efetiva (platform_settings + .env), usada pelo Celery com DB."""
         return cls(
             pexels_key=r.pexels_key,
@@ -383,9 +408,24 @@ class StockBrollProvider:
             stock_broll_ai_only=r.stock_broll_ai_only,
             ai_only_use_pixabay=r.ai_only_use_pixabay,
             ai_only_use_vecteezy=r.ai_only_use_vecteezy,
+            broll_mode=r.broll_mode,
+            mixkit_enabled=r.mixkit_enabled,
+            scraper_broll_enabled=r.scraper_broll_enabled,
+            db=db,
         )
 
     def any_configured(self) -> bool:
+        api_ok = self._any_api_configured()
+        scraper_ok = self.mixkit_enabled and self.scraper_broll_enabled
+        if self.broll_mode == "api":
+            return api_ok
+        if self.broll_mode == "scraper":
+            return scraper_ok
+        if self.broll_mode == "both":
+            return api_ok or scraper_ok
+        return api_ok
+
+    def _any_api_configured(self) -> bool:
         vz = (
             self.vecteezy_enabled
             and self.vecteezy_account_id is not None
@@ -394,6 +434,33 @@ class StockBrollProvider:
         pe = self.pexels_enabled and bool(self.pexels_key)
         pi = self.pixabay_enabled and bool(self.pixabay_key)
         return pe or pi or vz
+
+    def _can_use_mixkit(self) -> bool:
+        return self.mixkit_enabled and self.scraper_broll_enabled and self._db is not None
+
+    async def _try_mixkit_download(self, query: str) -> Optional[dict[str, Any]]:
+        if not self._can_use_mixkit():
+            if self.mixkit_enabled and self.scraper_broll_enabled and not self._db:
+                logger.warning(
+                    "Stock B-roll Mixkit: ligue o provider com from_resolved(..., db=session) no worker"
+                )
+            return None
+        from app.services.asset_scraper_service import SOURCE_MIXKIT, run_scrape
+
+        def _run() -> object:
+            return run_scrape(self._db, source_id=SOURCE_MIXKIT, query_raw=query)  # type: ignore[union-attr]
+
+        try:
+            result = await asyncio.to_thread(_run)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Stock B-roll Mixkit: falha para %r: %s", query[:80], exc)
+            return None
+        return {
+            "source": "mixkit",
+            "url": result.public_url,
+            "query": result.query_normalized,
+            "duration": None,
+        }
 
     async def find_download_url(
         self,
@@ -414,6 +481,9 @@ class StockBrollProvider:
         max_src = float(max_source_duration) if max_source_duration is not None else _default_max_source_duration()
         max_src = max(float(min_duration) + 0.01, max_src)
 
+        if self.broll_mode == "scraper":
+            return await self._try_mixkit_download(q)
+
         providers: list[tuple[str, Any]] = []
         if self.pexels_key:
             providers.append(("pexels", self._search_pexels))
@@ -427,39 +497,50 @@ class StockBrollProvider:
         random.shuffle(shuffled)
 
         variants = _stock_query_variants(q)
-        for i, variant in enumerate(variants):
-            if i > 0:
-                logger.info(
-                    "Stock B-roll: nova tentativa com termo alternativo (%s/%s) query=%r",
-                    i + 1,
-                    len(variants),
-                    variant[:80],
-                )
-            for name, fn in shuffled:
-                try:
-                    hit = await fn(
-                        client,
-                        variant,
-                        orientation=orientation,
-                        min_width=min_width,
-                        min_height=min_height,
-                        min_duration=min_duration,
-                        max_source_duration=max_src,
-                        stock_pick_offset=stock_pick_offset,
+        if self.broll_mode in ("api", "both"):
+            if not shuffled and self.broll_mode == "both" and self._can_use_mixkit():
+                m_only = await self._try_mixkit_download(q)
+                if m_only:
+                    return m_only
+            for i, variant in enumerate(variants):
+                if i > 0:
+                    logger.info(
+                        "Stock B-roll: nova tentativa com termo alternativo (%s/%s) query=%r",
+                        i + 1,
+                        len(variants),
+                        variant[:80],
                     )
-                    if hit:
-                        logger.info("Stock B-roll: fonte=%s query=%r", name, variant[:80])
-                        return hit
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "Stock B-roll %s falhou para %r: %s", name, variant[:80], exc
-                    )
+                for name, fn in shuffled:
+                    try:
+                        hit = await fn(
+                            client,
+                            variant,
+                            orientation=orientation,
+                            min_width=min_width,
+                            min_height=min_height,
+                            min_duration=min_duration,
+                            max_source_duration=max_src,
+                            stock_pick_offset=stock_pick_offset,
+                        )
+                        if hit:
+                            logger.info("Stock B-roll: fonte=%s query=%r", name, variant[:80])
+                            return hit
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning(
+                            "Stock B-roll %s falhou para %r: %s", name, variant[:80], exc
+                        )
 
-        logger.warning(
-            "Stock B-roll: nenhum clipe após %d variantes de pesquisa; original=%r",
-            len(variants),
-            q[:80],
-        )
+        if self.broll_mode == "both" and self._can_use_mixkit():
+            m = await self._try_mixkit_download(q)
+            if m:
+                return m
+
+        if self.broll_mode in ("api", "both"):
+            logger.warning(
+                "Stock B-roll: nenhum clipe após %d variantes de pesquisa; original=%r",
+                len(variants),
+                q[:80],
+            )
         return None
 
     async def _search_pexels(

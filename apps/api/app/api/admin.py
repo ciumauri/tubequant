@@ -293,6 +293,12 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     pixabay_api_key_set_in_db: bool
     vecteezy_api_key_set_in_db: bool
     vecteezy_account_id_set_in_db: bool
+    broll_mode: Literal["api", "scraper", "both"] = "api"
+    mixkit_enabled: bool = False
+    scraper_broll_enabled: bool = False
+    scraper_broll_enabled_effective: bool = False
+    scraper_broll_source: str = "environment"
+    broll_priority_note: str = ""
     documentation_repo_path: str = "docs/STOCK_VIDEO_PIPELINE.md"
     worker_script: str = "workers/stock_video_worker.py"
     docker_compose_service: str = "stock_video_worker"
@@ -314,6 +320,9 @@ class StockVideoProvidersUpdate(BaseModel):
     pixabay_api_key: str | None = None
     vecteezy_api_key: str | None = None
     vecteezy_account_id: str | None = None
+    broll_mode: Literal["api", "scraper", "both"] | None = None
+    mixkit_enabled: bool | None = None
+    scraper_broll_enabled: bool | None = None
 
 
 @router.get("/stock-video-pipeline", response_model=StockVideoPipelineSettingsResponse)

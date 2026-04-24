@@ -8,12 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_admin_user
-from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.asset_scraper import LookupResponse, ScrapeRequest, ScrapeResponse
 from app.services.asset_scraper_query import normalize_asset_scraper_query
 from app.services.asset_scraper_service import ensure_supported_source, lookup, run_scrape
+from app.services.stock_video_platform_settings_service import resolve_stock_video_runtime_config
 
 router = APIRouter(
     prefix="/api/admin/asset-scraper",
@@ -21,6 +21,18 @@ router = APIRouter(
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _require_mixkit_routes_enabled(db: Session) -> None:
+    r = resolve_stock_video_runtime_config(db)
+    if not r.scraper_broll_enabled or not r.mixkit_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Scraper Mixkit desligado: no Admin → Vídeo, active «Permitir scraper de B-roll (Mixkit)» no bloco de fontes "
+                "e a opção «Mixkit», ou defina FEATURE_SCRAPER_BROLL no .env quando não houver valor no banco."
+            ),
+        )
 
 
 @router.get("/lookup", response_model=LookupResponse)
@@ -31,11 +43,7 @@ def asset_scraper_lookup(
     db: Session = Depends(get_db),
 ):
     """Procura no cache; não executa HTTP ao Mixkit."""
-    if not settings.feature_scraper_broll:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="FEATURE_SCRAPER_BROLL desativado (defina env FEATURE_SCRAPER_BROLL=true ou 1).",
-        )
+    _require_mixkit_routes_enabled(db)
     try:
         ensure_supported_source(source)
     except ValueError as e:
@@ -71,11 +79,7 @@ def asset_scraper_scrape(
     """
     Garante um URL em cache: devolve entrada existente ou faz scrape HTTP (Mixkit) e grava.
     """
-    if not settings.feature_scraper_broll:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="FEATURE_SCRAPER_BROLL desativado (defina env FEATURE_SCRAPER_BROLL=true ou 1).",
-        )
+    _require_mixkit_routes_enabled(db)
     try:
         out = run_scrape(db, source_id=body.source, query_raw=body.query)
     except ValueError as e:

@@ -1,12 +1,12 @@
 """Cache e normalização do asset scraper (Fase 1, Mixkit)."""
 import pytest
 
-from app.core.config import settings
 from app.models.scraped_asset import ScrapedAsset
 from app.repositories.scraped_assets_repository import ScrapedAssetsRepository
 from app.services.asset_scraper_query import normalize_asset_scraper_query
 from app.services.asset_scraper_service import SOURCE_MIXKIT, run_scrape
 from app.services.mixkit_public_scraper import MixkitScrapeResult
+from app.services.stock_video_platform_settings_service import merge_stock_video_providers_patch
 from app.video.infrastructure.scraper_broll_provider import get_mixkit_scraped_public_url_if_enabled
 
 
@@ -35,11 +35,17 @@ def test_scraped_assets_upsert_dedupe(db_session):
     assert count == 1
 
 
-def test_get_mixkit_scraped_public_url_respects_flag(db_session, monkeypatch):
-    monkeypatch.setattr(settings, "feature_scraper_broll", False)
+def test_get_mixkit_scraped_public_url_respects_flag(db_session):
     assert get_mixkit_scraped_public_url_if_enabled(db_session, "nature") is None
 
-    monkeypatch.setattr(settings, "feature_scraper_broll", True)
+    merge_stock_video_providers_patch(
+        db_session,
+        {
+            "broll_mode": "both",
+            "mixkit_enabled": True,
+            "scraper_broll_enabled": True,
+        },
+    )
     assert get_mixkit_scraped_public_url_if_enabled(db_session, "nature") is None
 
     ScrapedAssetsRepository(db_session).upsert(
@@ -49,9 +55,18 @@ def test_get_mixkit_scraped_public_url_respects_flag(db_session, monkeypatch):
     )
     assert get_mixkit_scraped_public_url_if_enabled(db_session, "  Nature  ") == "https://example.com/v.mp4"
 
+    merge_stock_video_providers_patch(db_session, {"broll_mode": "api"})
+    assert get_mixkit_scraped_public_url_if_enabled(db_session, "nature") is None
+
 
 def test_admin_scrape_mocked(client, db_session, auth_headers_admin, monkeypatch):
-    monkeypatch.setattr(settings, "feature_scraper_broll", True)
+    merge_stock_video_providers_patch(
+        db_session,
+        {
+            "scraper_broll_enabled": True,
+            "mixkit_enabled": True,
+        },
+    )
     fake = MixkitScrapeResult(
         public_url="https://assets.mixkit.co/videos/1/1-720.mp4",
         item_page_url="https://mixkit.co/free-stock-video/foo-1/",
