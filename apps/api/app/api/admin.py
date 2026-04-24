@@ -295,6 +295,7 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     vecteezy_account_id_set_in_db: bool
     broll_mode: Literal["api", "scraper", "both"] = "api"
     mixkit_enabled: bool = False
+    scraper_enabled_sources: list[str] = []
     scraper_broll_enabled: bool = False
     scraper_broll_enabled_effective: bool = False
     scraper_broll_source: str = "environment"
@@ -322,6 +323,7 @@ class StockVideoProvidersUpdate(BaseModel):
     vecteezy_account_id: str | None = None
     broll_mode: Literal["api", "scraper", "both"] | None = None
     mixkit_enabled: bool | None = None
+    scraper_enabled_sources: list[str] | None = None
     scraper_broll_enabled: bool | None = None
 
 

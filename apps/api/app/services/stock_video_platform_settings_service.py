@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 
 BrollMode = Literal["api", "scraper", "both"]
 
+# IDs conhecidos de *scrapers* B-roll (sem API); o admin envia `scraper_enabled_sources`.
+# Novos sítios: adicionar aqui + worker/provider correspondente.
+KNOWN_SCRAPER_SOURCE_IDS: frozenset[str] = frozenset({"mixkit"})
+
 STOCK_VIDEO_PROVIDERS_KEY = "stock_video_providers"
 
 
@@ -121,7 +125,13 @@ def _broll_mode_from_stored(s: Dict[str, Any]) -> BrollMode:
     return "api"
 
 
-def _mixkit_enabled_from_stored(s: Dict[str, Any]) -> bool:
+def _mixkit_enabled_resolved(s: Dict[str, Any]) -> bool:
+    """True se Mixkit entra no scraper; lê `scraper_enabled_sources` (preferido) ou o boolean legado."""
+    raw = s.get("scraper_enabled_sources")
+    if isinstance(raw, list):
+        return "mixkit" in (
+            {str(x).strip().lower() for x in raw if str(x).strip()} & KNOWN_SCRAPER_SOURCE_IDS
+        )
     return _bool_from_stored(s, "mixkit_enabled", default=False)
 
 
@@ -129,6 +139,18 @@ def _effective_scraper_broll(s: Dict[str, Any]) -> bool:
     if "scraper_broll_enabled" in s:
         return bool(s["scraper_broll_enabled"])
     return bool(getattr(settings, "feature_scraper_broll", False))
+
+
+def _scraper_enabled_sources_for_admin(s: Dict[str, Any], r: ResolvedStockVideoConfig) -> list[str]:
+    """Lista de IDs de scraper activos (extensível). Legacy: sem lista, deriva de mixkit."""
+    raw = s.get("scraper_enabled_sources")
+    if isinstance(raw, list):
+        return sorted(
+            {str(x).strip().lower() for x in raw if str(x).strip()} & KNOWN_SCRAPER_SOURCE_IDS
+        )
+    if r.mixkit_enabled:
+        return ["mixkit"]
+    return []
 
 
 def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
@@ -152,7 +174,7 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
 
     apx, avz = _resolve_ai_only_stock_sources(s)
     b_mode = _broll_mode_from_stored(s)
-    m_en = _mixkit_enabled_from_stored(s)
+    m_en = _mixkit_enabled_resolved(s)
     s_en = _effective_scraper_broll(s)
 
     return ResolvedStockVideoConfig(
@@ -301,6 +323,7 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
         "vecteezy_account_id_set_in_db": bool(_s(s.get("vecteezy_account_id"))),
         "broll_mode": r.broll_mode,
         "mixkit_enabled": r.mixkit_enabled,
+        "scraper_enabled_sources": _scraper_enabled_sources_for_admin(s, r),
         "scraper_broll_enabled": s_switch,
         "scraper_broll_enabled_effective": r.scraper_broll_enabled,
         "scraper_broll_source": s_scraper_src,
@@ -362,7 +385,36 @@ def merge_stock_video_providers_patch(db: Session, patch: Dict[str, Any]) -> Non
             else:
                 current["ai_only_stock_sources"] = allow
 
-    for k in ("mixkit_enabled", "scraper_broll_enabled"):
+    if "scraper_enabled_sources" in patch:
+        v = patch["scraper_enabled_sources"]
+        if v is None:
+            current.pop("scraper_enabled_sources", None)
+            current["mixkit_enabled"] = False
+        elif isinstance(v, list):
+            allow = sorted(
+                {str(x).strip().lower() for x in v if str(x).strip()} & KNOWN_SCRAPER_SOURCE_IDS
+            )
+            if not allow:
+                current.pop("scraper_enabled_sources", None)
+                current["mixkit_enabled"] = False
+            else:
+                current["scraper_enabled_sources"] = allow
+                current["mixkit_enabled"] = "mixkit" in allow
+
+    if "mixkit_enabled" in patch and "scraper_enabled_sources" not in patch:
+        v = bool(patch["mixkit_enabled"])
+        current["mixkit_enabled"] = v
+        existing = [x for x in (current.get("scraper_enabled_sources") or []) if x in KNOWN_SCRAPER_SOURCE_IDS]
+        if v and "mixkit" not in existing:
+            existing = sorted(set(existing) | {"mixkit"})
+        if not v:
+            existing = [x for x in existing if x != "mixkit"]
+        if existing:
+            current["scraper_enabled_sources"] = sorted(set(existing) & KNOWN_SCRAPER_SOURCE_IDS)
+        else:
+            current.pop("scraper_enabled_sources", None)
+
+    for k in ("scraper_broll_enabled",):
         if k not in patch:
             continue
         v = patch[k]

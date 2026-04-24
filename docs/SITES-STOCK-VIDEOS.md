@@ -113,6 +113,7 @@ Tabela lógica **`scraped_assets`** (ou nome equivalente; migração futura), po
 - [x] Migração `049_scraped_assets` + modelo/repositório SQLAlchemy.
 - [x] Endpoints *admin* `GET /api/admin/asset-scraper/lookup` e `POST /api/admin/asset-scraper/scrape` (com OpenAPI no router).
 - [x] *Feature flag* de env: `FEATURE_SCRAPER_BROLL` (default: desligado; ver `.env.example`).
+- [x] Admin (Vídeo / stock): interruptores **API** e **Scraper**; *checkboxes* por **fonte** de scraper. No banco, `stock_video_providers.scraper_enabled_sources` (lista de IDs, hoje `mixkit`) + `broll_mode` derivado; novos sítios: alinhar com `KNOWN_SCRAPER_SOURCE_IDS` em `stock_video_platform_settings_service.py`.
 
 ---
 

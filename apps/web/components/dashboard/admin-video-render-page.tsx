@@ -249,6 +249,10 @@ export function AdminVideoRenderPage() {
         .then((s) => {
           setStockInfo(s);
           const { useApi, useScraper } = switchesFromBrollMode(s.broll_mode);
+          const mixFromSources =
+            s.scraper_enabled_sources != null
+              ? s.scraper_enabled_sources.includes('mixkit')
+              : (s.mixkit_enabled ?? false);
           setStockDraft({
             pexels_enabled: s.pexels_enabled,
             pixabay_enabled: s.pixabay_enabled,
@@ -258,7 +262,7 @@ export function AdminVideoRenderPage() {
             vecteezy_account_id: s.vecteezy_account_id ?? '',
             broll_use_api: useApi,
             broll_use_scraper: useScraper,
-            mixkit_enabled: s.mixkit_enabled ?? false,
+            mixkit_enabled: mixFromSources,
           });
           setStockPexelsKey(s.pexels_api_key ?? '');
           setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -286,6 +290,10 @@ export function AdminVideoRenderPage() {
       .then((s) => {
         setStockInfo(s);
         const { useApi, useScraper } = switchesFromBrollMode(s.broll_mode);
+        const mixFromSources =
+          s.scraper_enabled_sources != null
+            ? s.scraper_enabled_sources.includes('mixkit')
+            : (s.mixkit_enabled ?? false);
         setStockDraft({
           pexels_enabled: s.pexels_enabled,
           pixabay_enabled: s.pixabay_enabled,
@@ -295,7 +303,7 @@ export function AdminVideoRenderPage() {
           vecteezy_account_id: s.vecteezy_account_id ?? '',
           broll_use_api: useApi,
           broll_use_scraper: useScraper,
-          mixkit_enabled: s.mixkit_enabled ?? false,
+          mixkit_enabled: mixFromSources,
         });
         setStockPexelsKey(s.pexels_api_key ?? '');
         setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -335,13 +343,16 @@ export function AdminVideoRenderPage() {
     try {
       const brollMode = brollModePreview;
       const useSc = stockDraft.broll_use_scraper;
+      const scraperSourceIds: string[] =
+        useSc && stockDraft.mixkit_enabled ? ['mixkit'] : [];
       const patch: Parameters<typeof updateStockVideoPipelineSettings>[0] = {
         pexels_enabled: stockDraft.pexels_enabled,
         pixabay_enabled: stockDraft.pixabay_enabled,
         vecteezy_enabled: stockDraft.vecteezy_enabled,
         stock_broll_ai_only: stockDraft.stock_broll_ai_only,
         broll_mode: brollMode,
-        mixkit_enabled: useSc ? stockDraft.mixkit_enabled : false,
+        scraper_enabled_sources: useSc ? scraperSourceIds : [],
+        mixkit_enabled: useSc && stockDraft.mixkit_enabled,
         scraper_broll_enabled: useSc,
         ai_only_stock_sources: [...stockDraft.ai_only_stock_sources].sort(),
         vecteezy_account_id: stockDraft.vecteezy_account_id.trim(),
@@ -352,6 +363,10 @@ export function AdminVideoRenderPage() {
       const next = await updateStockVideoPipelineSettings(patch);
       setStockInfo(next);
       const sw = switchesFromBrollMode(next.broll_mode);
+      const mixNext =
+        next.scraper_enabled_sources != null
+          ? next.scraper_enabled_sources.includes('mixkit')
+          : (next.mixkit_enabled ?? false);
       setStockDraft({
         pexels_enabled: next.pexels_enabled,
         pixabay_enabled: next.pixabay_enabled,
@@ -361,7 +376,7 @@ export function AdminVideoRenderPage() {
         vecteezy_account_id: next.vecteezy_account_id ?? '',
         broll_use_api: sw.useApi,
         broll_use_scraper: sw.useScraper,
-        mixkit_enabled: next.mixkit_enabled ?? false,
+        mixkit_enabled: mixNext,
       });
       setStockPexelsKey(next.pexels_api_key ?? '');
       setStockPixabayKey(next.pixabay_api_key ?? '');

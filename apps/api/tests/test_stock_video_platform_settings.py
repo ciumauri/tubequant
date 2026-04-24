@@ -120,3 +120,25 @@ def test_admin_view_ai_only_stock_sources(db_session):
     merge_stock_video_providers_patch(db_session, {"ai_only_stock_sources": ["vecteezy"]})
     view = get_stock_video_providers_admin_view(db_session)
     assert view["ai_only_stock_sources"] == ["vecteezy"]
+
+
+def test_scraper_enabled_sources_merges_with_mixkit(db_session, monkeypatch):
+    monkeypatch.delenv("FEATURE_SCRAPER_BROLL", raising=False)
+    merge_stock_video_providers_patch(
+        db_session,
+        {
+            "broll_mode": "both",
+            "scraper_broll_enabled": True,
+            "scraper_enabled_sources": ["mixkit"],
+        },
+    )
+    r = resolve_stock_video_config(db_session)
+    assert r.mixkit_enabled is True
+    view = get_stock_video_providers_admin_view(db_session)
+    assert view["scraper_enabled_sources"] == ["mixkit"]
+    merge_stock_video_providers_patch(
+        db_session,
+        {"scraper_enabled_sources": []},
+    )
+    r2 = resolve_stock_video_config(db_session)
+    assert r2.mixkit_enabled is False

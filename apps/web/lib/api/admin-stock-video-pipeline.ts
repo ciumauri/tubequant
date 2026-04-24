@@ -15,6 +15,8 @@ export interface StockVideoPipelineSettings {
   /** Onde obter B-roll: só APIs, só Mixkit, ou ambos (APIs primeiro, Mixkit em fallback). */
   broll_mode: BrollMode;
   mixkit_enabled: boolean;
+  /** IDs de sítios *scraper* activos (hoje: `mixkit`). */
+  scraper_enabled_sources: string[];
   /** Valor do interruptor (BD ou, se vazio, espelha .env). */
   scraper_broll_enabled: boolean;
   scraper_broll_enabled_effective: boolean;
@@ -53,6 +55,7 @@ export type StockVideoProvidersPatch = {
   stock_broll_ai_only?: boolean;
   broll_mode?: BrollMode;
   mixkit_enabled?: boolean;
+  scraper_enabled_sources?: string[];
   scraper_broll_enabled?: boolean;
   ai_only_stock_sources?: ('pixabay' | 'vecteezy')[];
   pexels_api_key?: string;
