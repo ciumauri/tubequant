@@ -1,0 +1,85 @@
+"""Cache e normalização do asset scraper (Fase 1, Mixkit)."""
+import pytest
+
+from app.core.config import settings
+from app.models.scraped_asset import ScrapedAsset
+from app.repositories.scraped_assets_repository import ScrapedAssetsRepository
+from app.services.asset_scraper_query import normalize_asset_scraper_query
+from app.services.asset_scraper_service import SOURCE_MIXKIT, run_scrape
+from app.services.mixkit_public_scraper import MixkitScrapeResult
+from app.video.infrastructure.scraper_broll_provider import get_mixkit_scraped_public_url_if_enabled
+
+
+def test_normalize_asset_scraper_query_basic():
+    assert normalize_asset_scraper_query("  Nature  WATER ") == "nature water"
+    assert normalize_asset_scraper_query("Oceano’s test") == "oceano s test"
+
+
+def test_scraped_assets_upsert_dedupe(db_session):
+    r = ScrapedAssetsRepository(db_session)
+    a = r.upsert(
+        source_id=SOURCE_MIXKIT,
+        query_normalized="nature",
+        public_url="https://assets.mixkit.co/videos/1/1-720.mp4",
+        source_page_url="https://mixkit.co/free-stock-video/x-1/",
+    )
+    b = r.upsert(
+        source_id=SOURCE_MIXKIT,
+        query_normalized="nature",
+        public_url="https://assets.mixkit.co/videos/2/2-720.mp4",
+        source_page_url="https://mixkit.co/free-stock-video/x-2/",
+    )
+    assert a.id == b.id
+    assert b.public_url.endswith("2-720.mp4")
+    count = db_session.query(ScrapedAsset).filter(ScrapedAsset.source_id == SOURCE_MIXKIT).count()
+    assert count == 1
+
+
+def test_get_mixkit_scraped_public_url_respects_flag(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "feature_scraper_broll", False)
+    assert get_mixkit_scraped_public_url_if_enabled(db_session, "nature") is None
+
+    monkeypatch.setattr(settings, "feature_scraper_broll", True)
+    assert get_mixkit_scraped_public_url_if_enabled(db_session, "nature") is None
+
+    ScrapedAssetsRepository(db_session).upsert(
+        source_id=SOURCE_MIXKIT,
+        query_normalized="nature",
+        public_url="https://example.com/v.mp4",
+    )
+    assert get_mixkit_scraped_public_url_if_enabled(db_session, "  Nature  ") == "https://example.com/v.mp4"
+
+
+def test_admin_scrape_mocked(client, db_session, auth_headers_admin, monkeypatch):
+    monkeypatch.setattr(settings, "feature_scraper_broll", True)
+    fake = MixkitScrapeResult(
+        public_url="https://assets.mixkit.co/videos/1/1-720.mp4",
+        item_page_url="https://mixkit.co/free-stock-video/foo-1/",
+        listing_url="https://mixkit.co/free-stock-video/nature/",
+    )
+    monkeypatch.setattr(
+        "app.services.asset_scraper_service.scrape_mixkit_first_mp4",
+        lambda q: fake,
+    )
+    r1 = client.post(
+        "/api/admin/asset-scraper/scrape",
+        json={"source": "mixkit", "query": "nature test"},
+        headers=auth_headers_admin,
+    )
+    assert r1.status_code == 200, r1.text
+    d1 = r1.json()
+    assert d1["cached"] is False
+    assert d1["public_url"] == fake.public_url
+
+    r2 = client.post(
+        "/api/admin/asset-scraper/scrape",
+        json={"source": "mixkit", "query": "nature test"},
+        headers=auth_headers_admin,
+    )
+    assert r2.status_code == 200
+    assert r2.json()["cached"] is True
+
+
+def test_run_scrape_rejects_bad_source(db_session):
+    with pytest.raises(ValueError, match="não suportado"):
+        run_scrape(db_session, source_id="dronestock", query_raw="x")

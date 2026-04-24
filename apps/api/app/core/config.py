@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     runpod_script_poll_interval_seconds: float = 1.5
     runpod_script_poll_timeout_seconds: float = 360.0
 
+    # Shadow asset scraper (B-roll sem API, ex. Mixkit) — rotas admin; default desligado
+    feature_scraper_broll: bool = False
+    asset_scraper_http_timeout_seconds: float = 30.0
+    asset_scraper_user_agent: str = "TubeQuant-AssetScraper/1.0"
+
     @property
     def cors_origins_list(self) -> list[str]:
         if isinstance(self.cors_origins, str):

@@ -20,6 +20,7 @@ from app.shared.exceptions import (
 )
 from app.api import (
     admin,
+    admin_asset_scraper,
     admin_scraper,
     audio,
     auth,
@@ -174,6 +175,7 @@ app.include_router(earnings.router)
 app.include_router(infrastructure.router)
 app.include_router(starter.router)
 app.include_router(admin_scraper.router)
+app.include_router(admin_asset_scraper.router)
 app.include_router(admin.router)
 app.include_router(sidebar_modules.router)
 app.include_router(hybrid_config.router)
