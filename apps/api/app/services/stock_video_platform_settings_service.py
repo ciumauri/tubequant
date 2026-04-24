@@ -305,8 +305,8 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
         "scraper_broll_enabled_effective": r.scraper_broll_enabled,
         "scraper_broll_source": s_scraper_src,
         "broll_priority_note": (
-            "Com fonte «APIs e scraper», a ordem é: Pexels/Pixabay/Vecteezy (aleatório entre as activas), "
-            "e só se nenhuma devolver clipe se tenta o Mixkit (se activo)."
+            "Com API e Scraper activos: primeiro Pexels/Pixabay/Vecteezy (ordem aleatória entre as que tiverem chave e estiverem ligadas); "
+            "só se nenhuma devolver clipe se usam as fontes de Scraper marcadas (hoje: Mixkit se activo)."
         ),
     }
 

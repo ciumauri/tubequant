@@ -159,6 +159,23 @@ function normalizeAiOnlyStockSources(
   return out.length ? [...out].sort() : defaultAiOnlyStockSources();
 }
 
+type BrollMode = 'api' | 'scraper' | 'both';
+
+function brollModeFromSwitches(useApi: boolean, useScraper: boolean): BrollMode {
+  if (useApi && useScraper) return 'both';
+  if (useApi) return 'api';
+  if (useScraper) return 'scraper';
+  return 'api';
+}
+
+function switchesFromBrollMode(mode: BrollMode | undefined) {
+  const m = (mode || 'api') as BrollMode;
+  return {
+    useApi: m === 'api' || m === 'both',
+    useScraper: m === 'scraper' || m === 'both',
+  };
+}
+
 export function AdminVideoRenderPage() {
   useLocale();
   const [data, setData] = useState<VideoRenderSettings | null>(null);
@@ -185,9 +202,9 @@ export function AdminVideoRenderPage() {
     stock_broll_ai_only: true,
     ai_only_stock_sources: defaultAiOnlyStockSources(),
     vecteezy_account_id: '',
-    broll_mode: 'api' as 'api' | 'scraper' | 'both',
+    broll_use_api: true,
+    broll_use_scraper: false,
     mixkit_enabled: false,
-    scraper_broll_enabled: false,
   });
   const [stockPexelsKey, setStockPexelsKey] = useState('');
   const [stockPixabayKey, setStockPixabayKey] = useState('');
@@ -231,6 +248,7 @@ export function AdminVideoRenderPage() {
       getStockVideoPipelineInfo()
         .then((s) => {
           setStockInfo(s);
+          const { useApi, useScraper } = switchesFromBrollMode(s.broll_mode);
           setStockDraft({
             pexels_enabled: s.pexels_enabled,
             pixabay_enabled: s.pixabay_enabled,
@@ -238,9 +256,9 @@ export function AdminVideoRenderPage() {
             stock_broll_ai_only: s.stock_broll_ai_only,
             ai_only_stock_sources: normalizeAiOnlyStockSources(s.ai_only_stock_sources),
             vecteezy_account_id: s.vecteezy_account_id ?? '',
-            broll_mode: s.broll_mode ?? 'api',
+            broll_use_api: useApi,
+            broll_use_scraper: useScraper,
             mixkit_enabled: s.mixkit_enabled ?? false,
-            scraper_broll_enabled: s.scraper_broll_enabled ?? false,
           });
           setStockPexelsKey(s.pexels_api_key ?? '');
           setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -267,6 +285,7 @@ export function AdminVideoRenderPage() {
     getStockVideoPipelineInfo()
       .then((s) => {
         setStockInfo(s);
+        const { useApi, useScraper } = switchesFromBrollMode(s.broll_mode);
         setStockDraft({
           pexels_enabled: s.pexels_enabled,
           pixabay_enabled: s.pixabay_enabled,
@@ -274,9 +293,9 @@ export function AdminVideoRenderPage() {
           stock_broll_ai_only: s.stock_broll_ai_only,
           ai_only_stock_sources: normalizeAiOnlyStockSources(s.ai_only_stock_sources),
           vecteezy_account_id: s.vecteezy_account_id ?? '',
-          broll_mode: s.broll_mode ?? 'api',
+          broll_use_api: useApi,
+          broll_use_scraper: useScraper,
           mixkit_enabled: s.mixkit_enabled ?? false,
-          scraper_broll_enabled: s.scraper_broll_enabled ?? false,
         });
         setStockPexelsKey(s.pexels_api_key ?? '');
         setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -290,16 +309,40 @@ export function AdminVideoRenderPage() {
 
   const handleSaveStock = async () => {
     if (!stockInfo) return;
+    if (!stockDraft.broll_use_api && !stockDraft.broll_use_scraper) {
+      toast.error(
+        t(
+          'adminStockPipeline.brollNeedOneSource',
+          'Active «Usar API» e/ou «Usar Scraper» para o B-roll de stock.'
+        )
+      );
+      return;
+    }
+    const brollModePreview = brollModeFromSwitches(
+      stockDraft.broll_use_api,
+      stockDraft.broll_use_scraper
+    );
+    if (brollModePreview === 'scraper' && !stockDraft.mixkit_enabled) {
+      toast.error(
+        t(
+          'adminStockPipeline.brollScraperNeedFont',
+          'Com só Scraper activo, marque pelo menos uma fonte (ex.: Mixkit) abaixo.'
+        )
+      );
+      return;
+    }
     setSavingStock(true);
     try {
+      const brollMode = brollModePreview;
+      const useSc = stockDraft.broll_use_scraper;
       const patch: Parameters<typeof updateStockVideoPipelineSettings>[0] = {
         pexels_enabled: stockDraft.pexels_enabled,
         pixabay_enabled: stockDraft.pixabay_enabled,
         vecteezy_enabled: stockDraft.vecteezy_enabled,
         stock_broll_ai_only: stockDraft.stock_broll_ai_only,
-        broll_mode: stockDraft.broll_mode,
-        mixkit_enabled: stockDraft.mixkit_enabled,
-        scraper_broll_enabled: stockDraft.scraper_broll_enabled,
+        broll_mode: brollMode,
+        mixkit_enabled: useSc ? stockDraft.mixkit_enabled : false,
+        scraper_broll_enabled: useSc,
         ai_only_stock_sources: [...stockDraft.ai_only_stock_sources].sort(),
         vecteezy_account_id: stockDraft.vecteezy_account_id.trim(),
         pexels_api_key: stockPexelsKey.trim(),
@@ -308,6 +351,7 @@ export function AdminVideoRenderPage() {
       };
       const next = await updateStockVideoPipelineSettings(patch);
       setStockInfo(next);
+      const sw = switchesFromBrollMode(next.broll_mode);
       setStockDraft({
         pexels_enabled: next.pexels_enabled,
         pixabay_enabled: next.pixabay_enabled,
@@ -315,9 +359,9 @@ export function AdminVideoRenderPage() {
         stock_broll_ai_only: next.stock_broll_ai_only,
         ai_only_stock_sources: normalizeAiOnlyStockSources(next.ai_only_stock_sources),
         vecteezy_account_id: next.vecteezy_account_id ?? '',
-        broll_mode: next.broll_mode ?? 'api',
+        broll_use_api: sw.useApi,
+        broll_use_scraper: sw.useScraper,
         mixkit_enabled: next.mixkit_enabled ?? false,
-        scraper_broll_enabled: next.scraper_broll_enabled ?? false,
       });
       setStockPexelsKey(next.pexels_api_key ?? '');
       setStockPixabayKey(next.pixabay_api_key ?? '');
@@ -808,95 +852,108 @@ export function AdminVideoRenderPage() {
             <div className="rounded-lg border border-border bg-muted/10 p-4 space-y-4">
               <div>
                 <p className="text-xs font-medium text-foreground">
-                  {t('adminStockPipeline.brollGlobalTitle', 'Fonte global: API e/ou scraper (Mixkit)')}
+                  {t('adminStockPipeline.brollGlobalTitle', 'B-roll de stock: API e/ou Scraper')}
                 </p>
                 <p className="mt-1 text-xs text-foreground-subtle max-w-2xl">
                   {t(
                     'adminStockPipeline.brollGlobalHint',
-                    'Escolha o modo: só Pexels/Pixabay/Vecteezy, só Mixkit, ou ambos. Com «ambos», as APIs são tentadas primeiro; o Mixkit só se nenhuma devolver clipe.'
+                    'A API reúne Pexels, Pixabay e Vecteezy (chaves abaixo). O Scraper cobre sítios sem API (várias fontes, por checkbox). Com API e Scraper activos, a API é sempre tentada primeiro; o Scraper só se não houver clipe nas APIs activas.'
                   )}
                 </p>
                 {stockInfo.broll_priority_note ? (
                   <p className="mt-2 text-xs text-foreground-subtle/90">{stockInfo.broll_priority_note}</p>
                 ) : null}
               </div>
-              <div className="space-y-1.5 max-w-md">
-                <Label className="text-xs">
-                  {t('adminStockPipeline.brollModeLabel', 'Como obter o B-roll no render (stock)')}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Label className="text-xs text-foreground max-w-md">
+                  {t(
+                    'adminStockPipeline.brollUseApi',
+                    'Usar API (Pexels, Pixabay, Vecteezy — vê as fontes e chaves na secção seguinte)'
+                  )}
                 </Label>
-                <Select
-                  value={stockDraft.broll_mode}
-                  onValueChange={(v) =>
-                    setStockDraft((d) => ({ ...d, broll_mode: v as 'api' | 'scraper' | 'both' }))
-                  }
-                >
-                  <SelectTrigger className="text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="api">
-                      {t('adminStockPipeline.brollModeApi', 'Só APIs (Pexels / Pixabay / Vecteezy)')}
-                    </SelectItem>
-                    <SelectItem value="scraper">
-                      {t('adminStockPipeline.brollModeScraper', 'Só scraper (Mixkit)')}
-                    </SelectItem>
-                    <SelectItem value="both">
-                      {t('adminStockPipeline.brollModeBoth', 'APIs e scraper (APIs primeiro)')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <Switch
+                  checked={stockDraft.broll_use_api}
+                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, broll_use_api: v }))}
+                />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0 pr-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 max-w-md pr-2">
                   <Label className="text-xs text-foreground">
-                    {t('adminStockPipeline.scraperMasterLabel', 'Permitir B-roll via scraper (Mixkit) na plataforma')}
+                    {t('adminStockPipeline.brollUseScraper', 'Usar Scraper (sítios sem API)')}
                   </Label>
                   <p className="mt-0.5 text-[11px] text-foreground-subtle">
                     {stockInfo.scraper_broll_source === 'database'
-                      ? t('adminStockPipeline.scraperSourceDb', 'Interruptor guardado no banco.')
+                      ? t('adminStockPipeline.scraperSourceDb', 'Ligado/desligado a nível de plataforma: valor no banco.')
                       : t(
                           'adminStockPipeline.scraperSourceEnv',
-                          'Ainda sem valor no banco: usa-se FEATURE_SCRAPER_BROLL do .env até guardar.'
-                        )}
-                    {' '}
-                    · {t('adminStockPipeline.scraperEffective', 'Efectivo')}:{' '}
+                          'Sem override no banco: usa-se FEATURE_SCRAPER_BROLL do .env até guardar aqui.'
+                        )}{' '}
+                    · {t('adminStockPipeline.scraperEffective', 'Efectivo no worker')}:{' '}
                     {stockInfo.scraper_broll_enabled_effective ? 'on' : 'off'}
                   </p>
                 </div>
                 <Switch
-                  checked={stockDraft.scraper_broll_enabled}
-                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, scraper_broll_enabled: v }))}
+                  checked={stockDraft.broll_use_scraper}
+                  onCheckedChange={(v) =>
+                    setStockDraft((d) => ({ ...d, broll_use_scraper: v, ...(v ? {} : { mixkit_enabled: false }) }))
+                  }
                 />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className="text-xs text-foreground max-w-md">
-                  {t(
-                    'adminStockPipeline.mixkitSourceLabel',
-                    'Incluir a fonte Mixkit (quando o modo acima permitir scraper)'
-                  )}
-                </Label>
-                <Switch
-                  checked={stockDraft.mixkit_enabled}
-                  onCheckedChange={(v) => setStockDraft((d) => ({ ...d, mixkit_enabled: v }))}
-                />
-              </div>
+              {stockDraft.broll_use_scraper ? (
+                <div className="rounded-md border border-dashed border-border/80 bg-muted/5 p-3 space-y-2">
+                  <p className="text-xs font-medium text-foreground">
+                    {t('adminStockPipeline.scraperFontesTitle', 'Fontes do Scraper (sem API)')}
+                  </p>
+                  <p className="text-[11px] text-foreground-subtle">
+                    {t(
+                      'adminStockPipeline.scraperFontesHint',
+                      'Escolha quais sítios o pipeline pode usar. Serão adicionados mais; hoje: Mixkit.'
+                    )}
+                  </p>
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 rounded border border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+                      checked={stockDraft.mixkit_enabled}
+                      onChange={(e) =>
+                        setStockDraft((d) => ({ ...d, mixkit_enabled: e.target.checked }))
+                      }
+                    />
+                    <span>Mixkit</span>
+                  </label>
+                </div>
+              ) : null}
             </div>
-            <div className="rounded-lg border border-border bg-muted/10 p-4 space-y-4">
+            <div
+              className={
+                'rounded-lg border border-border bg-muted/10 p-4 space-y-4' +
+                (!stockDraft.broll_use_api ? ' opacity-60' : '')
+              }
+            >
               <div>
                 <p className="text-xs font-medium text-foreground">
-                  {t('adminStockPipeline.formTitle', 'Fontes e chaves (gravadas no servidor)')}
+                  {t('adminStockPipeline.apiSectionTitle', 'API — fontes, chaves e opções')}
                 </p>
                 <p className="mt-1 text-xs text-foreground-subtle">
                   {t(
-                    'adminStockPipeline.formHint',
-                    'Edite e guarde as chaves e opções abaixo. Desligue uma fonte para não a usar. Campo de chave vazio ao guardar remove a chave do banco para essa fonte.'
+                    'adminStockPipeline.apiSectionHint',
+                    'Só entram no render de stock quando «Usar API» está ligado. Desligar uma fonte evita o uso desse sítio mesmo com chave no servidor.'
                   )}
                 </p>
+                {!stockDraft.broll_use_api ? (
+                  <p className="mt-1 text-[11px] text-amber-500/90">
+                    {t(
+                      'adminStockPipeline.apiSectionDisabled',
+                      'Ligue «Usar API» acima para o worker usar Pexels/Pixabay/Vecteezy; pode ainda preencher chaves para testes futuros.'
+                    )}
+                  </p>
+                ) : null}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-xs text-foreground">{t('adminStockPipeline.enablePexels', 'Usar Pexels')}</Label>
                 <Switch
+                  disabled={!stockDraft.broll_use_api}
                   checked={stockDraft.pexels_enabled}
                   onCheckedChange={(v) => setStockDraft((d) => ({ ...d, pexels_enabled: v }))}
                 />
@@ -904,6 +961,7 @@ export function AdminVideoRenderPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-xs text-foreground">{t('adminStockPipeline.enablePixabay', 'Usar Pixabay')}</Label>
                 <Switch
+                  disabled={!stockDraft.broll_use_api}
                   checked={stockDraft.pixabay_enabled}
                   onCheckedChange={(v) => setStockDraft((d) => ({ ...d, pixabay_enabled: v }))}
                 />
@@ -911,6 +969,7 @@ export function AdminVideoRenderPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-xs text-foreground">{t('adminStockPipeline.enableVecteezy', 'Usar Vecteezy')}</Label>
                 <Switch
+                  disabled={!stockDraft.broll_use_api}
                   checked={stockDraft.vecteezy_enabled}
                   onCheckedChange={(v) => setStockDraft((d) => ({ ...d, vecteezy_enabled: v }))}
                 />
@@ -923,6 +982,7 @@ export function AdminVideoRenderPage() {
                   )}
                 </Label>
                 <Switch
+                  disabled={!stockDraft.broll_use_api}
                   checked={stockDraft.stock_broll_ai_only}
                   onCheckedChange={(v) => setStockDraft((d) => ({ ...d, stock_broll_ai_only: v }))}
                 />
@@ -943,8 +1003,9 @@ export function AdminVideoRenderPage() {
                     <Switch
                       checked={stockDraft.ai_only_stock_sources.includes('pixabay')}
                       disabled={
-                        stockDraft.ai_only_stock_sources.length === 1 &&
-                        stockDraft.ai_only_stock_sources.includes('pixabay')
+                        !stockDraft.broll_use_api ||
+                        (stockDraft.ai_only_stock_sources.length === 1 &&
+                          stockDraft.ai_only_stock_sources.includes('pixabay'))
                       }
                       onCheckedChange={(on) =>
                         setStockDraft((d) => {
@@ -965,8 +1026,9 @@ export function AdminVideoRenderPage() {
                     <Switch
                       checked={stockDraft.ai_only_stock_sources.includes('vecteezy')}
                       disabled={
-                        stockDraft.ai_only_stock_sources.length === 1 &&
-                        stockDraft.ai_only_stock_sources.includes('vecteezy')
+                        !stockDraft.broll_use_api ||
+                        (stockDraft.ai_only_stock_sources.length === 1 &&
+                          stockDraft.ai_only_stock_sources.includes('vecteezy'))
                       }
                       onCheckedChange={(on) =>
                         setStockDraft((d) => {
