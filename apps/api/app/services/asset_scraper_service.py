@@ -10,11 +10,15 @@ from app.models.scraped_asset import ScrapedAsset
 from app.repositories.scraped_assets_repository import ScrapedAssetsRepository
 from app.services.asset_scraper_query import normalize_asset_scraper_query
 from app.services.mixkit_public_scraper import MixkitScrapeResult, scrape_mixkit_first_mp4
+from app.services.scraper_broll_registry import (
+    ASSET_SCRAPER_IMPLEMENTED_IDS,
+    SOURCE_MIXKIT,
+)
 
 logger = logging.getLogger(__name__)
 
-SOURCE_MIXKIT = "mixkit"
-_SUPPORTED = frozenset({SOURCE_MIXKIT})
+# Re-export: ID canónico e conjunto de fontes que ``run_scrape`` executa (alinhado ao registo).
+_SUPPORTED = ASSET_SCRAPER_IMPLEMENTED_IDS
 
 
 @dataclass

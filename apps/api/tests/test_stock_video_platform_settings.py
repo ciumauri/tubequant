@@ -134,11 +134,14 @@ def test_scraper_enabled_sources_merges_with_mixkit(db_session, monkeypatch):
     )
     r = resolve_stock_video_config(db_session)
     assert r.mixkit_enabled is True
+    assert r.scraper_enabled_source_ids == ("mixkit",)
     view = get_stock_video_providers_admin_view(db_session)
     assert view["scraper_enabled_sources"] == ["mixkit"]
+    assert len(view.get("scraper_source_catalog") or []) >= 1
     merge_stock_video_providers_patch(
         db_session,
         {"scraper_enabled_sources": []},
     )
     r2 = resolve_stock_video_config(db_session)
     assert r2.mixkit_enabled is False
+    assert r2.scraper_enabled_source_ids == tuple()

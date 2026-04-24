@@ -296,6 +296,8 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     broll_mode: Literal["api", "scraper", "both"] = "api"
     mixkit_enabled: bool = False
     scraper_enabled_sources: list[str] = []
+    # Catálogo (id, rótulos) para a UI; novas entradas com novos scrapers.
+    scraper_source_catalog: list[dict[str, str]] = []
     scraper_broll_enabled: bool = False
     scraper_broll_enabled_effective: bool = False
     scraper_broll_source: str = "environment"

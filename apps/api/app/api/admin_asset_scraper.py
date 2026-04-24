@@ -13,6 +13,7 @@ from app.models.user import User
 from app.schemas.asset_scraper import LookupResponse, ScrapeRequest, ScrapeResponse
 from app.services.asset_scraper_query import normalize_asset_scraper_query
 from app.services.asset_scraper_service import ensure_supported_source, lookup, run_scrape
+from app.services.scraper_broll_registry import STOCK_BROLL_ID_MIXKIT
 from app.services.stock_video_platform_settings_service import resolve_stock_video_runtime_config
 
 router = APIRouter(
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 def _require_mixkit_routes_enabled(db: Session) -> None:
     r = resolve_stock_video_runtime_config(db)
-    if not r.scraper_broll_enabled or not r.mixkit_enabled:
+    if not r.scraper_broll_enabled or STOCK_BROLL_ID_MIXKIT not in r.scraper_enabled_source_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(

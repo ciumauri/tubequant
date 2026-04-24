@@ -80,6 +80,27 @@ const STRATEGY_OPTIONS: { value: VideoRenderStrategy; labelKey: string; fallback
   },
 ];
 
+type ScraperSourceCatalogEntry = { id: string; label: string; label_pt?: string; description_pt?: string };
+
+const DEFAULT_SCRAPER_CATALOG: ScraperSourceCatalogEntry[] = [
+  { id: 'mixkit', label: 'Mixkit', label_pt: 'Mixkit' },
+];
+
+function orderScraperIdsByCatalog(
+  catalog: ScraperSourceCatalogEntry[],
+  selected: string[]
+): string[] {
+  const set = new Set(selected);
+  return catalog.map((c) => c.id).filter((id) => set.has(id));
+}
+
+function scraperSourcesFromSettings(s: StockVideoPipelineSettings): string[] {
+  if (s.scraper_enabled_sources?.length) {
+    return [...s.scraper_enabled_sources];
+  }
+  return s.mixkit_enabled ? ['mixkit'] : [];
+}
+
 type RpForm = {
   api_public_base_url: string;
   runpod_serverless_endpoint_id: string;
@@ -177,7 +198,7 @@ function switchesFromBrollMode(mode: BrollMode | undefined) {
 }
 
 export function AdminVideoRenderPage() {
-  useLocale();
+  const { locale } = useLocale();
   const [data, setData] = useState<VideoRenderSettings | null>(null);
   const [draft, setDraft] = useState<VideoRenderStrategy>('local');
   const [embedSubtitlesDraft, setEmbedSubtitlesDraft] = useState(true);
@@ -204,7 +225,7 @@ export function AdminVideoRenderPage() {
     vecteezy_account_id: '',
     broll_use_api: true,
     broll_use_scraper: false,
-    mixkit_enabled: false,
+    scraper_enabled_sources: [] as string[],
   });
   const [stockPexelsKey, setStockPexelsKey] = useState('');
   const [stockPixabayKey, setStockPixabayKey] = useState('');
@@ -249,10 +270,6 @@ export function AdminVideoRenderPage() {
         .then((s) => {
           setStockInfo(s);
           const { useApi, useScraper } = switchesFromBrollMode(s.broll_mode);
-          const mixFromSources =
-            s.scraper_enabled_sources != null
-              ? s.scraper_enabled_sources.includes('mixkit')
-              : (s.mixkit_enabled ?? false);
           setStockDraft({
             pexels_enabled: s.pexels_enabled,
             pixabay_enabled: s.pixabay_enabled,
@@ -262,7 +279,7 @@ export function AdminVideoRenderPage() {
             vecteezy_account_id: s.vecteezy_account_id ?? '',
             broll_use_api: useApi,
             broll_use_scraper: useScraper,
-            mixkit_enabled: mixFromSources,
+            scraper_enabled_sources: scraperSourcesFromSettings(s),
           });
           setStockPexelsKey(s.pexels_api_key ?? '');
           setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -290,10 +307,6 @@ export function AdminVideoRenderPage() {
       .then((s) => {
         setStockInfo(s);
         const { useApi, useScraper } = switchesFromBrollMode(s.broll_mode);
-        const mixFromSources =
-          s.scraper_enabled_sources != null
-            ? s.scraper_enabled_sources.includes('mixkit')
-            : (s.mixkit_enabled ?? false);
         setStockDraft({
           pexels_enabled: s.pexels_enabled,
           pixabay_enabled: s.pixabay_enabled,
@@ -303,7 +316,7 @@ export function AdminVideoRenderPage() {
           vecteezy_account_id: s.vecteezy_account_id ?? '',
           broll_use_api: useApi,
           broll_use_scraper: useScraper,
-          mixkit_enabled: mixFromSources,
+          scraper_enabled_sources: scraperSourcesFromSettings(s),
         });
         setStockPexelsKey(s.pexels_api_key ?? '');
         setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -330,7 +343,7 @@ export function AdminVideoRenderPage() {
       stockDraft.broll_use_api,
       stockDraft.broll_use_scraper
     );
-    if (brollModePreview === 'scraper' && !stockDraft.mixkit_enabled) {
+    if (brollModePreview === 'scraper' && stockDraft.scraper_enabled_sources.length === 0) {
       toast.error(
         t(
           'adminStockPipeline.brollScraperNeedFont',
@@ -343,16 +356,19 @@ export function AdminVideoRenderPage() {
     try {
       const brollMode = brollModePreview;
       const useSc = stockDraft.broll_use_scraper;
-      const scraperSourceIds: string[] =
-        useSc && stockDraft.mixkit_enabled ? ['mixkit'] : [];
+      const catalog: ScraperSourceCatalogEntry[] =
+        (stockInfo.scraper_source_catalog?.length ?? 0) > 0
+          ? (stockInfo.scraper_source_catalog as ScraperSourceCatalogEntry[])
+          : DEFAULT_SCRAPER_CATALOG;
+      const orderedScraper = orderScraperIdsByCatalog(catalog, stockDraft.scraper_enabled_sources);
       const patch: Parameters<typeof updateStockVideoPipelineSettings>[0] = {
         pexels_enabled: stockDraft.pexels_enabled,
         pixabay_enabled: stockDraft.pixabay_enabled,
         vecteezy_enabled: stockDraft.vecteezy_enabled,
         stock_broll_ai_only: stockDraft.stock_broll_ai_only,
         broll_mode: brollMode,
-        scraper_enabled_sources: useSc ? scraperSourceIds : [],
-        mixkit_enabled: useSc && stockDraft.mixkit_enabled,
+        scraper_enabled_sources: useSc ? orderedScraper : [],
+        mixkit_enabled: useSc && orderedScraper.includes('mixkit'),
         scraper_broll_enabled: useSc,
         ai_only_stock_sources: [...stockDraft.ai_only_stock_sources].sort(),
         vecteezy_account_id: stockDraft.vecteezy_account_id.trim(),
@@ -363,10 +379,6 @@ export function AdminVideoRenderPage() {
       const next = await updateStockVideoPipelineSettings(patch);
       setStockInfo(next);
       const sw = switchesFromBrollMode(next.broll_mode);
-      const mixNext =
-        next.scraper_enabled_sources != null
-          ? next.scraper_enabled_sources.includes('mixkit')
-          : (next.mixkit_enabled ?? false);
       setStockDraft({
         pexels_enabled: next.pexels_enabled,
         pixabay_enabled: next.pixabay_enabled,
@@ -376,7 +388,7 @@ export function AdminVideoRenderPage() {
         vecteezy_account_id: next.vecteezy_account_id ?? '',
         broll_use_api: sw.useApi,
         broll_use_scraper: sw.useScraper,
-        mixkit_enabled: mixNext,
+        scraper_enabled_sources: scraperSourcesFromSettings(next),
       });
       setStockPexelsKey(next.pexels_api_key ?? '');
       setStockPixabayKey(next.pixabay_api_key ?? '');
@@ -910,7 +922,11 @@ export function AdminVideoRenderPage() {
                 <Switch
                   checked={stockDraft.broll_use_scraper}
                   onCheckedChange={(v) =>
-                    setStockDraft((d) => ({ ...d, broll_use_scraper: v, ...(v ? {} : { mixkit_enabled: false }) }))
+                    setStockDraft((d) => ({
+                      ...d,
+                      broll_use_scraper: v,
+                      ...(v ? {} : { scraper_enabled_sources: [] }),
+                    }))
                   }
                 />
               </div>
@@ -922,20 +938,51 @@ export function AdminVideoRenderPage() {
                   <p className="text-[11px] text-foreground-subtle">
                     {t(
                       'adminStockPipeline.scraperFontesHint',
-                      'Escolha quais sítios o pipeline pode usar. Serão adicionados mais; hoje: Mixkit.'
+                      'Escolha quais sítios o pipeline pode usar. Serão adicionados mais; a ordem segue a lista abaixo.'
                     )}
                   </p>
-                  <label className="flex cursor-pointer items-center gap-2.5 text-xs text-foreground">
-                    <input
-                      type="checkbox"
-                      className="h-3.5 w-3.5 rounded border border-border bg-background text-primary focus:ring-1 focus:ring-ring"
-                      checked={stockDraft.mixkit_enabled}
-                      onChange={(e) =>
-                        setStockDraft((d) => ({ ...d, mixkit_enabled: e.target.checked }))
-                      }
-                    />
-                    <span>Mixkit</span>
-                  </label>
+                  {(stockInfo.scraper_source_catalog?.length
+                    ? (stockInfo.scraper_source_catalog as ScraperSourceCatalogEntry[])
+                    : DEFAULT_SCRAPER_CATALOG
+                  ).map((entry) => {
+                    const label =
+                      locale === 'pt-BR' ? entry.label_pt || entry.label : entry.label;
+                    return (
+                      <label
+                        key={entry.id}
+                        className="flex cursor-pointer items-center gap-2.5 text-xs text-foreground"
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 rounded border border-border bg-background text-primary focus:ring-1 focus:ring-ring"
+                          checked={stockDraft.scraper_enabled_sources.includes(entry.id)}
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            setStockDraft((d) => {
+                              const next = new Set(d.scraper_enabled_sources);
+                              if (on) {
+                                next.add(entry.id);
+                              } else {
+                                next.delete(entry.id);
+                              }
+                              return {
+                                ...d,
+                                scraper_enabled_sources: Array.from(next),
+                              };
+                            });
+                          }}
+                        />
+                        <span>
+                          {label}
+                          {entry.description_pt ? (
+                            <span className="ml-1 text-[10px] text-foreground-subtle/90">
+                              {entry.description_pt}
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               ) : null}
             </div>

@@ -17,14 +17,20 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.platform_setting import PlatformSetting
+from app.services.scraper_broll_registry import (
+    KNOWN_SCRAPER_SOURCE_IDS,
+    STOCK_BROLL_ID_MIXKIT,
+    ordered_valid_scraper_ids_from_list,
+    scraper_source_catalog_for_admin,
+)
 
 logger = logging.getLogger(__name__)
 
 BrollMode = Literal["api", "scraper", "both"]
 
-# IDs conhecidos de *scrapers* B-roll (sem API); o admin envia `scraper_enabled_sources`.
-# Novos sítios: adicionar aqui + worker/provider correspondente.
-KNOWN_SCRAPER_SOURCE_IDS: frozenset[str] = frozenset({"mixkit"})
+# Re-export para testes e código que importava estes nomes deste módulo.
+# Fonte de verdade: ``scraper_broll_registry``.
+SCRAPER_SOURCE_CATALOG: list[dict[str, str]] = scraper_source_catalog_for_admin()
 
 STOCK_VIDEO_PROVIDERS_KEY = "stock_video_providers"
 
@@ -110,9 +116,11 @@ class ResolvedStockVideoConfig:
     ai_only_use_pixabay: bool
     ai_only_use_vecteezy: bool
     broll_mode: BrollMode
-    """Onde procurar clipes: só APIs, só scraper, ou ambos (APIs primeiro, depois Mixkit)."""
+    """Onde procurar clipes: só APIs, só scraper, ou ambos (APIs primeiro, depois Scraper)."""
+    scraper_enabled_source_ids: tuple[str, ...]
+    """IDs de sítio scraper activos, pela ordem guardada (prioridade de fallback após a API)."""
     mixkit_enabled: bool
-    """Incluir Mixkit na rotação (quando o modo o permitir e o *toggle* global do scraper estiver ligado)."""
+    """Redundante com `mixkit` em scraper_enabled_source_ids; mantido p/ legado/JSON."""
     scraper_broll_enabled: bool
     """Efectivo: override em `stock_video_providers.scraper_broll_enabled` ou env FEATURE_SCRAPER_BROLL."""
 
@@ -125,32 +133,20 @@ def _broll_mode_from_stored(s: Dict[str, Any]) -> BrollMode:
     return "api"
 
 
-def _mixkit_enabled_resolved(s: Dict[str, Any]) -> bool:
-    """True se Mixkit entra no scraper; lê `scraper_enabled_sources` (preferido) ou o boolean legado."""
+def _scraper_source_ids_resolved(s: Dict[str, Any]) -> tuple[str, ...]:
+    """Lista ordenada de scrapers a usar no worker."""
     raw = s.get("scraper_enabled_sources")
     if isinstance(raw, list):
-        return "mixkit" in (
-            {str(x).strip().lower() for x in raw if str(x).strip()} & KNOWN_SCRAPER_SOURCE_IDS
-        )
-    return _bool_from_stored(s, "mixkit_enabled", default=False)
+        return tuple(ordered_valid_scraper_ids_from_list(raw))
+    if _bool_from_stored(s, "mixkit_enabled", default=False):
+        return (STOCK_BROLL_ID_MIXKIT,)
+    return tuple()
 
 
 def _effective_scraper_broll(s: Dict[str, Any]) -> bool:
     if "scraper_broll_enabled" in s:
         return bool(s["scraper_broll_enabled"])
     return bool(getattr(settings, "feature_scraper_broll", False))
-
-
-def _scraper_enabled_sources_for_admin(s: Dict[str, Any], r: ResolvedStockVideoConfig) -> list[str]:
-    """Lista de IDs de scraper activos (extensível). Legacy: sem lista, deriva de mixkit."""
-    raw = s.get("scraper_enabled_sources")
-    if isinstance(raw, list):
-        return sorted(
-            {str(x).strip().lower() for x in raw if str(x).strip()} & KNOWN_SCRAPER_SOURCE_IDS
-        )
-    if r.mixkit_enabled:
-        return ["mixkit"]
-    return []
 
 
 def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
@@ -174,7 +170,8 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
 
     apx, avz = _resolve_ai_only_stock_sources(s)
     b_mode = _broll_mode_from_stored(s)
-    m_en = _mixkit_enabled_resolved(s)
+    s_ids = _scraper_source_ids_resolved(s)
+    m_en = STOCK_BROLL_ID_MIXKIT in s_ids
     s_en = _effective_scraper_broll(s)
 
     return ResolvedStockVideoConfig(
@@ -189,6 +186,7 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
         ai_only_use_pixabay=apx,
         ai_only_use_vecteezy=avz,
         broll_mode=b_mode,
+        scraper_enabled_source_ids=s_ids,
         mixkit_enabled=m_en,
         scraper_broll_enabled=s_en,
     )
@@ -233,6 +231,7 @@ def apply_ai_only_implicit_enables(r: ResolvedStockVideoConfig) -> ResolvedStock
         ai_only_use_pixabay=r.ai_only_use_pixabay,
         ai_only_use_vecteezy=r.ai_only_use_vecteezy,
         broll_mode=r.broll_mode,
+        scraper_enabled_source_ids=r.scraper_enabled_source_ids,
         mixkit_enabled=r.mixkit_enabled,
         scraper_broll_enabled=r.scraper_broll_enabled,
     )
@@ -254,9 +253,7 @@ def stock_broll_any_configured(db: Session) -> bool:
             and bool(r.vecteezy_api_key)
         )
     )
-    scraper_ok = bool(
-        r.mixkit_enabled and r.scraper_broll_enabled
-    )
+    scraper_ok = bool(r.scraper_broll_enabled and len(r.scraper_enabled_source_ids) > 0)
     if r.broll_mode == "api":
         return api_ok
     if r.broll_mode == "scraper":
@@ -323,13 +320,14 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
         "vecteezy_account_id_set_in_db": bool(_s(s.get("vecteezy_account_id"))),
         "broll_mode": r.broll_mode,
         "mixkit_enabled": r.mixkit_enabled,
-        "scraper_enabled_sources": _scraper_enabled_sources_for_admin(s, r),
+        "scraper_enabled_sources": list(r.scraper_enabled_source_ids),
+        "scraper_source_catalog": list(SCRAPER_SOURCE_CATALOG),
         "scraper_broll_enabled": s_switch,
         "scraper_broll_enabled_effective": r.scraper_broll_enabled,
         "scraper_broll_source": s_scraper_src,
         "broll_priority_note": (
             "Com API e Scraper activos: primeiro Pexels/Pixabay/Vecteezy (ordem aleatória entre as que tiverem chave e estiverem ligadas); "
-            "só se nenhuma devolver clipe se usam as fontes de Scraper marcadas (hoje: Mixkit se activo)."
+            "só se nenhuma devolver clipe, tentam-se as fontes de Scraper na ordem configurada (hoje: Mixkit se estiver no painel)."
         ),
     }
 
@@ -391,26 +389,28 @@ def merge_stock_video_providers_patch(db: Session, patch: Dict[str, Any]) -> Non
             current.pop("scraper_enabled_sources", None)
             current["mixkit_enabled"] = False
         elif isinstance(v, list):
-            allow = sorted(
-                {str(x).strip().lower() for x in v if str(x).strip()} & KNOWN_SCRAPER_SOURCE_IDS
-            )
+            allow = ordered_valid_scraper_ids_from_list(v)
             if not allow:
                 current.pop("scraper_enabled_sources", None)
                 current["mixkit_enabled"] = False
             else:
                 current["scraper_enabled_sources"] = allow
-                current["mixkit_enabled"] = "mixkit" in allow
+                current["mixkit_enabled"] = STOCK_BROLL_ID_MIXKIT in allow
 
     if "mixkit_enabled" in patch and "scraper_enabled_sources" not in patch:
         v = bool(patch["mixkit_enabled"])
         current["mixkit_enabled"] = v
-        existing = [x for x in (current.get("scraper_enabled_sources") or []) if x in KNOWN_SCRAPER_SOURCE_IDS]
-        if v and "mixkit" not in existing:
-            existing = sorted(set(existing) | {"mixkit"})
+        existing: list[str] = ordered_valid_scraper_ids_from_list(
+            [x for x in (current.get("scraper_enabled_sources") or []) if x in KNOWN_SCRAPER_SOURCE_IDS]
+        )
+        if v and STOCK_BROLL_ID_MIXKIT not in existing:
+            existing = existing + (
+                [STOCK_BROLL_ID_MIXKIT] if STOCK_BROLL_ID_MIXKIT in KNOWN_SCRAPER_SOURCE_IDS else []
+            )
         if not v:
-            existing = [x for x in existing if x != "mixkit"]
+            existing = [x for x in existing if x != STOCK_BROLL_ID_MIXKIT]
         if existing:
-            current["scraper_enabled_sources"] = sorted(set(existing) & KNOWN_SCRAPER_SOURCE_IDS)
+            current["scraper_enabled_sources"] = ordered_valid_scraper_ids_from_list(existing)
         else:
             current.pop("scraper_enabled_sources", None)
 
