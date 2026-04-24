@@ -442,8 +442,7 @@ async def build_videos_from_groups_stock(
                         stock_pick_seq += 1
                         if not meta or not meta.get("url"):
                             raise RuntimeError(
-                                f"Sem clipe de stock para a busca {query!r}. "
-                                "Verifique PEXELS_API_KEY, PIXABAY_API_KEY ou Vecteezy (VECTEEZY_ACCOUNT_ID + VECTEEZY_API_KEY)."
+                                f"Sem clipe de stock para a busca {query!r}. {provider.render_stock_unavailable_hint()}"
                             )
                         dest = os.path.join(
                             output_dir,
@@ -559,12 +558,7 @@ async def build_videos_from_groups_stock_synced_audio(
                         if not meta or not meta.get("url"):
                             segment.close()
                             raise RuntimeError(
-                                f"Sem clipe de stock para a pesquisa {query!r}. "
-                                "Com «só vídeo IA», Pixabay e Vecteezy filtram por IA. Na Vecteezy a listagem usa por defeito "
-                                "``duration=2_120`` e ``orientation=horizontal`` (como o site 0:02–2:00 e 16:9); "
-                                "``STOCK_BROLL_VECTEEZY_SEARCH_DURATION=omit`` remove o filtro de duração. "
-                                "Use um stock_query mais curto ou genérico, ou desative o filtro só-IA no admin. "
-                                "Confira chaves no admin (Stock / Vídeo) e variáveis do Celery."
+                                f"Sem clipe de stock para a pesquisa {query!r}. {provider.render_stock_unavailable_hint()}"
                             )
                         dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
                         try:
@@ -727,7 +721,7 @@ async def build_videos_from_groups_stock_hybrid_synced_audio(
                                     segment.close()
                                     raise RuntimeError(
                                         f"Sem clipe de stock para a pesquisa {query!r} (modo híbrido, cena stock). "
-                                        "Verifique chaves Pexels/Pixabay/Vecteezy e stock_query."
+                                        f"{provider.render_stock_unavailable_hint()}"
                                     )
                                 dest = os.path.join(output_dir, f"stock_dl_{uuid.uuid4().hex}.mp4")
                                 await _download_stock_file(client, str(meta["url"]), dest)

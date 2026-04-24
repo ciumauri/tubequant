@@ -446,6 +446,35 @@ class StockBrollProvider:
         pi = self.pixabay_enabled and bool(self.pixabay_key)
         return pe or pi or vz
 
+    def render_stock_unavailable_hint(self) -> str:
+        """
+        Texto curto para ``RuntimeError`` enquanto o render: explica o modo (API vs Scraper) sem culpar só as chaves.
+        Inclui-se na mensagem quando ``find_download_url`` devolve vazio.
+        """
+        if self.broll_mode == "scraper" or (
+            self.broll_mode in ("api", "both")
+            and not self._any_api_configured()
+            and self._can_use_scraper()
+        ):
+            return (
+                "Com Scraper (ex. Mixkit): no Admin → Vídeo, «Usar Scraper» e pelo menos uma fonte marcada; o worker "
+                "Celery precisa de `from_resolved(..., db=...)` (já padrão). Tente `stock_query` com 2–4 palavras. "
+                "Se nada houver, confira `FEATURE_SCRAPER_BROLL` / `scraper_broll_enabled` e logs do Mixkit."
+            )
+        if self.broll_mode == "api" and not self._any_api_configured() and not self._can_use_scraper():
+            return (
+                "Modo B-roll «só API» na config, mas sem chaves Pexels/Pixabay/Vecteezy (ou toggles desligados) e Scraper inactivo. "
+                "Habilite APIs no admin ou o modo B-roll com Scraper."
+            )
+        parts: list[str] = [
+            "Com API: confirme Pexels/Pixabay/Vecteezy no admin ou .env, toggles e modo B-roll (API, Scraper ou ambos)."
+        ]
+        if self.stock_broll_ai_only and self.broll_mode != "scraper":
+            parts.append(
+                "Com «só vídeo IA», Pixabay/Vecteezy filtram por conteúdo de IA: use `stock_query` curto ou desactive o filtro, se o fail for nas APIs."
+            )
+        return " ".join(parts)
+
     def _can_use_scraper(self) -> bool:
         return (
             self.scraper_broll_enabled
@@ -515,6 +544,13 @@ class StockBrollProvider:
                 providers.append(("vecteezy", self._search_vecteezy))
         shuffled = list(providers)
         random.shuffle(shuffled)
+
+        if self.broll_mode == "api" and not shuffled and self._can_use_scraper():
+            logger.warning(
+                "Stock B-roll: modo «api» na config, mas nenhuma API utilizável; a usar Scraper. "
+                "Se só usa fontes de scraper, mude o Admin (Vídeo) para «Só Scraper» para evitar esta mensagem."
+            )
+            return await self._try_scraper_download(q)
 
         variants = _stock_query_variants(q)
         if self.broll_mode in ("api", "both"):
