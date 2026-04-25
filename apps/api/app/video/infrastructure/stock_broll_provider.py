@@ -24,6 +24,10 @@ import httpx
 
 from app.core.config import settings
 from app.services.scraper_broll_registry import STOCK_BROLL_ID_MIXKIT, run_broll_scrape_sync
+from app.services.stock_clip_aspect import (
+    effective_stock_clip_search,
+    stock_clip_aspect_mode_from_env,
+)
 from app.services.stock_video_platform_settings_service import ResolvedStockVideoConfig
 
 if TYPE_CHECKING:
@@ -337,6 +341,7 @@ class StockBrollProvider:
         mixkit_enabled: bool = False,
         scraper_enabled_source_ids: tuple[str, ...] = (),
         scraper_broll_enabled: bool = False,
+        stock_clip_aspect: str = "match_output",
         db: "Optional[Session]" = None,
     ) -> None:
         self.pexels_enabled = pexels_enabled
@@ -356,6 +361,9 @@ class StockBrollProvider:
             self._scraper_source_ids = ()
         self.mixkit_enabled = STOCK_BROLL_ID_MIXKIT in self._scraper_source_ids
         self.scraper_broll_enabled = scraper_broll_enabled
+        self.stock_clip_aspect = (stock_clip_aspect or "match_output").strip().lower()
+        if self.stock_clip_aspect not in ("match_output", "landscape", "portrait"):
+            self.stock_clip_aspect = "match_output"
         self._db = db
         self.pexels_key = (pexels_key or "").strip() if pexels_enabled else ""
         self.pixabay_key = (pixabay_key or "").strip() if pixabay_enabled else ""
@@ -397,6 +405,7 @@ class StockBrollProvider:
             mixkit_enabled=False,
             scraper_enabled_source_ids=(),
             scraper_broll_enabled=bool(getattr(settings, "feature_scraper_broll", False)),
+            stock_clip_aspect=(stock_clip_aspect_mode_from_env() or "match_output"),
             db=None,
         )
 
@@ -422,6 +431,7 @@ class StockBrollProvider:
             mixkit_enabled=r.mixkit_enabled,
             scraper_enabled_source_ids=r.scraper_enabled_source_ids,
             scraper_broll_enabled=r.scraper_broll_enabled,
+            stock_clip_aspect=r.stock_clip_aspect,
             db=db,
         )
 
@@ -487,6 +497,7 @@ class StockBrollProvider:
         query: str,
         *,
         listing_pick_offset: int = 0,
+        clip_orientation: str | None = None,
     ) -> Optional[dict[str, Any]]:
         sid = (source_id or "").strip().lower()
 
@@ -496,6 +507,7 @@ class StockBrollProvider:
                 sid,
                 query,
                 listing_pick_offset=listing_pick_offset,
+                clip_orientation=clip_orientation,
             )
 
         try:
@@ -511,6 +523,8 @@ class StockBrollProvider:
         self,
         query: str,
         listing_pick_offset: int = 0,
+        *,
+        clip_orientation: str | None = None,
     ) -> Optional[dict[str, Any]]:
         if not (self.scraper_broll_enabled and self._scraper_source_ids):
             return None
@@ -535,6 +549,7 @@ class StockBrollProvider:
                     sid,
                     vq,
                     listing_pick_offset=listing_pick_offset + i,
+                    clip_orientation=clip_orientation,
                 )
                 if hit:
                     if i > 0:
@@ -565,8 +580,17 @@ class StockBrollProvider:
         max_src = float(max_source_duration) if max_source_duration is not None else _default_max_source_duration()
         max_src = max(float(min_duration) + 0.01, max_src)
 
+        eff_o, eff_mw, eff_mh = effective_stock_clip_search(
+            self.stock_clip_aspect,  # type: ignore[arg-type]
+            orientation,
+            min_width,
+            min_height,
+        )
+
         if self.broll_mode == "scraper":
-            return await self._try_scraper_download(q, stock_pick_offset)
+            return await self._try_scraper_download(
+                q, stock_pick_offset, clip_orientation=eff_o
+            )
 
         providers: list[tuple[str, Any]] = []
         if self.pexels_key:
@@ -585,12 +609,16 @@ class StockBrollProvider:
                 "Stock B-roll: modo «api» na config, mas nenhuma API utilizável; a usar Scraper. "
                 "Se só usa fontes de scraper, mude o Admin (Vídeo) para «Só Scraper» para evitar esta mensagem."
             )
-            return await self._try_scraper_download(q, stock_pick_offset)
+            return await self._try_scraper_download(
+                q, stock_pick_offset, clip_orientation=eff_o
+            )
 
         variants = _stock_query_variants(q)
         if self.broll_mode in ("api", "both"):
             if not shuffled and self.broll_mode == "both" and self._can_use_scraper():
-                m_only = await self._try_scraper_download(q, stock_pick_offset)
+                m_only = await self._try_scraper_download(
+                    q, stock_pick_offset, clip_orientation=eff_o
+                )
                 if m_only:
                     return m_only
             for i, variant in enumerate(variants):
@@ -606,9 +634,9 @@ class StockBrollProvider:
                         hit = await fn(
                             client,
                             variant,
-                            orientation=orientation,
-                            min_width=min_width,
-                            min_height=min_height,
+                            orientation=eff_o,
+                            min_width=eff_mw,
+                            min_height=eff_mh,
                             min_duration=min_duration,
                             max_source_duration=max_src,
                             stock_pick_offset=stock_pick_offset,
@@ -622,7 +650,9 @@ class StockBrollProvider:
                         )
 
         if self.broll_mode == "both" and self._can_use_scraper():
-            m = await self._try_scraper_download(q, stock_pick_offset)
+            m = await self._try_scraper_download(
+                q, stock_pick_offset, clip_orientation=eff_o
+            )
             if m:
                 return m
 
@@ -693,6 +723,8 @@ class StockBrollProvider:
                 if width < min_width or height < min_height:
                     continue
                 if orientation == "landscape" and width < height:
+                    continue
+                if orientation == "portrait" and width >= height:
                     continue
                 key = _variant_pick_key(width, height)
                 row.append((key, video_data, video_file, video_duration))
@@ -776,6 +808,8 @@ class StockBrollProvider:
                     continue
                 if orientation == "landscape" and width < height:
                     continue
+                if orientation == "portrait" and width >= height:
+                    continue
                 pick = _variant_pick_key(width, height)
                 row.append((pick, video_data, variant, duration))
             if row:
@@ -846,6 +880,8 @@ class StockBrollProvider:
             if w < min_width or h < min_height:
                 return False
             if orientation == "landscape" and w < h:
+                return False
+            if orientation == "portrait" and w >= h:
                 return False
             return True
 

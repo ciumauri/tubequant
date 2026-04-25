@@ -10,6 +10,10 @@ from app.models.scraped_asset import ScrapedAsset
 from app.repositories.scraped_assets_repository import ScrapedAssetsRepository
 from app.services.asset_scraper_query import normalize_asset_scraper_query
 from app.services.mixkit_public_scraper import MixkitScrapeResult, scrape_mixkit_first_mp4
+from app.services.pikwizard_public_scraper import (
+    PikwizardScrapeResult,
+    scrape_pikwizard_first_mp4,
+)
 from app.services.scraper_broll_registry import (
     ASSET_SCRAPER_IMPLEMENTED_IDS,
     SOURCE_MIXKIT,
@@ -21,12 +25,18 @@ logger = logging.getLogger(__name__)
 _SUPPORTED = ASSET_SCRAPER_IMPLEMENTED_IDS
 
 
-def _mixkit_scrape_storage_key(query_normalized: str, listing_pick_offset: int) -> str:
+def _scrape_storage_key(
+    query_normalized: str,
+    listing_pick_offset: int,
+    clip_orientation: str | None,
+) -> str:
     """Chave em ``scraped_assets``: offset 0 mantém compat com linhas antigas só com a query."""
     qn = (query_normalized or "").strip()
-    if int(listing_pick_offset) == 0:
-        return qn
-    return f"{qn}|p{int(listing_pick_offset)}"
+    base = qn if int(listing_pick_offset) == 0 else f"{qn}|p{int(listing_pick_offset)}"
+    o = (clip_orientation or "").strip().lower()
+    if o in ("landscape", "portrait"):
+        return f"{base}|o:{o[0]}"
+    return base
 
 
 @dataclass
@@ -68,6 +78,7 @@ def run_scrape(
     source_id: str,
     query_raw: str,
     listing_pick_offset: int = 0,
+    clip_orientation: str | None = None,
 ) -> ScrapeRunResult:
     ensure_supported_source(source_id)
     sid = source_id.strip().lower()
@@ -76,7 +87,7 @@ def run_scrape(
         raise ValueError("query vazia")
 
     repo = ScrapedAssetsRepository(db)
-    storage_key = _mixkit_scrape_storage_key(qn, listing_pick_offset)
+    storage_key = _scrape_storage_key(qn, listing_pick_offset, clip_orientation)
     row = repo.get_by_source_and_query(sid, storage_key)
     if row is not None:
         return ScrapeRunResult(
@@ -89,10 +100,19 @@ def run_scrape(
             listing_url=None,
         )
 
-    result: MixkitScrapeResult = scrape_mixkit_first_mp4(
-        qn,
-        listing_pick_offset=listing_pick_offset,
-    )
+    result: MixkitScrapeResult | PikwizardScrapeResult
+    if sid == SOURCE_MIXKIT:
+        result = scrape_mixkit_first_mp4(
+            qn,
+            listing_pick_offset=listing_pick_offset,
+            clip_orientation=clip_orientation,
+        )
+    else:
+        result = scrape_pikwizard_first_mp4(
+            qn,
+            listing_pick_offset=listing_pick_offset,
+            clip_orientation=clip_orientation,
+        )
     row = repo.upsert(
         source_id=sid,
         query_normalized=storage_key,

@@ -122,3 +122,44 @@ def test_mixkit_listing_parses_relative_href_to_item_url():
     u1 = _pick_item_url_from_listing(grid, normalized_query="same", listing_pick_offset=1)
     assert u0 in urls and u1 in urls
     assert u0 != u1
+
+
+def test_pikwizard_listing_parses_jsonld_and_item_has_mp4_preview():
+    from app.services.pikwizard_public_scraper import (
+        _all_item_urls_from_listing,
+        _mp4_url_from_item_page,
+        _pick_item_url_from_listing,
+    )
+
+    listing_html = """
+    <html>
+      <head></head>
+      <body>
+        <script type="application/ld+json">
+          {"@context":"https://schema.org","@type":"ItemList","itemListElement":[
+            {"@type":"ListItem","position":1,"url":"https://pikwizard.com/video/a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"},
+            {"@type":"ListItem","position":2,"url":"https://pikwizard.com/video/b/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/"}
+          ]}
+        </script>
+      </body>
+    </html>
+    """
+    urls = _all_item_urls_from_listing(listing_html)
+    assert urls == [
+        "https://pikwizard.com/video/a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+        "https://pikwizard.com/video/b/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
+    ]
+    u0 = _pick_item_url_from_listing(listing_html, normalized_query="dna helix", listing_pick_offset=0)
+    u1 = _pick_item_url_from_listing(listing_html, normalized_query="dna helix", listing_pick_offset=1)
+    assert u0 in urls and u1 in urls
+    assert u0 != u1
+
+    item_html = r"""
+      <script>
+        self.__next_f.push([1,"...\"url_video_preview\":\"https://player.vimeo.com/progressive_redirect/playback/1162706361/rendition/240p/file.mp4?loc=external\u0026oauth2_token_id=1\u0026signature=abc\"..."])
+      </script>
+    """
+    mp4 = _mp4_url_from_item_page(item_html)
+    assert mp4 is not None
+    assert mp4.startswith("https://player.vimeo.com/progressive_redirect/")
+    assert ".mp4" in mp4

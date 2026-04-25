@@ -302,6 +302,8 @@ class StockVideoPipelineSettingsResponse(BaseModel):
     scraper_broll_enabled_effective: bool = False
     scraper_broll_source: str = "environment"
     broll_priority_note: str = ""
+    stock_clip_aspect: Literal["match_output", "landscape", "portrait"] = "match_output"
+    stock_clip_aspect_note: str = ""
     documentation_repo_path: str = "docs/STOCK_VIDEO_PIPELINE.md"
     worker_script: str = "workers/stock_video_worker.py"
     docker_compose_service: str = "stock_video_worker"
@@ -327,6 +329,7 @@ class StockVideoProvidersUpdate(BaseModel):
     mixkit_enabled: bool | None = None
     scraper_enabled_sources: list[str] | None = None
     scraper_broll_enabled: bool | None = None
+    stock_clip_aspect: Literal["match_output", "landscape", "portrait"] | None = None
 
 
 @router.get("/stock-video-pipeline", response_model=StockVideoPipelineSettingsResponse)

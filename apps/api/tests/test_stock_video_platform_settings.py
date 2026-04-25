@@ -145,3 +145,17 @@ def test_scraper_enabled_sources_merges_with_mixkit(db_session, monkeypatch):
     r2 = resolve_stock_video_config(db_session)
     assert r2.mixkit_enabled is False
     assert r2.scraper_enabled_source_ids == tuple()
+
+
+def test_stock_clip_aspect_merge_and_resolve(db_session, monkeypatch):
+    monkeypatch.delenv("STOCK_BROLL_CLIP_ASPECT", raising=False)
+    r0 = resolve_stock_video_config(db_session)
+    assert r0.stock_clip_aspect == "match_output"
+    merge_stock_video_providers_patch(db_session, {"stock_clip_aspect": "landscape"})
+    r1 = resolve_stock_video_config(db_session)
+    assert r1.stock_clip_aspect == "landscape"
+    view = get_stock_video_providers_admin_view(db_session)
+    assert view["stock_clip_aspect"] == "landscape"
+    merge_stock_video_providers_patch(db_session, {"stock_clip_aspect": None})
+    r2 = resolve_stock_video_config(db_session)
+    assert r2.stock_clip_aspect == "match_output"

@@ -22,12 +22,20 @@ from typing import Any, Optional
 STOCK_BROLL_ID_MIXKIT: str = "mixkit"
 """Chave de plugin para o stock scraper com cache em ``scraped_assets`` (não apagar à toa: migração)."""
 
+# Implementação: ``pikwizard_public_scraper`` + ``asset_scraper_service.run_scrape`` (HTML/JSON exposto).
+STOCK_BROLL_ID_PIKWIZARD: str = "pikwizard"
+
 # Alias de compat com código que importava ``SOURCE_MIXKIT`` de ``asset_scraper_service``.
 SOURCE_MIXKIT: str = STOCK_BROLL_ID_MIXKIT
 
 # Quais fontes o worker consegue **executar** hoje (subset de ``SCRAPER_BROLL_ENTRIES``).
 # Ao adicionar uma fonte nova, incrementar aqui **quando** ``run_scrape`` souber tratar o ``source_id``.
-ASSET_SCRAPER_IMPLEMENTED_IDS: frozenset[str] = frozenset({STOCK_BROLL_ID_MIXKIT})
+ASSET_SCRAPER_IMPLEMENTED_IDS: frozenset[str] = frozenset(
+    {
+        STOCK_BROLL_ID_MIXKIT,
+        STOCK_BROLL_ID_PIKWIZARD,
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +56,12 @@ SCRAPER_BROLL_ENTRIES: tuple[ScraperBrollSourceEntry, ...] = (
         label="Mixkit",
         label_pt="Mixkit",
         description_pt="Stock de vídeo sem API (HTTP, cache em scraped_assets).",
+    ),
+    ScraperBrollSourceEntry(
+        id=STOCK_BROLL_ID_PIKWIZARD,
+        label="Pikwizard",
+        label_pt="Pikwizard",
+        description_pt="Stock de vídeo sem API (HTML/JSON exposto, cache em scraped_assets).",
     ),
 )
 
@@ -98,6 +112,7 @@ def run_broll_scrape_sync(
     query_raw: str,
     *,
     listing_pick_offset: int = 0,
+    clip_orientation: str | None = None,
 ) -> Optional[dict[str, Any]]:
     """
     Executa scrape B-roll se ``source_id`` tiver implementação; senão None (sem excepção).
@@ -113,6 +128,7 @@ def run_broll_scrape_sync(
         source_id=sid,
         query_raw=query_raw,
         listing_pick_offset=listing_pick_offset,
+        clip_orientation=clip_orientation,
     )
     return stock_dict_from_broll_scrape(
         sid,

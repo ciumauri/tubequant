@@ -42,6 +42,7 @@ import {
   getStockVideoPipelineInfo,
   updateStockVideoPipelineSettings,
   type StockVideoPipelineSettings,
+  type StockClipAspect,
 } from '@/lib/api/admin-stock-video-pipeline';
 import {
   getMetaAiPlaywrightSettings,
@@ -226,6 +227,7 @@ export function AdminVideoRenderPage() {
     broll_use_api: true,
     broll_use_scraper: false,
     scraper_enabled_sources: [] as string[],
+    stock_clip_aspect: 'match_output' as StockClipAspect,
   });
   const [stockPexelsKey, setStockPexelsKey] = useState('');
   const [stockPixabayKey, setStockPixabayKey] = useState('');
@@ -280,6 +282,7 @@ export function AdminVideoRenderPage() {
             broll_use_api: useApi,
             broll_use_scraper: useScraper,
             scraper_enabled_sources: scraperSourcesFromSettings(s),
+            stock_clip_aspect: s.stock_clip_aspect ?? 'match_output',
           });
           setStockPexelsKey(s.pexels_api_key ?? '');
           setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -317,6 +320,7 @@ export function AdminVideoRenderPage() {
           broll_use_api: useApi,
           broll_use_scraper: useScraper,
           scraper_enabled_sources: scraperSourcesFromSettings(s),
+          stock_clip_aspect: s.stock_clip_aspect ?? 'match_output',
         });
         setStockPexelsKey(s.pexels_api_key ?? '');
         setStockPixabayKey(s.pixabay_api_key ?? '');
@@ -372,6 +376,7 @@ export function AdminVideoRenderPage() {
         scraper_broll_enabled: useSc,
         ai_only_stock_sources: [...stockDraft.ai_only_stock_sources].sort(),
         vecteezy_account_id: stockDraft.vecteezy_account_id.trim(),
+        stock_clip_aspect: stockDraft.stock_clip_aspect,
         pexels_api_key: stockPexelsKey.trim(),
         pixabay_api_key: stockPixabayKey.trim(),
         vecteezy_api_key: stockVecteezyKey.trim(),
@@ -389,6 +394,7 @@ export function AdminVideoRenderPage() {
         broll_use_api: sw.useApi,
         broll_use_scraper: sw.useScraper,
         scraper_enabled_sources: scraperSourcesFromSettings(next),
+        stock_clip_aspect: next.stock_clip_aspect ?? 'match_output',
       });
       setStockPexelsKey(next.pexels_api_key ?? '');
       setStockPixabayKey(next.pixabay_api_key ?? '');
@@ -929,6 +935,48 @@ export function AdminVideoRenderPage() {
                     }))
                   }
                 />
+              </div>
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="min-w-0 max-w-xl">
+                  <Label className="text-xs text-foreground">
+                    {t(
+                      'adminStockPipeline.stockClipAspect',
+                      'Orientação dos clipes de stock (APIs + Scraper)'
+                    )}
+                  </Label>
+                  {stockInfo.stock_clip_aspect_note ? (
+                    <p className="mt-0.5 text-[11px] text-foreground-subtle">
+                      {stockInfo.stock_clip_aspect_note}
+                    </p>
+                  ) : null}
+                </div>
+                <Select
+                  value={stockDraft.stock_clip_aspect}
+                  onValueChange={(v) =>
+                    setStockDraft((d) => ({
+                      ...d,
+                      stock_clip_aspect: v as StockClipAspect,
+                    }))
+                  }
+                >
+                  <SelectTrigger className="h-8 w-full min-w-[200px] sm:w-[240px] text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="match_output">
+                      {t(
+                        'adminStockPipeline.stockClipAspectMatch',
+                        'Seguir o canvas do vídeo (recomendado)'
+                      )}
+                    </SelectItem>
+                    <SelectItem value="landscape">
+                      {t('adminStockPipeline.stockClipAspect16x9', 'Sempre 16:9 (horizontal)')}
+                    </SelectItem>
+                    <SelectItem value="portrait">
+                      {t('adminStockPipeline.stockClipAspect9x16', 'Sempre 9:16 (vertical / Shorts)')}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               {stockDraft.broll_use_scraper ? (
                 <div className="rounded-md border border-dashed border-border/80 bg-muted/5 p-3 space-y-2">

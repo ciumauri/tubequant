@@ -16,6 +16,11 @@ from typing import Any, Dict, Literal, Optional
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.services.stock_clip_aspect import (
+    StockClipAspectMode,
+    parse_stock_clip_aspect_mode,
+    stock_clip_aspect_mode_from_env,
+)
 from app.models.platform_setting import PlatformSetting
 from app.services.scraper_broll_registry import (
     KNOWN_SCRAPER_SOURCE_IDS,
@@ -123,6 +128,17 @@ class ResolvedStockVideoConfig:
     """Redundante com `mixkit` em scraper_enabled_source_ids; mantido p/ legado/JSON."""
     scraper_broll_enabled: bool
     """Efectivo: override em `stock_video_providers.scraper_broll_enabled` ou env FEATURE_SCRAPER_BROLL."""
+    stock_clip_aspect: StockClipAspectMode
+    """match_output: orientação e mínimos seguem o canvas do render; landscape/portrait forçam 16:9 / 9:16 nas APIs e nos scrapers."""
+
+
+def _stock_clip_aspect_resolved(s: Dict[str, Any]) -> StockClipAspectMode:
+    if "stock_clip_aspect" in s:
+        return parse_stock_clip_aspect_mode(s.get("stock_clip_aspect"))
+    env_m = stock_clip_aspect_mode_from_env()
+    if env_m is not None:
+        return env_m
+    return "match_output"
 
 
 def _broll_mode_from_stored(s: Dict[str, Any]) -> BrollMode:
@@ -173,6 +189,7 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
     s_ids = _scraper_source_ids_resolved(s)
     m_en = STOCK_BROLL_ID_MIXKIT in s_ids
     s_en = _effective_scraper_broll(s)
+    aspect = _stock_clip_aspect_resolved(s)
 
     return ResolvedStockVideoConfig(
         pexels_key=pk,
@@ -189,6 +206,7 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
         scraper_enabled_source_ids=s_ids,
         mixkit_enabled=m_en,
         scraper_broll_enabled=s_en,
+        stock_clip_aspect=aspect,
     )
 
 
@@ -234,6 +252,7 @@ def apply_ai_only_implicit_enables(r: ResolvedStockVideoConfig) -> ResolvedStock
         scraper_enabled_source_ids=r.scraper_enabled_source_ids,
         mixkit_enabled=r.mixkit_enabled,
         scraper_broll_enabled=r.scraper_broll_enabled,
+        stock_clip_aspect=r.stock_clip_aspect,
     )
 
 
@@ -328,6 +347,11 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
         "broll_priority_note": (
             "Com API e Scraper activos: primeiro Pexels/Pixabay/Vecteezy (ordem aleatória entre as que tiverem chave e estiverem ligadas); "
             "só se nenhuma devolver clipe, tentam-se as fontes de Scraper na ordem configurada (hoje: Mixkit se estiver no painel)."
+        ),
+        "stock_clip_aspect": r.stock_clip_aspect,
+        "stock_clip_aspect_note": (
+            "match_output: clipes alinhados à resolução do vídeo (ex. 1920×1080 → landscape; futuro 1080×1920 → portrait). "
+            "landscape / portrait forçam pesquisa e filtro em todo o pipeline (APIs + scrapers)."
         ),
     }
 
@@ -431,6 +455,13 @@ def merge_stock_video_providers_patch(db: Session, patch: Dict[str, Any]) -> Non
             m = str(v).strip().lower()
             if m in ("api", "scraper", "both"):
                 current["broll_mode"] = m
+
+    if "stock_clip_aspect" in patch:
+        v = patch["stock_clip_aspect"]
+        if v is None or (isinstance(v, str) and not str(v).strip()):
+            current.pop("stock_clip_aspect", None)
+        else:
+            current["stock_clip_aspect"] = parse_stock_clip_aspect_mode(v)
 
     row = (
         db.query(PlatformSetting)
