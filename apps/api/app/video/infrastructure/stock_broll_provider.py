@@ -457,9 +457,8 @@ class StockBrollProvider:
             and self._can_use_scraper()
         ):
             return (
-                "O Scraper já tenta automaticamente a query original e variações mais curtas; se ainda não houver "
-                "clipe, o sítio pode não ter resultados (Mixkit) — use `stock_query` mais curto (2–4 palavras) no JSON. "
-                "Admin: «Usar Scraper» + fonte marcada; `FEATURE_SCRAPER_BROLL` / `scraper_broll_enabled`."
+                "O Scraper tenta a query e variações; se o Mixkit não devolver listagem/vídeo, pode ser markup do sítio, "
+                "rede ou termo sem hits. Admin: «Usar Scraper» + fonte; `FEATURE_SCRAPER_BROLL` / `scraper_broll_enabled`."
             )
         if self.broll_mode == "api" and not self._any_api_configured() and not self._can_use_scraper():
             return (
