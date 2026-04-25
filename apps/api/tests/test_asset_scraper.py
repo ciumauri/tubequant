@@ -98,3 +98,15 @@ def test_admin_scrape_mocked(client, db_session, auth_headers_admin, monkeypatch
 def test_run_scrape_rejects_bad_source(db_session):
     with pytest.raises(ValueError, match="não suportado"):
         run_scrape(db_session, source_id="dronestock", query_raw="x")
+
+
+def test_mixkit_listing_parses_relative_href_to_item_url():
+    """A listagem expõe `href="/free-stock-video/...-id/"`; o parser antigo só via URL absoluta https."""
+    from app.services.mixkit_public_scraper import _first_item_url_from_listing
+
+    rel = '<a href="/free-stock-video/waterfall-in-forest-2213/">t</a>'
+    assert (
+        _first_item_url_from_listing(rel) == "https://mixkit.co/free-stock-video/waterfall-in-forest-2213/"
+    )
+    legacy = '<a href="https://mixkit.co/free-stock-video/legacy-slug-99/">old</a>'
+    assert _first_item_url_from_listing(legacy) == "https://mixkit.co/free-stock-video/legacy-slug-99/"

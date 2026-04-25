@@ -1,6 +1,7 @@
 """
 Resolve o primeiro clipe .mp4 público no Mixkit via HTML (listagem + página do item).
-Não depende de Playwright na *happy path*; usa httpx. Sujeito a alterações de markup do site.
+Não depende de Playwright na *happy path*; usa httpx. Sujeito a alterações de markup do site
+(listagens com ``href`` relativos vs absolutos, etc.).
 """
 from __future__ import annotations
 
@@ -29,8 +30,14 @@ _MIXKIT_CATEGORY_SLUGS: ClassVar[set[str]] = frozenset(  # type: ignore[assignme
     }
 )
 
+# Listagem: o site passou a usar sobretudo `href="/free-stock-video/slug-123/"` (relativo).
+# Mantém-se também o padrão antigo com URL absoluta.
 _ITEM_PATH_RE = re.compile(
     r"https://mixkit\.co/free-stock-video/[^\"'\s<>]+?-(\d+)/"
+)
+_HREF_REL_ITEM_RE = re.compile(
+    r"""href=['"](/free-stock-video/[^'"#?>\s]+?-\d+/?)['"]""",
+    re.IGNORECASE,
 )
 # Vídeo no player da página de item
 _MP4_RE = re.compile(
@@ -70,8 +77,16 @@ def _mixkit_listing_url_for_query(normalized_query: str) -> str:
 
 
 def _first_item_url_from_listing(html: str) -> str | None:
-    for m in _ITEM_PATH_RE.finditer(html):
-        return m.group(0).rstrip(")'\"")
+    m = _HREF_REL_ITEM_RE.search(html)
+    if m:
+        path = (m.group(1) or "").strip()
+        if not path.startswith("/"):
+            path = "/" + path
+        if not path.endswith("/"):
+            path = path + "/"
+        return f"https://mixkit.co{path}"
+    for m2 in _ITEM_PATH_RE.finditer(html):
+        return m2.group(0).rstrip(")'\"")
     return None
 
 
