@@ -21,6 +21,14 @@ logger = logging.getLogger(__name__)
 _SUPPORTED = ASSET_SCRAPER_IMPLEMENTED_IDS
 
 
+def _mixkit_scrape_storage_key(query_normalized: str, listing_pick_offset: int) -> str:
+    """Chave em ``scraped_assets``: offset 0 mantém compat com linhas antigas só com a query."""
+    qn = (query_normalized or "").strip()
+    if int(listing_pick_offset) == 0:
+        return qn
+    return f"{qn}|p{int(listing_pick_offset)}"
+
+
 @dataclass
 class ScrapeRunResult:
     source_id: str
@@ -59,6 +67,7 @@ def run_scrape(
     *,
     source_id: str,
     query_raw: str,
+    listing_pick_offset: int = 0,
 ) -> ScrapeRunResult:
     ensure_supported_source(source_id)
     sid = source_id.strip().lower()
@@ -67,7 +76,8 @@ def run_scrape(
         raise ValueError("query vazia")
 
     repo = ScrapedAssetsRepository(db)
-    row = repo.get_by_source_and_query(sid, qn)
+    storage_key = _mixkit_scrape_storage_key(qn, listing_pick_offset)
+    row = repo.get_by_source_and_query(sid, storage_key)
     if row is not None:
         return ScrapeRunResult(
             source_id=sid,
@@ -79,10 +89,13 @@ def run_scrape(
             listing_url=None,
         )
 
-    result: MixkitScrapeResult = scrape_mixkit_first_mp4(qn)
+    result: MixkitScrapeResult = scrape_mixkit_first_mp4(
+        qn,
+        listing_pick_offset=listing_pick_offset,
+    )
     row = repo.upsert(
         source_id=sid,
-        query_normalized=qn,
+        query_normalized=storage_key,
         public_url=result.public_url,
         source_page_url=result.item_page_url,
     )

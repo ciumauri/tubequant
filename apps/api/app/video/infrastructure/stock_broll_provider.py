@@ -481,11 +481,22 @@ class StockBrollProvider:
             and self._db is not None
         )
 
-    async def _scrape_one_source(self, source_id: str, query: str) -> Optional[dict[str, Any]]:
+    async def _scrape_one_source(
+        self,
+        source_id: str,
+        query: str,
+        *,
+        listing_pick_offset: int = 0,
+    ) -> Optional[dict[str, Any]]:
         sid = (source_id or "").strip().lower()
 
         def _run() -> Optional[dict[str, Any]]:
-            return run_broll_scrape_sync(self._db, sid, query)  # type: ignore[union-attr]
+            return run_broll_scrape_sync(  # type: ignore[union-attr]
+                self._db,
+                sid,
+                query,
+                listing_pick_offset=listing_pick_offset,
+            )
 
         try:
             out = await asyncio.to_thread(_run)
@@ -496,7 +507,11 @@ class StockBrollProvider:
             logger.warning("Stock B-roll: fonte sem implementação de scrape: %r", source_id)
         return out
 
-    async def _try_scraper_download(self, query: str) -> Optional[dict[str, Any]]:
+    async def _try_scraper_download(
+        self,
+        query: str,
+        listing_pick_offset: int = 0,
+    ) -> Optional[dict[str, Any]]:
         if not (self.scraper_broll_enabled and self._scraper_source_ids):
             return None
         if not self._db:
@@ -516,7 +531,11 @@ class StockBrollProvider:
                     vq[:80],
                 )
             for sid in self._scraper_source_ids:
-                hit = await self._scrape_one_source(sid, vq)
+                hit = await self._scrape_one_source(
+                    sid,
+                    vq,
+                    listing_pick_offset=listing_pick_offset + i,
+                )
                 if hit:
                     if i > 0:
                         logger.info(
@@ -547,7 +566,7 @@ class StockBrollProvider:
         max_src = max(float(min_duration) + 0.01, max_src)
 
         if self.broll_mode == "scraper":
-            return await self._try_scraper_download(q)
+            return await self._try_scraper_download(q, stock_pick_offset)
 
         providers: list[tuple[str, Any]] = []
         if self.pexels_key:
@@ -566,12 +585,12 @@ class StockBrollProvider:
                 "Stock B-roll: modo «api» na config, mas nenhuma API utilizável; a usar Scraper. "
                 "Se só usa fontes de scraper, mude o Admin (Vídeo) para «Só Scraper» para evitar esta mensagem."
             )
-            return await self._try_scraper_download(q)
+            return await self._try_scraper_download(q, stock_pick_offset)
 
         variants = _stock_query_variants(q)
         if self.broll_mode in ("api", "both"):
             if not shuffled and self.broll_mode == "both" and self._can_use_scraper():
-                m_only = await self._try_scraper_download(q)
+                m_only = await self._try_scraper_download(q, stock_pick_offset)
                 if m_only:
                     return m_only
             for i, variant in enumerate(variants):
@@ -603,7 +622,7 @@ class StockBrollProvider:
                         )
 
         if self.broll_mode == "both" and self._can_use_scraper():
-            m = await self._try_scraper_download(q)
+            m = await self._try_scraper_download(q, stock_pick_offset)
             if m:
                 return m
 

@@ -5,6 +5,7 @@ Não depende de Playwright na *happy path*; usa httpx. Sujeito a alterações de
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -76,18 +77,48 @@ def _mixkit_listing_url_for_query(normalized_query: str) -> str:
     return "https://mixkit.co/free-stock-video/"
 
 
-def _first_item_url_from_listing(html: str) -> str | None:
-    m = _HREF_REL_ITEM_RE.search(html)
-    if m:
-        path = (m.group(1) or "").strip()
-        if not path.startswith("/"):
-            path = "/" + path
-        if not path.endswith("/"):
-            path = path + "/"
-        return f"https://mixkit.co{path}"
+def _normalize_item_href_path(path: str) -> str:
+    p = (path or "").strip()
+    if not p.startswith("/"):
+        p = "/" + p
+    if not p.endswith("/"):
+        p = p + "/"
+    return p
+
+
+def _all_item_urls_from_listing(html: str) -> list[str]:
+    """Todos os links de item na listagem, ordem do HTML, sem duplicados."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _HREF_REL_ITEM_RE.finditer(html):
+        path = _normalize_item_href_path(m.group(1) or "")
+        if not path.startswith("/free-stock-video/"):
+            continue
+        full = f"https://mixkit.co{path}"
+        if full not in seen:
+            seen.add(full)
+            out.append(full)
     for m2 in _ITEM_PATH_RE.finditer(html):
-        return m2.group(0).rstrip(")'\"")
-    return None
+        u = m2.group(0).rstrip(")'\"")
+        if u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
+def _listing_pick_index(normalized_query: str, listing_pick_offset: int) -> int:
+    """Índice estável por query + deslocamento por cena (evita sempre o 1.º clipe da grelha)."""
+    digest = hashlib.md5(normalized_query.encode("utf-8")).hexdigest()
+    base = int(digest[:10], 16)
+    return base + int(listing_pick_offset)
+
+
+def _pick_item_url_from_listing(html: str, *, normalized_query: str, listing_pick_offset: int) -> str | None:
+    urls = _all_item_urls_from_listing(html)
+    if not urls:
+        return None
+    idx = _listing_pick_index(normalized_query, listing_pick_offset) % len(urls)
+    return urls[idx]
 
 
 def _mp4_url_from_item_page(html: str) -> str | None:
@@ -97,15 +128,26 @@ def _mp4_url_from_item_page(html: str) -> str | None:
     return None
 
 
-def scrape_mixkit_first_mp4(normalized_query: str) -> MixkitScrapeResult:
+def scrape_mixkit_first_mp4(
+    normalized_query: str,
+    *,
+    listing_pick_offset: int = 0,
+) -> MixkitScrapeResult:
     """
     Obtém URL pública de um ficheiro .mp4 (CDN Mixkit) a partir de uma *query* já normalizada.
+
+    A listagem geral não é pesquisa semântica: escolhe-se um item da grelha com índice
+    ``(hash(query) + listing_pick_offset) % N`` para não repetir sempre o mesmo clipe.
     """
     listing = _mixkit_listing_url_for_query(normalized_query)
     with _http_client() as client:
         lr = client.get(listing)
         lr.raise_for_status()
-        item_url = _first_item_url_from_listing(lr.text)
+        item_url = _pick_item_url_from_listing(
+            lr.text,
+            normalized_query=normalized_query,
+            listing_pick_offset=listing_pick_offset,
+        )
         if not item_url:
             raise RuntimeError("Nenhum link de item de vídeo encontrado na listagem Mixkit")
         ir = client.get(item_url)

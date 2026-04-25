@@ -93,7 +93,11 @@ def stock_dict_from_broll_scrape(
 
 
 def run_broll_scrape_sync(
-    db: Any, source_id: str, query_raw: str
+    db: Any,
+    source_id: str,
+    query_raw: str,
+    *,
+    listing_pick_offset: int = 0,
 ) -> Optional[dict[str, Any]]:
     """
     Executa scrape B-roll se ``source_id`` tiver implementação; senão None (sem excepção).
@@ -104,7 +108,12 @@ def run_broll_scrape_sync(
         return None
     from app.services.asset_scraper_service import run_scrape
 
-    result = run_scrape(db, source_id=sid, query_raw=query_raw)
+    result = run_scrape(
+        db,
+        source_id=sid,
+        query_raw=query_raw,
+        listing_pick_offset=listing_pick_offset,
+    )
     return stock_dict_from_broll_scrape(
         sid,
         public_url=result.public_url,
