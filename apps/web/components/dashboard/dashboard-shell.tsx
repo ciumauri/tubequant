@@ -13,6 +13,7 @@ import { DashboardHeader } from '@/components/dashboard/dashboard-header'
 import { DashboardHeaderActions } from '@/components/dashboard/dashboard-header-actions'
 import { SummaryCards } from '@/components/dashboard/summary-cards'
 import { OutlierTable } from '@/components/dashboard/outlier-table'
+import { DashboardMarketPulse } from '@/components/dashboard/dashboard-market-pulse'
 import { refreshDashboard } from '@/lib/api/dashboard'
 import { toast } from '@/lib/utils/toast'
 import { useLocale } from '@/lib/contexts/locale-context'
@@ -90,7 +91,18 @@ function PageContent() {
               {refreshing ? t('dashboard.refreshing', 'Atualizando…') : t('dashboard.refreshButton', 'Atualizar dados')}
             </button>
           </div>
-          <SummaryCards refreshTrigger={refreshTrigger} />
+          <DashboardMarketPulse refreshTrigger={refreshTrigger} />
+          <div className="space-y-3">
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                {t('dashboard.yourChannelsSection', 'Os seus canais')}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {t('dashboard.yourChannelsSectionHint', 'Resumo e outliers dos canais que acompanha no rastreador.')}
+              </p>
+            </div>
+            <SummaryCards refreshTrigger={refreshTrigger} />
+          </div>
           <OutlierTable refreshTrigger={refreshTrigger} />
         </div>
       )
