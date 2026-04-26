@@ -3,7 +3,6 @@
  */
 import {
   getDashboardSummary,
-  refreshDashboard,
   getOutliers,
   getOutlierTitles,
   exportOutliersToCSV,
@@ -15,7 +14,6 @@ import {
   DashboardSummary,
   OutlierVideoItem,
   OutlierTitleItem,
-  RefreshResult,
   InsightsData,
   TimelineData,
   ChannelComparisonData,
@@ -46,14 +44,6 @@ describe('dashboard API', () => {
     total_views: 100000,
     thumbnail_url: 'https://example.com/thumb.jpg',
     published_at: '2024-01-01T00:00:00Z',
-  }
-
-  const mockRefreshResult: RefreshResult = {
-    channels_processed: 10,
-    videos_updated: 100,
-    metrics_added: 500,
-    outliers_set: 5,
-    errors: [],
   }
 
   beforeEach(() => {
@@ -113,68 +103,6 @@ describe('dashboard API', () => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/api/dashboard/summary'),
         {
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        }
-      )
-    })
-  })
-
-  describe('refreshDashboard', () => {
-    it('successfully refreshes dashboard', async () => {
-      ;(fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockRefreshResult),
-      })
-
-      const result = await refreshDashboard()
-
-      expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/api/dashboard/refresh'),
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer test-token',
-          },
-        }
-      )
-      expect(result).toEqual(mockRefreshResult)
-    })
-
-    it('handles refresh dashboard error with detail message', async () => {
-      ;(fetch as jest.Mock).mockResolvedValueOnce({
-        ok: false,
-        json: () => Promise.resolve({ detail: 'Refresh failed' }),
-      })
-
-      await expect(refreshDashboard()).rejects.toThrow('Refresh failed')
-    })
-
-    it('handles refresh dashboard error with generic message', async () => {
-      ;(fetch as jest.Mock).mockResolvedValueOnce({
-        ok: false,
-        json: () => Promise.reject(new Error('Network error')),
-      })
-
-      await expect(refreshDashboard()).rejects.toThrow('Erro ao atualizar dados')
-    })
-
-    it('works without token', async () => {
-      mockGetStoredToken.mockReturnValue(null)
-
-      ;(fetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockRefreshResult),
-      })
-
-      await refreshDashboard()
-
-      expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/api/dashboard/refresh'),
-        {
-          method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },

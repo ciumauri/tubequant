@@ -48,10 +48,10 @@ const navGroupsBase: NavGroupBase[] = [
   {
     groupKey: 'creator',
     items: [
+      { icon: LayoutDashboard, page: 'dashboard' },
       { icon: Rocket, page: 'my-launches' },
       { icon: BarChart2, page: 'keyword-analyzer' },
       { icon: Compass, page: 'niches' },
-      { icon: LayoutDashboard, page: 'dashboard' },
       { icon: Compass, page: 'explore-niches' },
       { icon: TrendingUp, page: 'channel-stats' },
       { icon: BarChart3, page: 'insights' },

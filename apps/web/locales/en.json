@@ -17,6 +17,7 @@
     "unreadNotifications": "{{count}} unread notifications",
     "markAllRead": "Mark all as read",
     "clearAll": "Clear all",
+    "viewAll": "View all",
     "markAsRead": "Mark as read",
     "languageLabel": "Language",
     "language": {
@@ -831,7 +832,7 @@
       "exportCsv": "Export CSV",
       "noTitlesFound": "No titles found",
       "noTitlesWithFilters": "No titles found with the current filters",
-      "noTitlesHint": "Titles come from channels you added in Channel Tracker (viral videos). Use \"Refresh data\" on the Dashboard or wait for the next processing run.",
+      "noTitlesHint": "Titles come from channels you added in Channel Tracker (viral videos). Data updates automatically; if this is empty, wait for the next processing run.",
       "addChannelsHint": "Add channels in Channel Tracker to start seeing titles here.",
       "copyError": "Error copying",
       "copyTitle": "Copy title"
@@ -1233,11 +1234,6 @@
       "wordLimitReferenceLine3": "~800 words ≈ ~5 min narration",
       "wordLimitReferenceNote": "Approximate values; speaking pace and editing change the final video length."
     },
-    "refreshSuccess": "Data updated",
-    "refreshSuccessDescription": "{{channels}} channel(s), {{videos}} video(s), {{outliers}} outlier(s) detected.",
-    "refreshError": "Error updating data",
-    "refreshing": "Updating…",
-    "refreshButton": "Refresh data",
     "scriptGenerated": "Script generated successfully!",
     "titlesGenerated": "Titles generated successfully!",
     "ideasGenerated": "Ideas generated successfully!",

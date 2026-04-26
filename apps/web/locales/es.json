@@ -17,6 +17,7 @@
     "unreadNotifications": "{{count}} notificaciones no leídas",
     "markAllRead": "Marcar todas como leídas",
     "clearAll": "Limpiar todas",
+    "viewAll": "Ver todo",
     "markAsRead": "Marcar como leída",
     "languageLabel": "Idioma",
     "language": {
@@ -838,7 +839,7 @@
       "exportCsv": "Exportar CSV",
       "noTitlesFound": "Ningún título encontrado",
       "noTitlesWithFilters": "Ningún título encontrado con los filtros actuales",
-      "noTitlesHint": "Los títulos vienen de los canales que añadiste en el Rastreador de Canales (vídeos virales). Usa \"Actualizar datos\" en el Dashboard o espera al próximo procesamiento.",
+      "noTitlesHint": "Los títulos vienen de los canales que añadiste en el Rastreador de Canales (vídeos virales). Los datos se actualizan automáticamente; si está vacío, espera al próximo procesamiento.",
       "addChannelsHint": "Añade canales en el Rastreador de Canales para ver títulos aquí.",
       "copyError": "Error al copiar",
       "copyTitle": "Copiar título"
@@ -1261,11 +1262,6 @@
       "wordLimitReferenceLine3": "~800 palabras ≈ ~5 min de narración",
       "wordLimitReferenceNote": "Valores aproximados; el ritmo al hablar y el montaje cambian la duración final del vídeo."
     },
-    "refreshSuccess": "Datos actualizados",
-    "refreshSuccessDescription": "{{channels}} canal(es), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",
-    "refreshError": "Error al actualizar datos",
-    "refreshing": "Actualizando…",
-    "refreshButton": "Actualizar datos",
     "scriptGenerated": "¡Script generado con éxito!",
     "titlesGenerated": "¡Títulos generados con éxito!",
     "ideasGenerated": "¡Ideas generadas con éxito!",

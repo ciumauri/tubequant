@@ -5,7 +5,6 @@ import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { useNavigation } from '@/components/dashboard/navigation-context';
 import { useSidebar } from '@/components/dashboard/sidebar-context';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { refreshDashboard } from '@/lib/api/dashboard';
 
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(),
@@ -41,19 +40,15 @@ jest.mock('@/components/dashboard/dashboard-header-actions', () => ({
 }));
 
 jest.mock('@/components/dashboard/summary-cards', () => ({
-  SummaryCards: ({ refreshTrigger }: { refreshTrigger: number }) => (
-    <div data-testid="summary-cards" data-refresh-trigger={refreshTrigger}>
-      Summary Cards
-    </div>
-  ),
+  SummaryCards: () => <div data-testid="summary-cards">Summary Cards</div>,
 }));
 
 jest.mock('@/components/dashboard/outlier-table', () => ({
-  OutlierTable: ({ refreshTrigger }: { refreshTrigger: number }) => (
-    <div data-testid="outlier-table" data-refresh-trigger={refreshTrigger}>
-      Outlier Table
-    </div>
-  ),
+  OutlierTable: () => <div data-testid="outlier-table">Outlier Table</div>,
+}));
+
+jest.mock('@/components/dashboard/dashboard-market-pulse', () => ({
+  DashboardMarketPulse: () => <div data-testid="market-pulse">Market Pulse</div>,
 }));
 
 jest.mock('@/components/dashboard/explorar-nichos', () => ({
@@ -84,12 +79,6 @@ jest.mock('@/components/dashboard/admin-users-page', () => ({
   AdminUsersPage: () => <div data-testid="admin-users">Admin Users</div>,
 }));
 
-// Mock da API (mantém isApiAuthError etc. usados por hooks importados indiretamente)
-jest.mock('@/lib/api/dashboard', () => ({
-  ...jest.requireActual('@/lib/api/dashboard'),
-  refreshDashboard: jest.fn(),
-}));
-
 // Mock do toast
 jest.mock('@/lib/utils/toast', () => ({
   toast: {
@@ -98,17 +87,11 @@ jest.mock('@/lib/utils/toast', () => ({
   },
 }));
 
-// Mock do cn
-jest.mock('@/lib/utils', () => ({
-  cn: (...args: any[]) => args.filter(Boolean).join(' '),
-}));
-
 describe('DashboardShell', () => {
   const mockUseNavigation = useNavigation as jest.Mock;
   const mockUseSidebar = useSidebar as jest.Mock;
   const mockUsePathname = usePathname as jest.Mock;
   const mockUseSearchParams = useSearchParams as jest.Mock;
-  const mockRefreshDashboard = refreshDashboard as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -133,9 +116,9 @@ describe('DashboardShell', () => {
     
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-header')).toBeInTheDocument();
+    expect(screen.getByTestId('market-pulse')).toBeInTheDocument();
     expect(screen.getByTestId('summary-cards')).toBeInTheDocument();
     expect(screen.getByTestId('outlier-table')).toBeInTheDocument();
-    expect(screen.getByText('Atualizar dados')).toBeInTheDocument();
   });
 
   it('renders explorar nichos page', () => {
@@ -172,84 +155,6 @@ describe('DashboardShell', () => {
 
     expect(screen.getByTestId('configuracoes')).toBeInTheDocument();
     expect(screen.queryByTestId('summary-cards')).not.toBeInTheDocument();
-  });
-
-  it('handles refresh button click successfully', async () => {
-    const mockResponse = {
-      channels_processed: 10,
-      videos_updated: 25,
-      outliers_set: 5,
-    };
-    mockRefreshDashboard.mockResolvedValue(mockResponse);
-
-    render(<DashboardShell />);
-    
-    const refreshButton = screen.getByRole('button', { name: /atualizar/i });
-    fireEvent.click(refreshButton);
-    
-    expect(refreshButton).toBeDisabled();
-    
-    await waitFor(() => {
-      expect(mockRefreshDashboard).toHaveBeenCalled();
-    });
-    
-    await waitFor(() => {
-      expect(refreshButton).not.toBeDisabled();
-    });
-  });
-
-  it('shows loading state during refresh', async () => {
-    mockRefreshDashboard.mockImplementation(() => new Promise(() => {}));
-
-    render(<DashboardShell />);
-    
-    const refreshButton = screen.getByRole('button', { name: /atualizar/i });
-    fireEvent.click(refreshButton);
-    
-    expect(refreshButton).toBeDisabled();
-    
-    const spinner = document.querySelector('.animate-spin');
-    expect(spinner).toBeInTheDocument();
-  });
-
-  it('handles refresh error', async () => {
-    const errorMessage = 'Erro ao atualizar dados';
-    mockRefreshDashboard.mockRejectedValue(new Error(errorMessage));
-
-    render(<DashboardShell />);
-    
-    const refreshButton = screen.getByRole('button', { name: /atualizar/i });
-    fireEvent.click(refreshButton);
-    
-    await waitFor(() => {
-      expect(mockRefreshDashboard).toHaveBeenCalled();
-    });
-    
-    await waitFor(() => {
-      expect(refreshButton).not.toBeDisabled();
-    });
-  });
-
-  it('passes refreshTrigger to child components', async () => {
-    mockRefreshDashboard.mockResolvedValue({
-      channels_processed: 10,
-      videos_updated: 25,
-      outliers_set: 5,
-    });
-
-    render(<DashboardShell />);
-    
-    // Initially refreshTrigger is 0
-    expect(screen.getByTestId('summary-cards')).toHaveAttribute('data-refresh-trigger', '0');
-    expect(screen.getByTestId('outlier-table')).toHaveAttribute('data-refresh-trigger', '0');
-    
-    const refreshButton = screen.getByRole('button', { name: /atualizar/i });
-    fireEvent.click(refreshButton);
-    
-    await waitFor(() => {
-      expect(screen.getByTestId('summary-cards')).toHaveAttribute('data-refresh-trigger', '1');
-      expect(screen.getByTestId('outlier-table')).toHaveAttribute('data-refresh-trigger', '1');
-    });
   });
 
   it('returns null for invalid page', () => {

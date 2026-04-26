@@ -224,12 +224,7 @@ function TrackedGrowthBlock({ items, empty }: { items: GrowthRankingsItem[]; emp
   )
 }
 
-export interface DashboardMarketPulseProps {
-  /** Increment to refetch (ex.: após "Atualizar dados"). */
-  refreshTrigger?: number
-}
-
-export function DashboardMarketPulse({ refreshTrigger = 0 }: DashboardMarketPulseProps) {
+export function DashboardMarketPulse() {
   useLocale()
   const [loading, setLoading] = useState(true)
   const [seeds, setSeeds] = useState<{ brasil: string[]; global: string[] }>({ brasil: [], global: [] })
@@ -269,7 +264,7 @@ export function DashboardMarketPulse({ refreshTrigger = 0 }: DashboardMarketPuls
     return () => {
       cancelled = true
     }
-  }, [refreshTrigger])
+  }, [])
 
   const brData = seedRows(seeds.brasil, 8)
   const glData = seedRows(seeds.global, 8)

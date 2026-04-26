@@ -310,26 +310,6 @@ export async function getScrapedSubniches(): Promise<ScrapedSubnicheItem[]> {
   return response.json()
 }
 
-export interface RefreshResult {
-  channels_processed: number
-  videos_updated: number
-  metrics_added: number
-  outliers_set: number
-  errors: string[]
-}
-
-export async function refreshDashboard(): Promise<RefreshResult> {
-  const res = await fetch(`${getApiBaseUrl()}/api/dashboard/refresh`, {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao atualizar dados')
-  }
-  return res.json()
-}
-
 export async function getOutliers(filters: OutlierFilters = {}): Promise<OutlierVideoItem[]> {
   const queryString = buildQueryString(filters);
   const url = `${getApiBaseUrl()}/api/dashboard/outliers${queryString ? `?${queryString}` : ''}`;
