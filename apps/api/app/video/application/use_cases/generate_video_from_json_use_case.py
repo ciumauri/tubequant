@@ -59,11 +59,10 @@ def enqueue_video_generation_from_json(
 
         if not stock_broll_any_configured(db):
             raise ValueError(
-                "Para a estratégia local_stock é necessário pelo menos uma fonte utilizável com credenciais. "
-                "No admin (Stock / Vídeo), active «Usar Pixabay» ou «Usar Vecteezy» se usar só vídeo IA, "
-                "ou deixe as chaves preenchidas (Pixabay e/ou Vecteezy são usadas automaticamente nesse modo "
-                "quando nenhum toggle está ligado). Alternativa: variáveis PEXELS_API_KEY, PIXABAY_API_KEY ou "
-                "VECTEEZY_ACCOUNT_ID + VECTEEZY_API_KEY no ambiente da API."
+                "Para local_stock / local_stock_hybrid é necessária pelo menos uma fonte B-roll: "
+                "Pexels, Pixabay, Vecteezy (chaves e toggles no admin ou .env), e/ou Scraper (no admin: «Usar Scraper», "
+                "marcar ex. Mixkit, FEATURE_SCRAPER_BROLL ou override no banco) com modo B-roll em «Só Scraper» ou "
+                "«API e Scraper» conforme o que configurou."
             )
 
     task = VideoGenerationTask(

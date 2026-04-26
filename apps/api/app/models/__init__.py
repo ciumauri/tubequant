@@ -21,6 +21,7 @@ from app.models.narration_task import NarrationTask
 from app.models.image_generation_task import ImageGenerationTask
 from app.models.video_generation_task import VideoGenerationTask
 from app.models.seo_result import SeoResult
+from app.models.scraped_asset import ScrapedAsset
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
@@ -29,5 +30,5 @@ __all__ = [
     "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo", "YouTubeCategory",
     "LLMProvider", "UserLLMConfig", "LLMUsageLog", "HybridConfig",
     "CPMConfig", "CountryInfo", "ThumbnailHistory", "MusicKit", "SidebarModuleVisibility",
-    "UserAudioConfig", "NarrationTask", "ImageGenerationTask", "VideoGenerationTask", "SeoResult",
+    "UserAudioConfig", "NarrationTask", "ImageGenerationTask",     "VideoGenerationTask", "SeoResult", "ScrapedAsset",
 ]

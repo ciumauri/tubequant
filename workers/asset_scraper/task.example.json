@@ -1,0 +1,6 @@
+{
+  "schema": "asset_scrape_task",
+  "version": 1,
+  "source": "mixkit",
+  "query": "nature"
+}

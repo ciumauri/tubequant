@@ -221,7 +221,10 @@ def generate_video_from_json_task(
             renderer = get_video_renderer()
             stock_prov = None
             if use_stock_broll:
-                stock_prov = StockBrollProvider.from_resolved(resolve_stock_video_runtime_config(db))
+                stock_prov = StockBrollProvider.from_resolved(
+                    resolve_stock_video_runtime_config(db),
+                    db=db,
+                )
             output_paths = renderer.render(
                 groups,
                 tmpdir,
