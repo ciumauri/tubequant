@@ -21,7 +21,7 @@ class GenerateContentPlanUseCase:
         )
         if not phase2_complete:
             raise NotEligibleError(
-                "Conclua a Escolha do Nicho e a Configuração do Canal (Dias 1-7) em Meu Lançamento "
+                "Conclua a fase de nicho (Escolha + Validação) e a Configuração do Canal (dias 1-8) em Meu Lançamento "
                 "para desbloquear a geração do plano de conteúdo."
             )
         return self._service.generate_content_plan(request, user_id)

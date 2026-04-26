@@ -3,17 +3,42 @@ API de administração: listagem e exclusão de usuários, configuração de mó
 Acesso restrito a role ADMIN.
 """
 
-from fastapi import APIRouter, Depends, Query, HTTPException, status
+from fastapi import APIRouter, Depends, File, Query, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, get_current_admin_user
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 from app.models.user import User, UserRole, SubscriptionPlan
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
+from app.core.config import settings as app_settings
+from app.integrations.meta_ai_playwright.storage_state_init import (
+    resolve_meta_ai_storage_write_path,
+    write_meta_ai_storage_state_upload,
+)
+from app.services.platform_settings_service import (
+    build_meta_ai_playwright_admin_response,
+    get_effective_meta_ai_storage_state_path,
+    get_video_embed_subtitles_admin_view,
+    get_video_render_strategy_admin_view,
+    set_meta_ai_playwright_enabled,
+    set_meta_ai_storage_state_path,
+    set_video_embed_subtitles,
+    set_video_render_strategy,
+)
+from app.services.stock_video_platform_settings_service import (
+    get_stock_video_providers_admin_view,
+    merge_stock_video_providers_patch,
+)
+from app.services.video_runpod_integration_service import (
+    get_runpod_integration_for_admin,
+    merge_runpod_integration_patch,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -121,3 +146,301 @@ def update_sidebar_modules(
     rows = db.query(SidebarModuleVisibility).filter(SidebarModuleVisibility.page_id.in_(ADMIN_SIDEBAR_PAGE_IDS)).all()
     by_page = {r.page_id: r.visibility for r in rows}
     return {pid: by_page.get(pid, "active") for pid in ADMIN_SIDEBAR_PAGE_IDS}
+
+
+class VideoRenderSettingsResponse(BaseModel):
+    """Estratégia efetiva e se existe valor persistido em platform_settings."""
+
+    video_render_strategy: str
+    source: str  # database | environment
+    embed_subtitles: bool
+    embed_subtitles_source: str  # database | environment
+
+
+class VideoRenderSettingsUpdate(BaseModel):
+    video_render_strategy: str
+    embed_subtitles: bool | None = None
+
+
+@router.get("/video-render-settings", response_model=VideoRenderSettingsResponse)
+def get_video_render_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Lê a estratégia de renderização de vídeo e opção de legendas (admin)."""
+    eff, src = get_video_render_strategy_admin_view(db)
+    emb, emb_src = get_video_embed_subtitles_admin_view(db)
+    return VideoRenderSettingsResponse(
+        video_render_strategy=eff,
+        source=src,
+        embed_subtitles=emb,
+        embed_subtitles_source=emb_src,
+    )
+
+
+@router.put("/video-render-settings", response_model=VideoRenderSettingsResponse)
+def put_video_render_settings(
+    body: VideoRenderSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Persiste estratégia e, se enviado, embed_subtitles em platform_settings."""
+    try:
+        eff = set_video_render_strategy(db, body.video_render_strategy)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    if body.embed_subtitles is not None:
+        set_video_embed_subtitles(db, body.embed_subtitles)
+    strat_src = get_video_render_strategy_admin_view(db)[1]
+    emb, emb_src = get_video_embed_subtitles_admin_view(db)
+    return VideoRenderSettingsResponse(
+        video_render_strategy=eff,
+        source=strat_src,
+        embed_subtitles=emb,
+        embed_subtitles_source=emb_src,
+    )
+
+
+class VideoRunpodIntegrationResponse(BaseModel):
+    """Valores efetivos (merge) para o admin; segredos em claro só neste endpoint autenticado."""
+
+    api_public_base_url: str = ""
+    runpod_serverless_endpoint_id: str = ""
+    runpod_pod_template_id: str = ""
+    runpod_rest_base_url: str = ""
+    runpod_serverless_api_base_url: str = ""
+    runpod_pod_render_path: str = ""
+    runpod_pod_http_port: int | None = None
+    runpod_pod_poll_interval_seconds: float | None = None
+    runpod_pod_startup_timeout_seconds: int | None = None
+    runpod_api_key: str = ""
+    video_runpod_webhook_secret: str = ""
+    runpod_api_key_configured: bool = False
+    video_runpod_webhook_secret_configured: bool = False
+    # Refinaria de roteiro (LLM Qwen+Granite) — opcional; se script_runpod_api_key vazia, usa runpod_api_key.
+    script_runpod_api_key: str = ""
+    script_qwen_endpoint_id: str = ""
+    script_granite_endpoint_id: str = ""
+    script_runpod_serverless_api_base_url: str = ""
+    script_runpod_api_key_configured: bool = False
+    platform_script_llm_ready: bool = False
+
+
+class VideoRunpodIntegrationUpdate(BaseModel):
+    """Campos omitidos não alteram. String vazia ou null remove o valor guardado no banco para esse campo."""
+
+    api_public_base_url: str | None = Field(default=None)
+    runpod_serverless_endpoint_id: str | None = None
+    runpod_pod_template_id: str | None = None
+    runpod_rest_base_url: str | None = None
+    runpod_serverless_api_base_url: str | None = None
+    runpod_pod_render_path: str | None = None
+    runpod_pod_http_port: int | None = None
+    runpod_pod_poll_interval_seconds: float | None = None
+    runpod_pod_startup_timeout_seconds: int | None = None
+    runpod_api_key: str | None = None
+    video_runpod_webhook_secret: str | None = None
+    script_runpod_api_key: str | None = None
+    script_qwen_endpoint_id: str | None = None
+    script_granite_endpoint_id: str | None = None
+    script_runpod_serverless_api_base_url: str | None = None
+
+
+@router.get("/video-runpod-integration", response_model=VideoRunpodIntegrationResponse)
+def get_video_runpod_integration(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Integração RunPod + URL pública (webhook)."""
+    data = get_runpod_integration_for_admin(db)
+    return VideoRunpodIntegrationResponse.model_validate(data)
+
+
+@router.put("/video-runpod-integration", response_model=VideoRunpodIntegrationResponse)
+def put_video_runpod_integration(
+    body: VideoRunpodIntegrationUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    patch = body.model_dump(exclude_unset=True)
+    merge_runpod_integration_patch(db, patch)
+    data = get_runpod_integration_for_admin(db)
+    return VideoRunpodIntegrationResponse.model_validate(data)
+
+
+class StockVideoPipelineSettingsResponse(BaseModel):
+    """Stock no admin: toggles, chaves efetivas (só GET para utilizador admin autenticado).
+
+    pexels_configured / pixabay_configured / vecteezy_configured: credenciais definidas (chave ou ID+chave),
+    mesmo com a fonte desligada no painel. any_source_configured: pelo menos uma fonte utilizável no runtime
+    (inclui modo só vídeo IA com Pixabay/Vecteezy ativados implicitamente quando há credenciais e todos os toggles off).
+    """
+
+    pexels_enabled: bool
+    pixabay_enabled: bool
+    vecteezy_enabled: bool
+    stock_broll_ai_only: bool
+    ai_only_stock_sources: list[Literal["pixabay", "vecteezy"]]
+    vecteezy_account_id: str = ""
+    pexels_api_key: str = ""
+    pixabay_api_key: str = ""
+    vecteezy_api_key: str = ""
+    pexels_configured: bool
+    pixabay_configured: bool
+    vecteezy_configured: bool
+    any_source_configured: bool
+    pexels_api_key_set_in_db: bool
+    pixabay_api_key_set_in_db: bool
+    vecteezy_api_key_set_in_db: bool
+    vecteezy_account_id_set_in_db: bool
+    broll_mode: Literal["api", "scraper", "both"] = "api"
+    mixkit_enabled: bool = False
+    scraper_enabled_sources: list[str] = []
+    # Catálogo (id, rótulos) para a UI; novas entradas com novos scrapers.
+    scraper_source_catalog: list[dict[str, str]] = []
+    scraper_broll_enabled: bool = False
+    scraper_broll_enabled_effective: bool = False
+    scraper_broll_source: str = "environment"
+    broll_priority_note: str = ""
+    stock_clip_aspect: Literal["match_output", "landscape", "portrait"] = "match_output"
+    stock_clip_aspect_note: str = ""
+    documentation_repo_path: str = "docs/STOCK_VIDEO_PIPELINE.md"
+    worker_script: str = "workers/stock_video_worker.py"
+    docker_compose_service: str = "stock_video_worker"
+    kit_viral_note: str = (
+        "Com VIDEO_RENDER_STRATEGY=local_stock o Celery usa clipes conforme esta secção: ajuste fontes e chaves aqui. "
+        "Filtro só vídeo IA aplica-se a Pixabay e Vecteezy; em modo só-IA pode escolher quais destas duas fontes entram na pesquisa."
+    )
+
+
+class StockVideoProvidersUpdate(BaseModel):
+    """omit = manter; string vazia em chave ou ID = remover esse valor do banco."""
+
+    pexels_enabled: bool | None = None
+    pixabay_enabled: bool | None = None
+    vecteezy_enabled: bool | None = None
+    stock_broll_ai_only: bool | None = None
+    ai_only_stock_sources: list[Literal["pixabay", "vecteezy"]] | None = None
+    pexels_api_key: str | None = None
+    pixabay_api_key: str | None = None
+    vecteezy_api_key: str | None = None
+    vecteezy_account_id: str | None = None
+    broll_mode: Literal["api", "scraper", "both"] | None = None
+    mixkit_enabled: bool | None = None
+    scraper_enabled_sources: list[str] | None = None
+    scraper_broll_enabled: bool | None = None
+    stock_clip_aspect: Literal["match_output", "landscape", "portrait"] | None = None
+
+
+@router.get("/stock-video-pipeline", response_model=StockVideoPipelineSettingsResponse)
+def get_stock_video_pipeline_info(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Config efetiva (merge). Chaves em claro só para admin (ver UI com olhinho)."""
+    data = get_stock_video_providers_admin_view(db)
+    return StockVideoPipelineSettingsResponse(**data)
+
+
+@router.put("/stock-video-pipeline", response_model=StockVideoPipelineSettingsResponse)
+def put_stock_video_pipeline_info(
+    body: StockVideoProvidersUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    patch = body.model_dump(exclude_unset=True)
+    merge_stock_video_providers_patch(db, patch)
+    data = get_stock_video_providers_admin_view(db)
+    return StockVideoPipelineSettingsResponse(**data)
+
+
+class MetaAiPlaywrightSettingsResponse(BaseModel):
+    """Override em platform_settings com fallback para .env (worker Celery lê a mesma regra via ``get_meta_ai_generation_port(db=…)``)."""
+
+    meta_ai_playwright_enabled: bool
+    meta_ai_playwright_enabled_source: Literal["database", "environment"]
+    meta_ai_storage_state_path: str
+    meta_ai_storage_state_path_source: Literal["database", "environment"]
+    meta_ai_storage_state_resolved_path: str
+    storage_state_file_exists: bool
+    meta_ai_headless: bool
+    meta_ai_base_url: str
+    meta_ai_celery_queue: str
+    documentation_repo_path: str
+
+
+class MetaAiPlaywrightSettingsUpdate(BaseModel):
+    meta_ai_playwright_enabled: bool
+    meta_ai_storage_state_path: str = ""
+
+
+_META_STORAGE_UPLOAD_ERRORS: dict[str, str] = {
+    "too_large": "Ficheiro demasiado grande (máx. 4 MB).",
+    "invalid_encoding": "O ficheiro não é UTF-8 válido.",
+    "invalid_json": "Não é JSON válido.",
+    "not_object": "O JSON tem de ser um objecto (formato Playwright).",
+    "missing_cookies": "Falta a chave 'cookies'. Exporte com Playwright (ver docs §5.2).",
+    "cookies_not_list": "O campo 'cookies' tem de ser uma lista.",
+    "origins_not_list": "O campo 'origins', se existir, tem de ser uma lista.",
+    "path_empty": "Caminho de destino vazio. Defina o caminho no Admin ou META_AI_STORAGE_STATE_PATH.",
+}
+
+
+@router.get("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
+def get_meta_ai_playwright_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Lê configuração efectiva Meta AI (admin)."""
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
+def put_meta_ai_playwright_settings(
+    body: MetaAiPlaywrightSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Persiste toggle e caminho do ``storage_state`` Playwright no banco (caminho vazio remove override)."""
+    set_meta_ai_playwright_enabled(db, body.meta_ai_playwright_enabled)
+    set_meta_ai_storage_state_path(db, body.meta_ai_storage_state_path)
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.post("/meta-ai-playwright/storage-state", response_model=MetaAiPlaywrightSettingsResponse)
+async def upload_meta_ai_playwright_storage_state(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Grava ``storage_state`` Playwright no caminho efectivo (Admin ou default).
+    O login na Meta faz-se noutro sítio (script local ou export manual); aqui só se envia o JSON resultante.
+    """
+    _ = current_user
+    raw = await file.read()
+    path = resolve_meta_ai_storage_write_path(
+        configured_path=get_effective_meta_ai_storage_state_path(db),
+        settings=app_settings,
+    )
+    try:
+        write_meta_ai_storage_state_upload(path, raw)
+    except ValueError as exc:
+        code = str(exc)
+        detail = _META_STORAGE_UPLOAD_ERRORS.get(code, "Não foi possível validar o ficheiro.")
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+            if code == "too_large"
+            else status.HTTP_400_BAD_REQUEST,
+            detail=detail,
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Erro ao gravar no disco (permissões ou caminho).",
+        ) from exc
+
+    data = build_meta_ai_playwright_admin_response(db)
+    return MetaAiPlaywrightSettingsResponse.model_validate(data)

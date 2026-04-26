@@ -1,3 +1,12 @@
+# Build da imagem API: APP_UID/APP_GID alinhados ao host (make dev define HOST_UID/HOST_GID)
+# para bind mounts sem ficheiros só root no Nautilus.
+x-tubequant-api-build: &tubequant_api_build
+  context: ./apps/api
+  dockerfile: Dockerfile
+  args:
+    APP_UID: ${HOST_UID:-1000}
+    APP_GID: ${HOST_GID:-1000}
+
 services:
   # Redis: usado para cache opcional e como broker do worker de vídeo.
   redis:
@@ -5,6 +14,7 @@ services:
     container_name: tubequant-redis
     ports: ['6379:6379']
     networks: [tubequant-network]
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
 
   postgres:
     image: postgres:15-alpine
@@ -24,12 +34,17 @@ services:
       retries: 5
     networks:
       - tubequant-network
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-api
+    # Carrega o .env na raiz do projeto; `environment:` abaixo sobrepõe chaves duplicadas.
+    # Sem isto, só entram no container as variáveis listadas explicitamente.
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-in-production}
@@ -41,6 +56,9 @@ services:
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - VECTEEZY_ACCOUNT_ID=${VECTEEZY_ACCOUNT_ID:-}
+      - VECTEEZY_API_KEY=${VECTEEZY_API_KEY:-}
+      - STOCK_BROLL_AI_ONLY=${STOCK_BROLL_AI_ONLY:-1}
     ports:
       - '${API_PORT:-8001}:8000'
     depends_on:
@@ -62,6 +80,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 10s
+    mem_limit: ${API_MEM_LIMIT:-1536m}
 
   web:
     build:
@@ -87,6 +106,7 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+    mem_limit: ${WEB_MEM_LIMIT:-2560m}
 
   # Workers: scraper (coleta vídeos + métricas), analyzer (VPH + outliers),
   # recommender (cálculo de scores de nichos) e content_planner (otimização de planos).
@@ -94,14 +114,17 @@ services:
   # Requer DATABASE_URL e YOUTUBE_API_KEY no .env. Roda a cada 2h.
   workers:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-workers
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - VECTEEZY_ACCOUNT_ID=${VECTEEZY_ACCOUNT_ID:-}
+      - VECTEEZY_API_KEY=${VECTEEZY_API_KEY:-}
+      - STOCK_BROLL_AI_ONLY=${STOCK_BROLL_AI_ONLY:-1}
     volumes:
       - .:/workspace
     working_dir: /workspace
@@ -128,14 +151,15 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${WORKERS_MEM_LIMIT:-1024m}
 
   # Worker diário: executa scrapers agendados (ex: youtube_trending) 1x a cada X dias (configurável).
   # Roda o loop todo dia; o scheduler só executa o scraping se passou run_interval_days desde last_run_at.
   worker_daily_scheduler:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-worker-daily-scheduler
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
@@ -162,6 +186,7 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${WORKER_DAILY_MEM_LIMIT:-512m}
 
   # Job opcional: atualiza snapshots de canais uma vez por dia (2h da manhã, aproximadamente).
   # Requer JOBS_TOKEN no .env. Para desativar: docker-compose up -d postgres api web (sem snapshots-job).
@@ -190,16 +215,20 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${SNAPSHOTS_JOB_MEM_LIMIT:-128m}
 
   # Worker de renderização de vídeo (MoviePy + FFmpeg na CPU, Celery). Sem GPU/SVD.
   # --concurrency=1: um processo só — vários workers multiplicam RAM (Whisper + MoviePy) e causam OOM/SIGTERM.
   # VIDEO_SUBTITLES_USE_WHISPER=1: força transcrição; sem isso, parágrafos do API usam heurística (muito mais rápido).
   video_worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-video-worker
+    # Mesmo padrão da api: .env na raiz do projeto entra no container; `environment` abaixo sobrepõe.
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - REDIS_URL=redis://redis:6379/0
@@ -211,6 +240,11 @@ services:
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - VECTEEZY_ACCOUNT_ID=${VECTEEZY_ACCOUNT_ID:-}
+      - VECTEEZY_API_KEY=${VECTEEZY_API_KEY:-}
+      - STOCK_BROLL_AI_ONLY=${STOCK_BROLL_AI_ONLY:-1}
+      # Reduz pico de RAM no libx264 (0 ou vazio = threads auto no MoviePy). Em VPS apertadas use 2.
+      - VIDEO_WRITE_FFMPEG_THREADS=${VIDEO_WRITE_FFMPEG_THREADS:-2}
     volumes:
       - ./apps/api:/app
       - ./generated_videos:/app/generated_videos
@@ -220,21 +254,77 @@ services:
       redis:
         condition: service_started
     stop_grace_period: 600s
-    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1 --max-tasks-per-child=5
     networks:
       - tubequant-network
+    mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
-  # Worker de Stock Videos (Pexels + Pixabay + FFmpeg)
+  # Meta AI (Playwright/Chromium): fila Celery ``meta_ai``, --concurrency=1 (não misturar com video_worker).
+  # Sobe com o stack (make dev / compose up); precisa de Postgres para actualizar ImageGenerationTask.
+  meta_ai_worker:
+    build:
+      <<: *tubequant_api_build
+    image: tubequant-api
+    # Root só no arranque: entrypoint faz chown de ``/app/meta_ai`` no bind mount e executa Celery como HOST_UID.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/app/scripts/meta_ai_worker_entrypoint.sh"]
+    container_name: tubequant-meta-ai-worker
+    env_file:
+      - .env
+    environment:
+      - HOST_UID=${HOST_UID:-1000}
+      - HOST_GID=${HOST_GID:-1000}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - R2_ACCOUNT_ID=${R2_ACCOUNT_ID:-}
+      - R2_ACCESS_KEY_ID=${R2_ACCESS_KEY_ID:-}
+      - R2_SECRET_ACCESS_KEY=${R2_SECRET_ACCESS_KEY:-}
+      - R2_BUCKET_NAME=${R2_BUCKET_NAME:-}
+      - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
+      - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
+      - META_AI_PLAYWRIGHT_ENABLED=${META_AI_PLAYWRIGHT_ENABLED:-0}
+      - META_AI_STORAGE_STATE_PATH=${META_AI_STORAGE_STATE_PATH:-}
+      - META_AI_HEADLESS=${META_AI_HEADLESS:-1}
+      - META_AI_BASE_URL=${META_AI_BASE_URL:-https://www.meta.ai/create}
+      - META_AI_CELERY_QUEUE=${META_AI_CELERY_QUEUE:-meta_ai}
+    volumes:
+      - ./apps/api:/app
+      - ./generated_images:/app/generated_images
+      - ./generated_videos:/app/generated_videos
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    stop_grace_period: 120s
+    command:
+      - sh
+      - -c
+      - |
+        exec celery -A app.integrations.meta_ai_playwright.celery_worker.celery_app worker \
+          -l info -Q "$${META_AI_CELERY_QUEUE:-meta_ai}" --concurrency=1 --max-tasks-per-child=3
+    networks:
+      - tubequant-network
+    restart: unless-stopped
+    mem_limit: ${META_AI_WORKER_MEM_LIMIT:-3072m}
+
+  # Worker de Stock Videos (Pexels + Pixabay + Vecteezy + FFmpeg; sem Freepik)
   stock_video_worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      <<: *tubequant_api_build
     image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: tubequant-stock-video-worker
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
       - PEXELS_API_KEY=${PEXELS_API_KEY}
       - PIXABAY_API_KEY=${PIXABAY_API_KEY}
+      - VECTEEZY_ACCOUNT_ID=${VECTEEZY_ACCOUNT_ID:-}
+      - VECTEEZY_API_KEY=${VECTEEZY_API_KEY:-}
+      - STOCK_BROLL_AI_ONLY=${STOCK_BROLL_AI_ONLY:-1}
       - GENERATED_IMAGES_STORAGE_PATH=${GENERATED_IMAGES_STORAGE_PATH:-/app/generated_images}
       - GENERATED_VIDEOS_STORAGE_PATH=${GENERATED_VIDEOS_STORAGE_PATH:-/app/generated_videos}
     volumes:
@@ -258,6 +348,7 @@ services:
     networks:
       - tubequant-network
     restart: unless-stopped
+    mem_limit: ${STOCK_VIDEO_WORKER_MEM_LIMIT:-2048m}
 
 volumes:
   postgres_data:

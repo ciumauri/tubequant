@@ -18,6 +18,7 @@ import {
   Gauge,
   AlertTriangle,
   RefreshCw,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -53,8 +54,14 @@ import {
   listLaunches,
   thumbnailPivotAsync,
   generateFinalVideoFromJson,
+  getEffectiveVideoRenderStrategy,
   getVideoTaskStatus,
   downloadGeneratedVideo,
+  getMetaAiKitAvailability,
+  deleteKitViralSceneAssets,
+  startMetaAiKitImage,
+  waitImageTaskUntilTerminal,
+  type MetaAiKitAvailability,
   type VisualSceneItem,
   type ThumbnailQuotaResponse,
   type ThumbnailHistoryItem,
@@ -72,8 +79,41 @@ import {
 import { getApiBaseUrl } from '@/lib/api/config';
 import { getStoredToken } from '@/lib/api/auth';
 import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
-import { getOrFetchImageBlobUrl } from '@/lib/image-cache';
+import { getOrFetchImageBlobUrl, invalidateImageCache } from '@/lib/image-cache';
 import { toast } from '@/lib/utils/toast';
+
+/** ID no storage (R2/fs) a partir da URL de preview da cena — usado para animar imagem no Meta. */
+function metaAiSourceImageIdFromPreviewUrl(
+  downloadUrl: string | null | undefined
+): string | undefined {
+  const dl = downloadUrl?.trim();
+  if (!dl?.startsWith('/api/llm/generated-image/')) return undefined;
+  const id = dl.replace('/api/llm/generated-image/', '').split('?')[0]?.trim();
+  return id || undefined;
+}
+
+function storageVideoIdFromPreviewUrl(videoUrl: string | null | undefined): string | undefined {
+  const v = videoUrl?.trim();
+  if (!v?.startsWith('/api/video/generated-video/')) return undefined;
+  const id = v.replace('/api/video/generated-video/', '').split('?')[0]?.trim();
+  return id || undefined;
+}
+
+/** Preenche índices sem asset com o vizinho mais próximo (evita cena vazia no JSON). */
+function alignScenePreviewUrls(urls: string[]): string[] {
+  const fill = [...urls];
+  let last = '';
+  for (let i = 0; i < fill.length; i++) {
+    if (fill[i]) last = fill[i];
+    else fill[i] = last;
+  }
+  last = '';
+  for (let i = fill.length - 1; i >= 0; i--) {
+    if (fill[i]) last = fill[i];
+    else fill[i] = last;
+  }
+  return fill;
+}
 
 export interface KitViralPayload {
   script?: string;
@@ -127,16 +167,23 @@ export interface KitViralPayload {
   ctr_suggestion?: string;
   ctr_tips?: string[];
   /** Motor E: tier e modelo usados na última geração (standard = Imagen 4, pro = Nano Banana 2). */
-  thumbnail_tier_at_generation?: 'pro' | 'cloudflare';
+  thumbnail_tier_at_generation?: 'pro' | 'cloudflare' | 'meta_ai';
   thumbnail_model_used?: string;
   /** Thumbnail Auto-Score (Groq Vision): auditoria pós-geração quando o usuário tem Groq BYOK. */
   thumbnail_audit?: ThumbnailAudit | null;
   /** Ideias de thumbnail geradas (Visual, Overlay, Type, Emotion, CTR). Persiste no plano junto com o vídeo. */
   thumbnail_ideas?: ThumbnailVariationItem[] | null;
   /** Previews das cenas (índice = linha do Guia de Produção). Persiste com o kit. image_url opcional quando só download_url está no storage. */
-  scene_previews?: Array<{ image_url?: string; download_url?: string | null } | null>;
+  scene_previews?: Array<{
+    image_url?: string;
+    download_url?: string | null;
+    /** Clip gerado no Meta.ai (GET com auth). */
+    video_download_url?: string | null;
+  } | null>;
   /** Vídeo final renderizado (URLs de download). */
   final_video_urls?: string[] | null;
+  /** B-roll do render final: imagens das cenas (Ken Burns) ou clipes Meta já gerados. */
+  final_broll_source?: 'scene_images' | 'meta_scene_videos';
   /** Resultado do SEO Extractor Plus, persistido no vídeo do plano (por launch/day/video ou draft). */
   seo_extraction?: SeoExtractionResponse;
 }
@@ -201,9 +248,13 @@ async function persistKitToPlan(
     const videos = [...(dayEntry?.videos ?? [])];
     const existing = (videos[videoIdx] ?? {}) as Record<string, unknown>;
     const scenePreviews =
-      kit.scene_previews?.map((p) =>
-        p?.download_url?.startsWith('/') ? { download_url: p.download_url } : null
-      ) ?? existing.scene_previews;
+      kit.scene_previews?.map((p) => {
+        if (!p) return null;
+        const out: { download_url?: string; video_download_url?: string } = {};
+        if (p.download_url?.startsWith('/')) out.download_url = p.download_url;
+        if (p.video_download_url?.startsWith('/')) out.video_download_url = p.video_download_url;
+        return Object.keys(out).length ? out : null;
+      }) ?? existing.scene_previews;
     const scriptToStore = kit.script ?? kit.formatted_script ?? existing.script;
     const titleToStore = kit.topic ?? existing.title;
     const existingNarration =
@@ -230,7 +281,11 @@ async function persistKitToPlan(
       narration_ready_text:
         kit.narration_ready_text ?? kit.script ?? existing.narration_ready_text ?? existing.script,
       title: titleToStore ?? existing.title,
-      final_video_urls: kit.final_video_urls ?? existing.final_video_urls,
+      // Sempre gravar quando o kit traz o campo (ex.: vídeo final recém-renderizado); [] limpa links antigos.
+      final_video_urls:
+        kit.final_video_urls !== undefined && kit.final_video_urls !== null
+          ? kit.final_video_urls
+          : (existing.final_video_urls as string[] | undefined),
       generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
       generated_image_download_url:
         kit.generated_image_download_url ?? existing.generated_image_download_url,
@@ -256,6 +311,7 @@ async function persistKitToPlan(
         kit.selected_thumb_option_index ?? existing.selected_thumb_option_index,
       extracted_from_script_id: kit.extracted_from_script_id ?? existing.extracted_from_script_id,
       scene_previews: scenePreviews,
+      final_broll_source: kit.final_broll_source ?? existing.final_broll_source,
       seo_extraction: kit.seo_extraction ?? existing.seo_extraction,
     };
     await updatePlanDay(planId, dayNumber, { videos });
@@ -295,9 +351,7 @@ function kitFromPlanVideo(
       (v.visual_scenes as unknown[] | null | undefined) ?? undefined
     ),
     visual_scenes_from_script_id: v.visual_scenes_from_script_id as string | undefined,
-    visual_scenes_failed_for_script_id: v.visual_scenes_failed_for_script_id as
-      | string
-      | undefined,
+    visual_scenes_failed_for_script_id: v.visual_scenes_failed_for_script_id as string | undefined,
     short_thumb_options: v.short_thumb_options as string[] | undefined,
     selected_thumb_option_index: (v.selected_thumb_option_index as number) ?? 0,
     extracted_from_script_id: v.extracted_from_script_id as string | undefined,
@@ -311,12 +365,18 @@ function kitFromPlanVideo(
     generated_thumbnail_text: v.generated_thumbnail_text as string | undefined,
     generated_prompt_used: v.generated_prompt_used as string | undefined,
     scene_previews: v.scene_previews as
-      | Array<{ image_url?: string; download_url?: string | null } | null>
+      | Array<{
+          image_url?: string;
+          download_url?: string | null;
+          video_download_url?: string | null;
+        } | null>
       | undefined,
     final_video_urls: v.final_video_urls as string[] | undefined,
+    final_broll_source: v.final_broll_source as 'scene_images' | 'meta_scene_videos' | undefined,
     thumbnail_tier_at_generation: v.thumbnail_tier_at_generation as
       | 'pro'
       | 'cloudflare'
+      | 'meta_ai'
       | undefined,
     thumbnail_model_used: v.thumbnail_model_used as string | undefined,
     thumbnail_audit: v.thumbnail_audit as ThumbnailAudit | undefined,
@@ -596,14 +656,14 @@ function getCleanNarrationText(script: string): string {
 
 /** Fingerprint do texto de narração (detectar se o roteiro mudou após gerar áudio). */
 function fingerprintNarrationText(cleanText: string): string {
-  const t = (cleanText || '').trim().slice(0, 4000)
-  if (!t) return ''
-  let h = 2166136261
+  const t = (cleanText || '').trim().slice(0, 4000);
+  if (!t) return '';
+  let h = 2166136261;
   for (let i = 0; i < t.length; i++) {
-    h ^= t.charCodeAt(i)
-    h = Math.imul(h, 16777619)
+    h ^= t.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  return (h >>> 0).toString(36)
+  return (h >>> 0).toString(36);
 }
 
 /**
@@ -666,11 +726,17 @@ function normalizeVisualScenesFromApi(scenes: unknown[] | null | undefined): Vis
     const audio = r.audio_segment ?? r.audioSegment;
     const desc = r.scene_description_pt ?? r.sceneDescriptionPt;
     const prompt = r.scene_prompt_en ?? r.scenePromptEn;
+    const stockQ =
+      r.stock_video_query ?? r.stockVideoQuery ?? r.video_stock_query ?? r.stock_search_query;
+    const vp = r.video_prompt_en ?? r.videoPromptEn;
     return {
       timestamp_estimated: typeof ts === 'string' ? ts : String(ts ?? ''),
       audio_segment: typeof audio === 'string' ? audio : String(audio ?? ''),
       scene_description_pt: typeof desc === 'string' ? desc : String(desc ?? ''),
       scene_prompt_en: typeof prompt === 'string' ? prompt : String(prompt ?? ''),
+      video_prompt_en: typeof vp === 'string' ? vp : vp != null ? String(vp) : undefined,
+      stock_video_query:
+        typeof stockQ === 'string' ? stockQ : stockQ != null ? String(stockQ) : undefined,
     };
   });
 }
@@ -734,9 +800,7 @@ function getSubtitlesParagraphs(script: string): string[] {
     }
   }
 
-  return paragraphs.filter(
-    (p) => p.length >= 3 && !/^\d{1,3}$/.test(p) && !/^[\d.,\s]+$/.test(p)
-  );
+  return paragraphs.filter((p) => p.length >= 3 && !/^\d{1,3}$/.test(p) && !/^[\d.,\s]+$/.test(p));
 }
 
 /** Uma linha do Guia Viral de Produção: tempo, narração literal, descrição da cena (PT), prompt B-roll (EN). */
@@ -746,15 +810,17 @@ export interface ViralProductionGuideRow {
   narrationText: string;
   /** Plano de cena em português (o que aparece na tela). */
   sceneDescriptionPt: string;
+  /** Prompt EN para imagem (IA). */
   suggestedVisual: string;
+  /** Prompt EN para vídeo por IA (text-to-video: movimento, câmera, ação). */
+  videoPromptEn: string;
+  /** Frase curta EN para busca em stock de vídeo (não é o prompt de imagem). */
+  stockVideoQuery: string;
 }
 
 const WPM = 155;
-const WORDS_PER_SEC = WPM / 60;
-/**
- * Batida visual ~4–6 s no corpo (~10–15 estímulos/min a 155 wpm). Alinha tabela ao ritmo canal dark.
- */
-const GUIDE_SECONDS_PER_BEAT = 5;
+/** Batida ~7s de fala no guia (alinhado ao Motor F / llm.py _WORDS_PER_GUIDE_ROW; stock típico ≥7s). */
+const GUIDE_SECONDS_PER_BEAT = 7;
 const GUIDE_MAX_WORDS_PER_ROW = Math.max(10, Math.round((WPM * GUIDE_SECONDS_PER_BEAT) / 60));
 const GUIDE_MAX_ROWS = 260;
 
@@ -782,10 +848,57 @@ function formatMMSS(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/** Converte timeLabel "00:00 - 00:10" em duração em segundos (ex.: 10). Sincronizado com o guia. */
+/**
+ * Rótulo de intervalo do guia: `00:00-00:06` (sem espaço antes/depois do hífen).
+ * Aceita `0:00-0:05`, `0:00 - 0:05`, travessões, etc.
+ */
+function formatTimeLabelCompact(raw: string): string {
+  const s = (raw || '').trim().replace(/[–—]/g, '-');
+  const m = s.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!m) {
+    return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
+  }
+  const p2 = (x: string) => x.padStart(2, '0');
+  return `${p2(m[1]!)}:${p2(m[2]!)}-${p2(m[3]!)}:${p2(m[4]!)}`;
+}
+
+type VisualSceneLike = {
+  timestamp_estimated?: string;
+  audio_segment?: string;
+  scene_description_pt?: string;
+  scene_prompt_en?: string;
+  video_prompt_en?: string;
+  stock_video_query?: string;
+};
+
+/**
+ * Uma linha do guia por cena do Motor F (áudio + prompt já alinhados).
+ * Evita calculateSyncGuide, que com poucas cenas vs. muitas linhas repetia o prompt da 1.ª cena.
+ */
+function buildGuideFromAlignedVisualScenes(
+  visualScenes: VisualSceneLike[]
+): ViralProductionGuideRow[] {
+  const rows: ViralProductionGuideRow[] = [];
+  for (const s of visualScenes) {
+    const nar = (s.audio_segment || '').trim();
+    const pr = (s.scene_prompt_en || '').trim();
+    if (!nar || !pr) continue;
+    rows.push({
+      timeLabel: formatTimeLabelCompact(s.timestamp_estimated || ''),
+      narrationText: nar,
+      sceneDescriptionPt: (s.scene_description_pt || '').trim(),
+      suggestedVisual: pr,
+      videoPromptEn: (s.video_prompt_en || '').trim(),
+      stockVideoQuery: (s.stock_video_query || '').trim(),
+    });
+  }
+  return rows;
+}
+
+/** Converte timeLabel `00:00-00:10` (ou com espaços) em duração em segundos. Sincronizado com o guia. */
 function parseDurationFromTimeLabel(timeLabel: string): number {
   const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!match) return 5;
+  if (!match) return GUIDE_SECONDS_PER_BEAT;
   const [, m1, s1, m2, s2] = match;
   const startSec = parseInt(m1!, 10) * 60 + parseInt(s1!, 10);
   const endSec = parseInt(m2!, 10) * 60 + parseInt(s2!, 10);
@@ -793,13 +906,27 @@ function parseDurationFromTimeLabel(timeLabel: string): number {
   return duration;
 }
 
+/** Fim do último intervalo "MM:SS - MM:SS" do guia → duração total em segundos (SEO / capítulos). */
+function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
+  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (!match) return undefined;
+  const endSec = parseInt(match[3]!, 10) * 60 + parseInt(match[4]!, 10);
+  return Number.isFinite(endSec) && endSec >= 0 ? endSec : undefined;
+}
+
 /**
- * Divide o roteiro em batidas ~GUIDE_SECONDS_PER_BEAT s (~GUIDE_MAX_WORDS_PER_ROW palavras a 155 wpm).
- * Poucas cenas da API → mais linhas e o mesmo B-roll estende-se por vários trechos; muitas cenas → 1:1.
+ * Linhas do guia por batida (~7s de fala): alinha duração típica de clipes stock (≥7s).
+ * Usado só quando o Motor F não traz todas as cenas com narração+preenchidas — senão prefira
+ * `buildGuideFromAlignedVisualScenes` (uma linha por cena, sem repetir o prompt da 1.ª linha).
  */
 function calculateSyncGuide(
   cleanScript: string,
-  visualScenes: Array<{ scene_prompt_en?: string; scene_description_pt?: string }>,
+  visualScenes: Array<{
+    scene_prompt_en?: string;
+    video_prompt_en?: string;
+    scene_description_pt?: string;
+    stock_video_query?: string;
+  }>,
   wpm = WPM
 ): ViralProductionGuideRow[] {
   if (!cleanScript?.trim() || !visualScenes?.length) return [];
@@ -816,9 +943,12 @@ function calculateSyncGuide(
   let currentTime = 0;
   let wordIdx = 0;
 
+  /** Distribui índices de cena ao longo de todas as linhas (evita blocos enormes na 1.ª cena). */
   const sceneSlotForRow = (rowIndex: number) => {
     if (numScenes <= 1) return 0;
-    return Math.min(numScenes - 1, Math.floor((rowIndex * numScenes) / numRows));
+    if (numRows <= 1) return 0;
+    const t = (rowIndex + 0.5) / numRows;
+    return Math.min(numScenes - 1, Math.floor(t * numScenes));
   };
 
   const baseWordsPerRow = Math.floor(totalWords / numRows);
@@ -835,11 +965,14 @@ function calculateSyncGuide(
     const durationSec = wordCount / wordsPerSec;
     const endTime = currentTime + durationSec;
     const slot = sceneSlotForRow(i);
+    const scene = visualScenes[slot]!;
     guide.push({
-      timeLabel: `${formatMMSS(currentTime)} - ${formatMMSS(endTime)}`,
+      timeLabel: `${formatMMSS(currentTime)}-${formatMMSS(endTime)}`,
       narrationText: sceneText,
-      sceneDescriptionPt: (visualScenes[slot]?.scene_description_pt || '').trim(),
-      suggestedVisual: visualScenes[slot]?.scene_prompt_en ?? '',
+      sceneDescriptionPt: (scene.scene_description_pt || '').trim(),
+      suggestedVisual: scene.scene_prompt_en ?? '',
+      videoPromptEn: (scene.video_prompt_en ?? '').trim(),
+      stockVideoQuery: (scene.stock_video_query ?? '').trim(),
     });
     currentTime = endTime;
   }
@@ -866,10 +999,12 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
     const durationSec = wordCount / wordsPerSec;
     const endSec = startSec + durationSec;
     rows.push({
-      timeLabel: `${formatMMSS(startSec)} - ${formatMMSS(endSec)}`,
+      timeLabel: `${formatMMSS(startSec)}-${formatMMSS(endSec)}`,
       narrationText: seg,
       sceneDescriptionPt: '',
       suggestedVisual: '',
+      videoPromptEn: '',
+      stockVideoQuery: '',
     });
     startSec = endSec;
   }
@@ -1002,6 +1137,7 @@ export function KitViralDashboard() {
   });
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null);
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null);
+  const [copiedVideoPromptIndex, setCopiedVideoPromptIndex] = useState<number | null>(null);
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false);
@@ -1022,7 +1158,9 @@ export function KitViralDashboard() {
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([]);
   const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('');
-  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare'>('cloudflare');
+  const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare' | 'meta_ai'>(
+    'cloudflare'
+  );
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null);
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([]);
   const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null);
@@ -1040,10 +1178,20 @@ export function KitViralDashboard() {
   /** Geração sequencial de todas as cenas com prompt (evita clique duplo). */
   const [generatingAllSceneImages, setGeneratingAllSceneImages] = useState(false);
   const batchSceneImagesLockRef = useRef(false);
+  /** Geração sequencial de vídeos Meta por cena (após imagens no storage). */
   const [sceneImageModel, setSceneImageModel] = useState<string>(CLOUDFLARE_SCENE_MODELS[0].id);
   const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<'16:9' | '9:16' | '1:1'>(
     '16:9'
   );
+  /** Pré-visualizações de cena: Meta quando o motor de geração (acima) é Meta AI; caso contrário Workers. */
+  const [metaAiKitStatus, setMetaAiKitStatus] = useState<MetaAiKitAvailability | null>(null);
+  const metaAiKitAvailable = metaAiKitStatus?.available === true;
+  /** API nova: `feature_enabled`. API antiga só `available`: mostrar Meta só quando já estava “pronto”. */
+  const metaAiKitFeatureEnabled =
+    metaAiKitStatus != null &&
+    (metaAiKitStatus.feature_enabled === true ||
+      (metaAiKitStatus.feature_enabled == null && metaAiKitStatus.available === true));
+  const [deletingAllSceneAssets, setDeletingAllSceneAssets] = useState(false);
   const sceneModelsByTier =
     thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS;
   const effectiveSceneModel = sceneModelsByTier.some((m) => m.id === sceneImageModel)
@@ -1055,6 +1203,55 @@ export function KitViralDashboard() {
       setSceneImageModel(models[0].id);
     }
   }, [thumbnailModelTier, sceneImageModel]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getMetaAiKitAvailability()
+      .then((r) => {
+        if (!cancelled) setMetaAiKitStatus(r);
+      })
+      .catch(() => {
+        if (!cancelled)
+          setMetaAiKitStatus({ available: false, feature_enabled: false, erro_codigo: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!metaAiKitAvailable && thumbnailModelTier === 'meta_ai') {
+      setThumbnailModelTier('cloudflare');
+    }
+  }, [metaAiKitAvailable, thumbnailModelTier]);
+
+  const metaAiKitSetupWarning = useMemo(() => {
+    if (!metaAiKitFeatureEnabled || metaAiKitAvailable) return null;
+    const code = metaAiKitStatus?.erro_codigo;
+    if (code === 'meta_ai_missing_storage_state') {
+      return t(
+        'kitViral.metaAiAvailabilityMissingPath',
+        'Defina o caminho do storage_state no Admin (ou META_AI_STORAGE_STATE_PATH). Sem isso o Kit não gera via Meta.'
+      );
+    }
+    if (code === 'meta_ai_storage_state_not_found') {
+      return t(
+        'kitViral.metaAiAvailabilityFileNotFound',
+        'O ficheiro de sessão não existe neste servidor (API). Use um caminho que o processo da API consiga ler (ex.: volume Docker).'
+      );
+    }
+    if (code === 'meta_ai_storage_state_create_failed') {
+      return t(
+        'kitViral.metaAiAvailabilityCreateFailed',
+        'Não foi possível criar o ficheiro storage_state (permissões ou disco). Verifique o caminho e o utilizador do processo da API.'
+      );
+    }
+    return t(
+      'kitViral.metaAiAvailabilityIncomplete',
+      'Meta está ligado no Admin mas ainda não está pronto para gerar. Confirme o ficheiro storage_state e o contentor meta_ai_worker (make dev / compose).'
+    );
+  }, [metaAiKitFeatureEnabled, metaAiKitAvailable, metaAiKitStatus?.erro_codigo, t]);
+
   /** Índice da preview em destaque (modal); null = fechado. */
   const [previewModalIndex, setPreviewModalIndex] = useState<number | null>(null);
   /** Item da galeria em preview (modal); null = fechado. */
@@ -1072,6 +1269,23 @@ export function KitViralDashboard() {
   useEffect(() => {
     kitRef.current = kit;
   }, [kit]);
+
+  /** Serializa o enqueue Meta AI (POST) para o 1.º `ImageGenerationTask` existir no DB antes do 2.º. */
+  const metaAiKitEnqueueChainRef = useRef<Promise<void>>(Promise.resolve());
+  const enqueueMetaAiKitRequest = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    const prev = metaAiKitEnqueueChainRef.current;
+    let releaseNext!: () => void;
+    const nextGate = new Promise<void>((resolve) => {
+      releaseNext = resolve;
+    });
+    metaAiKitEnqueueChainRef.current = prev.then(() => nextGate);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      releaseNext();
+    }
+  }, []);
 
   useLayoutEffect(() => {
     const right = rightColRef.current;
@@ -1123,6 +1337,20 @@ export function KitViralDashboard() {
     : draftContext
       ? { type: 'draft', draftId: draftContext.draftId }
       : null;
+
+  /** B-roll com clipes Meta por cena foi descontinuado na UI: normaliza kits antigos. */
+  useEffect(() => {
+    setKit((prev) => {
+      if (!prev || prev.final_broll_source !== 'meta_scene_videos') return prev;
+      const u: KitViralPayload = {
+        ...prev,
+        final_broll_source: 'scene_images',
+        updated_at: new Date().toISOString(),
+      };
+      persistKitToPlan(u, planContext, contentPlanIdRef);
+      return u;
+    });
+  }, [kit?.final_broll_source, planContext]);
 
   const seoExtractorEmbedKey = planContext
     ? planContext.type === 'launch'
@@ -1215,43 +1443,210 @@ export function KitViralDashboard() {
     loadFromPlan();
   }, [kitContext?.launchId, kitContext?.dayNumber, kitContext?.videoIndex, draftContext?.draftId]);
 
-  /** Blob URLs das cenas (path → blob). Cache evita refetch ao reabrir ou trocar de kit. */
+  /** Blob URLs das cenas (path → blob). Chave de cache ``scene-preview:${índice}:${url}`` — só ``fullUrl`` fazia duas linhas partilharem o mesmo blob do cache. */
   const [scenePreviewBlobUrls, setScenePreviewBlobUrls] = useState<Record<number, string>>({});
   const scenePreviewBlobUrlsRef = useRef<Record<number, string>>({});
+  const sceneImagePathByIdxRef = useRef<Record<number, string>>({});
+  /** Regerar com o mesmo `download_url` no servidor: limpar cache+blob; senão a UI ficava com bytes antigos. */
+  const bustSceneImagePreviewForRow = useCallback(
+    (rowIndex: number, downloadPath: string | null | undefined) => {
+      if (!downloadPath?.startsWith('/')) return;
+      setScenePreviewBlobUrls((prev) => {
+        if (prev[rowIndex] == null) return prev;
+        const next = { ...prev };
+        delete next[rowIndex];
+        return next;
+      });
+      if (scenePreviewBlobUrlsRef.current[rowIndex] !== undefined) {
+        const copy = { ...scenePreviewBlobUrlsRef.current };
+        delete copy[rowIndex];
+        scenePreviewBlobUrlsRef.current = copy;
+      }
+      const base = getApiBaseUrl();
+      const fullUrl = `${base}${downloadPath}`;
+      invalidateImageCache(`scene-preview:${rowIndex}:${fullUrl}`);
+      invalidateImageCache(fullUrl);
+    },
+    []
+  );
   useEffect(() => {
     const previews = kit?.scene_previews ?? [];
+    const token = getStoredToken();
+    const base = getApiBaseUrl();
+    const pathByIdx = sceneImagePathByIdxRef.current;
+
+    setScenePreviewBlobUrls((prev) => {
+      let mutated = false;
+      const next = { ...prev };
+      const seenIdx = new Set<number>();
+      previews.forEach((p, idx) => {
+        seenIdx.add(idx);
+        const path = p?.download_url?.startsWith('/') ? p.download_url! : '';
+        const before = pathByIdx[idx];
+        if (path === before) return;
+        if (before) {
+          invalidateImageCache(`scene-preview:${idx}:${base}${before}`);
+          invalidateImageCache(`${base}${before}`);
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+        if (path) pathByIdx[idx] = path;
+        else delete pathByIdx[idx];
+      });
+      for (const key of Object.keys(pathByIdx)) {
+        const idx = Number(key);
+        if (!seenIdx.has(idx) || idx >= previews.length) {
+          const before = pathByIdx[idx];
+          if (before) {
+            invalidateImageCache(`scene-preview:${idx}:${base}${before}`);
+            invalidateImageCache(`${base}${before}`);
+          }
+          delete pathByIdx[idx];
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+      }
+      return mutated ? next : prev;
+    });
+
     const toFetch = previews
       .map((p, idx) => (p?.download_url?.startsWith('/') ? { idx, url: p.download_url! } : null))
       .filter((x): x is { idx: number; url: string } => x != null);
     if (toFetch.length === 0) {
+      sceneImagePathByIdxRef.current = {};
       scenePreviewBlobUrlsRef.current = {};
       setScenePreviewBlobUrls({});
       return () => {};
     }
-    const token = getStoredToken();
     if (!token) return () => {};
-    const base = getApiBaseUrl();
     let cancelled = false;
     Promise.all(
       toFetch.map(async ({ idx, url }) => {
         const fullUrl = `${base}${url}`;
-        const blobUrl = await getOrFetchImageBlobUrl(fullUrl, () =>
-          fetch(fullUrl, { headers: { Authorization: `Bearer ${token}` } }).then((r) =>
-            r.ok ? r.blob() : null
-          )
+        const cacheKey = `scene-preview:${idx}:${fullUrl}`;
+        const blobUrl = await getOrFetchImageBlobUrl(cacheKey, () =>
+          fetch(fullUrl, {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          }).then((r) => (r.ok ? r.blob() : null))
         );
         if (cancelled || !blobUrl) return null;
         return { idx, url: blobUrl };
       })
-    ).then((results) => {
-      if (cancelled) return;
-      const next: Record<number, string> = {};
-      results.forEach((r) => {
-        if (r) next[r.idx] = r.url;
+    )
+      .then((results) => {
+        if (cancelled) return;
+        setScenePreviewBlobUrls((prev) => {
+          const next = { ...prev };
+          results.forEach((r) => {
+            if (r) next[r.idx] = r.url;
+          });
+          scenePreviewBlobUrlsRef.current = next;
+          return next;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        sceneImagePathByIdxRef.current = {};
+        scenePreviewBlobUrlsRef.current = {};
+        setScenePreviewBlobUrls({});
       });
-      scenePreviewBlobUrlsRef.current = next;
-      setScenePreviewBlobUrls(next);
+    return () => {
+      cancelled = true;
+    };
+  }, [kit?.scene_previews]);
+
+  /** Blob URLs para preview de vídeo Meta.ai por linha (path autenticado). Chave de cache por índice+URL como as imagens, para não reutilizar o clip errado entre linhas. */
+  const [sceneVideoBlobUrls, setSceneVideoBlobUrls] = useState<Record<number, string>>({});
+  const sceneVideoBlobUrlsRef = useRef<Record<number, string>>({});
+  /** Evita mostrar o clip anterior enquanto o fetch do novo MP4 não termina (key do <video> já muda com a URL nova). */
+  const sceneVideoPathByIdxRef = useRef<Record<number, string>>({});
+  useEffect(() => {
+    const previews = kit?.scene_previews ?? [];
+    const token = getStoredToken();
+    const base = getApiBaseUrl();
+    const pathByIdx = sceneVideoPathByIdxRef.current;
+
+    setSceneVideoBlobUrls((prev) => {
+      let mutated = false;
+      const next = { ...prev };
+      const seenIdx = new Set<number>();
+      previews.forEach((p, idx) => {
+        seenIdx.add(idx);
+        const path = p?.video_download_url?.startsWith('/') ? p.video_download_url! : '';
+        const before = pathByIdx[idx];
+        if (path === before) return;
+        if (before) {
+          invalidateImageCache(`scene-video:${idx}:${base}${before}`);
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+        if (path) pathByIdx[idx] = path;
+        else delete pathByIdx[idx];
+      });
+      for (const key of Object.keys(pathByIdx)) {
+        const idx = Number(key);
+        if (!seenIdx.has(idx) || idx >= previews.length) {
+          const before = pathByIdx[idx];
+          if (before) invalidateImageCache(`scene-video:${idx}:${base}${before}`);
+          delete pathByIdx[idx];
+          if (next[idx]) {
+            delete next[idx];
+            mutated = true;
+          }
+        }
+      }
+      return mutated ? next : prev;
     });
+
+    const toFetch = previews
+      .map((p, idx) =>
+        p?.video_download_url?.startsWith('/') ? { idx, url: p.video_download_url! } : null
+      )
+      .filter((x): x is { idx: number; url: string } => x != null);
+    if (toFetch.length === 0) {
+      sceneVideoBlobUrlsRef.current = {};
+      setSceneVideoBlobUrls({});
+      return () => {};
+    }
+    if (!token) return () => {};
+    let cancelled = false;
+    Promise.all(
+      toFetch.map(async ({ idx, url }) => {
+        const fullUrl = `${base}${url}`;
+        const cacheKey = `scene-video:${idx}:${fullUrl}`;
+        const blobUrl = await getOrFetchImageBlobUrl(cacheKey, () =>
+          fetch(fullUrl, {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          }).then((r) => (r.ok ? r.blob() : null))
+        );
+        if (cancelled || !blobUrl) return null;
+        return { idx, url: blobUrl };
+      })
+    )
+      .then((results) => {
+        if (cancelled) return;
+        setSceneVideoBlobUrls((prev) => {
+          const next = { ...prev };
+          results.forEach((r) => {
+            if (r) next[r.idx] = r.url;
+          });
+          sceneVideoBlobUrlsRef.current = next;
+          return next;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        sceneVideoBlobUrlsRef.current = {};
+        setSceneVideoBlobUrls({});
+      });
     return () => {
       cancelled = true;
     };
@@ -1390,47 +1785,104 @@ export function KitViralDashboard() {
   /** Gera preview de uma cena; reutilizado pelo botão por linha e pelo lote (sem toast). */
   const runGenerateSceneImage = useCallback(
     async (prompt: string, rowIndex: number): Promise<void> => {
-      const trimmed = prompt?.trim()
-      if (!trimmed) return
+      const trimmed = prompt?.trim();
+      if (!trimmed) return;
 
-      setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex))
-      const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
-        ? sceneImageModel
-        : CLOUDFLARE_SCENE_MODELS[0].id
+      setGeneratingSceneImageIndices((prev) => new Set(prev).add(rowIndex));
+      const useMeta = thumbnailModelTier === 'meta_ai' && metaAiKitAvailable === true;
       try {
+        if (useMeta) {
+          const { task_id } = await enqueueMetaAiKitRequest(() =>
+            startMetaAiKitImage({
+              prompt: trimmed,
+              aspect_ratio: sceneImageAspectRatio,
+              project_id: thumbnailProjectId,
+            })
+          );
+          const st = await waitImageTaskUntilTerminal(task_id, {
+            intervalMs: 3000,
+            timeoutMs: 660_000,
+          });
+          if (st.status !== 'completed' || !st.result_download_url) {
+            throw new Error(st.error_message || 'Meta AI: falha ao gerar imagem');
+          }
+          bustSceneImagePreviewForRow(rowIndex, st.result_download_url);
+          setKit((prev) => {
+            if (!prev) return prev;
+            const prevPreviews = prev.scene_previews ?? [];
+            const nextPreviews = [...prevPreviews];
+            while (nextPreviews.length <= rowIndex) nextPreviews.push(null);
+            const prevCell = nextPreviews[rowIndex];
+            nextPreviews[rowIndex] = {
+              ...prevCell,
+              download_url: st.result_download_url,
+              image_url: undefined,
+              video_download_url: prevCell?.video_download_url,
+            };
+            const updated: KitViralPayload = {
+              ...prev,
+              scene_previews: nextPreviews,
+              updated_at: new Date().toISOString(),
+            };
+            persistKitToPlan(updated, planContext, contentPlanIdRef);
+            return updated;
+          });
+          return;
+        }
+
+        const sceneModelForApi = CLOUDFLARE_SCENE_MODELS.some((m) => m.id === sceneImageModel)
+          ? sceneImageModel
+          : CLOUDFLARE_SCENE_MODELS[0].id;
         const res = await generateImage({
           prompt: trimmed,
           model: sceneModelForApi,
           aspect_ratio: sceneImageAspectRatio,
           project_id: thumbnailProjectId,
-        })
+        });
         const preview = res.download_url
           ? { download_url: res.download_url }
-          : { image_url: res.image_url }
+          : { image_url: res.image_url };
+        if (res.download_url?.startsWith('/')) {
+          bustSceneImagePreviewForRow(rowIndex, res.download_url);
+        }
         setKit((prev) => {
-          if (!prev) return prev
-          const prevPreviews = prev.scene_previews ?? []
-          const nextPreviews = [...prevPreviews]
-          while (nextPreviews.length <= rowIndex) nextPreviews.push(null)
-          nextPreviews[rowIndex] = preview
+          if (!prev) return prev;
+          const prevPreviews = prev.scene_previews ?? [];
+          const nextPreviews = [...prevPreviews];
+          while (nextPreviews.length <= rowIndex) nextPreviews.push(null);
+          const prevCell = nextPreviews[rowIndex];
+          nextPreviews[rowIndex] = {
+            ...prevCell,
+            ...(preview as { download_url?: string; image_url?: string }),
+            video_download_url: prevCell?.video_download_url,
+          };
           const updated: KitViralPayload = {
             ...prev,
             scene_previews: nextPreviews,
             updated_at: new Date().toISOString(),
-          }
-          persistKitToPlan(updated, planContext, contentPlanIdRef)
-          return updated
-        })
+          };
+          persistKitToPlan(updated, planContext, contentPlanIdRef);
+          return updated;
+        });
       } finally {
         setGeneratingSceneImageIndices((prev) => {
-          const next = new Set(prev)
-          next.delete(rowIndex)
-          return next
-        })
+          const next = new Set(prev);
+          next.delete(rowIndex);
+          return next;
+        });
       }
     },
-    [sceneImageModel, sceneImageAspectRatio, thumbnailProjectId, planContext]
-  )
+    [
+      thumbnailModelTier,
+      metaAiKitAvailable,
+      sceneImageModel,
+      sceneImageAspectRatio,
+      thumbnailProjectId,
+      planContext,
+      enqueueMetaAiKitRequest,
+      bustSceneImagePreviewForRow,
+    ]
+  );
 
   useEffect(() => {
     if (!kit?.script && !kit?.formatted_script) return;
@@ -1845,7 +2297,7 @@ export function KitViralDashboard() {
             generated_prompt_used: meta.prompt_used ?? undefined,
             thumbnail_concept: meta.thumbnail_concept_used ?? kit?.thumbnail_concept,
             thumbnail_tier_at_generation:
-              (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+              (meta.tier_at_generation as 'pro' | 'cloudflare' | 'meta_ai') ?? undefined,
             thumbnail_model_used: meta.model_used ?? undefined,
             thumbnail_audit: meta.thumbnail_audit ?? undefined,
             updated_at: new Date().toISOString(),
@@ -1911,7 +2363,7 @@ export function KitViralDashboard() {
         script: scriptToSend.length >= 50 ? scriptToSend : undefined,
         thumbnail_text_hint: thumbnailHintForApi,
         thumbnail_concept_used: kit?.thumbnail_concept?.trim() || undefined,
-        model_tier: tier as 'pro' | 'cloudflare',
+        model_tier: tier as 'pro' | 'cloudflare' | 'meta_ai',
         model:
           tier === 'cloudflare'
             ? sceneImageModel
@@ -1948,7 +2400,7 @@ export function KitViralDashboard() {
               : toShortOverlay(thumbText) || undefined,
             generated_prompt_used: meta.prompt_used ?? undefined,
             thumbnail_tier_at_generation:
-              (meta.tier_at_generation as 'pro' | 'cloudflare') ?? undefined,
+              (meta.tier_at_generation as 'pro' | 'cloudflare' | 'meta_ai') ?? undefined,
             thumbnail_model_used: meta.model_used ?? undefined,
             thumbnail_audit: meta.thumbnail_audit ?? undefined,
             updated_at: new Date().toISOString(),
@@ -2092,12 +2544,15 @@ export function KitViralDashboard() {
   const narrationText = getCleanNarrationText(kit?.narration_ready_text || kit?.script || '');
   /** Mesma base do Motor F e da tabela Guia Viral: roteiro original primeiro (não só o espelho TTS). */
   const guideNarrationText = getScriptTextForKitGuide(kit);
-  const narrationFingerprint = useMemo(() => fingerprintNarrationText(narrationText), [narrationText]);
+  const narrationFingerprint = useMemo(
+    () => fingerprintNarrationText(narrationText),
+    [narrationText]
+  );
   const selectedNarrationEntry = kit?.narration_by_config?.[selectedAudioConfigId];
   const narrationStaleForSelected = Boolean(
     selectedNarrationEntry?.download_url &&
-      selectedNarrationEntry.script_fingerprint &&
-      selectedNarrationEntry.script_fingerprint !== narrationFingerprint
+    selectedNarrationEntry.script_fingerprint &&
+    selectedNarrationEntry.script_fingerprint !== narrationFingerprint
   );
   const savedNarrationSummaries = useMemo(() => {
     const m = kit?.narration_by_config;
@@ -2118,64 +2573,324 @@ export function KitViralDashboard() {
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt;
   /** Guia Viral de Produção: como na main — sync por N cenas (palavras do roteiro + prompts da API) ou fallback por frase. */
   const viralProductionGuide = useMemo(() => {
-    if (kit?.visual_scenes?.length)
-      return calculateSyncGuide(guideNarrationText, kit.visual_scenes, WPM);
+    const vs = kit?.visual_scenes;
+    if (vs?.length) {
+      const motorAligned = vs.every(
+        (s) =>
+          (s.audio_segment || '').trim().length > 0 && (s.scene_prompt_en || '').trim().length > 0
+      );
+      if (motorAligned) {
+        const aligned = buildGuideFromAlignedVisualScenes(vs);
+        if (aligned.length > 0) return aligned;
+      }
+      return calculateSyncGuide(guideNarrationText, vs, WPM);
+    }
     return getEditingGuideFallback(guideNarrationText, WPM);
   }, [guideNarrationText, kit?.visual_scenes]);
+
+  const seoEstimatedDurationSeconds = useMemo(() => {
+    const rows = viralProductionGuide;
+    if (!rows.length) return undefined;
+    const end = parseEndSecondsFromTimeLabel(rows[rows.length - 1]!.timeLabel);
+    return end != null && end >= GUIDE_SECONDS_PER_BEAT ? end : undefined;
+  }, [viralProductionGuide]);
 
   const sceneImageBatchTaskCount = useMemo(
     () => viralProductionGuide.filter((row) => row.suggestedVisual?.trim()).length,
     [viralProductionGuide]
-  )
+  );
+
+  /** Cenas com prompt que ainda não têm imagem (lote só preenche estes). */
+  const sceneImageBatchMissingCount = useMemo(() => {
+    let n = 0;
+    for (let idx = 0; idx < viralProductionGuide.length; idx++) {
+      if (!viralProductionGuide[idx]?.suggestedVisual?.trim()) continue;
+      const p = kit?.scene_previews?.[idx];
+      if (!(p?.download_url ?? p?.image_url ?? '').trim()) n += 1;
+    }
+    return n;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  /** Há células de preview preenchidas (paths API, data URL ou vídeo) — permite limpar kit e storage onde aplicável. */
+  const hasKitScenePreviewsToClear = useMemo(() => {
+    return (kit?.scene_previews ?? []).some(
+      (p) =>
+        p != null && Boolean((p.download_url ?? p.video_download_url ?? p.image_url ?? '').trim())
+    );
+  }, [kit?.scene_previews]);
+
+  /** Estratégia efetiva (admin): `local_stock` não exige assets do kit no botão. */
+  const [effectiveVideoRenderStrategy, setEffectiveVideoRenderStrategy] = useState<string | null>(
+    null
+  );
+  useEffect(() => {
+    if (viralProductionGuide.length === 0) {
+      setEffectiveVideoRenderStrategy(null);
+      return;
+    }
+    let cancelled = false;
+    getEffectiveVideoRenderStrategy()
+      .then((r) => {
+        if (!cancelled) setEffectiveVideoRenderStrategy(r.video_render_strategy);
+      })
+      .catch(() => {
+        if (!cancelled) setEffectiveVideoRenderStrategy(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viralProductionGuide.length]);
+
+  const effectiveFinalBrollSource: 'scene_images' | 'meta_scene_videos' = useMemo(() => {
+    if (!metaAiKitFeatureEnabled) return 'scene_images';
+    return kit?.final_broll_source === 'meta_scene_videos' ? 'meta_scene_videos' : 'scene_images';
+  }, [metaAiKitFeatureEnabled, kit?.final_broll_source]);
+
+  /** Híbrido stock+imagem: sempre imagens nas cenas pares (Meta B-roll não suportado neste modo). */
+  const effectiveBrollForFinalVideo: 'scene_images' | 'meta_scene_videos' = useMemo(() => {
+    if (effectiveVideoRenderStrategy === 'local_stock_hybrid') return 'scene_images';
+    return effectiveFinalBrollSource;
+  }, [effectiveVideoRenderStrategy, effectiveFinalBrollSource]);
+
+  /** Linhas com prompt B-Roll têm imagem (URL ou path) alinhada ao índice do guia. */
+  const allSceneImagesReadyForFinalVideo = useMemo(() => {
+    const rows = viralProductionGuide;
+    let need = 0;
+    for (let idx = 0; idx < rows.length; idx++) {
+      if (!rows[idx]?.suggestedVisual?.trim()) continue;
+      need += 1;
+      const p = kit?.scene_previews?.[idx];
+      const src = (p?.download_url ?? p?.image_url ?? '').trim();
+      if (!src) return false;
+    }
+    return need > 0;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  const allSceneMetaVideosReadyForFinalVideo = useMemo(() => {
+    const rows = viralProductionGuide;
+    let need = 0;
+    for (let idx = 0; idx < rows.length; idx++) {
+      if (!rows[idx]?.suggestedVisual?.trim()) continue;
+      need += 1;
+      const vd = kit?.scene_previews?.[idx]?.video_download_url?.trim();
+      if (!vd) return false;
+    }
+    return need > 0;
+  }, [viralProductionGuide, kit?.scene_previews]);
+
+  const canEnableFinalVideoButton = useMemo(() => {
+    if (viralProductionGuide.length === 0) return false;
+    if (effectiveVideoRenderStrategy == null) return false;
+    if (effectiveVideoRenderStrategy === 'local_stock') return true;
+    if (effectiveVideoRenderStrategy === 'local_stock_hybrid') {
+      const rows = viralProductionGuide;
+      const bad = rows.findIndex(
+        (row) => !(row.stockVideoQuery?.trim() || row.suggestedVisual?.trim())
+      );
+      if (bad >= 0) return false;
+      for (let idx = 0; idx < rows.length; idx++) {
+        if ((idx + 1) % 2 === 1) continue;
+        const p = kit?.scene_previews?.[idx];
+        const src = (p?.download_url ?? p?.image_url ?? '').trim();
+        if (!src) return false;
+      }
+      return true;
+    }
+    if (effectiveBrollForFinalVideo === 'meta_scene_videos') {
+      return allSceneMetaVideosReadyForFinalVideo;
+    }
+    return allSceneImagesReadyForFinalVideo;
+  }, [
+    viralProductionGuide,
+    effectiveVideoRenderStrategy,
+    effectiveBrollForFinalVideo,
+    kit?.scene_previews,
+    allSceneMetaVideosReadyForFinalVideo,
+    allSceneImagesReadyForFinalVideo,
+  ]);
 
   const handleGenerateAllSceneImages = useCallback(async () => {
-    if (!kit || batchSceneImagesLockRef.current) return
+    if (!kit || batchSceneImagesLockRef.current) return;
     const tasks = viralProductionGuide
       .map((row, idx) => ({ prompt: row.suggestedVisual?.trim(), idx }))
-      .filter((x): x is { prompt: string; idx: number } => Boolean(x.prompt))
+      .filter((x): x is { prompt: string; idx: number } => Boolean(x.prompt));
     if (tasks.length === 0) {
-      toast.error(t('kitViral.batchSceneImagesNoPrompts', 'Nenhuma cena com prompt B-Roll para gerar.'))
-      return
+      toast.error(
+        t('kitViral.batchSceneImagesNoPrompts', 'Nenhuma cena com prompt B-Roll para gerar.')
+      );
+      return;
     }
-    batchSceneImagesLockRef.current = true
-    setGeneratingAllSceneImages(true)
-    let ok = 0
-    let fail = 0
+    const toRun = tasks.filter(({ idx }) => {
+      const p = kit.scene_previews?.[idx];
+      return !(p?.download_url ?? p?.image_url ?? '').trim();
+    });
+    if (toRun.length === 0) {
+      toast.info(
+        t(
+          'kitViral.batchSceneImagesAllExist',
+          'Todas as cenas com prompt já têm imagem. Use o botão por linha para regerar.'
+        )
+      );
+      return;
+    }
+    batchSceneImagesLockRef.current = true;
+    setGeneratingAllSceneImages(true);
+    let ok = 0;
+    let fail = 0;
     try {
-      for (const { prompt, idx } of tasks) {
+      for (const { prompt, idx } of toRun) {
         try {
-          await runGenerateSceneImage(prompt, idx)
-          ok += 1
+          await runGenerateSceneImage(prompt, idx);
+          ok += 1;
         } catch {
-          fail += 1
+          fail += 1;
         }
       }
-      const total = tasks.length
+      const total = toRun.length;
       if (fail === 0) {
         toast.success(
           `${t('kitViral.batchSceneImagesSuccessLabel', 'Imagens geradas')}: ${ok}/${total}.`
-        )
+        );
       } else if (ok === 0) {
-        toast.error(t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.'))
+        toast.error(t('kitViral.batchSceneImagesErrorAll', 'Falha ao gerar as imagens das cenas.'));
       } else {
         toast.warning(
           `${t('kitViral.batchSceneImagesPartialLabel', 'Resumo')}: ${ok}/${total} ${t('kitViral.batchSceneImagesOk', 'ok')}, ${fail} ${t('kitViral.batchSceneImagesFailed', 'falharam')}.`
-        )
+        );
       }
     } finally {
-      batchSceneImagesLockRef.current = false
-      setGeneratingAllSceneImages(false)
+      batchSceneImagesLockRef.current = false;
+      setGeneratingAllSceneImages(false);
     }
-  }, [kit, viralProductionGuide, runGenerateSceneImage, t])
+  }, [kit, viralProductionGuide, runGenerateSceneImage, t, thumbnailModelTier]);
+
+  const handleDeleteAllKitSceneAssets = useCallback(async () => {
+    if (!kit) return;
+    const confirmed = window.confirm(
+      t(
+        'kitViral.deleteAllScenesConfirm',
+        'Apagar todas as pré-visualizações de cena e os ficheiros no servidor (R2/disco), quando existirem? Esta ação não pode ser desfeita.'
+      )
+    );
+    if (!confirmed) return;
+    const previews = kit.scene_previews ?? [];
+    const imageIds = new Set<string>();
+    const videoIds = new Set<string>();
+    const base = getApiBaseUrl();
+    previews.forEach((p, idx) => {
+      if (p?.download_url?.startsWith('/')) {
+        invalidateImageCache(`scene-preview:${idx}:${base}${p.download_url}`);
+        invalidateImageCache(`${base}${p.download_url}`);
+      }
+      if (p?.video_download_url?.startsWith('/')) {
+        invalidateImageCache(`scene-video:${idx}:${base}${p.video_download_url}`);
+      }
+      const iid = metaAiSourceImageIdFromPreviewUrl(p?.download_url);
+      if (iid) imageIds.add(iid);
+      const vid = storageVideoIdFromPreviewUrl(p?.video_download_url);
+      if (vid) videoIds.add(vid);
+    });
+
+    const clearLocalKit = () => {
+      setKit((prev) => {
+        if (!prev) return prev;
+        const updated: KitViralPayload = {
+          ...prev,
+          scene_previews: [],
+          updated_at: new Date().toISOString(),
+        };
+        persistKitToPlan(updated, planContext, contentPlanIdRef);
+        return updated;
+      });
+    };
+
+    if (imageIds.size === 0 && videoIds.size === 0) {
+      Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      Object.values(sceneVideoBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      scenePreviewBlobUrlsRef.current = {};
+      sceneImagePathByIdxRef.current = {};
+      sceneVideoBlobUrlsRef.current = {};
+      sceneVideoPathByIdxRef.current = {};
+      setScenePreviewBlobUrls({});
+      setSceneVideoBlobUrls({});
+      clearLocalKit();
+      toast.info(
+        t(
+          'kitViral.deleteAllScenesLocalOnly',
+          'Pré-visualizações de cena removidas do kit (sem ficheiros no storage).'
+        )
+      );
+      return;
+    }
+
+    setDeletingAllSceneAssets(true);
+    try {
+      const r = await deleteKitViralSceneAssets({
+        image_ids: [...imageIds],
+        video_ids: [...videoIds],
+      });
+      Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      Object.values(sceneVideoBlobUrlsRef.current).forEach((u) => {
+        try {
+          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      });
+      scenePreviewBlobUrlsRef.current = {};
+      sceneImagePathByIdxRef.current = {};
+      sceneVideoBlobUrlsRef.current = {};
+      sceneVideoPathByIdxRef.current = {};
+      setScenePreviewBlobUrls({});
+      setSceneVideoBlobUrls({});
+      clearLocalKit();
+      toast.success(
+        t(
+          'kitViral.deleteAllScenesSuccess',
+          'Removidos {{img}} imagem(ns) e {{vid}} vídeo(s) no servidor. As cenas foram limpas.'
+        )
+          .replace('{{img}}', String(r.deleted_images))
+          .replace('{{vid}}', String(r.deleted_videos))
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : t('kitViral.deleteAllScenesError', 'Falha ao apagar cenas no servidor.')
+      );
+    } finally {
+      setDeletingAllSceneAssets(false);
+    }
+  }, [kit, planContext, t]);
 
   /** Cenas no formato da API: visual_scenes do kit ou montadas a partir do guia (fallback). */
   const scenesForExport = useMemo((): VisualSceneItem[] => {
     if (kit?.visual_scenes?.length) return kit.visual_scenes;
     return viralProductionGuide.map((row) => ({
-      timestamp_estimated: row.timeLabel.replace(/\s+/g, ' ').trim(),
+      timestamp_estimated: formatTimeLabelCompact(row.timeLabel),
       audio_segment: row.narrationText,
       scene_description_pt: row.sceneDescriptionPt || '',
       scene_prompt_en: row.suggestedVisual || '—',
+      stock_video_query: row.stockVideoQuery || '',
+      video_prompt_en: row.videoPromptEn || '',
     }));
   }, [kit?.visual_scenes, viralProductionGuide]);
 
@@ -2188,10 +2903,15 @@ export function KitViralDashboard() {
     }
     setExportingPdf(true);
     try {
+      const thumbnailConceptForPdf =
+        kit?.thumbnail_concept?.trim() ||
+        kit?.generated_prompt_used?.trim() ||
+        thumbPrompt.trim() ||
+        '';
       const blob = await exportProductionGuide({
         script: guideNarrationText,
         scenes: scenesForExport,
-        thumbnail_concept: kit?.thumbnail_concept ?? '',
+        thumbnail_concept: thumbnailConceptForPdf,
         thumbnail_text: currentOverlayText ?? kit?.thumbnail_text ?? '',
         dark_mode: false,
       });
@@ -2214,22 +2934,6 @@ export function KitViralDashboard() {
   const handleGenerateFinalVideo = async () => {
     if (!kit) return;
     const guide = viralProductionGuide;
-    const previews = (kit.scene_previews ?? []).filter(Boolean) as Array<{
-      image_url?: string;
-      download_url?: string | null;
-    }>;
-    const srcs = previews
-      .map((p) => (p.download_url ?? p.image_url ?? '').trim())
-      .filter((s) => s.length > 0);
-    if (srcs.length === 0) {
-      toast.error(
-        t(
-          'kitViral.finalVideoNoAssets',
-          'Gere previews das cenas (imagens) antes de renderizar o vídeo final.'
-        )
-      );
-      return;
-    }
     if (guide.length === 0) {
       toast.error(
         t(
@@ -2239,6 +2943,82 @@ export function KitViralDashboard() {
       );
       return;
     }
+
+    let videoStrategy = '';
+    try {
+      const strat = await getEffectiveVideoRenderStrategy();
+      videoStrategy = strat.video_render_strategy;
+    } catch {
+      toast.error(
+        t(
+          'kitViral.finalVideoStrategyError',
+          'Não foi possível confirmar a estratégia de vídeo. Tente de novo.'
+        )
+      );
+      return;
+    }
+
+    const isPureLocalStock = videoStrategy === 'local_stock';
+    const isHybrid = videoStrategy === 'local_stock_hybrid';
+    const isStockStyle = isPureLocalStock || isHybrid;
+
+    const brollMode =
+      videoStrategy === 'local_stock_hybrid' ? 'scene_images' : effectiveFinalBrollSource;
+
+    if (!isStockStyle) {
+      if (brollMode === 'meta_scene_videos') {
+        if (!allSceneMetaVideosReadyForFinalVideo) {
+          toast.error(
+            t(
+              'kitViral.finalVideoNeedAllSceneVideos',
+              'Gere todos os vídeos das cenas (Meta) antes do vídeo final.'
+            )
+          );
+          return;
+        }
+      } else if (!allSceneImagesReadyForFinalVideo) {
+        toast.error(
+          t(
+            'kitViral.finalVideoNeedAllSceneImages',
+            'Gere todas as imagens das cenas antes de renderizar o vídeo final.'
+          )
+        );
+        return;
+      }
+    }
+
+    if (isPureLocalStock || isHybrid) {
+      const bad = guide.findIndex(
+        (row) => !(row.stockVideoQuery?.trim() || row.suggestedVisual?.trim())
+      );
+      if (bad >= 0) {
+        toast.error(
+          t(
+            'kitViral.finalVideoNoStockQuery',
+            'Na estratégia com clipes stock, cada linha do guia precisa de busca stock (EN) ou prompt de imagem para o B-roll.'
+          )
+        );
+        return;
+      }
+    }
+
+    if (isHybrid) {
+      for (let hi = 0; hi < guide.length; hi++) {
+        if ((hi + 1) % 2 === 1) continue;
+        const p = kit.scene_previews?.[hi];
+        const src = (p?.download_url ?? p?.image_url ?? '').trim();
+        if (!src) {
+          toast.error(
+            t(
+              'kitViral.finalVideoHybridNeedEvenImages',
+              'Na estratégia híbrida, gere imagens para todas as cenas pares (2.º, 4.º, …) antes do vídeo final.'
+            )
+          );
+          return;
+        }
+      }
+    }
+
     setGeneratingFinalVideo(true);
     setFinalVideoProgress({
       progress: 0,
@@ -2254,19 +3034,106 @@ export function KitViralDashboard() {
       ),
     });
     try {
-      // Uma cena por linha do guia, duração sincronizada com o tempo da narração (timeLabel)
-      const count = Math.min(guide.length, srcs.length);
-      const scenes = Array.from({ length: count }, (_, i) => ({
-        elements: [
-          {
-            type: 'image' as const,
-            src: srcs[i]!,
-            position: 'center-center' as const,
-            duration: parseDurationFromTimeLabel(guide[i]!.timeLabel),
-            zoom: 1.7,
-          },
-        ],
-      }));
+      // local_stock: worker usa só clipes stock. local_stock_hybrid: cenas ímpares stock, pares imagem do kit.
+      // local / outros: uma imagem ou vídeo por linha do guia (índice alinhado a scene_previews).
+      const metaUrlsAligned =
+        !isStockStyle && brollMode === 'meta_scene_videos'
+          ? alignScenePreviewUrls(
+              guide.map((_, i) => kit.scene_previews?.[i]?.video_download_url?.trim() ?? '')
+            )
+          : [];
+      const imageUrlsAligned =
+        isHybrid || (!isStockStyle && brollMode !== 'meta_scene_videos')
+          ? alignScenePreviewUrls(
+              guide.map((_, i) =>
+                (
+                  kit.scene_previews?.[i]?.download_url ??
+                  kit.scene_previews?.[i]?.image_url ??
+                  ''
+                ).trim()
+              )
+            )
+          : [];
+      const scenes = isPureLocalStock
+        ? guide.map((row) => {
+            const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
+            return {
+              b_roll_prompt: q,
+              elements: [
+                {
+                  type: 'image' as const,
+                  src: 'stock-broll-placeholder',
+                  position: 'center-center' as const,
+                  duration: parseDurationFromTimeLabel(row.timeLabel),
+                  zoom: 1.7,
+                },
+              ],
+            };
+          })
+        : isHybrid
+          ? guide.map((row, i) => {
+              const duration = parseDurationFromTimeLabel(row.timeLabel);
+              const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
+              if ((i + 1) % 2 === 1) {
+                return {
+                  b_roll_prompt: q,
+                  elements: [
+                    {
+                      type: 'image' as const,
+                      src: 'stock-broll-placeholder',
+                      position: 'center-center' as const,
+                      duration,
+                      zoom: 1.7,
+                    },
+                  ],
+                };
+              }
+              const src = imageUrlsAligned[i] ?? '';
+              return {
+                ...(q ? { b_roll_prompt: q } : {}),
+                elements: [
+                  {
+                    type: 'image' as const,
+                    src,
+                    position: 'center-center' as const,
+                    duration,
+                    zoom: 1.7,
+                  },
+                ],
+              };
+            })
+          : guide.map((row, i) => {
+              const duration = parseDurationFromTimeLabel(row.timeLabel);
+              const bRoll = row.stockVideoQuery?.trim();
+              if (brollMode === 'meta_scene_videos') {
+                const vd = metaUrlsAligned[i] ?? '';
+                return {
+                  ...(bRoll ? { b_roll_prompt: bRoll } : {}),
+                  elements: [
+                    {
+                      type: 'video' as const,
+                      src: vd,
+                      position: 'center-center' as const,
+                      duration,
+                      zoom: 1.7,
+                    },
+                  ],
+                };
+              }
+              const src = imageUrlsAligned[i] ?? '';
+              return {
+                ...(bRoll ? { b_roll_prompt: bRoll } : {}),
+                elements: [
+                  {
+                    type: 'image' as const,
+                    src,
+                    position: 'center-center' as const,
+                    duration,
+                    zoom: 1.7,
+                  },
+                ],
+              };
+            });
       const config = [{ resolution: 'full-hd' as const, scenes }];
       const projectId =
         planContext?.type === 'launch'
@@ -2310,16 +3177,16 @@ export function KitViralDashboard() {
         });
         if (st.status === 'completed') {
           const newUrls = Array.isArray(st.output_files) ? [...st.output_files] : [];
-          setKit((prev) => ({
-            ...prev,
-            final_video_urls: newUrls,
-            updated_at: new Date().toISOString(),
-          }));
-          persistKitToPlan(
-            { ...kit, final_video_urls: newUrls, updated_at: new Date().toISOString() },
-            planContext,
-            contentPlanIdRef
-          );
+          const updatedAt = new Date().toISOString();
+          let mergedForPlan: KitViralPayload | null = null;
+          setKit((prev) => {
+            if (!prev) return prev;
+            mergedForPlan = { ...prev, final_video_urls: newUrls, updated_at: updatedAt };
+            return mergedForPlan;
+          });
+          if (mergedForPlan && planContext) {
+            await persistKitToPlan(mergedForPlan, planContext, contentPlanIdRef);
+          }
           toast.success(t('kitViral.finalVideoReady', 'Vídeo final renderizado!'));
           return;
         }
@@ -2724,16 +3591,16 @@ export function KitViralDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Modelo de geração no topo: define o motor (e, se TubeQuant AI, o modelo) para thumb + imagens de cenas. */}
+              {/* Motor de geração: TubeQuant / Gemini / Meta; cenas seguem o mesmo motor (Meta = fila Celery). */}
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-xs font-medium text-muted-foreground">
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
                 </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <button
                     type="button"
                     onClick={() => setThumbnailModelTier('cloudflare')}
-                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                       thumbnailModelTier === 'cloudflare'
                         ? 'border-sky-500 bg-sky-500/10 text-foreground'
                         : 'border-border bg-surface hover:bg-muted/50'
@@ -2748,7 +3615,7 @@ export function KitViralDashboard() {
                     type="button"
                     onClick={() => setThumbnailModelTier('pro')}
                     disabled={!thumbnailQuota?.pro?.available}
-                    className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                       thumbnailModelTier === 'pro'
                         ? 'border-amber-500 bg-amber-500/10 text-foreground'
                         : thumbnailQuota?.pro?.available
@@ -2769,25 +3636,52 @@ export function KitViralDashboard() {
                       </p>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setThumbnailModelTier('meta_ai')}
+                    disabled={!metaAiKitAvailable}
+                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                      thumbnailModelTier === 'meta_ai'
+                        ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                        : metaAiKitAvailable
+                          ? 'border-border bg-surface hover:bg-muted/50'
+                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                    }`}
+                  >
+                    <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
+                    </p>
+                    {!metaAiKitAvailable && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                        {t(
+                          'kitViral.metaAiThumbRequiresWorker',
+                          'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
+                        )}
+                      </p>
+                    )}
+                  </button>
                 </div>
                 <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <span className="text-xs text-muted-foreground">
-                      {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
-                    </span>
-                    <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
-                      <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {sceneModelsByTier.map((m) => (
-                          <SelectItem key={m.id} value={m.id} className="text-xs">
-                            {m.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {thumbnailModelTier !== 'meta_ai' ? (
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="text-xs text-muted-foreground">
+                        {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
+                      </span>
+                      <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
+                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {sceneModelsByTier.map((m) => (
+                            <SelectItem key={m.id} value={m.id} className="text-xs">
+                              {m.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-xs text-muted-foreground">
                       {t('kitViral.aspectRatio', 'Proporção:')}
@@ -2803,7 +3697,9 @@ export function KitViralDashboard() {
                         {ASPECT_RATIO_IDS.map((id) => (
                           <SelectItem key={id} value={id} className="text-xs">
                             {id === '16:9'
-                              ? t('kitViral.aspectRatio169', '16:9 (vídeo)')
+                              ? thumbnailModelTier === 'meta_ai'
+                                ? t('kitViral.aspectRatio169Image', '16:9 (horizontal)')
+                                : t('kitViral.aspectRatio169', '16:9 (vídeo)')
                               : id === '9:16'
                                 ? t('kitViral.aspectRatio916', '9:16 (Shorts)')
                                 : t('kitViral.aspectRatio11', '1:1 (quadrado)')}
@@ -2913,7 +3809,7 @@ export function KitViralDashboard() {
                   </div>
                 )}
               </div>
-              {/* Overlay e copiar prompt: acima da geração da thumb */}
+              {/* Overlay e Prompt: acima da geração da thumb */}
               {currentOverlayText && (
                 <div className="min-w-0 space-y-1">
                   <p className="wrap-break-word text-center text-lg font-bold uppercase tracking-wide text-foreground sm:text-2xl">
@@ -2934,7 +3830,7 @@ export function KitViralDashboard() {
                   <Copy className="h-3 w-3" />
                   {copied === 'thumb'
                     ? t('common.copied', 'Copiado!')
-                    : t('kitViral.copyThumbPrompt', 'Copiar prompt da thumb')}
+                    : t('kitViral.copyThumbPrompt', 'Prompt da thumb')}
                 </Button>
                 {canStrategicPivot && (
                   <Button
@@ -2967,11 +3863,13 @@ export function KitViralDashboard() {
                 onRegenerate={() => handleGenerateThumbnail()}
                 modelLabel={
                   kit?.thumbnail_model_used ||
-                  (thumbnailModelTier === 'cloudflare'
-                    ? 'Tubequant AI'
-                    : thumbnailModelTier === 'pro'
-                      ? 'Nano Banana Pro'
-                      : 'Imagen 4')
+                  (thumbnailModelTier === 'meta_ai'
+                    ? 'Meta AI'
+                    : thumbnailModelTier === 'cloudflare'
+                      ? 'Tubequant AI'
+                      : thumbnailModelTier === 'pro'
+                        ? 'Nano Banana Pro'
+                        : 'Imagen 4')
                 }
                 isLoading={!kit}
                 onDownload={() => {}}
@@ -3206,111 +4104,199 @@ export function KitViralDashboard() {
       {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
       {viralProductionGuide.length > 0 && (
         <Card>
-          <CardHeader className="pb-2">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Film className="h-4 w-4" />
-                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
-                </CardTitle>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t(
-                    'kitViral.viralProductionGuideDesc',
-                    'A narração segue o texto da voz (prioridade: roteiro pronto para narração / idioma do espelho). Prompt B-Roll em inglês para Midjourney/DALL·E. Se o guia estiver desatualizado após gerar o roteiro em outro idioma, use "Gerar guia visual de cenas" de novo.'
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <CardHeader className="space-y-4 pb-4">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Film className="h-4 w-4 shrink-0" />
+                {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+              </CardTitle>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {t(
+                  'kitViral.viralProductionGuideDesc',
+                  'A narração segue o texto da voz (prioridade: roteiro pronto para narração / idioma do espelho). Prompt B-Roll em inglês para Midjourney/DALL·E. Se o guia estiver desatualizado após gerar o roteiro em outro idioma, use "Gerar guia visual de cenas" de novo.'
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-4 border-t border-border/70 pt-4">
+              {/* Vídeo final: B-roll + CTA principal — coluna no telefone, linha a partir de sm */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
+                {effectiveVideoRenderStrategy &&
+                effectiveVideoRenderStrategy !== 'local_stock' &&
+                effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
+                viralProductionGuide.length > 0 ? (
+                  <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-md sm:flex-1">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.finalBrollSourceLabel', 'B-roll final')}
+                    </span>
+                    <p className="rounded-md border border-border bg-muted/20 px-3 py-2 text-left text-xs text-muted-foreground">
+                      {t('kitViral.finalBrollFromImages', 'Imagens das cenas')}
+                    </p>
+                  </div>
+                ) : null}
                 <Button
                   variant="default"
-                  size="sm"
-                  className="gap-2"
-                  disabled={generatingFinalVideo}
+                  size="md"
+                  className="h-10 w-full gap-2 font-semibold shadow-sm sm:h-9 sm:w-auto sm:min-w-40 sm:shrink-0"
+                  disabled={generatingFinalVideo || !canEnableFinalVideoButton}
+                  title={
+                    generatingFinalVideo || canEnableFinalVideoButton
+                      ? undefined
+                      : effectiveVideoRenderStrategy == null
+                        ? t('kitViral.finalVideoStrategyLoading', 'A obter estratégia de vídeo…')
+                        : effectiveVideoRenderStrategy === 'local_stock' ||
+                            effectiveVideoRenderStrategy === 'local_stock_hybrid'
+                          ? undefined
+                          : t(
+                              'kitViral.finalVideoDisabledNeedImages',
+                              'Gere todas as imagens das cenas primeiro.'
+                            )
+                  }
                   onClick={handleGenerateFinalVideo}
                 >
                   {generatingFinalVideo ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="truncate">
+                        {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Film className="h-4 w-4" />
-                      {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
+                      <Film className="h-4 w-4 shrink-0" />
+                      <span className="truncate">
+                        {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
+                      </span>
                     </>
                   )}
                 </Button>
+              </div>
+
+              {/* Ações secundárias: grelha em ecrãs estreitos, fila flex com wrap em md+ */}
+              <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:items-center md:gap-2">
                 <Button
                   variant={kit.visual_scenes?.length ? 'outline' : 'default'}
                   size="sm"
-                  className="gap-2"
+                  className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={generatingVisualScript}
                   onClick={handleGenerateVisualScript}
                 >
                   {generatingVisualScript ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Film className="h-4 w-4" />
-                      {kit.visual_scenes?.length
-                        ? t('kitViral.regenerateSceneGuide', 'Regenerar guia visual')
-                        : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                      <Film className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {kit.visual_scenes?.length
+                          ? t('kitViral.regenerateSceneGuide', 'Regenerar guia visual')
+                          : t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                      </span>
                     </>
                   )}
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="gap-2"
+                  className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={
                     !kit ||
-                    sceneImageBatchTaskCount === 0 ||
+                    sceneImageBatchMissingCount === 0 ||
                     generatingAllSceneImages ||
                     generatingVisualScript ||
                     exportingPdf ||
                     generatingFinalVideo ||
                     generatingSceneImageIndices.size > 0
                   }
+                  title={
+                    sceneImageBatchMissingCount === 0 && kit && sceneImageBatchTaskCount > 0
+                      ? t(
+                          'kitViral.batchSceneImagesAllExistTitle',
+                          'Todas as imagens já existem. Use «Gerar imagem» na linha para substituir.'
+                        )
+                      : undefined
+                  }
                   onClick={() => void handleGenerateAllSceneImages()}
                 >
                   {generatingAllSceneImages ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generatingAllSceneImages', 'Gerando imagens das cenas...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Images className="h-4 w-4" />
-                      {t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
+                      <Images className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generateAllSceneImages', 'Gerar todas as imagens')}
+                      </span>
                     </>
                   )}
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="gap-2"
+                  className="h-10 w-full justify-center gap-2 border-destructive/35 text-destructive hover:bg-destructive/10 md:h-9 md:w-auto"
+                  disabled={
+                    !kit ||
+                    !hasKitScenePreviewsToClear ||
+                    deletingAllSceneAssets ||
+                    generatingAllSceneImages ||
+                    generatingVisualScript ||
+                    exportingPdf ||
+                    generatingFinalVideo ||
+                    generatingSceneImageIndices.size > 0
+                  }
+                  onClick={() => void handleDeleteAllKitSceneAssets()}
+                >
+                  {deletingAllSceneAssets ? (
+                    <>
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.deletingAllScenes', 'A apagar...')}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.deleteAllScenes', 'Apagar todas as cenas')}
+                      </span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-10 w-full justify-center gap-2 min-[480px]:col-span-2 md:col-span-1 md:h-9 md:w-auto"
                   disabled={exportingPdf}
                   onClick={handleExportPdf}
                 >
                   {exportingPdf ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t('kitViral.exportingPdf', 'Gerando PDF...')}
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.exportingPdf', 'Gerando PDF...')}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Download className="h-4 w-4" />
-                      {t('kitViral.exportPdf', 'Exportar PDF')}
+                      <Download className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.exportPdf', 'Exportar PDF')}
+                      </span>
                     </>
                   )}
                 </Button>
               </div>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-6 pt-0 sm:px-6 sm:pb-6 lg:px-8">
             {finalVideoProgress ? (
               <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3">
                 <div className="flex items-center justify-between gap-3">
@@ -3347,23 +4333,31 @@ export function KitViralDashboard() {
                 ) : null}
               </div>
             ) : null}
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[720px] text-left text-sm sm:min-w-[800px]">
+            <div className="overflow-x-auto rounded-lg border border-border pl-1 pr-2 sm:pl-2 sm:pr-3 md:pr-4">
+              <table className="w-full min-w-[920px] text-left text-xs sm:min-w-[1000px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
-                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
-                      {t('kitViral.viralProductionTime', 'Tempo (est.)')}
+                    <th className="w-20 shrink-0 px-0.5 py-1 text-left text-[8px] font-medium leading-[1.15] text-foreground sm:w-20 sm:px-1 sm:text-[9px]">
+                      <span className="block min-w-0 whitespace-normal wrap-break-word">
+                        {t('kitViral.viralProductionTime', 'Tempo (est.)')}
+                      </span>
                     </th>
-                    <th className="min-w-[160px] px-2 py-2 font-medium text-foreground sm:min-w-[200px] sm:px-3">
+                    <th className="min-w-[140px] max-w-[min(32vw,18rem)] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[180px] sm:px-2 sm:text-[11px]">
                       {t('kitViral.viralProductionNarration', 'Narração (roteiro)')}
                     </th>
-                    <th className="min-w-[180px] px-2 py-2 font-medium text-foreground sm:min-w-[240px] sm:px-3">
-                      {t('kitViral.viralProductionBroll', 'Prompt B-Roll (EN)')}
+                    <th className="min-w-[150px] max-w-[min(40vw,22rem)] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[200px] sm:px-2 sm:text-[11px]">
+                      {t('kitViral.viralProductionBroll', 'Prompt imagem (EN)')}
                     </th>
-                    <th className="w-20 shrink-0 px-2 py-2 font-medium text-foreground sm:w-24">
+                    <th className="min-w-[120px] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[160px] sm:px-2 sm:text-[11px]">
+                      {t('kitViral.viralProductionVideoPrompt', 'Prompt vídeo IA (EN)')}
+                    </th>
+                    <th className="min-w-[110px] px-1.5 py-1.5 text-[10px] font-medium leading-tight text-foreground sm:min-w-[150px] sm:px-2 sm:text-[11px]">
+                      {t('kitViral.viralProductionStockVideo', 'Busca vídeo stock (EN)')}
+                    </th>
+                    <th className="w-16 shrink-0 px-1.5 py-1.5 pr-2 text-[10px] font-medium leading-tight text-foreground sm:w-20 sm:pr-2.5 sm:text-[11px]">
                       {t('kitViral.scenePreview', 'Preview')}
                     </th>
-                    <th className="w-24 shrink-0 px-2 py-2 font-medium text-foreground sm:w-28 sm:px-3">
+                    <th className="w-18 shrink-0 py-1.5 pl-1.5 pr-2.5 text-[10px] font-medium leading-tight text-foreground sm:w-24 sm:pl-2 sm:pr-3 sm:text-[11px]">
                       {t('kitViral.viralProductionAction', 'Ação')}
                     </th>
                   </tr>
@@ -3371,39 +4365,95 @@ export function KitViralDashboard() {
                 <tbody>
                   {viralProductionGuide.map((row, idx) => (
                     <tr key={idx} className="border-b border-border last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
-                        {row.timeLabel}
+                      <td
+                        className="w-20 max-w-20 shrink-0 whitespace-nowrap py-1 pl-1 pr-0.5 font-mono text-[9px] leading-tight [font-variant-numeric:tabular-nums] text-muted-foreground sm:pl-1.5 sm:pr-1 sm:text-[10px]"
+                        title={formatTimeLabelCompact(row.timeLabel)}
+                      >
+                        {formatTimeLabelCompact(row.timeLabel)}
                       </td>
-                      <td className="max-w-[280px] px-3 py-2 text-foreground">
+                      <td className="max-w-[min(32vw,18rem)] px-2 py-1.5 text-[11px] leading-snug text-foreground sm:text-xs">
                         {row.narrationText}
                       </td>
-                      <td className="max-w-[320px] px-3 py-2 text-muted-foreground">
+                      <td className="max-w-[min(40vw,22rem)] px-2 py-1.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
                         {row.suggestedVisual || '—'}
                       </td>
-                      <td className="w-24 px-2 py-2 align-middle">
-                        <div className="flex min-h-14 items-center justify-center">
+                      <td className="max-w-[16rem] min-w-[120px] px-2 py-1.5 align-top text-[11px] leading-snug text-muted-foreground sm:max-w-[20rem] sm:text-xs">
+                        {row.videoPromptEn?.trim() ? (
+                          <p className="whitespace-pre-wrap wrap-break-word text-muted-foreground">
+                            {row.videoPromptEn}
+                          </p>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="max-w-[200px] px-2 py-1.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">
+                        {row.stockVideoQuery || '—'}
+                      </td>
+                      <td className="w-20 px-1.5 py-1.5 pr-2 align-middle sm:w-24 sm:pr-2.5">
+                        <div className="flex min-h-14 flex-col items-center justify-center gap-1">
                           {(() => {
                             const p = kit?.scene_previews?.[idx];
                             const src = p?.image_url?.startsWith('data:')
                               ? p.image_url
                               : scenePreviewBlobUrls[idx];
+                            const vSrc = sceneVideoBlobUrls[idx];
+                            const hasVideoPath = Boolean(p?.video_download_url?.startsWith('/'));
+                            /** Fetch do blob do MP4 ainda em curso (cenas antigas com vídeo Meta). */
+                            const showVideoPlaceholder = !vSrc && hasVideoPath;
                             if (src) {
                               return (
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewModalIndex(idx)}
-                                  className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
-                                >
-                                  <img
-                                    src={src}
-                                    alt=""
-                                    className="max-h-full max-w-full w-full object-contain"
-                                    loading="lazy"
-                                  />
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewModalIndex(idx)}
+                                    className="h-14 w-full max-w-full rounded border border-border overflow-hidden bg-muted/30 sm:h-16 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 flex items-center justify-center"
+                                  >
+                                    <img
+                                      src={src}
+                                      alt=""
+                                      className="max-h-full max-w-full w-full object-contain"
+                                      loading="lazy"
+                                    />
+                                  </button>
+                                  {vSrc ? (
+                                    <video
+                                      key={`scene-vid-${idx}-${p?.video_download_url ?? ''}`}
+                                      src={vSrc}
+                                      className="max-h-16 w-full rounded border border-border object-contain"
+                                      controls
+                                      playsInline
+                                      muted
+                                      preload="auto"
+                                    />
+                                  ) : showVideoPlaceholder ? (
+                                    <ImageSkeleton className="h-16 w-full max-h-16 shrink-0 rounded border border-border" />
+                                  ) : null}
+                                </>
                               );
                             }
-                            if (p?.download_url || generatingSceneImageIndices.has(idx)) {
+                            if (vSrc) {
+                              return (
+                                <video
+                                  key={`scene-vid-only-${idx}-${p?.video_download_url ?? ''}`}
+                                  src={vSrc}
+                                  className="max-h-20 w-full rounded border border-border object-contain"
+                                  controls
+                                  playsInline
+                                  muted
+                                  preload="auto"
+                                />
+                              );
+                            }
+                            if (showVideoPlaceholder && !src) {
+                              return (
+                                <ImageSkeleton className="h-20 w-full rounded border border-border" />
+                              );
+                            }
+                            if (
+                              p?.download_url ||
+                              p?.video_download_url ||
+                              generatingSceneImageIndices.has(idx)
+                            ) {
                               return (
                                 <ImageSkeleton className="h-14 w-full rounded border border-border sm:h-16" />
                               );
@@ -3412,51 +4462,88 @@ export function KitViralDashboard() {
                           })()}
                         </div>
                       </td>
-                      <td className="px-3 py-2">
-                        {row.suggestedVisual ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8 min-w-28 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              onClick={async () => {
-                                await navigator.clipboard.writeText(row.suggestedVisual);
-                                setCopiedSceneIndex(idx);
-                                setTimeout(() => setCopiedSceneIndex(null), 2000);
-                              }}
-                            >
-                              <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                              <span className="whitespace-nowrap">
-                                {copiedSceneIndex === idx
-                                  ? t('common.copied', 'Copiado!')
-                                  : t('kitViral.copyPrompt', 'Copiar prompt')}
-                              </span>
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8 min-w-24 gap-1.5 rounded-md border-border bg-surface text-foreground text-xs antialiased shadow-none hover:bg-muted"
-                              disabled={generatingAllSceneImages || generatingSceneImageIndices.has(idx)}
-                              onClick={() => handleGenerateSceneImage(row.suggestedVisual!, idx)}
-                            >
-                              {generatingSceneImageIndices.has(idx) ? (
-                                <Loader2
-                                  className="h-3.5 w-3.5 shrink-0 animate-spin"
-                                  aria-hidden
-                                />
-                              ) : (
-                                <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                              )}
-                              <span className="whitespace-nowrap">
-                                {generatingSceneImageIndices.has(idx)
-                                  ? t('kitViral.generating', 'Gerando...')
-                                  : t('kitViral.generateImage', 'Gerar imagem')}
-                              </span>
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
+                      <td className="px-2 py-1.5 pl-2 pr-3 align-top sm:pr-4">
+                        {(() => {
+                          const hasImg = Boolean(row.suggestedVisual?.trim());
+                          const hasVid = Boolean(row.videoPromptEn?.trim());
+                          if (!hasImg && !hasVid) {
+                            return <span className="text-xs text-muted-foreground">—</span>;
+                          }
+                          return (
+                            <div className="flex flex-col items-stretch gap-1 sm:gap-1.5">
+                              {hasImg ? (
+                                <>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 min-w-0 gap-1 rounded-md border-border bg-surface px-2 text-[11px] text-foreground antialiased shadow-none hover:bg-muted sm:min-w-22 sm:h-8 sm:text-xs"
+                                    disabled={
+                                      generatingAllSceneImages ||
+                                      generatingSceneImageIndices.has(idx)
+                                    }
+                                    onClick={() =>
+                                      handleGenerateSceneImage(row.suggestedVisual!, idx)
+                                    }
+                                  >
+                                    {generatingSceneImageIndices.has(idx) ? (
+                                      <Loader2
+                                        className="h-3.5 w-3.5 shrink-0 animate-spin"
+                                        aria-hidden
+                                      />
+                                    ) : (
+                                      <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                    )}
+                                    <span className="whitespace-nowrap">
+                                      {generatingSceneImageIndices.has(idx)
+                                        ? t('kitViral.generating', 'Gerando...')
+                                        : thumbnailModelTier === 'meta_ai'
+                                          ? t('kitViral.generateImageMeta', 'Imagem (Meta)')
+                                          : t('kitViral.generateImage', 'Gerar imagem')}
+                                    </span>
+                                  </Button>
+
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 min-w-0 gap-1 rounded-md border-border bg-surface px-2 text-[11px] text-foreground antialiased shadow-none hover:bg-muted sm:min-w-24 sm:h-8 sm:text-xs"
+                                    onClick={async () => {
+                                      await navigator.clipboard.writeText(row.suggestedVisual!);
+                                      setCopiedSceneIndex(idx);
+                                      setTimeout(() => setCopiedSceneIndex(null), 2000);
+                                    }}
+                                  >
+                                    <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                    <span className="whitespace-nowrap">
+                                      {copiedSceneIndex === idx
+                                        ? t('common.copied', 'Copiado!')
+                                        : t('kitViral.copyPrompt', 'Prompt imagem')}
+                                    </span>
+                                  </Button>
+                                </>
+                              ) : null}
+                              {hasVid ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 min-w-0 gap-1 rounded-md border-border bg-surface px-2 text-[11px] text-foreground antialiased shadow-none hover:bg-muted sm:h-8 sm:text-xs"
+                                  onClick={async () => {
+                                    await navigator.clipboard.writeText(row.videoPromptEn);
+                                    setCopiedVideoPromptIndex(idx);
+                                    setTimeout(() => setCopiedVideoPromptIndex(null), 2000);
+                                  }}
+                                >
+                                  <Copy className="h-3 w-3 shrink-0" aria-hidden />
+                                  <span className="whitespace-nowrap">
+                                    {copiedVideoPromptIndex === idx
+                                      ? t('common.copied', 'Copiado!')
+                                      : t('kitViral.copyVideoPrompt', 'Prompt vídeo')}
+                                  </span>
+                                </Button>
+                              ) : null}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}
@@ -3536,6 +4623,7 @@ export function KitViralDashboard() {
               initialContent={scriptDisplay}
               kitBound={!!planContext}
               persistedSeo={kit?.seo_extraction ?? null}
+              videoDurationSeconds={seoEstimatedDurationSeconds}
               onSeoExtracted={(seoData) => {
                 if (seoData.success && planContext) {
                   setKit((prev) => {

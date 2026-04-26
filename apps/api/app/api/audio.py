@@ -9,7 +9,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,11 @@ from app.audio.application.use_cases import GenerateNarrationUseCase
 from app.audio.application.use_cases.generate_narration_use_case import _concat_mp3_files
 from app.audio.application.services import TextSplitterService
 from app.audio.domain import AudioProviderError
+from app.audio.utils import ensure_audio_output_dir
+from app.services.generated_narration_storage import (
+    finalize_narration_storage,
+    get_narration_bytes_from_r2,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +119,7 @@ def _run_narration_background(
             base_dir = os.path.join(storage_dir, f"project_{project_id}")
         else:
             base_dir = storage_dir
-        os.makedirs(base_dir, exist_ok=True)
+        ensure_audio_output_dir(base_dir)
         final_filename = f"narration_async_{uuid.uuid4().hex}.mp3"
         final_path = os.path.abspath(os.path.join(base_dir, final_filename))
         temp_paths: List[str] = []
@@ -145,6 +150,7 @@ def _run_narration_background(
             task.current_step = "Concluído"
             db.commit()
             audio_svc.mark_last_used(user_id, config_id)
+            finalize_narration_storage(final_path, user_id, task.result_path)
             logger.info("Narração assíncrona concluída task_id=%s result_path=%s", task_id, task.result_path)
             # Só remove temporários após commit OK; assim não perdemos arquivos se algo falhar depois
             for p in temp_paths:
@@ -736,6 +742,7 @@ def generate_narration(
         rel_path = os.path.basename(file_path)
     rel_path = rel_path.replace(os.sep, "/")
     download_url = f"/api/audio/download/{rel_path}"
+    finalize_narration_storage(file_path, str(current_user.id), rel_path)
 
     return GenerateNarrationResponse(
         file_path=rel_path,
@@ -752,7 +759,7 @@ def download_audio(
     """
     Download do arquivo de áudio gerado.
     O file_path deve ser o path relativo retornado por generate-narration.
-    Por segurança, só permite download de arquivos em storage/audio/.
+    Tenta ficheiro em storage/audio/; se não existir, lê do R2 (mesmo user_id).
     """
     if ".." in file_path or file_path.startswith("/"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Path inválido")
@@ -760,6 +767,16 @@ def download_audio(
     base_dir = os.path.abspath("storage/audio")
     if not full_path.startswith(base_dir):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Path inválido")
-    if not os.path.isfile(full_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Arquivo não encontrado")
-    return FileResponse(full_path, media_type="audio/mpeg", filename=os.path.basename(full_path))
+    if os.path.isfile(full_path):
+        return FileResponse(full_path, media_type="audio/mpeg", filename=os.path.basename(full_path))
+    rel = file_path.replace(os.sep, "/")
+    remote = get_narration_bytes_from_r2(str(current_user.id), rel)
+    if remote:
+        return Response(
+            content=remote,
+            media_type="audio/mpeg",
+            headers={
+                "Content-Disposition": f'inline; filename="{os.path.basename(file_path)}"',
+            },
+        )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Arquivo não encontrado")

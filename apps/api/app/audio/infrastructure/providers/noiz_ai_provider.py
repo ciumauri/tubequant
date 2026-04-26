@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from app.audio.domain import IAudioProvider, AudioProviderError
-from app.audio.utils import get_noiz_proxy
+from app.audio.utils import ensure_audio_output_dir, get_noiz_proxy
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ class NoizAIProvider(IAudioProvider):
                 status_code=resp.status_code,
             )
 
-        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        ensure_audio_output_dir(os.path.dirname(output_path) or ".")
         with open(output_path, "wb") as f:
             f.write(resp.content)
 

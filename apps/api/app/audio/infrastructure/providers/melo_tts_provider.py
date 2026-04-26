@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 
 from app.audio.domain import IAudioProvider, AudioProviderError
-from app.audio.utils import get_http_proxy
+from app.audio.utils import ensure_audio_output_dir, get_http_proxy
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ class MeloTTSProvider(IAudioProvider):
             model = TTS(language=language, device="auto")
             speaker_ids = model.hps.data.spk2id
             speaker = speaker_ids.get(speaker_id, list(speaker_ids.values())[0])
-            os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+            ensure_audio_output_dir(os.path.dirname(output_path) or ".")
             model.tts_to_file(text, speaker, output_path, speed=speed)
             return os.path.abspath(output_path)
         except Exception as e:

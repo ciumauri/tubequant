@@ -18,14 +18,20 @@ class ExtractSeoUseCase:
     def __init__(self, seo_service: SeoExpertService):
         self.seo_service = seo_service
     
-    async def execute(self, video_text: str, user_id: Optional[str] = None) -> SeoExtractionResponse:
+    async def execute(
+        self,
+        video_text: str,
+        user_id: Optional[str] = None,
+        video_duration_seconds: Optional[float] = None,
+    ) -> SeoExtractionResponse:
         """
         Execute SEO extraction process
-        
+
         Args:
             video_text: Raw video script or transcription
             user_id: User ID for saving results
-            
+            video_duration_seconds: Optional video length for chapter timestamp bounds
+
         Returns:
             SeoExtractionResponse: Complete SEO analysis
         """
@@ -38,7 +44,10 @@ class ExtractSeoUseCase:
             self._validate_text_length(cleaned_text)
             
             # Extract SEO elements
-            seo_kit = await self.seo_service.analyze_video_content(cleaned_text)
+            seo_kit = await self.seo_service.analyze_video_content(
+                cleaned_text,
+                video_duration_seconds=video_duration_seconds,
+            )
             
             # Convert to response format
             response = self._convert_to_response(seo_kit)

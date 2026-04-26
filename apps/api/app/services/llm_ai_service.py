@@ -23,7 +23,8 @@ class LLMService:
         try:
             result = self.llm_gateway.ask(
                 prompt=prompt,
-                temperature=temperature
+                temperature=temperature,
+                request_type="light_completion",
             )
             return result.strip()
         except Exception as e:
@@ -38,7 +39,8 @@ class LLMService:
             
             result = self.llm_gateway.ask(
                 prompt=json_prompt,
-                temperature=temperature
+                temperature=temperature,
+                request_type="seo_extraction",
             )
             
             # Clean and parse JSON

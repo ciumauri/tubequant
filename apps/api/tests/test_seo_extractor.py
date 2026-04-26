@@ -219,8 +219,26 @@ class TestExtractSeoUseCase:
         assert isinstance(result, SeoExtractionResponse)
         assert result.primary_keyword == "digital marketing"
         assert len(result.viral_titles) == 3
-        mock_seo_service.analyze_video_content.assert_called_once()
-    
+        cleaned = use_case._clean_text(video_text)
+        mock_seo_service.analyze_video_content.assert_called_once_with(
+            cleaned,
+            video_duration_seconds=None,
+        )
+
+    @pytest.mark.asyncio
+    async def test_execute_passes_video_duration_seconds(self, use_case, mock_seo_service):
+        video_text = (
+            "In this comprehensive video about digital marketing, we will explore proven strategies "
+            "that work in today's competitive landscape. This video covers essential techniques for "
+            "social media marketing, content creation, and SEO optimization."
+        )
+        await use_case.execute(video_text, video_duration_seconds=180.0)
+        cleaned = use_case._clean_text(video_text)
+        mock_seo_service.analyze_video_content.assert_called_once_with(
+            cleaned,
+            video_duration_seconds=180.0,
+        )
+
     @pytest.mark.asyncio
     async def test_execute_short_text_error(self, use_case):
         """Test error with too short text"""

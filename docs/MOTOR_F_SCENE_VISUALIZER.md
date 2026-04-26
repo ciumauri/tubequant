@@ -4,7 +4,7 @@ O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (can
 
 **Meta de quantidade (tabela canal dark, ~155 wpm):** ~5 min → 50–75 cenas; ~8 min → 80–110; ~10 min → 100–140; ~15 min → 130–180; ~20 min → 150–220. Roteiros longos: o endpoint **parte o texto em chunks** (~95 cenas por chamada) para evitar JSON truncado. **`max_tokens`** escala com a meta (~85 tokens/cena por chunk).
 
-No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**5 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
+No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**7 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
 
 ---
 
@@ -31,10 +31,10 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta —
 ### Schemas (Pydantic)
 
 - **VisualScriptRequest:** apenas `script`.
-- **VisualSceneItem:**  
-  - `timestamp_estimated`: ex. `"0:00-0:15"`  
-  - `audio_segment`: resumo curto (1 linha) do que a voz diz naquele trecho  
-  - `scene_prompt_en`: prompt em inglês para imagem  
+- **VisualSceneItem:**
+  - `timestamp_estimated`: ex. `"0:00-0:15"`
+  - `audio_segment`: resumo curto (1 linha) do que a voz diz naquele trecho
+  - `scene_prompt_en`: prompt em inglês para imagem
   - `scene_description_pt`: opcional, default `""` (compatibilidade com a UI)
 - **VisualScriptResponse:** `scenes: List[VisualSceneItem]`
 
@@ -70,7 +70,7 @@ A **quantidade alvo** segue a **tabela por duração estimada** (155 wpm + segun
 
 - Seção **“Guia Visual de Cenas”** (Motor F):
   - Sem `visual_scenes`: botão **“Gerar guia visual de cenas”** → `generateVisualScript(kit.script)`, persiste em `kit.visual_scenes` (sessionStorage) e exibe a tabela.
-  - Com `visual_scenes`: tabela com **Tempo (est.)**, **O que a voz diz**, **Prompt**, **Copiar prompt**.
+  - Com `visual_scenes`: tabela com **Tempo (est.)**, **O que a voz diz**, **Prompt**, **Prompt**.
 
 - **KitViralPayload** inclui `visual_scenes?: VisualSceneItem[]`.
 - i18n: chaves em `kitViral` (pt-BR, en, es).
@@ -83,17 +83,17 @@ A **quantidade alvo** segue a **tabela por duração estimada** (155 wpm + segun
 2. Abre a **Central do Kit Viral**.
 3. Em **“Guia Visual de Cenas”**, clica em **“Gerar guia visual de cenas”** (uma chamada à API).
 4. A tabela mostra tempo, resumo do áudio e prompt em inglês por cena.
-5. **“Copiar prompt”** por linha → Midjourney ou DALL·E.
+5. **“Prompt”** por linha → Midjourney ou DALL·E.
 
 ---
 
 ## Resumo
 
-| Item | Onde |
-|------|------|
-| Endpoint | `POST /api/llm/generate-visual-script` |
-| Payload do Kit | `visual_scenes: VisualSceneItem[]` (sessionStorage) |
-| UI | Central do Kit Viral → “Guia Visual de Cenas” |
+| Item               | Onde                                                          |
+| ------------------ | ------------------------------------------------------------- |
+| Endpoint           | `POST /api/llm/generate-visual-script`                        |
+| Payload do Kit     | `visual_scenes: VisualSceneItem[]` (sessionStorage)           |
+| UI                 | Central do Kit Viral → “Guia Visual de Cenas”                 |
 | Estilo dos prompts | Definido em `VISUAL_SCRIPT_SYSTEM` (8k, cinematic, dark tech) |
 
 Geração de imagem “grátis” (Pollinations, SD local) pode vir em fase futura; o foco atual é **entregar o prompt de elite** para o usuário usar no Midjourney/DALL·E.

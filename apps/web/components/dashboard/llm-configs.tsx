@@ -312,27 +312,38 @@ export function LLMConfigs() {
     }
   }
 
-  const handleTestConnection = async (config: Partial<typeof newConfig>) => {
+  const handleTestConnection = async (config: Partial<typeof newConfig> & { id?: string }) => {
+    const testKey = config.id ?? '__new__'
     try {
-      setTesting(config.provider || 'unknown')
+      setTesting(testKey)
       setMessage(null)
 
       const token = getStoredToken()
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (token) headers['Authorization'] = `Bearer ${token}`
 
+      const body: Record<string, unknown> = {
+        provider: config.provider,
+        model: config.model,
+        api_key: config.api_key && config.api_key !== '***' ? config.api_key : undefined,
+      }
+      if (config.id) body.config_id = config.id
+
       const response = await fetch(`${getApiBaseUrl()}/api/llm/test-connection`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(config),
+        body: JSON.stringify(body),
       })
 
       const result = await response.json()
 
-      if (result.success) {
+      const httpHint = response.ok ? '' : `[HTTP ${response.status}] `
+
+      if (result.success && response.ok) {
         setMessage({ type: 'success', text: t('llmGen.testConnectionOk', 'Conexão OK! Tempo de resposta: {{ms}}ms').replace('{{ms}}', String(result.response_time_ms)) })
       } else {
-        setMessage({ type: 'error', text: `Falha no teste: ${result.error}` })
+        const parts = [result.error, result.original_error].filter(Boolean)
+        setMessage({ type: 'error', text: `${httpHint}Falha no teste: ${parts.join(' — ')}` })
       }
 
     } catch (error: any) {
@@ -655,9 +666,9 @@ export function LLMConfigs() {
               <Button
                 variant="outline"
                 onClick={() => handleTestConnection(newConfig)}
-                disabled={!newConfig.provider || !newConfig.model || !newConfig.api_key || testing === newConfig.provider}
+                disabled={!newConfig.provider || !newConfig.model || !newConfig.api_key || testing !== null}
               >
-                {testing === newConfig.provider ? (
+                {testing === '__new__' ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <TestTube className="mr-2 h-4 w-4" />
@@ -934,15 +945,15 @@ export function LLMConfigs() {
                           size="sm"
                           onClick={() =>
                             handleTestConnection({
+                              id: config.id,
                               provider: config.provider,
                               model: config.model,
-                              api_key: '***',
                             })
                           }
-                          disabled={testing === config.provider || config.is_enabled === false}
+                          disabled={testing !== null || config.is_enabled === false}
                           title={t('llmGen.testConnection', 'Testar conexão')}
                         >
-                          {testing === config.provider ? (
+                          {testing === config.id ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
                           ) : (
                             <TestTube className="h-4 w-4" />

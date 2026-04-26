@@ -15,7 +15,8 @@ for f in "$API_ENV" "$ROOT_ENV"; do
   fi
 done
 
-export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_API_KEY:-$CLOUDFLARE_IMAGE_WORKER_API_KEY}}"
+# Não usar CLOUDFLARE_IMAGE_WORKER_API_KEY aqui: é só o Bearer da API→worker, não é token da Cloudflare.
+export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-$CLOUDFLARE_API_KEY}"
 
 if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
   echo "Erro: defina CLOUDFLARE_API_TOKEN ou CLOUDFLARE_API_KEY no .env para o Wrangler autenticar."

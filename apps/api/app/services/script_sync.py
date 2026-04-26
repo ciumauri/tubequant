@@ -46,6 +46,7 @@ def calculate_sync_guide_from_aligned_scenes(
         nar = (row.get("audio_segment") or row.get("narration") or "").strip()
         desc = (row.get("scene_description_pt") or row.get("scene_description") or "").strip()
         pr = (row.get("scene_prompt_en") or row.get("prompt") or "").strip()
+        vpr = (row.get("video_prompt_en") or row.get("videoPromptEn") or "").strip()
         ts = (row.get("timestamp_estimated") or row.get("timestamp") or "").strip()
         start_sec, end_sec = _parse_timestamp_range_to_seconds(ts)
         if end_sec <= start_sec and ts:
@@ -61,6 +62,7 @@ def calculate_sync_guide_from_aligned_scenes(
                 "narration": nar,
                 "scene_description": desc,
                 "prompt": pr,
+                "video_prompt": vpr,
                 "duration_secs": round(duration, 2),
             }
         )
@@ -115,6 +117,7 @@ def calculate_sync_guide(
             "narration": scene_text,
             "scene_description": "",
             "prompt": visual_prompts[i] if i < len(visual_prompts) else "",
+            "video_prompt": "",
             "duration_secs": round(duration, 2),
         })
         current_time = end_time

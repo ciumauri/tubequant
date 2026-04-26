@@ -6,6 +6,7 @@ from app.video.domain.video_spec import (
     Group,
     Scene,
     ImageElement,
+    VideoElement,
     ResolutionKind,
     PositionKind,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "Group",
     "Scene",
     "ImageElement",
+    "VideoElement",
     "ResolutionKind",
     "PositionKind",
 ]

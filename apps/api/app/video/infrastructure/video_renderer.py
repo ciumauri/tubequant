@@ -5,11 +5,15 @@ import os
 import tempfile
 from abc import ABC, abstractmethod
 from io import BytesIO
-from typing import Any, Callable, Iterable, List, Optional
+from typing import Any, Callable, Iterable, List, Optional, TYPE_CHECKING
 
 import httpx
 
 from app.services.generated_image_storage import get_generated_image_content
+from app.services.generated_video_storage import get_generated_video_content
+
+if TYPE_CHECKING:
+    from app.video.infrastructure.stock_broll_provider import StockBrollProvider
 from app.video.domain import Group
 from app.video.infrastructure.ffmpeg_subtitles import apply_subtitles_ffmpeg, safe_cleanup_srt
 from app.video.infrastructure.moviepy_video_builder import (
@@ -32,6 +36,9 @@ class VideoRenderer(ABC):
         audio_path: Optional[str] = None,
         subtitles_path: Optional[str] = None,
         progress_callback: ProgressCallback = None,
+        stock_broll: bool = False,
+        stock_broll_provider: Optional["StockBrollProvider"] = None,
+        stock_broll_hybrid: bool = False,
     ) -> List[str]:
         """
         Renderiza um ou mais vídeos MP4 a partir dos grupos de cenas.
@@ -39,6 +46,9 @@ class VideoRenderer(ABC):
         - `audio_path=None`: usa durações declaradas no JSON (engine padrão).
         - `audio_path!=None`: usa engine sincronizada com áudio, onde a narração é o mestre.
         - `subtitles_path`: caminho para arquivo .srt opcional a ser queimado no MP4 final.
+        - `stock_broll=True`: baixa clipes (Pexels/Pixabay) por cena em vez de imagens.
+        - `stock_broll_hybrid=True` (com `stock_broll=True` e áudio): alterna por cena entre stock e imagem do JSON.
+        - `stock_broll_provider`: opcional; se None com stock_broll, usa env via StockBrollProvider.from_env().
         """
 
 
@@ -64,6 +74,13 @@ class FFmpegCPURenderer(VideoRenderer):
                 raise RuntimeError(f"Imagem não encontrada no storage: {image_id}")
             content, _media_type = result
             return BytesIO(content)
+        if raw.startswith("/api/video/generated-video/"):
+            video_id = raw.split("/api/video/generated-video/")[-1].split("?")[0].strip("/")
+            result = get_generated_video_content(video_id, user_id)
+            if not result:
+                raise RuntimeError(f"Vídeo não encontrado no storage: {video_id}")
+            content, _media_type = result
+            return BytesIO(content)
         if raw.startswith("http://") or raw.startswith("https://"):
             async with httpx.AsyncClient() as client:
                 resp = await client.get(raw, timeout=30)
@@ -83,10 +100,59 @@ class FFmpegCPURenderer(VideoRenderer):
         user_id: str,
         audio_path: Optional[str],
         progress_callback: ProgressCallback,
+        stock_broll: bool = False,
+        stock_broll_provider: Optional["StockBrollProvider"] = None,
+        stock_broll_hybrid: bool = False,
     ) -> List[str]:
         os.makedirs(output_dir, exist_ok=True)
 
         async def _go() -> List[str]:
+            if stock_broll:
+                from app.video.infrastructure.moviepy_stock_broll import (
+                    build_videos_from_groups_stock,
+                    build_videos_from_groups_stock_hybrid_synced_audio,
+                    build_videos_from_groups_stock_synced_audio,
+                )
+                from app.video.infrastructure.stock_broll_provider import StockBrollProvider
+
+                prov = stock_broll_provider or StockBrollProvider.from_env()
+                use_hybrid = bool(stock_broll_hybrid) and bool(audio_path)
+                if bool(stock_broll_hybrid) and not audio_path:
+                    logger.warning(
+                        "stock_broll_hybrid sem áudio: fallback para clipes stock em todas as cenas."
+                    )
+                if use_hybrid:
+                    return await build_videos_from_groups_stock_hybrid_synced_audio(
+                        groups,
+                        output_dir=output_dir,
+                        audio_path=audio_path,
+                        provider=prov,
+                        image_fetcher=lambda c, src: self._image_fetcher(c, src, user_id),
+                        output_file_base="tubequant_video",
+                        fps=24,
+                        crossfade=False,
+                        progress_callback=progress_callback,
+                    )
+                if audio_path:
+                    return await build_videos_from_groups_stock_synced_audio(
+                        groups,
+                        output_dir=output_dir,
+                        audio_path=audio_path,
+                        provider=prov,
+                        output_file_base="tubequant_video",
+                        fps=24,
+                        crossfade=False,
+                        progress_callback=progress_callback,
+                    )
+                return await build_videos_from_groups_stock(
+                    groups,
+                    output_dir=output_dir,
+                    provider=prov,
+                    output_file_base="tubequant_video",
+                    fps=24,
+                    progress_callback=progress_callback,
+                )
+
             def _fetcher(client: httpx.AsyncClient, src: str) -> Any:
                 return self._image_fetcher(client, src, user_id)
 
@@ -120,6 +186,9 @@ class FFmpegCPURenderer(VideoRenderer):
         audio_path: Optional[str] = None,
         subtitles_path: Optional[str] = None,
         progress_callback: ProgressCallback = None,
+        stock_broll: bool = False,
+        stock_broll_provider: Optional["StockBrollProvider"] = None,
+        stock_broll_hybrid: bool = False,
     ) -> List[str]:
         output_dir = os.path.join(tmpdir, "rendered")
         base_paths = self._render_base_videos(
@@ -128,6 +197,9 @@ class FFmpegCPURenderer(VideoRenderer):
             user_id=user_id,
             audio_path=audio_path,
             progress_callback=progress_callback,
+            stock_broll=stock_broll,
+            stock_broll_provider=stock_broll_provider,
+            stock_broll_hybrid=stock_broll_hybrid,
         )
 
         # Se não houver legendas configuradas, retornamos os paths base.

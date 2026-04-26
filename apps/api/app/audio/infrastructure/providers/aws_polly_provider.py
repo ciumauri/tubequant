@@ -9,6 +9,7 @@ import os
 from typing import Any
 
 from app.audio.domain import IAudioProvider, AudioProviderError
+from app.audio.utils import ensure_audio_output_dir
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ class AWSPollyProvider(IAudioProvider):
         if not stream:
             raise AudioProviderError("AWS Polly retornou resposta sem áudio.", provider="aws_polly")
 
-        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        ensure_audio_output_dir(os.path.dirname(output_path) or ".")
         with open(output_path, "wb") as f:
             f.write(stream.read())
 

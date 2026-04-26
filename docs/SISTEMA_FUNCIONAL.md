@@ -1,8 +1,10 @@
 # 🎉 TubeQuant Starter AI - SISTEMA 100% FUNCIONAL
 
+> **Índice da documentação:** ver **[docs/README.md](./README.md)** (lista curada por tema). Este ficheiro mantém-se como registo histórico de contexto Starter/dashboard.
+
 ## ✅ Status Final
 
-**Data:** 12/02/2026  
+**Data de referência original:** 12/02/2026  
 **Status:** **PRODUÇÃO PRONTA** 🚀
 
 ---

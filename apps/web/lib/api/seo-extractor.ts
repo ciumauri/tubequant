@@ -9,6 +9,8 @@ import { ApiAuthError } from './dashboard';
 
 export interface SeoExtractionRequest {
   video_text: string;
+  /** Duração aproximada (s); alinha capítulos ao fim real do vídeo (ex.: guia de produção). */
+  video_duration_seconds?: number;
 }
 
 export interface SeoExtractionResponse {

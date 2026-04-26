@@ -1,5 +1,5 @@
 import logging
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -13,31 +13,56 @@ class LLMGateway:
     Ambos são injetados pelo caso de uso que instancia esta classe.
     """
 
-    def __init__(self, db: Session, user_id: str, default_provider: str = "groq"):
+    def __init__(self, db: Session, user_id: str):
         self.db = db
         self.user_id = user_id
-        self.default_provider = default_provider
+        # Última chamada BYOK bem-sucedida (o pipeline Expert faz várias; isto reflete a última).
+        self.last_byok_meta: Dict[str, Any] = {}
 
-    def ask(self, prompt: str, temperature: float = 0.3, provider: Optional[str] = None) -> str:
-        """Envia prompt para LLM e retorna resposta."""
+    def ask(
+        self,
+        prompt: str,
+        temperature: float = 0.3,
+        provider: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+        *,
+        request_type: Optional[str] = None,
+    ) -> str:
+        """
+        Envia prompt para LLM e retorna resposta (ordem = fila BYOK nas Configurações).
+
+        Quando `system_instruction` é informado, ele vai para o canal nativo do provedor
+        (system em OpenAI/Groq, systemInstruction no Gemini), e `prompt` deve ser só a tarefa —
+        isola o “contrato” do nicho/idioma do texto variável a cada passo.
+
+        `request_type`: classifica o pedido para roteamento Groq vs outros (default: outlier_processing).
+        """
         try:
             from app.api.llm import get_llm_service
 
-            current_provider = provider or self.default_provider
             llm_service = get_llm_service(self.db)
             result = llm_service.generate_content(
                 user_id=self.user_id,
                 prompt=prompt,
-                request_type="outlier_processing",
-                provider=current_provider,
+                request_type=request_type or "outlier_processing",
+                provider=provider,
+                model=None,
                 temperature=temperature,
                 max_tokens=4000,
+                system_instruction=system_instruction,
             )
 
             content = result.get("content", "").strip()
             if not content:
                 raise Exception("LLM retornou resposta vazia")
 
+            self.last_byok_meta = {
+                "byok_provider": result.get("provider"),
+                "byok_model": result.get("model"),
+                "byok_config_id": result.get("config_id"),
+                "response_time_ms": result.get("response_time_ms"),
+                "tokens_used": result.get("tokens_used"),
+            }
             return content
 
         except Exception as e:

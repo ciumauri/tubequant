@@ -180,3 +180,49 @@ def get_generated_video_content(video_id: str, user_id: Union[int, str]) -> Opti
 
     return None
 
+
+def delete_generated_video(video_id: str, user_id: Union[int, str]) -> bool:
+    """
+    Remove o MP4 do R2 e/ou filesystem. O nome deve começar com user_id (mesma regra que get).
+    """
+    raw = (video_id or "").strip()
+    if not raw or "/" in raw or "\\" in raw:
+        return False
+    uid_str = str(user_id)
+    if not raw.startswith(uid_str) and not raw.startswith(uid_str.lower()):
+        return False
+
+    deleted = False
+
+    if _r2_configured():
+        try:
+            client = _get_r2_client()
+            bucket = (settings.r2_bucket_name or "").strip()
+            prefix = f"{STORAGE_PREFIX}/{uid_str}/"
+            paginator = client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+                for obj in page.get("Contents") or []:
+                    k = obj.get("Key") or ""
+                    if k.endswith(f"/videos/{raw}"):
+                        client.delete_object(Bucket=bucket, Key=k)
+                        deleted = True
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Failed to delete video from R2 %s: %s", raw, e)
+
+    base_dir = _storage_dir()
+    if base_dir:
+        user_dir = base_dir / uid_str
+        if user_dir.is_dir():
+            for subdir in user_dir.iterdir():
+                if not subdir.is_dir():
+                    continue
+                candidate = subdir / "videos" / raw
+                if candidate.is_file():
+                    try:
+                        candidate.unlink()
+                        deleted = True
+                    except OSError as e:
+                        logger.warning("Failed to delete video file %s: %s", candidate, e)
+
+    return deleted
+

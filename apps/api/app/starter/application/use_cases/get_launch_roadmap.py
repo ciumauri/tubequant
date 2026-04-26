@@ -37,6 +37,10 @@ class GetLaunchRoadmapUseCase:
             )
             task_id_to_locked[tid] = not prev_all_done
 
+        # Ordem antiga era Validação → Escolha; quem já marcou Validação sem Escolha não fica bloqueado.
+        if "day_1_niche" in completed_ids and "day_2_niche" not in completed_ids:
+            task_id_to_locked["day_1_niche"] = False
+
         can_generate = all(
             status_map.get(tid) == "completed" for tid in PHASE_2_COMPLETE_TASK_IDS
         )
@@ -89,8 +93,8 @@ class GetLaunchRoadmapUseCase:
                 raw_opt = getattr(launch, "optimizer_channel_ids", None)
                 if isinstance(raw_opt, list):
                     optimizer_channel_ids = raw_opt
-        if content_plan_id is None and state and state.content_plan_id:
-            content_plan_id = str(state.content_plan_id)
+        # Plano só do `user_launches.content_plan_id` do lançamento ativo — não usar
+        # `user_launch_state.content_plan_id` legado (novo lançamento herdava o plano anterior).
 
         # suggested_global_seed_keywords: preencher apenas com fonte real (ex.: tendências BR vs Global). Nada mocado.
         suggested_global_seeds = []

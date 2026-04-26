@@ -14,6 +14,8 @@ export const buttonVariants = tv({
       default: 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
       primary: 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
       secondary: 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80',
+      destructive:
+        'border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90',
       ghost: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted',
       outline: 'border-input bg-background hover:bg-brand/15 hover:text-brand',
       link: 'border-transparent bg-transparent text-primary underline-offset-4 hover:underline',

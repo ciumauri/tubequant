@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = "http://localhost:3001/auth/google/callback"
 
+    # Custom Search JSON API (Programmable Search Engine) — pesquisa de imagens.
+    # Painel: https://programmablesearchengine.google.com/ — ativar «pesquisar na web inteira» e «pesquisa de imagem».
+    # API: https://developers.google.com/custom-search/v1/using_rest (searchType=image). Chave em APIs & Services → Credentials.
+    google_custom_search_api_key: str = ""
+    google_custom_search_engine_id: str = ""  # parâmetro cx do motor criado no painel
+
     # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
     # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
     cors_origins: str = "http://localhost:3000,http://localhost:3001"
@@ -94,6 +100,75 @@ class Settings(BaseSettings):
     # Opção 2 (filesystem): diretório local se R2 não configurado.
     generated_images_storage_path: str = ""
     generated_videos_storage_path: str = ""
+    # Com R2: após upload da narração, apaga o MP3 de storage/audio (default). True = duplicar no disco.
+    narration_keep_local_after_r2_upload: bool = False
+
+    # Meta AI via Playwright (opcional, desacoplado). Ver docs/META_AI_PLAYWRIGHT_PROVIDER.md
+    meta_ai_playwright_enabled: bool = False
+    meta_ai_storage_state_path: str = ""
+    meta_ai_headless: bool = True
+    meta_ai_base_url: str = "https://www.meta.ai/create"
+    # Worker Celery dedicado (fila separada do video_worker). Ver app/integrations/meta_ai_playwright/celery_worker.py
+    meta_ai_celery_queue: str = "meta_ai"
+    meta_ai_image_soft_time_limit_seconds: int = 660
+    meta_ai_image_time_limit_seconds: int = 780
+    meta_ai_video_soft_time_limit_seconds: int = 1260
+    meta_ai_video_time_limit_seconds: int = 1380
+    # Cena completa (imagem + vídeo na mesma sessão Playwright); deve ser ≥ imagem + vídeo.
+    meta_ai_scene_soft_time_limit_seconds: int = 1860
+    meta_ai_scene_time_limit_seconds: int = 2100
+    # Anexado ao prompt só em geração de **imagem** (opcional). A Meta UI costuma devolver 4 miniaturas;
+    # por defeito vazio — use só se quiser texto extra (ex. restrições). Não afecta vídeo.
+    meta_ai_image_single_suffix: str = ""
+    # Kit: tarefa ``pending`` sem worker a consumir — marcar falha após N s (evita 409 eterno).
+    meta_ai_kit_stale_pending_seconds: int = 600
+    # ``processing`` sem conclusão (worker morto). 0 = meta_ai_video_time_limit_seconds + 600.
+    meta_ai_kit_stale_processing_seconds: int = 0
+
+    # Celery: geração de vídeo a partir de JSON (MoviePy/ffmpeg). Vídeos longos + CPU fraca podem passar de 1h.
+    # Soft = aviso SIGUSR1 / SoftTimeLimitExceeded; hard = kill do worker (deve ser > soft).
+    video_generation_soft_time_limit_seconds: int = 7200  # 2h
+    video_generation_time_limit_seconds: int = 8100  # 2h15 hard
+
+    # Render: local | local_stock (Celery + clipes Pexels/Pixabay) | runpod_serverless | runpod_pod
+    video_render_strategy: str = "local"
+    # False = não gera .srt nem queima legendas (pula Whisper/heurística; render mais rápido). Admin pode sobrescrever na BD.
+    video_embed_subtitles: bool = True
+    # URL pública da API (sem barra final), ex.: https://api.seudominio.com — usada para montar o webhook do RunPod
+    api_public_base_url: str = ""
+    # RunPod — https://docs.runpod.io/
+    runpod_api_key: str = ""
+    runpod_serverless_endpoint_id: str = ""
+    runpod_rest_base_url: str = "https://rest.runpod.io/v1"
+    runpod_serverless_api_base_url: str = "https://api.runpod.ai/v2"
+    # Pod on-demand: template no console RunPod; porta HTTP do worker (proxy https://{pod_id}-{port}.proxy.runpod.net)
+    runpod_pod_template_id: str = ""
+    runpod_pod_http_port: int = 8000
+    runpod_pod_render_path: str = "/render"
+    runpod_pod_poll_interval_seconds: float = 3.0
+    runpod_pod_startup_timeout_seconds: int = 600
+    # Segredo para webhook (query ?token= ou header X-TubeQuant-Webhook-Token). Se vazio, o webhook aceita sem token (apenas dev)
+    video_runpod_webhook_secret: str = ""
+
+    # RunPod Serverless — texto (BYOK: provider_id=runpod, API key = chave RunPod)
+    # Endpoints públicos de template no hub (ajuste se o seu ID no console for outro).
+    runpod_script_qwen_endpoint_id: str = "qwen3-32b-awq"
+    runpod_script_granite_endpoint_id: str = "granite-4-0-h-small"
+    runpod_script_dual_pass: bool = True
+    runpod_script_use_runsync: bool = True
+    runpod_script_runsync_wait_ms: int = 300000
+    runpod_script_http_timeout_seconds: float = 360.0
+    runpod_script_qwen_top_p: float = 0.85
+    runpod_script_qwen_top_k: int = -1
+    runpod_script_granite_temperature: float = 0.1
+    runpod_script_granite_top_p: float = 0.9
+    runpod_script_poll_interval_seconds: float = 1.5
+    runpod_script_poll_timeout_seconds: float = 360.0
+
+    # Shadow asset scraper (B-roll sem API, ex. Mixkit) — rotas admin; default desligado
+    feature_scraper_broll: bool = False
+    asset_scraper_http_timeout_seconds: float = 30.0
+    asset_scraper_user_agent: str = "TubeQuant-AssetScraper/1.0"
 
     @property
     def cors_origins_list(self) -> list[str]:

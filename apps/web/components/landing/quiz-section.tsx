@@ -113,10 +113,9 @@ export function QuizSection() {
 
   const handleAnswer = (questionId: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [questionId]: value }));
-
-    if (currentStep < questions.length - 1) {
-      setCurrentStep(currentStep + 1);
-    }
+    setCurrentStep((prev) =>
+      prev < questions.length - 1 ? prev + 1 : questions.length
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {

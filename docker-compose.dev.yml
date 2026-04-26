@@ -1,4 +1,6 @@
-# Override para desenvolvimento local (docker-compose -f docker-compose.yml -f docker-compose.dev.yml up)
+# Override para desenvolvimento local (docker compose -f docker-compose.yml -f docker-compose.dev.yml up)
+# env_file: garante .env na raiz mesmo se o merge do Compose falhar com a base.
+# environment em formato map (DEBUG) funde com a base; lista só com DEBUG=true pode substituir tudo em versões antigas.
 version: '3.8'
 
 services:
@@ -6,20 +8,28 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+      args:
+        APP_UID: ${HOST_UID:-1000}
+        APP_GID: ${HOST_GID:-1000}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    env_file:
+      - .env
     volumes:
       - ./apps/api:/app
     command: >
       sh -c "python scripts/fix_alembic_version.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
     environment:
-      - DEBUG=true
+      DEBUG: 'true'
 
   web:
     build:
       context: .
       dockerfile: ./apps/web/Dockerfile.dev
+    env_file:
+      - .env
     environment:
-      - NODE_ENV=development
-      - NEXT_PUBLIC_SERVER_URL=http://localhost:8001
+      NODE_ENV: development
+      NEXT_PUBLIC_SERVER_URL: http://localhost:8001
     volumes:
       - ./apps/web:/app/apps/web
       - ./package.json:/app/package.json

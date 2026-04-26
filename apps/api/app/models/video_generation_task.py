@@ -27,5 +27,9 @@ class VideoGenerationTask(Base):
     output_files = Column(JSON, nullable=True)  # lista de URLs (R2/S3) dos MP4 gerados
     error_message = Column(Text, nullable=True)
 
+    # RunPod: id do job serverless (GET /status) ou correlacionar webhook; pod sob demanda (terminar após render)
+    external_job_id = Column(String(128), nullable=True)
+    runpod_pod_id = Column(String(64), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

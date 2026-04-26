@@ -1,6 +1,7 @@
 """Serviço híbrido de LLMs com suporte a múltiplos provedores BYOK."""
 import json
 import logging
+import os
 import time
 import random
 from typing import Dict, List, Optional, Any, Union
@@ -14,6 +15,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.llm_config import LLMProvider, UserLLMConfig, LLMUsageLog
 from app.models.user import User
+
+_PLATFORM_RUNPOD_CONFIG_ID = "__platform_runpod__"
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,7 @@ class LLMProvider(Enum):
     GEMINI = "gemini"
     GROQ = "groq"
     ANTHROPIC = "anthropic"
+    RUNPOD = "runpod"
 
 
 class ErrorType(Enum):
@@ -85,6 +89,86 @@ class ErrorType(Enum):
     TIMEOUT = "timeout"
     SERVER_ERROR = "server_error"
     UNKNOWN = "unknown"
+
+
+# Pedidos curtos / baratos: se o usuário tiver BYOK Groq, tenta Groq antes dos outros
+# (mantendo a ordem relativa entre configs Groq e entre não-Groq).
+GROQ_PREFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
+    {
+        "idea_generation",
+        "content_ideas",
+        "video_idea_one",
+        "title_generation",
+        "title_translation",
+        "seed_viral_us",
+        "ctr_predict",
+        "ctr_advisor",
+        "channel_model_titles",
+        "channel_model_strategy",
+        "seo_extraction",
+        "light_completion",
+    }
+)
+
+# Prompts grandes ou fluxos longos: não enviar primeiro ao Groq (evita 413 e modelos curtos).
+GROQ_DEFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
+    {
+        "script_generation",
+        "visual_context",
+        "visual_context_fallback",
+        "script_mirroring",
+        "script_mirroring_audit",
+        "script_mirroring_expand",
+        "outlier_processing",
+    }
+)
+
+
+def reorder_byok_queue_for_request_type(
+    request_type: str,
+    queue: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Ajusta a fila BYOK consoante o tipo de pedido.
+
+    - Tarefas leves: configs Groq primeiro (se existirem); senão mantém a ordem do utilizador.
+    - Tarefas pesadas: configs não-Groq primeiro; Groq só no fim (fallback).
+    - Sem Groq na lista: devolve a mesma ordem.
+    """
+    if not queue:
+        return queue
+    rt = (request_type or "").strip().lower()
+    groq_cfgs: List[Dict[str, Any]] = []
+    other_cfgs: List[Dict[str, Any]] = []
+    for c in queue:
+        if c.get("provider") == LLMProvider.GROQ.value:
+            groq_cfgs.append(c)
+        else:
+            other_cfgs.append(c)
+
+    if rt in GROQ_PREFERRED_REQUEST_TYPES and groq_cfgs:
+        return groq_cfgs + other_cfgs
+    if rt in GROQ_DEFERRED_REQUEST_TYPES and groq_cfgs:
+        if other_cfgs:
+            return other_cfgs + groq_cfgs
+        return groq_cfgs
+    return list(queue)
+
+
+def _coerce_custom_settings_enabled(raw: Any) -> bool:
+    """Interpreta `custom_settings._enabled` (bool, string, etc.) como ligado/desligado."""
+    if raw is None:
+        return True
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return raw != 0
+    s = str(raw).strip().lower()
+    if s in ("false", "0", "no", "off"):
+        return False
+    if s in ("true", "1", "yes", "on", ""):
+        return True
+    return True
 
 
 class HybridLLMService:
@@ -175,6 +259,18 @@ class HybridLLMService:
                 "supports_functions": True,
                 "base_url": "https://api.anthropic.com"
             }
+
+            # RunPod Serverless — Qwen 3 (geração) + IBM Granite (sanitização); ver docs/runpod_script_refinery.md
+            self.providers_cache[LLMProvider.RUNPOD.value] = {
+                "display_name": "RunPod (Qwen + Granite)",
+                "models": [
+                    {"name": "runpod-qwen3-granite-dual", "free": False},
+                ],
+                "max_tokens": 8192,
+                "supports_streaming": False,
+                "supports_functions": False,
+                "base_url": "https://api.runpod.ai/v2",
+            }
             
         except Exception as e:
             logger.error(f"Error initializing providers: {e}")
@@ -200,7 +296,7 @@ class HybridLLMService:
             "401", "403", "forbidden"
         ]):
             return ErrorType.AUTHENTICATION
-        
+
         # Quota/billing explícito (antes do 429 genérico)
         if any(keyword in error_str for keyword in [
             "payment required", "insufficient quota", "402", "usage limit",
@@ -288,7 +384,7 @@ class HybridLLMService:
         return min(delay, max_delay)
     
     def get_available_providers(self) -> List[Dict[str, Any]]:
-        """Retorna lista de provedores disponíveis."""
+        """Retorna lista de provedores disponíveis para BYOK (RunPod é só plataforma/admin)."""
         return [
             {
                 "name": provider,
@@ -296,9 +392,10 @@ class HybridLLMService:
                 "models": config["models"],
                 "max_tokens": config["max_tokens"],
                 "supports_streaming": config["supports_streaming"],
-                "supports_functions": config["supports_functions"]
+                "supports_functions": config["supports_functions"],
             }
             for provider, config in self.providers_cache.items()
+            if provider != LLMProvider.RUNPOD.value
         ]
     
     def encrypt_api_key(self, api_key: str) -> str:
@@ -336,6 +433,11 @@ class HybridLLMService:
     ) -> UserLLMConfig:
         """Cria uma nova configuração BYOK (várias por provedor)."""
         try:
+            if str(provider or "").strip().lower() == LLMProvider.RUNPOD.value:
+                raise ValueError(
+                    "RunPod não pode ser cadastrado como BYOK. A chave da refinaria de roteiro "
+                    "é definida no painel Admin (integração RunPod)."
+                )
             encrypted_key = self.encrypt_api_key(api_key)
             max_ord = (
                 self.db.query(func.max(UserLLMConfig.sort_order))
@@ -380,8 +482,16 @@ class HybridLLMService:
             )
             if not config:
                 raise ValueError("Config not found")
+            if config.provider_id == LLMProvider.RUNPOD.value:
+                raise ValueError(
+                    "Configuração RunPod legada não pode ser editada; exclua e use outro provedor BYOK "
+                    "ou RunPod da plataforma (Pro/Enterprise) se disponível."
+                )
             if "provider" in patch and (patch["provider"] or "").strip():
-                config.provider_id = str(patch["provider"]).strip()
+                new_p = str(patch["provider"]).strip()
+                if new_p.lower() == LLMProvider.RUNPOD.value:
+                    raise ValueError("RunPod não é um provedor BYOK.")
+                config.provider_id = new_p
             if "model" in patch and (patch["model"] or "").strip():
                 config.model_name = str(patch["model"]).strip()
             if "api_key" in patch and patch["api_key"] and str(patch["api_key"]).strip():
@@ -428,10 +538,12 @@ class HybridLLMService:
 
             result = []
             for config in configs:
+                if config.provider_id == LLMProvider.RUNPOD.value:
+                    continue
                 provider_info = self.providers_cache.get(config.provider_id, {})
                 settings = config.custom_settings or {}
                 # is_enabled e is_primary são armazenados em custom_settings para evitar migração
-                is_enabled = settings.get("_enabled", True)
+                is_enabled = _coerce_custom_settings_enabled(settings.get("_enabled", True))
                 is_primary = settings.get("_primary", False)
                 result.append({
                     "id": str(config.id),
@@ -495,7 +607,10 @@ class HybridLLMService:
             config.custom_settings = settings
             self.db.commit()
             self.db.refresh(config)
-            return {"id": config_id, "is_enabled": settings["_enabled"]}
+            return {
+                "id": config_id,
+                "is_enabled": _coerce_custom_settings_enabled(settings["_enabled"]),
+            }
         except Exception as e:
             logger.error(f"Error toggling LLM config: {e}")
             raise
@@ -523,7 +638,7 @@ class HybridLLMService:
     def _config_is_enabled(self, config: "UserLLMConfig") -> bool:
         """Verifica se o provider está habilitado (não desativado pelo usuário)."""
         settings = config.custom_settings or {}
-        return settings.get("_enabled", True)
+        return _coerce_custom_settings_enabled(settings.get("_enabled", True))
 
     def _config_is_primary(self, config: "UserLLMConfig") -> bool:
         """Verifica se o provider foi definido como padrão pelo usuário."""
@@ -533,12 +648,13 @@ class HybridLLMService:
     def _reassign_sort_orders(
         self, user_id: str, ordered_ids: List[str]
     ) -> List[UserLLMConfig]:
-        """Atribui sort_order 0..n-1 conforme ordered_ids (sem commit)."""
+        """Atribui sort_order 0..n-1 conforme ordered_ids (sem commit). Ignora linhas RunPod legadas no BYOK."""
         all_cfgs = self.db.query(UserLLMConfig).filter(
             UserLLMConfig.user_id == user_id,
             UserLLMConfig.is_active == True,
         ).all()
-        id_set = {str(c.id) for c in all_cfgs}
+        byok_cfgs = [c for c in all_cfgs if c.provider_id != LLMProvider.RUNPOD.value]
+        id_set = {str(c.id) for c in byok_cfgs}
         if not id_set:
             raise ValueError("Nenhuma configuração ativa")
         if len(ordered_ids) != len(id_set) or set(ordered_ids) != id_set:
@@ -546,8 +662,11 @@ class HybridLLMService:
                 "ordered_ids deve conter exatamente os ids de todas as configurações ativas, sem duplicatas"
             )
         order_map = {oid: idx for idx, oid in enumerate(ordered_ids)}
-        for c in all_cfgs:
+        for c in byok_cfgs:
             c.sort_order = order_map[str(c.id)]
+        for c in all_cfgs:
+            if c.provider_id == LLMProvider.RUNPOD.value:
+                c.sort_order = 9999
         return all_cfgs
 
     def reorder_user_llm_configs(self, user_id: str, ordered_ids: List[str]) -> None:
@@ -572,6 +691,7 @@ class HybridLLMService:
                 .order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc())
                 .all()
             )
+            all_configs = [c for c in all_configs if c.provider_id != LLMProvider.RUNPOD.value]
             ids = [str(c.id) for c in all_configs]
             if config_id not in ids:
                 raise ValueError("Config not found")
@@ -637,22 +757,37 @@ class HybridLLMService:
                 return cfg["api_key"]
         return None
 
-    def generate_content(self, user_id: str, prompt: str, request_type: str = "general",
-                        provider: Optional[str] = None, model: Optional[str] = None,
-                        max_tokens: Optional[int] = None, temperature: float = 0.7) -> Dict[str, Any]:
+    def generate_content(
+        self,
+        user_id: str,
+        prompt: str,
+        request_type: str = "general",
+        provider: Optional[str] = None,
+        model: Optional[str] = None,
+        max_tokens: Optional[int] = None,
+        temperature: float = 0.7,
+        *,
+        connection_test_filter: bool = False,
+        connection_test_config_id: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+        preferred_llm_config_id: Optional[str] = None,
+        use_platform_runpod: bool = False,
+        allow_platform_runpod: bool = False,
+    ) -> Dict[str, Any]:
         """
         Gera conteúdo usando as LLMs BYOK do usuário.
 
-        Percorre as configs BYOK **na ordem definida pelo usuário** (sort_order); configs desativadas são ignoradas.
-        Se uma falhar (quota, 401, timeout, etc.), tenta a próxima até esgotar a fila.
-        Para rate limits, implementa retry com backoff exponencial antes de tentar o próximo provider.
+        A fila base segue `sort_order`. Em seguida, `request_type` pode reordenar:
+        tarefas leves (ideias, títulos, SEO, CTR, …) colocam Groq à frente se existir BYOK Groq;
+        tarefas pesadas (roteiro, espelho, contexto visual, outlier_processing) tentam não-Groq primeiro
+        e deixam Groq como fallback no fim (reduz 413 e uso indevido em prompts grandes).
+
+        `connection_test_filter=True`: não reordena; só filtra o cartão a testar.
+        `connection_test_config_id`: com o filtro acima, restringe a uma linha BYOK por id.
+        `preferred_llm_config_id`: para roteiros, tenta primeiro essa config BYOK (uuid).
+        `use_platform_runpod` + `allow_platform_runpod`: insere RunPod da plataforma (chave admin) no topo.
 
         Args:
-            user_id: ID do usuário
-            prompt: Prompt para geração
-            request_type: Tipo de requisição (script_generation, title_generation, etc.)
-            provider: Provedor específico (opcional) — se existir, essa combinação é tentada primeiro
-            model: Modelo específico (opcional)
             max_tokens: Tokens máximos (opcional)
             temperature: Temperatura de geração
 
@@ -664,13 +799,30 @@ class HybridLLMService:
         def _run_with_config(cfg: Dict) -> Dict[str, Any]:
             prov = cfg["provider"]
             if prov == LLMProvider.OPENAI.value:
-                return self._generate_openai_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_openai_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             elif prov == LLMProvider.GEMINI.value:
-                return self._generate_gemini_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_gemini_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             elif prov == LLMProvider.GROQ.value:
-                return self._generate_groq_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_groq_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
             elif prov == LLMProvider.ANTHROPIC.value:
-                return self._generate_anthropic_content(cfg, prompt, max_tokens, temperature)
+                return self._generate_anthropic_content(
+                    cfg, prompt, max_tokens, temperature, system_instruction=system_instruction
+                )
+            elif prov == LLMProvider.RUNPOD.value:
+                return self._generate_runpod_content(
+                    cfg,
+                    prompt,
+                    max_tokens,
+                    temperature,
+                    system_instruction=system_instruction,
+                    request_type=request_type,
+                )
             else:
                 raise ValueError(f"Unsupported provider: {prov}")
 
@@ -727,23 +879,97 @@ class HybridLLMService:
             raise Exception(f"All retry attempts failed for {cfg.get('provider')} / {cfg.get('model')}")
 
         try:
-            # Fila: BYOK habilitadas na ordem persistida (sort_order).
-            queue: List[Dict[str, Any]] = self._get_ordered_full_configs_for_generation(user_id)
-            if provider and model:
-                specific = self._get_specific_config(user_id, provider, model)
-                if specific:
-                    rest = [
-                        c for c in queue
-                        if c.get("config_id") != specific.get("config_id")
+            # Ordem base: sort_order do usuário; depois `reorder_byok_queue_for_request_type` (exceto teste BYOK).
+            queue = self._get_ordered_full_configs_for_generation(user_id)
+            if connection_test_filter:
+                if not (provider and model):
+                    raise ValueError(
+                        "Teste de conexão requer provedor e modelo para escolher a config certa."
+                    )
+                p, m = str(provider).strip(), str(model).strip()
+                filtered = [
+                    c for c in queue if c.get("provider") == p and c.get("model") == m
+                ]
+                cid = (connection_test_config_id or "").strip()
+                if cid:
+                    cid_norm = cid.lower()
+                    filtered = [
+                        c for c in filtered if str(c.get("config_id") or "").lower() == cid_norm
                     ]
-                    queue = [specific] + rest
-                # Se pediu provedor/modelo fixo mas não há essa combinação, ainda percorre o resto da fila
+                    if not filtered:
+                        raise ValueError(
+                            f"Nenhuma configuração ativa para {p} / {m} com id={cid}. "
+                            "Confirme o cartão certo ou que a chave não está desativada."
+                        )
+                if not filtered:
+                    raise ValueError(
+                        f"Nenhuma configuração ativa para {p} / {m}. "
+                        "Guarde e ative a chave em Configurações antes de testar."
+                    )
+                queue = filtered
+            else:
+                queue = reorder_byok_queue_for_request_type(request_type, queue)
+
+            if not connection_test_filter:
+                if use_platform_runpod and allow_platform_runpod:
+                    from app.services.video_runpod_integration_service import (
+                        resolve_platform_script_runpod_llm_config,
+                    )
+
+                    plat = resolve_platform_script_runpod_llm_config(self.db)
+                    if plat:
+                        tail = [
+                            c
+                            for c in queue
+                            if str(c.get("config_id") or "") != _PLATFORM_RUNPOD_CONFIG_ID
+                        ]
+                        queue = [plat] + tail
+                else:
+                    pref = (preferred_llm_config_id or "").strip().lower()
+                    if pref:
+                        match = next(
+                            (
+                                c
+                                for c in queue
+                                if str(c.get("config_id") or "").lower() == pref
+                            ),
+                            None,
+                        )
+                        if match:
+                            queue = [match] + [
+                                c
+                                for c in queue
+                                if str(c.get("config_id") or "").lower() != pref
+                            ]
 
             if not queue:
                 raise ValueError(
                     "Nenhuma LLM configurada: cadastre pelo menos um provedor em Configurações (BYOK) "
                     "e mantenha-o ativado. A ordem de tentativa segue a lista de prioridade das chaves."
                 )
+
+            # Diagnóstico: muitas linhas no DB mas poucas na fila = toggle desligado, chave vazia ou decrypt falhou.
+            try:
+                raw_active = (
+                    self.db.query(func.count(UserLLMConfig.id))
+                    .filter(
+                        UserLLMConfig.user_id == user_id,
+                        UserLLMConfig.is_active == True,
+                    )
+                    .scalar()
+                )
+                raw_active = int(raw_active or 0)
+                if raw_active > len(queue):
+                    logger.warning(
+                        "BYOK fila incompleta: user_id=%s tem %d user_llm_configs ativas no banco, "
+                        "mas só %d entram na geração (custom_settings._enabled=false, api_key vazia, "
+                        "ou falha ao descriptografar — confira ENCRYPTION_KEY igual à da API).",
+                        user_id,
+                        raw_active,
+                        len(queue),
+                    )
+            except Exception as diag_exc:
+                logger.debug("BYOK fila diagnóstico ignorado: %s", diag_exc)
 
             last_exc: Optional[Exception] = None
             result: Optional[Dict[str, Any]] = None
@@ -753,7 +979,19 @@ class HybridLLMService:
             for cfg in queue:
                 configs_tried += 1
                 try:
-                    result = _run_with_retry(cfg)
+                    cand = _run_with_retry(cfg)
+                    body = (cand.get("content") or "").strip()
+                    if not body:
+                        # Gemini (thinking / safety) e outros podem devolver candidato sem texto visível.
+                        logger.warning(
+                            "LLM retornou corpo vazio; tentando próximo BYOK na fila: %s / %s",
+                            cfg.get("provider"),
+                            cfg.get("model"),
+                        )
+                        raise ValueError(
+                            f"LLM retornou resposta vazia (provider={cfg.get('provider')}, model={cfg.get('model')})"
+                        )
+                    result = cand
                     used_config = cfg
                     if last_exc is not None:
                         logger.info(
@@ -786,12 +1024,21 @@ class HybridLLMService:
 
             if result is None or used_config is None:
                 assert last_exc is not None
+                hint = ""
+                if configs_tried <= 1:
+                    hint = (
+                        " Só 1 cartão BYOK entrou na fila para este usuário: confira se as outras configs "
+                        "estão ligadas na UI (não desativadas), se a ENCRYPTION_KEY da API descriptografa "
+                        "todas as chaves gravadas, e se você está logado no usuário certo."
+                    )
+                tech = str(last_exc).strip() if last_exc else ""
+                tech_suffix = f" Último erro técnico: {tech[:1500]}" if tech else ""
                 msg = (
-                    f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam. "
+                    f"Todos os {configs_tried} provedor(es) LLM (BYOK) falharam.{hint} "
                     "Se usa só Groq: o limite diário (RPD) pode ter sido atingido. "
                     "Se usa só Gemini no free tier: há limite diário de pedidos por modelo — "
-                    "adicione outro provedor, outra chave/projeto ou faturamento no Google AI. "
-                    "Detalhes no corpo JSON da resposta (campo detail)."
+                    "adicione outro provedor, outra chave/projeto ou faturamento no Google AI."
+                    f"{tech_suffix}"
                 )
                 raise AllLLMProvidersFailedError(
                     msg,
@@ -813,12 +1060,15 @@ class HybridLLMService:
                 metadata=result.get("metadata", {})
             )
 
-            self._update_last_used(str(used_config["config_id"]))
+            cid_used = str(used_config.get("config_id") or "")
+            if cid_used and not cid_used.startswith("__"):
+                self._update_last_used(cid_used)
 
             return {
                 "content": result["content"],
                 "provider": used_config["provider"],
                 "model": used_config["model"],
+                "config_id": str(used_config["config_id"]),
                 "tokens_used": result.get("tokens_used", 0),
                 "response_time_ms": response_time,
                 "cost_usd": result.get("cost_usd", "0.00")
@@ -843,25 +1093,34 @@ class HybridLLMService:
             logger.error(f"Error generating content: {e}")
             raise
     
-    def _generate_openai_content(self, config: Dict, prompt: str, max_tokens: Optional[int], 
-                               temperature: float) -> Dict[str, Any]:
+    def _default_chat_system_message(self) -> str:
+        return (
+            "Você é um assistente especialista em conteúdo para YouTube. "
+            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
+            "Siga rigorosamente o formato solicitado pelo usuário."
+        )
+
+    def _generate_openai_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando OpenAI."""
         try:
             from openai import OpenAI
             
             client = OpenAI(api_key=config["api_key"])
-            
+            system_msg = (
+                (system_instruction or "").strip() or self._default_chat_system_message()
+            )
             response = client.chat.completions.create(
                 model=config["model"],
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "Você é um assistente especialista em conteúdo para YouTube. "
-                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
-                            "Siga rigorosamente o formato solicitado pelo usuário."
-                        ),
-                    },
+                    {"role": "system", "content": system_msg},
                     {"role": "user", "content": prompt},
                 ],
                 max_tokens=max_tokens or 2000,
@@ -908,23 +1167,33 @@ class HybridLLMService:
             candidates = getattr(response, "candidates", None) or []
             if not candidates:
                 return ""
-            cand = candidates[0]
-            content = getattr(cand, "content", None)
-            parts = getattr(content, "parts", None) if content else None
-            if not parts:
-                return ""
-            for part in parts:
-                if getattr(part, "thought", False):
+            # Alguns modelos devolvem o 1º candidato só com "thought"; percorrer todos.
+            for cand in candidates:
+                content = getattr(cand, "content", None)
+                parts = getattr(content, "parts", None) if content else None
+                if not parts:
                     continue
-                pt = getattr(part, "text", None)
-                if isinstance(pt, str) and pt.strip():
-                    chunks.append(pt.strip())
+                for part in parts:
+                    if getattr(part, "thought", False):
+                        continue
+                    pt = getattr(part, "text", None)
+                    if isinstance(pt, str) and pt.strip():
+                        chunks.append(pt.strip())
+                if chunks:
+                    break
         except (TypeError, AttributeError, IndexError):
             return ""
         return "\n".join(chunks) if chunks else ""
 
-    def _generate_gemini_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
-                               temperature: float) -> Dict[str, Any]:
+    def _generate_gemini_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando Google Gemini (SDK google-genai)."""
         try:
             from google import genai
@@ -941,13 +1210,18 @@ class HybridLLMService:
             desired_output = max(max_tokens or 2048, 2048)
             output_budget = (desired_output + 6000) if is_thinking_model else desired_output
 
+            cfg_kwargs: Dict[str, Any] = {
+                "max_output_tokens": output_budget,
+                "temperature": temperature,
+            }
+            sys_inst = (system_instruction or "").strip()
+            if sys_inst:
+                cfg_kwargs["system_instruction"] = sys_inst
+
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
-                config=genai.types.GenerateContentConfig(
-                    max_output_tokens=output_budget,
-                    temperature=temperature,
-                )
+                config=genai.types.GenerateContentConfig(**cfg_kwargs),
             )
 
             content = self._gemini_response_text(response) or ""
@@ -1124,8 +1398,71 @@ class HybridLLMService:
             "response_time_ms": response_time,
         }
 
-    def _generate_groq_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
-                             temperature: float) -> Dict[str, Any]:
+    @staticmethod
+    def _groq_max_request_chars(model_name: str) -> int:
+        """
+        Limite conservador de caracteres (system + user) para evitar HTTP 413 na Groq.
+        Modelos compound tendem a limites mais baixos no gateway.
+        """
+        m = (model_name or "").lower()
+        if "compound" in m:
+            return int(os.environ.get("GROQ_COMPOUND_MAX_REQUEST_CHARS", "96000"))
+        return int(os.environ.get("GROQ_MAX_REQUEST_CHARS", "240000"))
+
+    def _shrink_messages_for_groq(
+        self, system_msg: str, user_prompt: str, model_name: str
+    ) -> tuple[str, str]:
+        """Encaixa system+user no teto da Groq; preserva início e fim do user (instruções finais)."""
+        cap = self._groq_max_request_chars(model_name)
+        sep = (
+            "\n\n[… trecho omitido: pedido excedeu o limite de tamanho da API Groq; "
+            "usa o contexto acima e abaixo e cumpre a mesma tarefa.]\n\n"
+        )
+        s = (system_msg or "").strip()
+        u = user_prompt or ""
+        orig = len(s) + len(u)
+        if orig <= cap:
+            return s, u
+
+        # 1) System: guarda só o início do contrato (regras de nicho/idioma costumam vir primeiro).
+        max_sys = min(len(s), max(2500, int(cap * 0.22)))
+        if len(s) > max_sys:
+            s = s[:max_sys] + "\n[… contract truncado (limite Groq) …]\n"
+
+        budget = cap - len(s) - len(sep) - 64
+        if len(u) <= budget:
+            logger.warning(
+                "Groq: só system encolhido (model=%s cap=%d orig=%d).",
+                model_name,
+                cap,
+                orig,
+            )
+            return s, u
+
+        head = max(2500, int(budget * 0.45))
+        tail = budget - head - len(sep)
+        if tail < 2500:
+            tail = 2500
+            head = max(2000, budget - tail - len(sep))
+        u2 = u[:head] + sep + u[-tail:]
+        logger.warning(
+            "Groq: truncado head+tail (model=%s cap=%d orig=%d novo=%d)",
+            model_name,
+            cap,
+            orig,
+            len(s) + len(u2),
+        )
+        return s, u2
+
+    def _generate_groq_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando Groq (API compatível com OpenAI)."""
         try:
             from openai import OpenAI
@@ -1134,25 +1471,25 @@ class HybridLLMService:
                 api_key=config["api_key"],
                 base_url=config["base_url"]
             )
-
+            system_msg = (
+                (system_instruction or "").strip() or self._default_chat_system_message()
+            )
+            system_msg, user_body = self._shrink_messages_for_groq(
+                system_msg, prompt or "", config.get("model") or ""
+            )
             response = client.chat.completions.create(
                 model=config["model"],
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "Você é um assistente especialista em conteúdo para YouTube. "
-                            "Responda sempre em português do Brasil, de forma clara, direta e bem estruturada. "
-                            "Siga rigorosamente o formato solicitado no prompt do usuário."
-                        ),
-                    },
-                    {"role": "user", "content": prompt},
+                    {"role": "system", "content": system_msg},
+                    {"role": "user", "content": user_body},
                 ],
                 max_tokens=max_tokens or 2000,
                 temperature=temperature,
             )
             
             content = response.choices[0].message.content
+            if content is None:
+                content = ""
             tokens_used = response.usage.total_tokens if response.usage else 0
             
             return {
@@ -1168,20 +1505,30 @@ class HybridLLMService:
             logger.error(f"Groq generation error: {e}")
             raise
     
-    def _generate_anthropic_content(self, config: Dict, prompt: str, max_tokens: Optional[int],
-                                  temperature: float) -> Dict[str, Any]:
+    def _generate_anthropic_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Gera conteúdo usando Anthropic Claude."""
         try:
             import anthropic
             
             client = anthropic.Anthropic(api_key=config["api_key"])
-            
-            response = client.messages.create(
-                model=config["model"],
-                max_tokens=max_tokens or 1000,
-                temperature=temperature,
-                messages=[{"role": "user", "content": prompt}]
-            )
+            sys_inst = (system_instruction or "").strip() or None
+            kwargs: Dict[str, Any] = {
+                "model": config["model"],
+                "max_tokens": max_tokens or 1000,
+                "temperature": temperature,
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            if sys_inst:
+                kwargs["system"] = sys_inst
+            response = client.messages.create(**kwargs)
             
             content = response.content[0].text
             tokens_used = response.usage.input_tokens + response.usage.output_tokens
@@ -1198,7 +1545,105 @@ class HybridLLMService:
         except Exception as e:
             logger.error(f"Anthropic generation error: {e}")
             raise
-    
+
+    def _generate_runpod_content(
+        self,
+        config: Dict,
+        prompt: str,
+        max_tokens: Optional[int],
+        temperature: float,
+        *,
+        system_instruction: Optional[str] = None,
+        request_type: str = "general",
+    ) -> Dict[str, Any]:
+        """Gera texto via RunPod (Qwen + Granite opcional). A API key BYOK é o Bearer RunPod."""
+        try:
+            from app.core.config import settings
+            from app.llm.application.niche_dna_service import (
+                extract_niche_descriptor_from_system_instruction,
+            )
+            from app.llm.infrastructure.runpod_dual_pass_adapter import RunPodDualPassScriptAdapter
+
+            custom = config.get("custom_settings") or {}
+            is_connection_test = (request_type or "").strip().lower() == "connection_test"
+            qwen_ep = str(
+                custom.get("runpod_qwen_endpoint_id")
+                or custom.get("qwen_endpoint_id")
+                or settings.runpod_script_qwen_endpoint_id
+            ).strip()
+            granite_ep = str(
+                custom.get("runpod_granite_endpoint_id")
+                or custom.get("granite_endpoint_id")
+                or settings.runpod_script_granite_endpoint_id
+            ).strip()
+            dual = custom.get("runpod_dual_pass")
+            if dual is None:
+                dual = settings.runpod_script_dual_pass
+            # "Testar conexão": apenas valida Qwen — Granite instruct costuma falhar ou devolver vazio em prompt mínimo.
+            if is_connection_test:
+                dual = False
+            use_runsync = custom.get("runpod_use_runsync")
+            if use_runsync is None:
+                use_runsync = settings.runpod_script_use_runsync
+            runsync_wait = int(
+                custom.get("runpod_runsync_wait_ms", settings.runpod_script_runsync_wait_ms)
+            )
+            http_timeout = float(
+                custom.get("runpod_http_timeout_seconds", settings.runpod_script_http_timeout_seconds)
+            )
+            if is_connection_test:
+                runsync_wait = min(runsync_wait, 120000)
+                http_timeout = min(http_timeout, 120.0)
+            q_top_p = float(custom.get("runpod_qwen_top_p", settings.runpod_script_qwen_top_p))
+            q_top_k = int(custom.get("runpod_qwen_top_k", settings.runpod_script_qwen_top_k))
+            g_temp = float(custom.get("runpod_granite_temperature", settings.runpod_script_granite_temperature))
+            g_top_p = float(custom.get("runpod_granite_top_p", settings.runpod_script_granite_top_p))
+            poll_iv = float(custom.get("runpod_poll_interval_seconds", settings.runpod_script_poll_interval_seconds))
+            poll_to = float(custom.get("runpod_poll_timeout_seconds", settings.runpod_script_poll_timeout_seconds))
+            explicit_dna = custom.get("niche_dna_key") or custom.get("runpod_niche_dna_key")
+            niche_desc = extract_niche_descriptor_from_system_instruction(system_instruction)
+            q_temp = float(custom.get("runpod_qwen_temperature", min(float(temperature), 0.5)))
+
+            serverless_base = str(
+                custom.get("runpod_serverless_api_base_url")
+                or settings.runpod_serverless_api_base_url
+            ).strip() or str(settings.runpod_serverless_api_base_url).strip()
+
+            adapter = RunPodDualPassScriptAdapter(
+                api_key=config["api_key"],
+                serverless_base_url=serverless_base,
+                qwen_endpoint_id=qwen_ep,
+                granite_endpoint_id=granite_ep,
+                dual_pass=bool(dual),
+                use_runsync=bool(use_runsync),
+                runsync_wait_ms=runsync_wait,
+                http_timeout_seconds=http_timeout,
+                qwen_top_p=q_top_p,
+                qwen_top_k=q_top_k,
+                granite_temperature=g_temp,
+                granite_top_p=g_top_p,
+                poll_interval_seconds=poll_iv,
+                poll_timeout_seconds=poll_to,
+            )
+            text, meta = adapter.complete(
+                user_prompt=prompt,
+                system_instruction=system_instruction,
+                niche_descriptor=niche_desc,
+                explicit_dna_key=str(explicit_dna).strip() if explicit_dna else None,
+                max_tokens=int(max_tokens or 4000),
+                qwen_temperature=q_temp,
+            )
+            approx_tokens = max(1, int(len(text.split()) * 4))
+            return {
+                "content": text,
+                "tokens_used": approx_tokens,
+                "cost_usd": "0.00",
+                "metadata": {"runpod": meta, "finish_reason": "runpod_dual_pass"},
+            }
+        except Exception as e:
+            logger.error(f"RunPod generation error: {e}")
+            raise
+
     def _calculate_openai_cost(self, model: str, tokens: int) -> str:
         """Calcula custo OpenAI baseado no modelo e tokens."""
         # Preços aproximados por 1K tokens (input+output médio)
@@ -1288,6 +1733,8 @@ class HybridLLMService:
             ).order_by(UserLLMConfig.sort_order.asc(), UserLLMConfig.id.asc()).all()
             result = []
             for c in configs:
+                if c.provider_id == LLMProvider.RUNPOD.value:
+                    continue
                 if not self._config_is_enabled(c):
                     continue
                 provider_info = self.providers_cache.get(c.provider_id, {})

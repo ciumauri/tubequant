@@ -18,24 +18,24 @@ def _phase(phase_id: str, title: str, days_range: str, tasks: list[dict[str, Any
 ROADMAP_TASKS_FLAT: list[dict[str, Any]] = []
 
 # --- FASE 1: ESCOLHA DO NICHO (3 dias) ---
-# Ordem: 1) Validar nicho (Explorador) → 2) Escolher nicho (Starter) → 3) Gerar nome
+# Ordem: 1) Escolher nicho (Starter) → 2) Validar nicho (Explorador) → 3) Gerar nome
 ROADMAP_TASKS_FLAT.extend([
     {
-        "task_id": "day_1_niche",
+        "task_id": "day_2_niche",
         "day_number": 1,
+        "title": "Escolha do Nicho",
+        "description": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco.",
+        "action_type": "confirm",
+        "action_label": "Confirmar meu nicho",
+    },
+    {
+        "task_id": "day_1_niche",
+        "day_number": 2,
         "title": "Validação de Nicho",
         "description": "Complete as 4 tarefas: alerta, pesquisa, favoritos e escolha do nicho.",
         "action_type": "internal_link",
         "action_label": "Ir para Explorador de Vídeos",
         "action_route": "/dashboard/videos",
-    },
-    {
-        "task_id": "day_2_niche",
-        "day_number": 2,
-        "title": "Escolha do Nicho",
-        "description": "Confirme seu nicho. Veja o RPM médio e canais de referência do banco.",
-        "action_type": "confirm",
-        "action_label": "Confirmar meu nicho",
     },
     {
         "task_id": "day_3_channel_name",
@@ -140,7 +140,7 @@ def get_phases_grouped() -> list[dict]:
     return [
         _phase("choose_niche", "Escolha do Nicho", "1-3", phase_1),
         _phase("channel_setup", "Configuração do Canal", "4-8", phase_2),
-        _phase("generating_videos", "Seus primeiros 30 vídeos (3 por dia em 10 dias)", "9-18", phase_3),
+        _phase("generating_videos", "Plano de Ação e Ideias", "9-18", phase_3),
         _phase("upload_videos", "Upload de vídeos", "19-21", phase_4),
     ]
 

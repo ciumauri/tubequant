@@ -18,7 +18,7 @@ Em vez do usuário baixar um arquivo e procurar outro, a **Central do Kit Viral*
 
 - **Rota:** `/dashboard/kit-viral`
 - **PageId:** `kit-viral`
-- **Título:** "Central do Kit Viral" — *Roteiro, áudio e estratégia de thumb em um só lugar*
+- **Título:** "Central do Kit Viral" — _Roteiro, áudio e estratégia de thumb em um só lugar_
 - **Sidebar:** item "Central do Kit" no grupo Creator (ícone Package), logo após "Gerador de Conteúdo AI"
 
 ### 2. Componente `KitViralDashboard`
@@ -58,7 +58,7 @@ Em vez do usuário baixar um arquivo e procurar outro, a **Central do Kit Viral*
   - Botão **"Gerar Thumbnail Viral com IA"**; **"Baixar imagem"** quando a thumb foi salva no storage.
   - Exibição do modelo usado e quota restante (Standard/Pro).
 - **Preview de thumb:** frase de impacto (`thumbnail_text`), conceito (`thumbnail_concept`), cores sugeridas (`thumbnail_colors`).
-- **Ações:** Copiar prompt da thumb, Abrir no Midjourney, Abrir no DALL·E, Download Thumbnail.
+- **Ações:** Prompt da thumb, Abrir no Midjourney, Abrir no DALL·E, Download Thumbnail.
 - **Simulador de CTR (Motor G):** análise thumb + título (nota 0–100, dicas). Ver **docs/MOTOR_G_CTR_PREDICTOR.md**.
 
 Se não houver dados de thumbnail, exibe mensagem orientando a usar o CTR Advisor no Meu Lançamento ou descrever conceito e texto.
@@ -79,7 +79,7 @@ Cada item é um toggle; ao marcar, exibe ícone de concluído (CheckCircle2).
 Quando não há kit no storage (nenhum roteiro gerado ainda):
 
 - Mensagem: **"Nenhum kit ainda"**.
-- Texto: *Gere um roteiro no Gerador de Conteúdo e clique em "Abrir Central do Kit" para ver seu Kit Viral aqui.*
+- Texto: _Gere um roteiro no Gerador de Conteúdo e clique em "Abrir Central do Kit" para ver seu Kit Viral aqui._
 - Botão: **"Ir para Gerador de Conteúdo"** → `/dashboard/gerador-conteudo`.
 
 ### 5. Integração com o Gerador de Script
@@ -128,14 +128,14 @@ Uso de `common.copied` para "Copiado!" nos botões de copiar.
 
 ## Resumo
 
-| Item | Onde está |
-|------|-----------|
-| Página | `/dashboard/kit-viral` → `KitViralDashboard` |
-| Storage | `sessionStorage` key `tubequant_kit_viral` |
-| Salvar kit | `saveKitToStorage()` — chamado pelo Script Generator |
-| Gerar nova variação | Link para Gerador de Conteúdo |
-| Checklist | Estado local no componente (checkboxes visuais) |
-| Thumb prompt (Midjourney/DALL·E) | `buildThumbPrompt(concept, text)` no componente |
+| Item                             | Onde está                                            |
+| -------------------------------- | ---------------------------------------------------- |
+| Página                           | `/dashboard/kit-viral` → `KitViralDashboard`         |
+| Storage                          | `sessionStorage` key `tubequant_kit_viral`           |
+| Salvar kit                       | `saveKitToStorage()` — chamado pelo Script Generator |
+| Gerar nova variação              | Link para Gerador de Conteúdo                        |
+| Checklist                        | Estado local no componente (checkboxes visuais)      |
+| Thumb prompt (Midjourney/DALL·E) | `buildThumbPrompt(concept, text)` no componente      |
 
 ---
 
@@ -154,8 +154,8 @@ Assim o usuário acessa cenas, thumb e áudio (ElevenLabs) direto do fluxo do la
 
 ## Documentação dos motores
 
-- **Motor E (thumbnail híbrido):** docs/MOTOR_E_THUMBNAIL_HYBRID.md  
-- **Motor F (guia de cenas):** docs/MOTOR_F_SCENE_VISUALIZER.md  
-- **Motor G (CTR Predictor):** docs/MOTOR_G_CTR_PREDICTOR.md  
+- **Motor E (thumbnail híbrido):** docs/MOTOR_E_THUMBNAIL_HYBRID.md
+- **Motor F (guia de cenas):** docs/MOTOR_F_SCENE_VISUALIZER.md
+- **Motor G (CTR Predictor):** docs/MOTOR_G_CTR_PREDICTOR.md
 
 Integração futura com API ElevenLabs (gerar áudio em 1 clique e preencher `audio_url`) está alinhada com esta estrutura.

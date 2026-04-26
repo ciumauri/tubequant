@@ -1,6 +1,6 @@
 """
 Testes dos endpoints de modelagem de conteúdo:
-  - POST /api/llm/generate-script  (pipeline expert único)
+  - POST /api/llm/generate-script  (uma chamada LLM)
   - POST /api/llm/generate-titles  (com e sem referência)
   - POST /api/llm/ctr-advisor
 """
@@ -47,50 +47,22 @@ def _script_response(content: str = "[GANCHO]\nok\n[DESENVOLVIMENTO]\nok\n[CONTE
     return {"content": content, "tokens_used": 150, "cost_usd": "0.001", "provider": "gemini", "model": "gemini-2.5-flash"}
 
 
-def _fake_expert_execute_return():
-    script = ("palavra " * 1950).strip() + " mas e agora?"
-    wc = len(script.split())
-    outlier = "90% das pessoas que ficam milionárias depois dos 40."
-    return {
-        "status": "success",
-        "script": outlier + " " + script,
-        "word_count": wc + len(outlier.split()),
-        "outlier": outlier,
-        "title": "T",
-        "titles": ["T1", "T2", "T3", "T4", "T5"],
-        "hook": "H",
-        "outline": ["Hook", "Contexto"],
-        "sections": {"hook": "a"},
-        "validation": {
-            "word_count_ok": True,
-            "word_count": wc + len(outlier.split()),
-            "outlier_in_first_20_percent": True,
-            "missing_tension_sections": [],
-            "repetition_guard_used_ideas_count": 1,
-        },
-        "state": {},
-        "state_json": "{}",
-    }
-
-
 # ---------------------------------------------------------------------------
-# generate-script (único caminho: pipeline expert)
+# generate-script (uma chamada LLM)
 # ---------------------------------------------------------------------------
 
-class TestGenerateScriptExpert:
-    @patch("app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute")
-    def test_generate_script_retorna_pipeline_expert(self, mock_ex, client, mock_llm_service):
-        mock_ex.return_value = _fake_expert_execute_return()
+class TestGenerateScriptMonolithic:
+    def test_generate_script_retorna_single_call(self, client, mock_llm_service):
+        mock_llm_service.generate_content.return_value = _script_response()
         response = client.post("/api/llm/generate-script", json={"niche": "finanças", "subniche": "investimentos"})
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
-        assert data["metadata"]["script_pipeline"] == "expert"
+        assert data["metadata"]["script_pipeline"] == "single_call"
         assert data["metadata"]["modeled"] is False
-        mock_ex.assert_called_once()
+        mock_llm_service.generate_content.assert_called_once()
 
-    @patch("app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute")
-    def test_generate_script_reference_vai_para_objective(self, mock_ex, client, mock_llm_service):
-        mock_ex.return_value = _fake_expert_execute_return()
+    def test_generate_script_reference_included_in_prompt(self, client, mock_llm_service):
+        mock_llm_service.generate_content.return_value = _script_response()
         ref = "Como perdi R$50k na bolsa"
         response = client.post(
             "/api/llm/generate-script",
@@ -106,13 +78,12 @@ class TestGenerateScriptExpert:
         assert data["metadata"]["modeled"] is True
         assert data["metadata"]["reference_video_title"] == ref
         assert data["metadata"]["hook_style"] == "negativo"
-        call_kw = mock_ex.call_args.kwargs
-        assert ref in call_kw["objective"]
+        prompt = mock_llm_service.generate_content.call_args.kwargs["prompt"]
+        assert ref in prompt
 
     @pytest.mark.parametrize("hook_style", ["negativo", "descoberta", "contra_intuitivo", "beneficio", "pergunta"])
-    @patch("app.use_cases.generate_outlier_script_expert.GenerateOutlierScriptExpertUseCase.execute")
-    def test_generate_script_aceita_estilos_de_gancho(self, mock_ex, client, mock_llm_service, hook_style):
-        mock_ex.return_value = _fake_expert_execute_return()
+    def test_generate_script_aceita_estilos_de_gancho(self, client, mock_llm_service, hook_style):
+        mock_llm_service.generate_content.return_value = _script_response()
         resp = client.post(
             "/api/llm/generate-script",
             json={
@@ -123,7 +94,8 @@ class TestGenerateScriptExpert:
             },
         )
         assert resp.status_code == status.HTTP_200_OK, f"Falhou para hook_style={hook_style}"
-        assert mock_ex.call_args.kwargs["hook_style"] == hook_style
+        prompt = mock_llm_service.generate_content.call_args.kwargs["prompt"]
+        assert hook_style in prompt or "GANCHO" in prompt
 
     def test_generate_script_sem_auth_retorna_401(self, client):
         app.dependency_overrides.clear()

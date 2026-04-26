@@ -87,7 +87,8 @@ const SelectContent = React.forwardRef<
         className={cn(
           "p-1",
           position === "popper" &&
-            "h-(--radix-select-trigger-height) w-full min-w-(--radix-select-trigger-width)"
+            // Altura fixa ao trigger escondia itens abaixo da primeira linha (lista longa / BYOK).
+            "max-h-60 w-full min-w-(--radix-select-trigger-width) overflow-y-auto"
         )}
       >
         {children}

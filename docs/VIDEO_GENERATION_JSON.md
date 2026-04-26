@@ -1,5 +1,9 @@
 # TubeQuant — Geração de Vídeo a partir de JSON
 
+> **Outro pipeline:** vídeo final a partir de **clipes de stock** (Pexels/Pixabay) + narração — módulo `services/stock_video`, worker `workers/stock_video_worker.py`. Documentação: [`STOCK_VIDEO_PIPELINE.md`](./STOCK_VIDEO_PIPELINE.md).
+
+**Estratégia admin `local_stock_hybrid`:** com narração, o worker alterna **por cena** (1-based): ímpares → clipes stock a partir de `stock_query` / `b_roll_prompt`; pares → imagem em `src` (Ken Burns), como em `local`. Requer as mesmas chaves stock que `local_stock`. Ver [`ESTRATEGIA_CANAIS_DARK_OPERACIONAL.md`](./ESTRATEGIA_CANAIS_DARK_OPERACIONAL.md).
+
 Especificação para implementar no TubeQuant a **criação de vídeos a partir de um payload JSON**. O sistema é **independente**: toda a lógica (validação, geração com moviepy/ffmpeg) fica dentro do TubeQuant, sem depender de serviços externos como o video_editing_api. O fluxo é assíncrono: o cliente envia o JSON, recebe um `task_id`, e faz polling até o vídeo estar pronto.
 
 ---
@@ -70,6 +74,8 @@ O payload é um **array de grupos**. Cada grupo define resolução e cenas; cada
 | **Elemento** | `position` | Sim | Posição no frame (ver tabela abaixo) |
 | **Elemento** | `duration` | Não | Segundos por imagem (default: 10) |
 | **Elemento** | `zoom` | Não | Fator de zoom progressivo (default: 2.0) |
+| **Elemento** | `stock_query` | Não | Termos para stock (`local_stock`). Aliases aceites: `b_roll_prompt`, `prompt_b_roll`, `visual_prompt`, `what_to_show`, `scene_prompt_en`, `b_roll`, etc. |
+| **Cena** | `b_roll_prompt` | Não | Prompt B-roll para **toda** a cena: copiado para elementos que não tenham `stock_query`. Mesmos aliases que em `stock_query` (nível cena). |
 
 ### 2.3 Valores de `position`
 

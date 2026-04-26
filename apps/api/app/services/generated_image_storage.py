@@ -17,6 +17,64 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Alinhado a app.video.infrastructure.moviepy_video_builder.RESOLUTION_MAP (+ orientação).
+_VIDEO_RES_LANDSCAPE: dict[str, tuple[int, int]] = {
+    "full-hd": (1920, 1080),
+    "hd": (1280, 720),
+    "sd": (640, 480),
+}
+
+
+def video_frame_pixel_size(
+    video_resolution: str,
+    aspect_ratio: str,
+) -> Optional[tuple[int, int]]:
+    """
+    Devolve (largura, altura) em pixels para o frame de vídeo final, conforme resolução do grupo
+    e proporção pedida ao gerador (16:9 landscape, 9:16 portrait, 1:1).
+    """
+    key = (video_resolution or "").strip().lower()
+    if key not in _VIDEO_RES_LANDSCAPE:
+        return None
+    lw, lh = _VIDEO_RES_LANDSCAPE[key]
+    ar = (aspect_ratio or "16:9").strip().replace(" ", "").lower()
+    if ar in ("9:16", "9/16", "portrait"):
+        return (lh, lw)
+    if ar in ("1:1", "1 / 1", "square"):
+        side = min(lw, lh)
+        return (side, side)
+    # 16:9 e desconhecidos
+    return (lw, lh)
+
+
+def normalize_scene_image_bytes_for_video(
+    image_bytes: bytes,
+    width: int,
+    height: int,
+    *,
+    extension_hint: str = "jpg",
+) -> tuple[bytes, str]:
+    """
+    Redimensiona para (width, height) exactos antes de upload R2/filesystem.
+    Se já estiver nesse tamanho, devolve os bytes originais (evita recompressão).
+    """
+    from PIL import Image
+
+    if width <= 0 or height <= 0:
+        return image_bytes, "jpg" if extension_hint.lower() in ("jpg", "jpeg") else "png"
+
+    im = Image.open(io.BytesIO(image_bytes))
+    w0, h0 = im.size
+    if w0 == width and h0 == height:
+        ext = "jpg" if extension_hint.lower() in ("jpg", "jpeg") else "png"
+        return image_bytes, ext
+
+    im = im.convert("RGB")
+    im = im.resize((width, height), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, format="JPEG", quality=92, optimize=True)
+    return out.getvalue(), "jpg"
+
 # Nome do arquivo: {user_id}_{prefix}_{uuid}.jpg (prefix = thumb | scene)
 # user_id pode ser int (legado) ou UUID string
 FILENAME_PATTERN = re.compile(r"^(\d+)_(thumb|scene)_([a-f0-9]{12})\.(jpg|jpeg|png)$", re.IGNORECASE)
@@ -270,6 +328,96 @@ def get_generated_image_content(image_id: str, user_id: Union[int, str]) -> Opti
     return None
 
 
+def _image_id_owned_by_user(raw: str, user_id: Union[int, str]) -> bool:
+    uid_str = str(user_id)
+    m = FILENAME_PATTERN.match(raw)
+    if m:
+        fu = m.group(1)
+        if fu == uid_str:
+            return True
+        if fu.isdigit() and uid_str.isdigit() and int(fu) == int(uid_str):
+            return True
+        return False
+    m_uuid = FILENAME_PATTERN_UUID.match(raw)
+    if m_uuid:
+        return m_uuid.group(1).lower() == uid_str.lower()
+    return False
+
+
+def delete_generated_image(image_id: str, user_id: Union[int, str]) -> bool:
+    """
+    Remove a imagem do R2 (todas as chaves sob o utilizador que terminam em /images/{filename})
+    e/ou do filesystem. Retorna True se apagou pelo menos uma cópia.
+    """
+    raw = (image_id or "").strip()
+    if not raw or "/" in raw or "\\" in raw:
+        return False
+    if not _image_id_owned_by_user(raw, user_id):
+        return False
+
+    deleted = False
+    uid_str = str(user_id)
+
+    if _r2_configured():
+        try:
+            client = _get_r2_client()
+            bucket = (settings.r2_bucket_name or "").strip()
+            prefix = f"{STORAGE_PREFIX}/{uid_str}/"
+            paginator = client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+                for obj in page.get("Contents") or []:
+                    k = obj.get("Key") or ""
+                    if k.endswith(f"/images/{raw}"):
+                        client.delete_object(Bucket=bucket, Key=k)
+                        deleted = True
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Failed to delete image from R2 %s: %s", raw, e)
+
+    base_dir = _storage_dir()
+    if base_dir:
+        user_dir = base_dir / uid_str
+        if user_dir.is_dir():
+            for subdir in user_dir.iterdir():
+                if not subdir.is_dir():
+                    continue
+                candidate = subdir / "images" / raw
+                if candidate.is_file():
+                    try:
+                        candidate.unlink()
+                        deleted = True
+                    except OSError as e:
+                        logger.warning("Failed to delete image file %s: %s", candidate, e)
+
+    return deleted
+
+
 def storage_available() -> bool:
     """True se R2 ou filesystem estiver configurado."""
     return _r2_configured() or _storage_dir() is not None
+
+
+def log_generated_images_backend_on_startup() -> None:
+    """
+    Uma linha no startup para evitar confusão: R2 e disco são backends distintos.
+    Apagar o bucket R2 não remove ficheiros em GENERATED_IMAGES_STORAGE_PATH.
+    """
+    if _r2_configured():
+        bucket = (settings.r2_bucket_name or "").strip() or "?"
+        logger.info(
+            "Imagens geradas: R2 ativo (bucket=%s). GET /api/llm/generated-image lê só do R2; "
+            "ficheiros em GENERATED_IMAGES_STORAGE_PATH não são usados para esse GET.",
+            bucket,
+        )
+        return
+    base = _storage_dir()
+    if base:
+        logger.info(
+            "Imagens geradas: R2 não configurado — GET /api/llm/generated-image lê só do disco: %s. "
+            "Isto é independente do bucket R2; apagar o bucket não apaga esta pasta.",
+            base,
+        )
+    else:
+        logger.info(
+            "Imagens geradas: sem R2 e sem GENERATED_IMAGES_STORAGE_PATH — "
+            "não há persistência em nuvem/disco (só data URL na resposta, se aplicável)."
+        )

@@ -998,13 +998,23 @@ export interface GenerateDayModelingContext {
   hook_style?: import('@/lib/hook-templates').HookStyle;
   max_words?: number;
   video_index?: number;
+  /** UUID de uma config BYOK: tentar primeiro ao gerar roteiros (ignorado se use_platform_runpod). */
+  llm_config_id?: string;
+  /** RunPod da plataforma (Pro/Enterprise + chave no Admin). */
+  use_platform_runpod?: boolean;
 }
+
+/** Corpo de generate-ideas: referência + gancho (sem max_words). */
+export type GenerateDayIdeasModeling = Pick<
+  GenerateDayModelingContext,
+  'reference_video_id' | 'reference_video_title' | 'hook_style'
+>;
 
 /** Meu Lançamento: gera 3 ideias para o dia (9-18) via IA e salva no plano. */
 export async function generatePlanDayIdeas(
   planId: string,
   dayNumber: number,
-  modeling?: GenerateDayModelingContext
+  modeling?: GenerateDayIdeasModeling
 ): Promise<{ ideas: Array<Record<string, unknown>>; metadata: Record<string, unknown> }> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
@@ -1056,6 +1066,113 @@ export async function generatePlanDayScripts(
   return response.json();
 }
 
+export interface ScriptEngineByokOption {
+  id: string;
+  label: string;
+  provider: string;
+  model: string;
+  /** Nome amigável do provedor (ex.: Google Gemini, Groq). */
+  display_name?: string;
+}
+
+export interface ScriptEngineOptionsResponse {
+  byok_configs: ScriptEngineByokOption[];
+  platform_runpod_available: boolean;
+}
+
+/** Linha de resposta de GET /api/llm/configs (subset usado no fallback). */
+export type LlmConfigRowForScriptSelect = {
+  id: string;
+  provider: string;
+  display_name: string;
+  model: string;
+  config_name?: string | null;
+  is_enabled?: boolean | number | string;
+  sort_order?: number;
+};
+
+/** Alinhado ao backend `_coerce_custom_settings_enabled`: só exclui desligado explícito. */
+export function isLlmConfigRowActiveForScript(c: LlmConfigRowForScriptSelect): boolean {
+  const v = c.is_enabled;
+  if (v === false || v === 0) return false;
+  if (v === true || v === 1) return true;
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false;
+  }
+  return true;
+}
+
+function scriptEngineBaseLabelFromConfig(c: LlmConfigRowForScriptSelect): string {
+  const display = (c.display_name || c.provider || 'BYOK').trim();
+  const cn = (c.config_name || '').trim();
+  const model = (c.model || '').trim();
+  if (cn) return `${display} — ${cn}`;
+  if (model) return `${display} — ${model}`;
+  return display;
+}
+
+/** Monta as mesmas opções do endpoint script-engine-options a partir de GET /configs (fallback). */
+export function buildScriptEngineOptionsFromConfigs(
+  configs: LlmConfigRowForScriptSelect[]
+): ScriptEngineByokOption[] {
+  const active = configs.filter((c) => isLlmConfigRowActiveForScript(c));
+  active.sort((a, b) => {
+    const da = (a.display_name || a.provider || '').toLowerCase();
+    const db = (b.display_name || b.provider || '').toLowerCase();
+    if (da !== db) return da.localeCompare(db);
+    const ao = a.sort_order ?? 0;
+    const bo = b.sort_order ?? 0;
+    if (ao !== bo) return ao - bo;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  const tally: Record<string, number> = {};
+  for (const c of active) {
+    const b = scriptEngineBaseLabelFromConfig(c);
+    tally[b] = (tally[b] ?? 0) + 1;
+  }
+  const seen: Record<string, number> = {};
+  return active.map((c) => {
+    const base = scriptEngineBaseLabelFromConfig(c);
+    seen[base] = (seen[base] ?? 0) + 1;
+    const n = seen[base];
+    const label = (tally[base] ?? 0) > 1 ? `${base} · ${n}` : base;
+    return {
+      id: c.id,
+      label,
+      provider: c.provider,
+      model: c.model,
+      display_name: (c.display_name || c.provider || '').trim(),
+    };
+  });
+}
+
+/** Opções de IA para geração de roteiro (BYOK + RunPod plataforma). */
+export async function getScriptEngineOptions(): Promise<ScriptEngineOptionsResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const base = getApiBaseUrl();
+  const headers = { Authorization: `Bearer ${token}` };
+  const response = await fetch(`${base}/api/llm/script-engine-options`, { headers });
+  if (response.ok) return response.json();
+  const res2 = await fetch(`${base}/api/llm/configs`, { headers });
+  if (!res2.ok) {
+    let detail = 'Falha ao carregar opções de IA para roteiro';
+    try {
+      const msg = (await res2.json()) as { detail?: string };
+      if (typeof msg.detail === 'string') detail = msg.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail);
+  }
+  const configs = (await res2.json()) as LlmConfigRowForScriptSelect[];
+  return {
+    byok_configs: buildScriptEngineOptionsFromConfigs(configs),
+    platform_runpod_available: false,
+  };
+}
+
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
   niche: string;
@@ -1065,6 +1182,8 @@ export interface ScriptGenerationRequest {
   language?: string;
   topic?: string;
   idea_description?: string;
+  llm_config_id?: string;
+  use_platform_runpod?: boolean;
   provider?: string;
   model?: string;
   max_tokens?: number;
@@ -1076,7 +1195,7 @@ export interface ScriptGenerationRequest {
   hook_style?: import('@/lib/hook-templates').HookStyle;
   /** default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação */
   retention_level?: 'default' | 'hardcore';
-  /** Retomar pipeline expert (retry por seção); enviar `state` devolvido em metadata.expert.state */
+  /** Legado: ignorado pela API atual (geração em uma chamada). */
   expert_pipeline_state?: Record<string, unknown>;
 }
 
@@ -1103,8 +1222,8 @@ export interface ScriptGenerationResponse {
     word_count?: number;
     word_limit?: number;
     exceeded_limit?: boolean;
-    /** Sempre `expert` em /api/llm/generate-script */
-    script_pipeline?: 'expert';
+    /** `single_call` = uma chamada LLM; `expert` apenas em dados antigos. */
+    script_pipeline?: 'single_call' | 'expert';
     expert?: Record<string, unknown>;
   };
 }
@@ -1157,7 +1276,14 @@ export interface VisualSceneItem {
   audio_segment: string;
   /** Nota em português: o que mostrar na cena (plano / foco). */
   scene_description_pt?: string;
+  /** Prompt EN para geração de imagem (IA). */
   scene_prompt_en: string;
+  /**
+   * Busca EN para stock de vídeo (Pexels/Pixabay): curta, palavras-chave — não é o mesmo texto que scene_prompt_en.
+   */
+  stock_video_query?: string;
+  /** Prompt EN para geração de vídeo por IA (text-to-video: movimento, câmera, ação no tempo). */
+  video_prompt_en?: string;
 }
 
 export interface VisualScriptResponse {
@@ -1424,7 +1550,7 @@ export interface ThumbnailGenerateResponse {
   /** Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo. */
   thumbnail_concept_used?: string | null;
   model_used?: string;
-  tier_at_generation?: 'standard' | 'pro' | 'cloudflare';
+  tier_at_generation?: 'standard' | 'pro' | 'cloudflare' | 'meta_ai';
   quota_remaining?: number;
   thumbnail_audit?: ThumbnailAudit | null;
 }
@@ -1549,7 +1675,7 @@ export interface ThumbnailResultMetadata {
 /** Status da tarefa de geração de imagem (thumbnail ou cena). */
 export interface ImageTaskStatusResponse {
   task_id: string;
-  task_type: 'thumbnail' | 'image';
+  task_type: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
   progress: number;
   current_step?: string | null;
@@ -1568,7 +1694,7 @@ export async function generateThumbnailAsync(params: {
   subniche?: string;
   script?: string;
   thumbnail_text_hint?: string;
-  model_tier?: 'pro' | 'cloudflare';
+  model_tier?: 'pro' | 'cloudflare' | 'meta_ai';
   model?: string;
   aspect_ratio?: '16:9' | '9:16' | '1:1';
   project_id?: string;
@@ -1621,6 +1747,154 @@ export async function getImageTaskStatus(taskId: string): Promise<ImageTaskStatu
   return response.json();
 }
 
+/** Aguarda até status completed | failed ou timeout (Meta AI / async no mesmo endpoint de status). */
+export async function waitImageTaskUntilTerminal(
+  taskId: string,
+  options?: { intervalMs?: number; timeoutMs?: number }
+): Promise<ImageTaskStatusResponse> {
+  const intervalMs = options?.intervalMs ?? 2500;
+  const timeoutMs = options?.timeoutMs ?? 900_000;
+  const deadline = Date.now() + timeoutMs;
+  let last: ImageTaskStatusResponse | null = null;
+  while (Date.now() < deadline) {
+    last = await getImageTaskStatus(taskId);
+    if (last.status === 'completed' || last.status === 'failed') return last;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  const stuck =
+    last?.status === 'pending' || last?.status === 'processing'
+      ? `A tarefa ficou em “${last.status}” até ao limite de tempo. Para Meta AI, confirme que o contentor meta_ai_worker está a correr (make dev / compose) e que API e worker usam o mesmo REDIS_URL.`
+      : null;
+  throw new Error(
+    last?.error_message ||
+      stuck ||
+      'Tempo esgotado ao aguardar a tarefa. Confirme o worker meta_ai_worker e o Redis.'
+  );
+}
+
+export interface MetaAiKitAvailability {
+  /** True quando sessão Playwright + fila estão OK no processo da API. */
+  available: boolean;
+  /** Toggle Admin / env: UI do Kit pode mostrar opções Meta mesmo se `available` for false. */
+  feature_enabled?: boolean;
+  erro_codigo?: string | null;
+}
+
+export async function getMetaAiKitAvailability(): Promise<MetaAiKitAvailability> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/availability`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar Meta AI');
+  }
+  return response.json();
+}
+
+/** Cena Meta numa sessão: imagem + vídeo (o worker anexa o frame gerado ao modo vídeo). */
+export async function startMetaAiKitScene(params: {
+  prompt: string;
+  video_prompt?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  image_timeout_s?: number;
+  video_timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.video_prompt?.trim()) body.video_prompt = params.video_prompt.trim();
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.image_timeout_s != null) body.image_timeout_s = params.image_timeout_s;
+  if (params.video_timeout_s != null) body.video_timeout_s = params.video_timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-scene`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar cena Meta AI');
+  }
+  return response.json();
+}
+
+export async function startMetaAiKitImage(params: {
+  prompt: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.timeout_s != null) body.timeout_s = params.timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar imagem Meta AI');
+  }
+  return response.json();
+}
+
+export async function startMetaAiKitVideo(params: {
+  prompt: string;
+  /** ID da imagem já gravada (ex. path após /api/llm/generated-image/) — anima esse frame no Meta. */
+  source_image_id?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1';
+  project_id?: string;
+  timeout_s?: number;
+}): Promise<{ task_id: string; status_url: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const body: Record<string, unknown> = { prompt: params.prompt };
+  if (params.source_image_id?.trim()) body.source_image_id = params.source_image_id.trim();
+  if (params.aspect_ratio) body.aspect_ratio = params.aspect_ratio;
+  if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.timeout_s != null) body.timeout_s = params.timeout_s;
+  const response = await fetch(`${getApiBaseUrl()}/api/meta-ai/kit/generate-video`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao iniciar vídeo Meta AI');
+  }
+  return response.json();
+}
+
+/** Apaga ficheiros de cena no storage (R2/disco); envie os IDs extraídos das URLs do kit. */
+export async function deleteKitViralSceneAssets(params: {
+  image_ids: string[];
+  video_ids: string[];
+}): Promise<{ deleted_images: number; deleted_videos: number }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/kit-viral/delete-scene-assets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      image_ids: params.image_ids ?? [],
+      video_ids: params.video_ids ?? [],
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao apagar cenas no servidor');
+  }
+  return response.json();
+}
+
 // -------------------------
 // Vídeo final (Engine JSON)
 // -------------------------
@@ -1643,6 +1917,25 @@ export interface VideoTaskStatusResponse {
  * Dispara geração de vídeo final a partir do JSON de grupos/cenas/elementos.
  * narration_path: path relativo do áudio já salvo no backend (ex.: narration_async_xxx.mp3). Worker lê de storage/audio.
  */
+/** Estratégia efetiva de render (DB/admin + env); alinha validação do Kit com o worker. */
+export async function getEffectiveVideoRenderStrategy(): Promise<{
+  video_render_strategy: string
+  embed_subtitles: boolean
+}> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/video/effective-render-strategy`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(
+      (err as { detail?: string }).detail ?? 'Falha ao obter estratégia de renderização'
+    );
+  }
+  return response.json();
+}
+
 export async function generateFinalVideoFromJson(params: {
   config: unknown[];
   project_id?: string;
@@ -1802,7 +2095,7 @@ export async function generateThumbnail(params: {
   /** Roteiro do vídeo: usado para extrair elemento visual central (thumb única por conteúdo). */
   script?: string;
   thumbnail_text_hint?: string;
-  model_tier?: 'pro' | 'cloudflare';
+  model_tier?: 'pro' | 'cloudflare' | 'meta_ai';
   /** ID do modelo Workers AI quando model_tier=cloudflare (thumb + imagens de cenas). */
   model?: string;
   /** Proporção: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9. */
@@ -1853,16 +2146,22 @@ export async function generateImage(params: {
   aspect_ratio?: '16:9' | '9:16' | '1:1';
   /** ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0) */
   project_id?: string;
+  /** Alinhado ao JSON de vídeo (grupo). Default full-hd. */
+  video_resolution?: 'full-hd' | 'hd' | 'sd';
+  /** Se false, envia ao R2 os bytes crus do worker (sem redimensionar ao frame). Default true na API. */
+  normalize_to_video_frame?: boolean;
 }): Promise<{ image_url: string; download_url?: string | null }> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
-  const body: { prompt: string; model?: string; aspect_ratio?: string; project_id?: string } = {
+  const body: Record<string, string | boolean> = {
     prompt: params.prompt,
   };
   if (params.model?.trim()) body.model = params.model.trim();
   if (params.aspect_ratio && ['16:9', '9:16', '1:1'].includes(params.aspect_ratio))
     body.aspect_ratio = params.aspect_ratio;
   if (params.project_id?.trim()) body.project_id = params.project_id.trim();
+  if (params.video_resolution) body.video_resolution = params.video_resolution;
+  if (params.normalize_to_video_frame === false) body.normalize_to_video_frame = false;
   const response = await fetch(`${getApiBaseUrl()}/api/llm/generate-image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

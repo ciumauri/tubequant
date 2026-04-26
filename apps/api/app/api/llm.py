@@ -4,20 +4,28 @@ import math
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.api.dependencies import get_current_user
 from app.api.rate_limit import rate_limit_generation
-from app.models.user import User, SubscriptionPlan
+from app.models.user import User, SubscriptionPlan, subscription_allows_platform_script_runpod
 from app.models.llm_config import UserLLMConfig
 from app.models.thumbnail_history import ThumbnailHistory
-from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
+from app.services.hybrid_llm_service import (
+    AllLLMProvidersFailedError,
+    HybridLLMService,
+    _coerce_custom_settings_enabled,
+)
+from app.services.video_runpod_integration_service import (
+    platform_script_runpod_api_key_configured,
+    resolve_platform_script_runpod_llm_config,
+)
 from app.services.image_service import (
     apply_text_overlay_safe_zone,
     build_thumbnail_prompt_free,
@@ -31,8 +39,10 @@ from app.services.cloudflare_image_service import (
 from app.services.generated_image_storage import (
     data_url_to_bytes,
     get_generated_image_content,
+    normalize_scene_image_bytes_for_video,
     save_generated_image,
     storage_available,
+    video_frame_pixel_size,
 )
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
@@ -182,7 +192,10 @@ class LLMProviderSchema(BaseModel):
 
 
 class LLMConfigCreate(BaseModel):
-    provider: str = Field(..., description="Provider name (openai, gemini, groq, anthropic)")
+    provider: str = Field(
+        ...,
+        description="Provider name (openai, gemini, groq, anthropic). RunPod não é BYOK.",
+    )
     api_key: str = Field(..., description="API key for the provider")
     model: str = Field(..., description="Model name")
     custom_settings: Optional[Dict[str, Any]] = None
@@ -193,10 +206,27 @@ class LLMConfigCreate(BaseModel):
     )
 
 
+class LLMTestConnectionRequest(BaseModel):
+    """POST /test-connection — não persiste. `config_id` restringe o teste a uma linha BYOK salva."""
+
+    provider: str
+    model: str
+    api_key: Optional[str] = Field(
+        None,
+        description="Opcional se config_id for enviado (usa a chave descriptografada da BD).",
+    )
+    config_id: Optional[str] = Field(
+        None,
+        description="UUID da config em /configs — testa só essa chave (várias gemini-2.5-flash).",
+    )
+    custom_settings: Optional[Dict[str, Any]] = None
+    config_name: Optional[str] = None
+
+
 class LLMConfigUpdate(BaseModel):
     """PATCH parcial: só campos enviados são atualizados."""
 
-    provider: Optional[str] = Field(None, description="Provider name")
+    provider: Optional[str] = Field(None, description="Provider name (openai, gemini, groq, anthropic)")
     model: Optional[str] = Field(None, description="Model name")
     api_key: Optional[str] = Field(None, description="Nova chave; omitir ou vazio mantém a atual")
     config_name: Optional[str] = Field(
@@ -243,7 +273,7 @@ def _user_llm_to_response(config: UserLLMConfig, llm_service: HybridLLMService) 
         custom_settings={k: v for k, v in settings.items() if not str(k).startswith("_")},
         last_used_at=config.last_used_at,
         created_at=config.created_at,
-        is_enabled=bool(settings.get("_enabled", True)),
+        is_enabled=_coerce_custom_settings_enabled(settings.get("_enabled", True)),
         is_primary=bool(settings.get("_primary", False)),
         sort_order=int(getattr(config, "sort_order", 0) or 0),
     )
@@ -277,6 +307,14 @@ class ScriptGenerationRequest(BaseModel):
     idea_description: Optional[str] = Field(None, description="Idea description (for script based on an idea)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     key_points: Optional[List[str]] = Field(None, description="Key points to include")
+    llm_config_id: Optional[str] = Field(
+        None,
+        description="UUID de uma config BYOK: tentar primeiro nesta geração (ignorado se use_platform_runpod).",
+    )
+    use_platform_runpod: bool = Field(
+        False,
+        description="Usar refinaria RunPod da plataforma (Pro/Enterprise + chave no Admin).",
+    )
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=2000, description="Max tokens")
@@ -289,7 +327,7 @@ class ScriptGenerationRequest(BaseModel):
     retention_level: Optional[str] = Field("default", description="default = Copywriter de Retenção; hardcore = gancho ultra-curto, zero enrolação")
     expert_pipeline_state: Optional[Dict[str, Any]] = Field(
         None,
-        description="Estado JSON para retomar o pipeline expert (retry por seção).",
+        description="Legado: ignorado (geração atual usa uma chamada LLM).",
     )
 
 
@@ -340,9 +378,24 @@ class VisualSceneItem(BaseModel):
     timestamp_estimated: str = Field(..., description="Ex.: 0:00-0:15 ou 00:30-00:45")
     audio_segment: str = Field(..., description="Resumo do que a voz diz nesse trecho")
     scene_prompt_en: str = Field(..., description="Prompt em inglês para Midjourney/DALL-E (cena a exibir)")
+    stock_video_query: str = Field(
+        default="",
+        description=(
+            "Frase CURTA em inglês só para busca em stock (Pexels/Pixabay):4–12 palavras, "
+            "assunto concreto. NÃO copiar scene_prompt_en; sem '8k', 'cinematic lighting', "
+            "photorealistic — pense na caixa de pesquisa do site de stock."
+        ),
+    )
     scene_description_pt: str = Field(
         default="",
         description="Opcional; não preenchido neste modo (compat UI).",
+    )
+    video_prompt_en: str = Field(
+        default="",
+        description=(
+            "English prompt for text-to-video AI (Runway, Pika, Kling, etc.): motion, camera move, "
+            "subject over time. NOT a still frame; do not copy scene_prompt_en verbatim."
+        ),
     )
 
 
@@ -378,7 +431,7 @@ class ThumbnailGenerateRequest(BaseModel):
     thumbnail_text_hint: Optional[str] = Field(None, description="Frase curta do CTR Advisor (3-4 palavras); nunca o título completo")
     model_tier: Optional[str] = Field(
         "pro",
-        description="'pro' = Gemini Pro (Nano Banana 2, requer plano) | 'cloudflare' = TubeQuant AI (Workers AI, storage + download)",
+        description="'pro' = Gemini Pro | 'cloudflare' = TubeQuant AI | 'meta_ai' = Meta.ai via fila Celery (só assíncrono)",
     )
     model: Optional[str] = Field(None, description="ID do modelo Workers AI quando model_tier=cloudflare (ex.: @cf/black-forest-labs/flux-1-schnell)")
     aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
@@ -395,7 +448,7 @@ class ThumbnailGenerateResponse(BaseModel):
     thumbnail_text: Optional[str] = Field(None, description="3 palavras em maiúsculas para overlay")
     thumbnail_concept_used: Optional[str] = Field(None, description="Conceito visual central usado (extraído do roteiro/título); exibir no Kit do vídeo")
     model_used: str = Field("Gemini Pro", description="Modelo usado: Gemini Pro | TubeQuant AI")
-    tier_at_generation: str = Field("pro", description="pro | cloudflare")
+    tier_at_generation: str = Field("pro", description="pro | cloudflare | meta_ai")
     quota_remaining: Optional[int] = Field(None, description="Quota restante no dia para o tier usado")
     thumbnail_audit: Optional[Dict[str, Any]] = Field(None, description="Thumbnail Auto-Score (Groq Vision): technical_score, readability, contrast_issue, critique, fix_suggestion")
 
@@ -416,6 +469,14 @@ class GenerateImageRequest(BaseModel):
     model: Optional[str] = Field(None, description="ID do modelo Workers AI (ex.: @cf/black-forest-labs/flux-1-schnell). Se vazio, o worker usa o padrão.")
     aspect_ratio: Optional[str] = Field("16:9", description="Proporção da imagem: 16:9 (vídeo), 9:16 (Shorts), 1:1. Default 16:9.")
     project_id: Optional[str] = Field(None, description="ID do projeto/vídeo para organizar no storage (ex: kit_viral_launchId_d1_v0)")
+    video_resolution: Literal["full-hd", "hd", "sd"] = Field(
+        "full-hd",
+        description="Resolução do grupo no JSON de vídeo; usada com aspect_ratio para gravar no R2 no tamanho exacto do frame (ex. 1920×1080 ou 1080×1920).",
+    )
+    normalize_to_video_frame: bool = Field(
+        True,
+        description="Se True (default), redimensiona os pixels antes do upload para coincidir com o render MoviePy (menos custo no worker).",
+    )
 
 
 class GenerateImageResponse(BaseModel):
@@ -849,6 +910,94 @@ def get_available_providers(
         )
 
 
+class ScriptEngineByokOption(BaseModel):
+    id: str
+    label: str
+    provider: str
+    model: str
+    display_name: str = Field(
+        "",
+        description="Nome amigável do provedor (ex.: Google Gemini, Groq), igual ao BYOK em Configurações.",
+    )
+
+
+def build_script_engine_byok_option_rows(raw: List[Dict[str, Any]]) -> List[ScriptEngineByokOption]:
+    """
+    Uma linha por config BYOK ativa e ligada (`is_enabled`), ordenada por provedor e prioridade.
+    Rótulo usa `display_name` do catálogo (Gemini, Groq, …); chaves repetidas sem nome ganham sufixo ·2, ·3…
+    """
+    from collections import Counter
+
+    enabled = [x for x in raw if _coerce_custom_settings_enabled(x.get("is_enabled", True))]
+    enabled.sort(
+        key=lambda x: (
+            str(x.get("display_name") or x.get("provider") or "").lower(),
+            int(x.get("sort_order") or 0),
+            str(x.get("id") or ""),
+        )
+    )
+
+    def base_label(x: Dict[str, Any]) -> str:
+        display = (x.get("display_name") or x.get("provider") or "BYOK").strip()
+        cn = (x.get("config_name") or "").strip()
+        model = (x.get("model") or "").strip()
+        if cn:
+            return f"{display} — {cn}"
+        if model:
+            return f"{display} — {model}"
+        return display
+
+    bases = [base_label(x) for x in enabled]
+    tally = Counter(bases)
+    seen = Counter()
+    out: List[ScriptEngineByokOption] = []
+    for x in enabled:
+        base = base_label(x)
+        seen[base] += 1
+        if tally[base] > 1:
+            label = f"{base} · {seen[base]}"
+        else:
+            label = base
+        disp = str(x.get("display_name") or x.get("provider") or "").strip()
+        out.append(
+            ScriptEngineByokOption(
+                id=str(x["id"]),
+                label=label,
+                provider=str(x.get("provider") or ""),
+                model=str(x.get("model") or ""),
+                display_name=disp,
+            )
+        )
+    return out
+
+
+class ScriptEngineOptionsResponse(BaseModel):
+    """Opções para o utilizador escolher a IA ao gerar roteiro (BYOK + RunPod plataforma)."""
+
+    byok_configs: List[ScriptEngineByokOption]
+    platform_runpod_available: bool
+
+
+@router.get("/script-engine-options", response_model=ScriptEngineOptionsResponse)
+def get_script_engine_options(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista cada config BYOK ativa (Gemini, Groq, OpenAI, …) para escolher antes de gerar o roteiro,
+    mais se RunPod da plataforma está disponível (Pro/Enterprise + chave no Admin).
+    """
+    llm_service = get_llm_service(db)
+    raw = llm_service.get_user_llm_configs(str(current_user.id))
+    byok = build_script_engine_byok_option_rows(raw)
+    plat = (
+        subscription_allows_platform_script_runpod(current_user.subscription_plan)
+        and platform_script_runpod_api_key_configured(db)
+        and resolve_platform_script_runpod_llm_config(db) is not None
+    )
+    return ScriptEngineOptionsResponse(byok_configs=byok, platform_runpod_available=bool(plat))
+
+
 @router.post("/configs", response_model=LLMConfigResponse)
 def create_llm_config(
     config_data: LLMConfigCreate,
@@ -1110,6 +1259,12 @@ def generate_content(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+    except AllLLMProvidersFailedError as e:
+        # Mesma semântica que POST /test-connection: BYOK/upstream falhou, não bug da API.
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(e),
+        ) from e
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -1142,14 +1297,27 @@ def get_llm_usage(
 
 @router.post("/test-connection")
 def test_llm_connection(
-    config_data: LLMConfigCreate,
+    config_data: LLMTestConnectionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Testa conexão com provedor LLM sem salvar configuração.
+    Com `config_id`, testa apenas essa linha BYOK (útil para várias chaves com o mesmo modelo).
     """
+    cid = (config_data.config_id or "").strip() or None
     try:
+        if str(config_data.provider or "").strip().lower() == "runpod":
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "success": False,
+                    "provider": config_data.provider,
+                    "model": config_data.model,
+                    "config_id": cid,
+                    "error": "RunPod não é cadastrável como BYOK. A refinaria RunPod usa a chave definida no Admin.",
+                },
+            )
         llm_service = get_llm_service(db)
         # Testar geração simples
         result = llm_service.generate_content(
@@ -1158,26 +1326,59 @@ def test_llm_connection(
             request_type="connection_test",
             provider=config_data.provider,
             model=config_data.model,
-            max_tokens=50,
-            temperature=0.1
+            # Margem para modelos com thinking (Gemini 2.5+) e respostas curtas sem corpo vazio.
+            max_tokens=256,
+            temperature=0.1,
+            connection_test_filter=True,
+            connection_test_config_id=cid,
         )
         
         return {
             "success": True,
             "provider": config_data.provider,
             "model": config_data.model,
+            "config_id": result.get("config_id"),
             "test_response": result["content"],
             "response_time_ms": result["response_time_ms"],
             "cost_usd": result["cost_usd"]
         }
         
+    except AllLLMProvidersFailedError as e:
+        # 502: falha do upstream (BYOK / RunPod / Gemini), não “erro de validação” do pedido.
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+                "original_error": str(e.original),
+                "configs_tried": getattr(e, "configs_tried", 0),
+            },
+        )
+    except ValueError as e:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+            },
+        )
     except Exception as e:
-        return {
-            "success": False,
-            "provider": config_data.provider,
-            "model": config_data.model,
-            "error": str(e)
-        }
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "success": False,
+                "provider": config_data.provider,
+                "model": config_data.model,
+                "config_id": cid,
+                "error": str(e),
+            },
+        )
 
 
 # Endpoints específicos para o Starter AI
@@ -1189,56 +1390,130 @@ def generate_video_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Gera roteiro longo apenas via pipeline Expert (anti-drift por seções).
-    Único caminho público — sem fallback para prompt monolítico.
+    Gera script para vídeo usando LLM do usuário (uma chamada; respeita max_tokens / max_words).
     """
-    from app.use_cases.generate_outlier_script_expert import (
-        GenerateOutlierScriptExpertUseCase,
-        expert_script_to_four_markers,
-    )
-
     try:
-        topic = (request_data.topic or "").strip() or f"{request_data.niche}: {request_data.subniche}"
-        objective_parts: List[str] = []
-        if request_data.idea_description and request_data.idea_description.strip():
-            objective_parts.append(request_data.idea_description.strip())
-        if request_data.reference_video_title and request_data.reference_video_title.strip():
-            objective_parts.append(
-                f"Referência estrutural (outlier/molde): {request_data.reference_video_title.strip()}"
-            )
-        if request_data.target_audience and request_data.target_audience.strip():
-            objective_parts.append(f"Público-alvo: {request_data.target_audience.strip()}")
-        if request_data.key_points:
-            objective_parts.append("Pontos-chave: " + "; ".join(request_data.key_points[:12]))
-        if (request_data.retention_level or "").lower() == "hardcore":
-            objective_parts.append("Retenção: hardcore — gancho curto, zero enrolação, tensão constante.")
-        objective = (
-            " ".join(objective_parts)
-            if objective_parts
-            else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
-        )
+        llm_service = get_llm_service(db)
+        allow_rp = subscription_allows_platform_script_runpod(current_user.subscription_plan)
+        if request_data.use_platform_runpod:
+            if not allow_rp:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="RunPod da plataforma está disponível apenas nos planos Pro e Enterprise.",
+                )
+            if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+                db
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="RunPod da plataforma não está configurado. Defina a chave em Admin → Integração RunPod.",
+                )
 
-        user_niche = f"{request_data.niche} / {request_data.subniche}".strip()
+        language_map = {
+            "pt-br": "português do Brasil",
+            "pt-pt": "português de Portugal",
+            "en": "english",
+            "es": "español",
+        }
+        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
 
-        if request_data.max_words is not None:
-            target_words = max(1900, min(2100, int(request_data.max_words)))
+        if request_data.language and request_data.language.startswith("pt"):
+            language_instruction = f"""
+            IMPORTANTE: Gere todo o conteúdo em {content_language}.
+            Use termos e expressões naturais do idioma.
+            """
+        elif request_data.language == "es":
+            language_instruction = f"""
+            IMPORTANTE: Gere todo el contenido en {content_language}.
+            Use términos y expresiones naturales del idioma.
+            """
         else:
-            target_words = min(2100, max(1900, int((request_data.duration_minutes or 10) * 150)))
+            language_instruction = f"""
+            IMPORTANT: Generate all content in {content_language}.
+            Use natural language terms and expressions.
+            """
 
-        use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=str(current_user.id))
-        expert = use_case.execute(
-            topic=topic,
-            objective=objective,
-            user_niche=user_niche,
-            hook_style=(request_data.hook_style or "contra_intuitivo"),
-            target_words=target_words,
+        modeling_block = _build_modeling_block(
+            reference_video_title=request_data.reference_video_title,
+            hook_style=request_data.hook_style,
+            niche=request_data.niche,
+            subniche=request_data.subniche,
+        )
+        hook_style_label = request_data.hook_style or "beneficio"
+        hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
+
+        retention_extra = RETENTION_HARDCORE_EXTRA if (request_data.retention_level or "").lower() == "hardcore" else ""
+
+        word_limit_instruction = ""
+        if request_data.max_words:
+            word_limit_instruction = (
+                f"LIMITE MÁXIMO DE PALAVRAS: {request_data.max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
+            )
+
+        professional_extra = _professional_script_prompt_extra(
             language=request_data.language or "pt-br",
-            state=request_data.expert_pipeline_state,
+            niche=request_data.niche,
+            subniche=request_data.subniche,
+            max_words=request_data.max_words,
         )
 
-        raw_script = expert_script_to_four_markers(expert)
+        prompt = f"""
+{language_instruction}
+
+{RETENTION_COPYWRITER_RULES}
+{retention_extra}
+{modeling_block}
+{word_limit_instruction}
+{professional_extra}
+
+ESTILO DE GANCHO SOLICITADO: {hook_style_label}
+Template de referência: {hook_template}
+NICHO: {request_data.niche} / {request_data.subniche}
+IMPORTANTE: Use exemplos e analogias que reflitam EXATAMENTE este nicho. NUNCA use exemplos de aviação, aviões, aeronaves ou similares, exceto se o nicho for sobre isso.
+Duração alvo: {request_data.duration_minutes} minutos.
+Estilo do vídeo: {request_data.style or 'educational'}
+"""
+        if request_data.reference_video_title:
+            prompt += f"\nVÍDEO DE REFERÊNCIA (modele a espinha dorsal, não copie): {request_data.reference_video_title}\n"
+        if request_data.topic or request_data.idea_description:
+            prompt += f"""
+Baseie o conteúdo nesta ideia:
+Título/tema: {request_data.topic or 'Não especificado'}
+Descrição: {request_data.idea_description or 'Não especificada'}
+"""
+        prompt += """
+ESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos (para depois separarmos o áudio):
+
+[GANCHO]
+(primeiros 15-45 segundos — soco no estômago: dor ou promessa. SEM "Neste vídeo" ou "Olá". Não antecipe aqui a lista inteira de itens do título.)
+
+[DESENVOLVIMENTO]
+(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os hacks/itens; isso vai no bloco seguinte.)
+
+[CONTEÚDO PRINCIPAL]
+(toda a substância: pontos, números, ensino; punchline a cada ~30s onde fizer sentido.)
+
+[FECHAMENTO]
+(síntese breve + CTA que cria loop. NÃO repita a lista completa do conteúdo principal.)
+
+Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para o narrador não perder o fôlego.
+"""
+
+        result = llm_service.generate_content(
+            user_id=str(current_user.id),
+            prompt=prompt,
+            request_type="script_generation",
+            max_tokens=request_data.max_tokens or 2000,
+            temperature=request_data.temperature or 0.7,
+            preferred_llm_config_id=(None if request_data.use_platform_runpod else request_data.llm_config_id),
+            use_platform_runpod=bool(request_data.use_platform_runpod),
+            allow_platform_runpod=allow_rp,
+        )
+
+        raw_script = result["content"] or ""
         narration_ready_text = get_clean_narration_text(raw_script)
-        word_count = expert.get("word_count") or len(narration_ready_text.split())
+
+        word_count = len(narration_ready_text.split())
         exceeded_limit = bool(request_data.max_words and word_count > request_data.max_words)
 
         return {
@@ -1251,10 +1526,10 @@ def generate_video_script(
                 "duration_minutes": request_data.duration_minutes,
                 "style": request_data.style or "educational",
                 "language": request_data.language or "pt-br",
-                "provider": "expert_pipeline",
-                "model": "multi_step",
-                "tokens_used": 0,
-                "cost_usd": "0",
+                "provider": result["provider"],
+                "model": result["model"],
+                "tokens_used": result["tokens_used"],
+                "cost_usd": result["cost_usd"],
                 "reference_video_title": request_data.reference_video_title,
                 "hook_style": request_data.hook_style,
                 "modeled": bool(request_data.reference_video_title),
@@ -1262,17 +1537,7 @@ def generate_video_script(
                 "word_count": word_count,
                 "word_limit": request_data.max_words,
                 "exceeded_limit": exceeded_limit,
-                "script_pipeline": "expert",
-                "expert": {
-                    "outlier": expert.get("outlier"),
-                    "titles": expert.get("titles"),
-                    "hook": expert.get("hook"),
-                    "outline": expert.get("outline"),
-                    "sections": expert.get("sections"),
-                    "validation": expert.get("validation"),
-                    "state": expert.get("state"),
-                    "state_json": expert.get("state_json"),
-                },
+                "script_pipeline": "single_call",
             },
         }
 
@@ -1284,29 +1549,37 @@ def generate_video_script(
 
 
 # Motor F: Scene Visualizer — canal dark (retenção + monetização)
-VISUAL_SCRIPT_SYSTEM = """You are a Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
+VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
 
-OBJECTIVE: retention + RPM — the edit must sustain ~40–50%+ retention on longform; constant visual rhythm beats aesthetics alone.
+OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET BEAT DENSITY (voice ~155 wpm on the AUDIO SCRIPT you receive):
-- ~10–15 visual stimuli per minute (image swap, zoom, cut, motion graphic, chart, text-on-screen, transition — not only new images).
-- Reference total scene counts (optimize for retention, not minimal cuts):
-  • ~5 min spoken → about 50–75 scenes (main body ~4–6 s per beat)
-  • ~8 min → about 80–110
-  • ~10 min → about 100–140
-  • ~15 min → about 130–180 (slightly longer beats ~5–7 s on average)
-  • ~20 min → about 150–220 (~5–8 s on longer beats)
-You will be given TARGET_SCENE_COUNT derived from this; output that many scenes (±8% OK), full script in order.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
 
 PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
-- 0:00–0:30 HOOK: fastest — ~2–3 s per scene, strong visuals.
-- ~0:30 to ~80% runtime: MAIN — ~4–6 s per scene (default).
-- Last ~20%: CLOSE — ~5–7 s per scene, slightly slower.
+- Early hook: faster beats; still ONE distinct visual per scene.
+- Main body: ~7 s per scene in timestamps (typical stock B-roll floor).
+- Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
-Rules:
-- timestamp_estimated: "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
-- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — max ~8 words per beat (micro-phrases).
-- scene_prompt_en: ONE compact English B-roll line (Midjourney/DALL-E); must match the beat. Include: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood when it fits.
+Rules — timestamp_estimated, audio_segment:
+- "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~12–18 words at ~155 wpm, ~7s).
+
+Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
+- ONE English line per scene; must match THAT beat only.
+- FORBIDDEN: copying the same line as the previous scene. If the topic continues, CHANGE camera angle, framing, or focal object (examples: wide shot → close-up → top-down → hands only → silhouette → environment insert).
+- Include when fitting: 8k, cinematic lighting, dramatic contrast, photorealistic; dark tech mood.
+- Decompose long ideas into steps: e.g. theme "financial future" → scene A clock blur, scene B chart line rising, scene C person horizon — not the same clock four times.
+
+Rules — stock_video_query (Pexels/Pixabay search; NOT the image prompt):
+- 4–12 words; concrete nouns and actions; NO "8k", NO "cinematic lighting", NO copying scene_prompt_en verbatim.
+- FORBIDDEN: repeating the same stock_video_query as the previous scene (case-insensitive near-duplicate). If the theme persists, shift focus: action vs object vs environment vs B-roll insert (e.g. "man typing laptop office" then "mechanical keyboard close up" then "open plan office wide").
+- Prefer searchable phrases: "silver coins stacking slow motion", "stock ticker red numbers night", not abstract words like "success" alone.
+
+Rules — video_prompt_en (AI text-to-video: Runway, Pika, Kling, Luma, etc.):
+- English; 1-3 short sentences (about 30-140 words). Describe MOTION, CAMERA (slow push-in, pan left, dolly, handheld, orbit), and SUBJECT action OVER TIME. This is a CLIP, not a single keyframe.
+- The image prompt (scene_prompt_en) = one frozen frame. video_prompt_en = what moves and how — must NOT be a copy-paste of scene_prompt_en. If the same subject continues, change camera or action (e.g. wide → close-up, static → parallax).
+- FORBIDDEN: repeating the same video_prompt_en as the previous scene. FORBIDDEN: only pasting "8k, cinematic lighting" without motion verbs.
+- OK: words like "slow motion", "gimbal", "rack focus", "aerial drone descending".
 
 Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no preamble or meta commentary.
 
@@ -1314,47 +1587,33 @@ CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT 
 
 # Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
 _VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
+# Alinhado ao Kit Viral (~7s de fala a ~155 wpm → ~18 palavras por linha do guia).
+_VISUAL_SCRIPT_WPM = 155.0
+_KIT_VIRAL_GUIDE_BEAT_SECONDS = 7
+_WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * _KIT_VIRAL_GUIDE_BEAT_SECONDS / 60))
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
-    Meta de cenas alinhada a canal dark (retenção + monetização): tabela por duração estimada (~155 wpm).
-    Retorna (target_scenes, duration_minutes, duration_seconds).
+    Número de cenas = batidas do guia Kit Viral (~7s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
+    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
     """
     wpm = 155.0
     if word_count <= 0:
-        return 20, 0.0, 0.0
+        return 8, 0.0, 0.0
     duration_min = word_count / wpm
     duration_sec = duration_min * 60.0
-
-    if duration_min < 5.0:
-        target = int(round(duration_sec / 5.0))
-        target = max(16, min(75, target))
-    elif duration_min <= 5.5:
-        target = int(round(duration_sec / 5.0))
-        target = max(50, min(75, target))
-    elif duration_min <= 8.0:
-        target = int(round(duration_sec / 5.0))
-        target = max(80, min(110, target))
-    elif duration_min <= 10.0:
-        target = int(round(duration_sec / 5.0))
-        target = max(100, min(140, target))
-    elif duration_min <= 15.0:
-        target = int(round(duration_sec / 5.5))
-        target = max(130, min(180, target))
-    else:
-        target = int(round(duration_sec / 6.0))
-        target = max(150, min(220, target))
-
+    beats = max(1, (word_count + _WORDS_PER_GUIDE_ROW - 1) // _WORDS_PER_GUIDE_ROW)
+    target = min(260, max(8, beats))
     return target, duration_min, duration_sec
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: prompts compactos (~85 tok/cena) para caber mais cenas por resposta."""
-    return min(32768, max(6144, target_scenes * 85))
+    """Orçamento de saída: scene_prompt_en + video_prompt_en + stock_video_query (~130 tok/cena)."""
+    return min(32768, max(6144, target_scenes * 130))
 
 
-def _fallback_timestamp_estimated(index: int, step_seconds: int = 5) -> str:
+def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
     start = index * step_seconds
     end = (index + 1) * step_seconds
     sm, ss = divmod(start, 60)
@@ -1446,6 +1705,21 @@ def _parse_visual_scenes_from_llm(content: str) -> List[dict]:
     return scanned
 
 
+def _stock_fallback_from_image_prompt(prompt_en: str) -> str:
+    """Kits antigos / JSON sem stock_video_query: termos pesquisáveis (remove ruído típico de prompt MJ)."""
+    s = re.sub(r"\s+", " ", (prompt_en or "").strip())
+    if not s:
+        return ""
+    noise = (
+        r"\b8k\b|\b4k\b|\buhd\b|photorealistic|cinematic\s+lighting|dramatic\s+contrast|"
+        r"dark\s+tech\s+aesthetic|highly\s+detailed|masterpiece|ultra\s+realistic"
+    )
+    s = re.sub(noise, " ", s, flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip(" ,.")
+    words = s.split()[:12]
+    return " ".join(words)
+
+
 def _normalize_visual_scene_dict(item: dict) -> dict:
     """Aceita aliases comuns de modelo (prompt, scene_prompt) para scene_prompt_en."""
     if not isinstance(item, dict):
@@ -1455,7 +1729,33 @@ def _normalize_visual_scene_dict(item: dict) -> dict:
     en = (str(raw_en).strip() if raw_en is not None else "")
     if en:
         out["scene_prompt_en"] = en
+    raw_sv = (
+        out.get("stock_video_query")
+        or out.get("stockVideoQuery")
+        or out.get("video_stock_query")
+        or out.get("stock_search_query")
+        or out.get("pexels_query")
+    )
+    if raw_sv is not None and str(raw_sv).strip():
+        out["stock_video_query"] = str(raw_sv).strip()
+    raw_vp = (
+        out.get("video_prompt_en")
+        or out.get("videoPromptEn")
+        or out.get("ai_video_prompt")
+        or out.get("ai_video_prompt_en")
+        or out.get("t2v_prompt")
+        or out.get("text_to_video_prompt")
+    )
+    if raw_vp is not None and str(raw_vp).strip():
+        out["video_prompt_en"] = str(raw_vp).strip()
     return out
+
+
+def _resolved_stock_video_query(item: dict, prompt_en: str) -> str:
+    v = (item.get("stock_video_query") or "").strip()
+    if v:
+        return v
+    return _stock_fallback_from_image_prompt(prompt_en)
 
 
 def _build_visual_scene_items_from_parsed(
@@ -1468,7 +1768,7 @@ def _build_visual_scene_items_from_parsed(
         if not isinstance(item, dict):
             continue
         idx = scene_index_offset + i
-        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx, 5)
+        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx)
         audio = (item.get("audio_segment") or "").strip() or "—"
         prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
         if prompt_en and prompt_en != "—":
@@ -1477,6 +1777,8 @@ def _build_visual_scene_items_from_parsed(
                     timestamp_estimated=ts,
                     audio_segment=audio,
                     scene_prompt_en=prompt_en,
+                    stock_video_query=_resolved_stock_video_query(item, prompt_en),
+                    video_prompt_en=(item.get("video_prompt_en") or "").strip(),
                 )
             )
     if not scenes and parsed:
@@ -1486,13 +1788,54 @@ def _build_visual_scene_items_from_parsed(
                 scenes.append(
                     VisualSceneItem(
                         timestamp_estimated=item.get(
-                            "timestamp_estimated", _fallback_timestamp_estimated(idx, 5)
+                            "timestamp_estimated", _fallback_timestamp_estimated(idx)
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
+                        stock_video_query=_resolved_stock_video_query(
+                            item, str(item.get("scene_prompt_en") or "")
+                        ),
+                        video_prompt_en=(item.get("video_prompt_en") or "").strip(),
                     )
                 )
     return scenes
+
+
+def _normalize_scene_prompt_fingerprint(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").lower().strip())[:240]
+
+
+def _visual_scenes_degenerate(scenes: List[VisualSceneItem], target_scenes: int) -> bool:
+    """Poucas cenas vs. meta, ou o mesmo prompt copiado em todas as linhas."""
+    if not scenes:
+        return False
+    min_ok = max(6, min(target_scenes, max(6, target_scenes // 3)))
+    if len(scenes) < min_ok:
+        return True
+    prompts = [
+        _normalize_scene_prompt_fingerprint(s.scene_prompt_en)
+        for s in scenes
+        if (s.scene_prompt_en or "").strip() not in ("", "—")
+    ]
+    if len(prompts) >= 3 and len(set(prompts)) == 1:
+        return True
+    return False
+
+
+def _pick_better_visual_scenes(
+    a: List[VisualSceneItem],
+    b: List[VisualSceneItem],
+    target_scenes: int,
+) -> List[VisualSceneItem]:
+    if not b:
+        return a
+
+    def score(xs: List[VisualSceneItem]) -> tuple[int, int, int]:
+        uf = len({_normalize_scene_prompt_fingerprint(s.scene_prompt_en) for s in xs})
+        ok = 0 if _visual_scenes_degenerate(xs, target_scenes) else 1
+        return (ok, len(xs), uf)
+
+    return b if score(b) > score(a) else a
 
 
 def _run_visual_script_llm_chunk(
@@ -1504,20 +1847,24 @@ def _run_visual_script_llm_chunk(
     est_min_c: float,
     est_sec_c: float,
     scene_index_offset: int,
+    *,
+    prompt_suffix: str = "",
+    temperature: float = 0.35,
 ) -> tuple[List[VisualSceneItem], str]:
     max_out = _visual_script_max_tokens(target_scenes)
+    suffix = f"\n{prompt_suffix.strip()}\n" if prompt_suffix.strip() else ""
     prompt = f"""{VISUAL_SCRIPT_SYSTEM}
 
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes (stay within ±8% if needed for clean word boundaries)
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~7s beats).
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---
 {script_chunk}
 ---
-
+{suffix}
 Output valid JSON now (array or object with "scenes"), about {target_scenes} scenes:"""
 
     result = llm_service.generate_content(
@@ -1525,7 +1872,7 @@ Output valid JSON now (array or object with "scenes"), about {target_scenes} sce
         prompt=prompt,
         request_type="script_generation",
         max_tokens=max_out,
-        temperature=0.35,
+        temperature=temperature,
     )
     raw = result.get("content") or ""
     parsed = _parse_visual_scenes_from_llm(raw)
@@ -1570,6 +1917,25 @@ def generate_visual_script(
                 base_idx,
             )
             scenes.extend(part)
+            if _visual_scenes_degenerate(scenes, target_scenes):
+                retry_suffix = (
+                    f"CRITICAL: Output EXACTLY {target_scenes} scenes. Each row MUST have a DISTINCT "
+                    "scene_prompt_en, a DISTINCT video_prompt_en (motion/camera, not a copy of the image line), "
+                    "and a DISTINCT stock_video_query. Do NOT copy scene 1's prompts or stock phrase into scenes 2, 3, …"
+                )
+                part2, last_raw = _run_visual_script_llm_chunk(
+                    llm_service,
+                    str(current_user.id),
+                    script_body,
+                    target_scenes,
+                    wc,
+                    est_min,
+                    est_sec,
+                    base_idx,
+                    prompt_suffix=retry_suffix,
+                    temperature=0.55,
+                )
+                scenes = _pick_better_visual_scenes(scenes, part2, target_scenes)
         else:
             n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
             for ci in range(n_chunks):
@@ -1629,17 +1995,24 @@ def export_production_guide(
     Usa dados unificados do SyncEngine (tempo | narração | B-Roll) e inclui
     seção final com Estratégia de Thumbnail (prompt + texto de impacto).
     """
-    from app.services.script_sync import calculate_sync_guide
+    from app.services.script_sync import calculate_sync_guide, calculate_sync_guide_from_aligned_scenes
     from app.services.production_guide_pdf import build_production_guide_pdf
 
     clean_script = (request_data.script or "").strip()
-    visual_prompts = [s.scene_prompt_en for s in request_data.scenes]
+    scenes = request_data.scenes
+    visual_prompts = [s.scene_prompt_en for s in scenes]
     if not clean_script or not visual_prompts:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="script e scenes (com scene_prompt_en) são obrigatórios.",
         )
-    sync_guide = calculate_sync_guide(clean_script, visual_prompts)
+    use_aligned = all(
+        (s.audio_segment or "").strip() and (s.scene_prompt_en or "").strip() for s in scenes
+    )
+    if use_aligned:
+        sync_guide = calculate_sync_guide_from_aligned_scenes([s.model_dump() for s in scenes])
+    else:
+        sync_guide = calculate_sync_guide(clean_script, visual_prompts)
     pdf_bytes = build_production_guide_pdf(
         sync_guide=sync_guide,
         thumbnail_concept=request_data.thumbnail_concept or "",
@@ -1795,6 +2168,14 @@ def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) ->
     if storage_available():
         try:
             raw_bytes, ext = data_url_to_bytes(data_url)
+            if request_data.normalize_to_video_frame:
+                ar = (request_data.aspect_ratio or "16:9").strip().replace(" ", "")
+                target = video_frame_pixel_size(request_data.video_resolution, ar)
+                if target:
+                    tw, th = target
+                    raw_bytes, ext = normalize_scene_image_bytes_for_video(
+                        raw_bytes, tw, th, extension_hint=ext
+                    )
             image_id = save_generated_image(
                 raw_bytes,
                 user_id,
@@ -1821,39 +2202,50 @@ def generate_image(
     return _execute_generate_image(str(current_user.id), request_data)
 
 
-def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
-    """
-    Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
-    Levanta HTTPException ou ImageGenerationError em falha.
-    """
+def _thumbnail_visual_context_and_text(
+    db: Session,
+    user: User,
+    request_data: ThumbnailGenerateRequest,
+) -> tuple[str, str]:
+    """Conceito visual + texto curto de overlay (partilhado por Motor E e Meta AI)."""
     llm_service = get_llm_service(db)
     user_id_str = str(user.id)
-    plan = (user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
-    raw_tier = (request_data.model_tier or "pro").lower()
-    use_cloudflare = raw_tier == "cloudflare"
-    use_pro = not use_cloudflare  # apenas pro e cloudflare
-    tier_label = "cloudflare" if use_cloudflare else "pro"
-
     title_clean = (request_data.title or "").strip()[:500]
-    # Contexto visual: usar o enviado (da etapa 1) ou extrair do roteiro/título
     visual_context = (request_data.thumbnail_concept_used or "").strip()
     if not visual_context:
         if request_data.script and len((request_data.script or "").strip()) >= 50:
             niche_ctx = ((request_data.niche or "") + (f" / {request_data.subniche}" if request_data.subniche else "")).strip()
             visual_context = _extract_visual_context_from_script(
                 request_data.script.strip(), llm_service, user_id_str, niche=niche_ctx.strip() or None
-            )
+            ) or ""
         if not visual_context:
             visual_context = _fallback_visual_from_title(title_clean, llm_service, user_id_str)
         if not (visual_context or "").strip():
             visual_context = "Dramatic scene about the video topic."
 
-    # short_thumb_text = frase curta do CTR Advisor (3-4 palavras); nunca o título completo
     if request_data.thumbnail_text_hint:
         words = request_data.thumbnail_text_hint.upper().strip().split()[:4]
         thumbnail_text = " ".join(words) if words else "WATCH NOW"
     else:
         thumbnail_text = "WATCH NOW"
+
+    return visual_context.strip(), thumbnail_text
+
+
+def _execute_generate_thumbnail(db: Session, user: User, request_data: ThumbnailGenerateRequest) -> ThumbnailGenerateResponse:
+    """
+    Lógica de geração de thumbnail (Motor E). Usada pelo endpoint síncrono e pelo worker assíncrono.
+    Levanta HTTPException ou ImageGenerationError em falha.
+    """
+    user_id_str = str(user.id)
+    plan = (user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    raw_tier = (request_data.model_tier or "pro").lower()
+    use_cloudflare = raw_tier == "cloudflare"
+    use_meta_ai = raw_tier == "meta_ai"
+    use_pro = not use_cloudflare and not use_meta_ai
+    tier_label = "cloudflare" if use_cloudflare else ("meta_ai" if use_meta_ai else "pro")
+
+    visual_context, thumbnail_text = _thumbnail_visual_context_and_text(db, user, request_data)
 
     # Etapa 1: só conceito/prompt (não gera imagem, não consome quota)
     if request_data.concept_only:
@@ -1866,6 +2258,14 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             model_used="",
             tier_at_generation=tier_label,
             quota_remaining=None,
+        )
+
+    llm_service = get_llm_service(db)
+
+    if use_meta_ai:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Thumbnail com Meta AI só via POST /api/llm/generate-thumbnail-async com model_tier=meta_ai.",
         )
 
     # Etapa 2: gerar imagem
@@ -1949,6 +2349,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             tier_at_generation=tier_label,
             quota_remaining=None,
             thumbnail_audit=thumbnail_audit,
+        )
+    if not use_pro:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"model_tier inválido: {raw_tier!r}. Use pro, cloudflare ou meta_ai.",
         )
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
@@ -2393,13 +2798,14 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
     db = SessionLocal()
     try:
         task_uuid = uuid.UUID(task_id)
+        uid = uuid.UUID(user_id) if isinstance(user_id, str) else user_id
         task = db.query(ImageGenerationTask).filter(
             ImageGenerationTask.id == task_uuid,
-            ImageGenerationTask.user_id == user_id,
+            ImageGenerationTask.user_id == uid,
         ).first()
         if not task:
             return
-        user = db.query(User).filter(User.id == user_id).first()
+        user = db.query(User).filter(User.id == uid).first()
         if not user:
             task.status = "failed"
             task.error_message = "Usuário não encontrado."
@@ -2411,6 +2817,50 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
         db.commit()
 
         request_data = ThumbnailGenerateRequest(**request_data_dict)
+        if (request_data.model_tier or "").lower() == "meta_ai":
+            from app.integrations.meta_ai_playwright.celery_worker import meta_ai_generate_image_task
+            from app.integrations.meta_ai_playwright.factory import get_meta_ai_generation_port
+
+            port = get_meta_ai_generation_port(db=db)
+            if not port.disponivel():
+                task.status = "failed"
+                task.error_message = (
+                    "Meta AI não está disponível. Confirme o Admin, META_AI_STORAGE_STATE_PATH "
+                    "e o worker da fila meta_ai (ver docs/META_AI_PLAYWRIGHT_PROVIDER.md)."
+                )
+                db.commit()
+                return
+
+            visual_context, thumbnail_text = _thumbnail_visual_context_and_text(db, user, request_data)
+            prompt_no_text = build_thumbnail_prompt_free(visual_context.strip(), None)
+            prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{thumbnail_text}\""
+            # Overlay no worker via JSON na tarefa (evita kwargs novos no Celery = workers antigos).
+            task.result_metadata = {
+                "_meta_thumb_overlay": thumbnail_text,
+                "_meta_thumb_extras": {
+                    "prompt_used": prompt_used,
+                    "thumbnail_text": thumbnail_text,
+                    "thumbnail_concept_used": visual_context.strip(),
+                    "model_used": "Meta AI",
+                    "tier_at_generation": "meta_ai",
+                    "thumbnail_audit": None,
+                },
+            }
+            db.commit()
+            meta_ai_generate_image_task.delay(
+                prompt=prompt_no_text,
+                user_id=str(user.id),
+                aspect_ratio=request_data.aspect_ratio,
+                project_id=request_data.project_id,
+                timeout_s=480.0,
+                reference_paths=None,
+                kit_image_task_id=str(task.id),
+            )
+            task.current_step = "Na fila Meta AI (Playwright)…"
+            task.progress = 5
+            db.commit()
+            return
+
         result = _execute_generate_thumbnail(db, user, request_data)
 
         task.status = "completed"
@@ -3220,12 +3670,6 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 """
 
 
-def _target_words_for_expert(max_words: Optional[int], duration_minutes: int) -> int:
-    if max_words is not None:
-        return max(1900, min(2100, int(max_words)))
-    return min(2100, max(1900, int((duration_minutes or 10) * 150)))
-
-
 def generate_script_impl(
     db: Session,
     user_id: str,
@@ -3241,45 +3685,121 @@ def generate_script_impl(
     reference_video_title: Optional[str] = None,
     hook_style: Optional[str] = None,
     max_words: Optional[int] = None,
+    *,
+    subscription_plan: Optional[str] = None,
+    llm_config_id: Optional[str] = None,
+    use_platform_runpod: bool = False,
 ) -> Dict[str, Any]:
     """
-    Gera roteiro longo apenas via pipeline Expert (mesmo caminho que POST /api/llm/generate-script).
-    Saída nos 4 marcadores [GANCHO]…[FECHAMENTO] para Meu Lançamento e narração.
-    Os parâmetros provider/model são ignorados (o expert usa LLMGateway com a chave do usuário).
+    Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
+    Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
+    Retorna {"script": str, "metadata": {...}}.
     """
-    from app.use_cases.generate_outlier_script_expert import (
-        GenerateOutlierScriptExpertUseCase,
-        expert_script_to_four_markers,
+    llm_service = get_llm_service(db)
+    language_map = {
+        "pt-br": "português do Brasil",
+        "pt-pt": "português de Portugal",
+        "en": "english",
+        "es": "español",
+    }
+    content_language = language_map.get(language or "pt-br", "português do Brasil")
+    if language and language.startswith("pt"):
+        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
+    elif language == "es":
+        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
+    else:
+        language_instruction = (
+            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
+            "RULES:\n"
+            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
+            "2. Adapt cultural references for an American audience.\n"
+            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
+            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
+        )
+
+    modeling_block = _build_modeling_block(
+        reference_video_title, hook_style, niche=niche, subniche=subniche
+    )
+    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
+
+    list_count = 0
+    if topic:
+        _m = re.search(r"\b(?:top|os?|as?)\s*(\d+)\b", topic, re.I)
+        if _m:
+            list_count = int(_m.group(1))
+
+    content_instruction = (
+        f"Desenvolva TODOS os {list_count} itens prometidos no título, numerados de 1 a {list_count}, "
+        f"cada um com descrição detalhada e uma frase de impacto (punchline)."
+        if list_count >= 4
+        else "Desenvolva os pontos principais com detalhes e uma frase de impacto a cada ~30s."
     )
 
-    topic_f = (topic or "").strip() or f"{niche}: {subniche}"
-    objective_parts: List[str] = []
-    if idea_description and str(idea_description).strip():
-        objective_parts.append(str(idea_description).strip())
-    if reference_video_title and str(reference_video_title).strip():
-        objective_parts.append(
-            "Referência estrutural (molde de ritmo apenas; NÃO copiar domínio/tema nem exemplos do vídeo): "
-            + str(reference_video_title).strip()
-        )
-    objective = (
-        " ".join(objective_parts)
-        if objective_parts
-        else "Maximizar retenção com narrativa baseada em outlier contraintuitivo."
-    )
-    user_niche = f"{niche} / {subniche}".strip()
-    tw = _target_words_for_expert(max_words, duration_minutes)
-    use_case = GenerateOutlierScriptExpertUseCase(db=db, user_id=user_id)
-    expert = use_case.execute(
-        topic=topic_f,
-        objective=objective,
-        user_niche=user_niche,
-        hook_style=(hook_style or "contra_intuitivo"),
-        target_words=tw,
+    word_limit_instruction = ""
+    if max_words:
+        word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
+
+    professional_extra = _professional_script_prompt_extra(
         language=language or "pt-br",
-        state=None,
+        niche=niche,
+        subniche=subniche,
+        max_words=max_words,
     )
-    raw_script = expert_script_to_four_markers(expert)
+
+    prompt = (
+        f"{language_instruction}\n\n"
+        f"{RETENTION_COPYWRITER_RULES}\n"
+        + (f"{modeling_block}\n" if modeling_block else "")
+        + f"{word_limit_instruction}"
+        + professional_extra
+        + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
+        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo do vídeo: {style}\n\n"
+    )
+    if topic or idea_description:
+        prompt += (
+            f"\nBaseie o conteúdo nesta ideia:\n"
+            f"Título/tema: {topic or 'Não especificado'}\n"
+            f"Descrição: {idea_description or 'Não especificada'}\n"
+        )
+
+    prompt += (
+        f"\nESTRUTURE o roteiro OBRIGATORIAMENTE nestes 4 blocos com os marcadores exatos:\n\n"
+        f"[GANCHO]\n(primeiros 15-45s — soco no estômago: dor ou promessa. SEM 'Neste vídeo' ou 'Olá'. Não antecipe aqui a lista inteira de itens do título.)\n\n"
+        f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os itens; isso fica no bloco principal.)\n\n"
+        f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
+        f"[FECHAMENTO]\n(síntese breve + CTA com loop. NÃO repita a lista completa do conteúdo principal nem reenumere todos os itens.)\n\n"
+        f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
+    )
+    script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
+
+    allow_rp = subscription_allows_platform_script_runpod(subscription_plan)
+    if use_platform_runpod:
+        if not allow_rp:
+            raise ValueError(
+                "RunPod da plataforma está disponível apenas nos planos Pro e Enterprise."
+            )
+        if not platform_script_runpod_api_key_configured(db) or not resolve_platform_script_runpod_llm_config(
+            db
+        ):
+            raise ValueError(
+                "RunPod da plataforma não está configurado. O administrador deve definir a chave em Admin."
+            )
+
+    result = llm_service.generate_content(
+        user_id=user_id,
+        prompt=prompt,
+        request_type="script_generation",
+        max_tokens=script_max_tokens,
+        temperature=0.7,
+        provider=provider,
+        model=model,
+        preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+        use_platform_runpod=bool(use_platform_runpod),
+        allow_platform_runpod=allow_rp,
+    )
+    raw_script = result["content"] or ""
     narration_ready_text = get_clean_narration_text(raw_script)
+
     word_count = len(narration_ready_text.split())
     exceeded_limit = bool(max_words and word_count > max_words)
 
@@ -3290,28 +3810,21 @@ def generate_script_impl(
         "metadata": {
             "niche": niche,
             "subniche": subniche,
-            "duration_minutes": duration_minutes,
-            "style": style,
-            "language": language or "pt-br",
-            "provider": "expert_pipeline",
-            "model": "multi_step",
-            "tokens_used": 0,
-            "cost_usd": "0",
+            "provider": result["provider"],
+            "model": result["model"],
+            "byok_provider": result["provider"],
+            "byok_model": result["model"],
+            "byok_config_id": result.get("config_id"),
+            "tokens_used": result["tokens_used"],
+            "cost_usd": result["cost_usd"],
             "reference_video_title": reference_video_title,
             "hook_style": hook_style,
             "modeled": bool(reference_video_title),
             "word_count": word_count,
             "word_limit": max_words,
             "exceeded_limit": exceeded_limit,
-            "script_pipeline": "expert",
-            "expert": {
-                "outlier": expert.get("outlier"),
-                "titles": expert.get("titles"),
-                "hook": expert.get("hook"),
-                "outline": expert.get("outline"),
-                "sections": expert.get("sections"),
-                "validation": expert.get("validation"),
-            },
+            "script_pipeline": "single_call",
+            "use_platform_runpod": bool(use_platform_runpod),
         },
     }
 

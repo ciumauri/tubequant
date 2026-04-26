@@ -84,7 +84,13 @@ export async function getOrFetchImageBlobUrl(
 ): Promise<string | null> {
   const cached = getCachedBlobUrl(cacheKey)
   if (cached) return cached
-  const blob = await fetchBlob()
+  let blob: Blob | null = null
+  try {
+    blob = await fetchBlob()
+  } catch {
+    // API offline, CORS, rede, URL inválida — não rebentar o runtime do Next (Promise.all no Kit).
+    return null
+  }
   if (!blob) return null
   const blobUrl = URL.createObjectURL(blob)
   setCachedBlobUrl(cacheKey, blobUrl)
@@ -105,5 +111,13 @@ export function invalidateImageCache(cacheKey: string): void {
     } catch {
       // ignore
     }
+  }
+}
+
+/** Esvazia o cache (testes ou logout). */
+export function clearImageCache(): void {
+  const keys = [...cache.keys()]
+  for (const k of keys) {
+    invalidateImageCache(k)
   }
 }
