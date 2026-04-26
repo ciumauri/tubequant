@@ -70,6 +70,7 @@ Serviço central de chamadas LLM: `apps/api/app/services/hybrid_llm_service.py`.
 | Guia determinístico | [TUBEQUANT_DETERMINISTIC_GUIDE.md](./TUBEQUANT_DETERMINISTIC_GUIDE.md) |
 | JSON geração vídeo | [VIDEO_GENERATION_JSON.md](./VIDEO_GENERATION_JSON.md) |
 | Stock B-roll | [STOCK_VIDEO_PIPELINE.md](./STOCK_VIDEO_PIPELINE.md) |
+| Stock sem API (arquit. scraper) | [SITES-STOCK-VIDEOS.md](./SITES-STOCK-VIDEOS.md) |
 | Imagens async | [IMAGE_ASYNC_FLOW.md](./IMAGE_ASYNC_FLOW.md) |
 | Cloudflare previews | [CLOUDFLARE_IMAGE_STORAGE_PREVIEWS.md](./CLOUDFLARE_IMAGE_STORAGE_PREVIEWS.md) |
 | Thumbnails (análise) | [THUMBNAIL_ENGINE_ANALISE_E_MELHORIAS.md](./THUMBNAIL_ENGINE_ANALISE_E_MELHORIAS.md) |

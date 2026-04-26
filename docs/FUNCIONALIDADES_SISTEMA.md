@@ -92,7 +92,7 @@ Documento **único** com inventário **resumido** do que o TubeQuant expõe hoje
 
 - Estratégia de render efetiva, geração a partir de JSON (assíncrona), estado da tarefa, obtenção do vídeo gerado (`/api/video`).
 - Webhook RunPod (`/api/webhooks/...`).
-- Admin: definições de render de vídeo, integração RunPod (incl. refinaria de roteiro / chaves de plataforma), pipeline de stock B-roll (`/api/admin`).
+- Admin: definições de render de vídeo, integração RunPod (incl. refinaria de roteiro / chaves de plataforma), pipeline de stock B-roll (`/api/admin`); *shadow asset* Mixkit (cache `scraped_assets`, `GET/POST` `/api/admin/asset-scraper/*` com `FEATURE_SCRAPER_BROLL`); ver [SITES-STOCK-VIDEOS.md](./SITES-STOCK-VIDEOS.md).
 - UI: explorador de vídeo, admin vídeo; workers em `workers/` (ex.: render RunPod, imagens Cloudflare).
 
 ---

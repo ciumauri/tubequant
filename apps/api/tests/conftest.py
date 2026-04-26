@@ -48,7 +48,7 @@ from app.models import (  # noqa: F401 - registra modelos no Base
     YouTubeCache, Niche, Subniche, NicheScore, SubnicheScore, VideoFormat,
     ContentPlan, UserProgress, ScraperSettings, ScraperRun, ScrapedYouTubeVideo,
     YouTubeCategory, LLMProvider, UserLLMConfig, LLMUsageLog, HybridConfig,
-    CPMConfig, CountryInfo, UserAudioConfig, NarrationTask,
+    CPMConfig, CountryInfo, UserAudioConfig, NarrationTask, ScrapedAsset,
 )
 
 

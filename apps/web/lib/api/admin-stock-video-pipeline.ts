@@ -5,11 +5,31 @@
 import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
 
+export type BrollMode = 'api' | 'scraper' | 'both';
+
+/** Orientação alvo dos clipes de stock (APIs + scrapers). */
+export type StockClipAspect = 'match_output' | 'landscape' | 'portrait';
+
 export interface StockVideoPipelineSettings {
   pexels_enabled: boolean;
   pixabay_enabled: boolean;
   vecteezy_enabled: boolean;
   stock_broll_ai_only: boolean;
+  /** Onde obter B-roll: só APIs, só Mixkit, ou ambos (APIs primeiro, Mixkit em fallback). */
+  broll_mode: BrollMode;
+  /** Padrão: alinhar à resolução do render; landscape/portrait forçam 16:9 / 9:16. */
+  stock_clip_aspect: StockClipAspect;
+  stock_clip_aspect_note?: string;
+  mixkit_enabled: boolean;
+  /** IDs de sítios *scraper* activos (hoje: `mixkit`), pela ordem de tentativa. */
+  scraper_enabled_sources: string[];
+  /** Rótulos para checkboxes; novas entradas quando o backend tiver novos scrapers. */
+  scraper_source_catalog?: Array<Record<string, string>>;
+  /** Valor do interruptor (BD ou, se vazio, espelha .env). */
+  scraper_broll_enabled: boolean;
+  scraper_broll_enabled_effective: boolean;
+  scraper_broll_source: 'database' | 'environment';
+  broll_priority_note: string;
   /** Em modo só-vídeo-IA, quais destas fontes entram na rotação (Pixabay e/ou Vecteezy). */
   ai_only_stock_sources: ('pixabay' | 'vecteezy')[];
   vecteezy_account_id: string;
@@ -41,6 +61,11 @@ export type StockVideoProvidersPatch = {
   pixabay_enabled?: boolean;
   vecteezy_enabled?: boolean;
   stock_broll_ai_only?: boolean;
+  broll_mode?: BrollMode;
+  stock_clip_aspect?: StockClipAspect;
+  mixkit_enabled?: boolean;
+  scraper_enabled_sources?: string[];
+  scraper_broll_enabled?: boolean;
   ai_only_stock_sources?: ('pixabay' | 'vecteezy')[];
   pexels_api_key?: string;
   pixabay_api_key?: string;

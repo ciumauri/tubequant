@@ -11,13 +11,31 @@ import json
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.services.stock_clip_aspect import (
+    StockClipAspectMode,
+    parse_stock_clip_aspect_mode,
+    stock_clip_aspect_mode_from_env,
+)
 from app.models.platform_setting import PlatformSetting
+from app.services.scraper_broll_registry import (
+    KNOWN_SCRAPER_SOURCE_IDS,
+    STOCK_BROLL_ID_MIXKIT,
+    ordered_valid_scraper_ids_from_list,
+    scraper_source_catalog_for_admin,
+)
 
 logger = logging.getLogger(__name__)
+
+BrollMode = Literal["api", "scraper", "both"]
+
+# Re-export para testes e código que importava estes nomes deste módulo.
+# Fonte de verdade: ``scraper_broll_registry``.
+SCRAPER_SOURCE_CATALOG: list[dict[str, str]] = scraper_source_catalog_for_admin()
 
 STOCK_VIDEO_PROVIDERS_KEY = "stock_video_providers"
 
@@ -102,6 +120,49 @@ class ResolvedStockVideoConfig:
     """Com só-vídeo-IA, se cada fonte entra na pesquisa (Pixabay content_type=ai, Vecteezy ai_generated)."""
     ai_only_use_pixabay: bool
     ai_only_use_vecteezy: bool
+    broll_mode: BrollMode
+    """Onde procurar clipes: só APIs, só scraper, ou ambos (APIs primeiro, depois Scraper)."""
+    scraper_enabled_source_ids: tuple[str, ...]
+    """IDs de sítio scraper activos, pela ordem guardada (prioridade de fallback após a API)."""
+    mixkit_enabled: bool
+    """Redundante com `mixkit` em scraper_enabled_source_ids; mantido p/ legado/JSON."""
+    scraper_broll_enabled: bool
+    """Efectivo: override em `stock_video_providers.scraper_broll_enabled` ou env FEATURE_SCRAPER_BROLL."""
+    stock_clip_aspect: StockClipAspectMode
+    """match_output: orientação e mínimos seguem o canvas do render; landscape/portrait forçam 16:9 / 9:16 nas APIs e nos scrapers."""
+
+
+def _stock_clip_aspect_resolved(s: Dict[str, Any]) -> StockClipAspectMode:
+    if "stock_clip_aspect" in s:
+        return parse_stock_clip_aspect_mode(s.get("stock_clip_aspect"))
+    env_m = stock_clip_aspect_mode_from_env()
+    if env_m is not None:
+        return env_m
+    return "match_output"
+
+
+def _broll_mode_from_stored(s: Dict[str, Any]) -> BrollMode:
+    raw = (s.get("broll_mode") or "api")
+    m = str(raw).strip().lower()
+    if m in ("api", "scraper", "both"):
+        return m  # type: ignore[return-value]
+    return "api"
+
+
+def _scraper_source_ids_resolved(s: Dict[str, Any]) -> tuple[str, ...]:
+    """Lista ordenada de scrapers a usar no worker."""
+    raw = s.get("scraper_enabled_sources")
+    if isinstance(raw, list):
+        return tuple(ordered_valid_scraper_ids_from_list(raw))
+    if _bool_from_stored(s, "mixkit_enabled", default=False):
+        return (STOCK_BROLL_ID_MIXKIT,)
+    return tuple()
+
+
+def _effective_scraper_broll(s: Dict[str, Any]) -> bool:
+    if "scraper_broll_enabled" in s:
+        return bool(s["scraper_broll_enabled"])
+    return bool(getattr(settings, "feature_scraper_broll", False))
 
 
 def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
@@ -124,6 +185,11 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
         acc = _parse_vecteezy_account_id(_s(os.getenv("VECTEEZY_ACCOUNT_ID")))
 
     apx, avz = _resolve_ai_only_stock_sources(s)
+    b_mode = _broll_mode_from_stored(s)
+    s_ids = _scraper_source_ids_resolved(s)
+    m_en = STOCK_BROLL_ID_MIXKIT in s_ids
+    s_en = _effective_scraper_broll(s)
+    aspect = _stock_clip_aspect_resolved(s)
 
     return ResolvedStockVideoConfig(
         pexels_key=pk,
@@ -136,6 +202,11 @@ def resolve_stock_video_config(db: Session) -> ResolvedStockVideoConfig:
         stock_broll_ai_only=ai_only,
         ai_only_use_pixabay=apx,
         ai_only_use_vecteezy=avz,
+        broll_mode=b_mode,
+        scraper_enabled_source_ids=s_ids,
+        mixkit_enabled=m_en,
+        scraper_broll_enabled=s_en,
+        stock_clip_aspect=aspect,
     )
 
 
@@ -177,6 +248,11 @@ def apply_ai_only_implicit_enables(r: ResolvedStockVideoConfig) -> ResolvedStock
         stock_broll_ai_only=r.stock_broll_ai_only,
         ai_only_use_pixabay=r.ai_only_use_pixabay,
         ai_only_use_vecteezy=r.ai_only_use_vecteezy,
+        broll_mode=r.broll_mode,
+        scraper_enabled_source_ids=r.scraper_enabled_source_ids,
+        mixkit_enabled=r.mixkit_enabled,
+        scraper_broll_enabled=r.scraper_broll_enabled,
+        stock_clip_aspect=r.stock_clip_aspect,
     )
 
 
@@ -187,13 +263,23 @@ def resolve_stock_video_runtime_config(db: Session) -> ResolvedStockVideoConfig:
 
 def stock_broll_any_configured(db: Session) -> bool:
     r = resolve_stock_video_runtime_config(db)
-    if r.pexels_enabled and r.pexels_key:
-        return True
-    if r.pixabay_enabled and r.pixabay_key:
-        return True
-    if r.vecteezy_enabled and r.vecteezy_account_id is not None and r.vecteezy_api_key:
-        return True
-    return False
+    api_ok = (
+        (r.pexels_enabled and bool(r.pexels_key))
+        or (r.pixabay_enabled and bool(r.pixabay_key))
+        or (
+            r.vecteezy_enabled
+            and r.vecteezy_account_id is not None
+            and bool(r.vecteezy_api_key)
+        )
+    )
+    scraper_ok = bool(r.scraper_broll_enabled and len(r.scraper_enabled_source_ids) > 0)
+    if r.broll_mode == "api":
+        return api_ok
+    if r.broll_mode == "scraper":
+        return scraper_ok
+    if r.broll_mode == "both":
+        return api_ok or scraper_ok
+    return api_ok
 
 
 def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
@@ -203,6 +289,12 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
     """
     s = _load_stored_dict(db)
     r = resolve_stock_video_config(db)
+    s_scraper_src = "database" if "scraper_broll_enabled" in s else "environment"
+    s_switch = (
+        bool(s["scraper_broll_enabled"])
+        if "scraper_broll_enabled" in s
+        else bool(getattr(settings, "feature_scraper_broll", False))
+    )
 
     # Badges no admin: credenciais presentes (chave / ID+chave), independentemente do toggle de cada fonte.
     # O runtime continua a usar stock_broll_any_configured (fonte ativa + credenciais).
@@ -245,6 +337,22 @@ def get_stock_video_providers_admin_view(db: Session) -> Dict[str, Any]:
         "pixabay_api_key_set_in_db": bool(_s(s.get("pixabay_api_key"))),
         "vecteezy_api_key_set_in_db": bool(_s(s.get("vecteezy_api_key"))),
         "vecteezy_account_id_set_in_db": bool(_s(s.get("vecteezy_account_id"))),
+        "broll_mode": r.broll_mode,
+        "mixkit_enabled": r.mixkit_enabled,
+        "scraper_enabled_sources": list(r.scraper_enabled_source_ids),
+        "scraper_source_catalog": list(SCRAPER_SOURCE_CATALOG),
+        "scraper_broll_enabled": s_switch,
+        "scraper_broll_enabled_effective": r.scraper_broll_enabled,
+        "scraper_broll_source": s_scraper_src,
+        "broll_priority_note": (
+            "Com API e Scraper activos: primeiro Pexels/Pixabay/Vecteezy (ordem aleatória entre as que tiverem chave e estiverem ligadas); "
+            "só se nenhuma devolver clipe, tentam-se as fontes de Scraper na ordem configurada (hoje: Mixkit se estiver no painel)."
+        ),
+        "stock_clip_aspect": r.stock_clip_aspect,
+        "stock_clip_aspect_note": (
+            "match_output: clipes alinhados à resolução do vídeo (ex. 1920×1080 → landscape; futuro 1080×1920 → portrait). "
+            "landscape / portrait forçam pesquisa e filtro em todo o pipeline (APIs + scrapers)."
+        ),
     }
 
 
@@ -298,6 +406,62 @@ def merge_stock_video_providers_patch(db: Session, patch: Dict[str, Any]) -> Non
                 current.pop("ai_only_stock_sources", None)
             else:
                 current["ai_only_stock_sources"] = allow
+
+    if "scraper_enabled_sources" in patch:
+        v = patch["scraper_enabled_sources"]
+        if v is None:
+            current.pop("scraper_enabled_sources", None)
+            current["mixkit_enabled"] = False
+        elif isinstance(v, list):
+            allow = ordered_valid_scraper_ids_from_list(v)
+            if not allow:
+                current.pop("scraper_enabled_sources", None)
+                current["mixkit_enabled"] = False
+            else:
+                current["scraper_enabled_sources"] = allow
+                current["mixkit_enabled"] = STOCK_BROLL_ID_MIXKIT in allow
+
+    if "mixkit_enabled" in patch and "scraper_enabled_sources" not in patch:
+        v = bool(patch["mixkit_enabled"])
+        current["mixkit_enabled"] = v
+        existing: list[str] = ordered_valid_scraper_ids_from_list(
+            [x for x in (current.get("scraper_enabled_sources") or []) if x in KNOWN_SCRAPER_SOURCE_IDS]
+        )
+        if v and STOCK_BROLL_ID_MIXKIT not in existing:
+            existing = existing + (
+                [STOCK_BROLL_ID_MIXKIT] if STOCK_BROLL_ID_MIXKIT in KNOWN_SCRAPER_SOURCE_IDS else []
+            )
+        if not v:
+            existing = [x for x in existing if x != STOCK_BROLL_ID_MIXKIT]
+        if existing:
+            current["scraper_enabled_sources"] = ordered_valid_scraper_ids_from_list(existing)
+        else:
+            current.pop("scraper_enabled_sources", None)
+
+    for k in ("scraper_broll_enabled",):
+        if k not in patch:
+            continue
+        v = patch[k]
+        if v is None:
+            current.pop(k, None)
+        else:
+            current[k] = bool(v)
+
+    if "broll_mode" in patch:
+        v = patch["broll_mode"]
+        if v is None or (isinstance(v, str) and not str(v).strip()):
+            current.pop("broll_mode", None)
+        else:
+            m = str(v).strip().lower()
+            if m in ("api", "scraper", "both"):
+                current["broll_mode"] = m
+
+    if "stock_clip_aspect" in patch:
+        v = patch["stock_clip_aspect"]
+        if v is None or (isinstance(v, str) and not str(v).strip()):
+            current.pop("stock_clip_aspect", None)
+        else:
+            current["stock_clip_aspect"] = parse_stock_clip_aspect_mode(v)
 
     row = (
         db.query(PlatformSetting)
