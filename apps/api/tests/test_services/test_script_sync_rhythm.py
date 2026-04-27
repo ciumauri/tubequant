@@ -1,5 +1,32 @@
 """Sincronia do guia com retiming quando timestamps são grade fixa."""
-from app.services.script_sync import calculate_sync_guide_from_aligned_scenes
+from app.services.script_sync import (
+    _rebase_sync_guide_timestamps_to_zero,
+    calculate_sync_guide_from_aligned_scenes,
+)
+
+
+def test_rebase_shifts_first_scene_to_zero():
+    guide = [
+        {
+            "timestamp": "0:06-0:11",
+            "narration": "a",
+            "scene_description": "",
+            "prompt": "p1",
+            "video_prompt": "",
+            "duration_secs": 5.0,
+        },
+        {
+            "timestamp": "0:11-0:18",
+            "narration": "b",
+            "scene_description": "",
+            "prompt": "p2",
+            "video_prompt": "",
+            "duration_secs": 7.0,
+        },
+    ]
+    _rebase_sync_guide_timestamps_to_zero(guide)
+    assert guide[0]["timestamp"] == "0:00-0:05"
+    assert guide[1]["timestamp"] == "0:05-0:12"
 
 
 def test_aligned_scenes_uniform_grid_gets_jittered_timeline():

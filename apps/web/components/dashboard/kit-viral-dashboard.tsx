@@ -851,24 +851,57 @@ const GEMINI_SCENE_MODELS: { id: string; label: string }[] = [
   { id: 'imagen-4.0-generate-001', label: 'Imagen 4' },
 ];
 
-function formatMMSS(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+function formatMMSS(totalSeconds: number): string {
+  const t = Math.max(0, Math.round(totalSeconds));
+  const m = Math.floor(t / 60);
+  const s = t % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 /**
- * Rótulo de intervalo do guia: `00:00-00:06` (sem espaço antes/depois do hífen).
- * Aceita `0:00-0:05`, `0:00 - 0:05`, travessões, etc.
+ * Lê início e fim em segundos totais; aceita segundos com decimais (ex. 0:17.5) e arredonda.
+ */
+function parseTimeLabelToStartEndSeconds(timeLabel: string): { start: number; end: number } | null {
+  const s0 = (timeLabel || '').trim().replace(/[–—]/g, '-');
+  const m = s0.match(
+    /(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*-\s*(\d{1,2}):(\d{1,2}(?:\.\d+)?)/
+  );
+  if (!m) return null;
+  const start = parseInt(m[1]!, 10) * 60 + Math.round(parseFloat(m[2]!));
+  const end = parseInt(m[3]!, 10) * 60 + Math.round(parseFloat(m[4]!));
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (end <= start) return { start, end: start + 1 };
+  return { start, end };
+}
+
+/** Ajusta a linha do tempo para a primeira cena começar em 0:00 (Motor F/LLM costumam deslocar o início). */
+function rebaseGuideTimeLabelsToStartAtZero(rows: ViralProductionGuideRow[]): ViralProductionGuideRow[] {
+  if (rows.length === 0) return rows;
+  const first = parseTimeLabelToStartEndSeconds(rows[0]!.timeLabel);
+  if (first == null) return rows;
+  const offset = first.start;
+  if (offset <= 0) return rows;
+  return rows.map((row) => {
+    const p = parseTimeLabelToStartEndSeconds(row.timeLabel);
+    if (p == null) return row;
+    return {
+      ...row,
+      timeLabel: `${formatMMSS(p.start - offset)}-${formatMMSS(p.end - offset)}`,
+    };
+  });
+}
+
+/**
+ * Rótulo de intervalo do guia: `00:00-00:06` (segundos inteiros).
+ * Aceita `0:00-0:05`, `0:00 - 0:05`, `0:11-0:17.5`, travessões, etc.
  */
 function formatTimeLabelCompact(raw: string): string {
-  const s = (raw || '').trim().replace(/[–—]/g, '-');
-  const m = s.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!m) {
-    return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
+  const p = parseTimeLabelToStartEndSeconds(raw);
+  if (p) {
+    return `${formatMMSS(p.start)}-${formatMMSS(p.end)}`;
   }
-  const p2 = (x: string) => x.padStart(2, '0');
-  return `${p2(m[1]!)}:${p2(m[2]!)}-${p2(m[3]!)}:${p2(m[4]!)}`;
+  const s = (raw || '').trim();
+  return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
 }
 
 type VisualSceneLike = {
@@ -904,23 +937,18 @@ function buildGuideFromAlignedVisualScenes(
   return rows;
 }
 
-/** Converte timeLabel `00:00-00:10` (ou com espaços) em duração em segundos. Sincronizado com o guia. */
+/** Converte timeLabel `00:00-00:10` em duração em segundos. Sincronizado com o guia. */
 function parseDurationFromTimeLabel(timeLabel: string): number {
-  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!match) return GUIDE_SECONDS_PER_BEAT;
-  const [, m1, s1, m2, s2] = match;
-  const startSec = parseInt(m1!, 10) * 60 + parseInt(s1!, 10);
-  const endSec = parseInt(m2!, 10) * 60 + parseInt(s2!, 10);
-  const duration = Math.max(1, endSec - startSec);
-  return duration;
+  const p = parseTimeLabelToStartEndSeconds(timeLabel);
+  if (p == null) return GUIDE_SECONDS_PER_BEAT;
+  return Math.max(1, p.end - p.start);
 }
 
 /** Fim do último intervalo "MM:SS - MM:SS" do guia → duração total em segundos (SEO / capítulos). */
 function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
-  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!match) return undefined;
-  const endSec = parseInt(match[3]!, 10) * 60 + parseInt(match[4]!, 10);
-  return Number.isFinite(endSec) && endSec >= 0 ? endSec : undefined;
+  const p = parseTimeLabelToStartEndSeconds(timeLabel);
+  if (p == null) return undefined;
+  return p.end;
 }
 
 /**
@@ -2595,11 +2623,17 @@ export function KitViralDashboard() {
       );
       if (motorAligned) {
         const aligned = buildGuideFromAlignedVisualScenes(vs);
-        if (aligned.length > 0) return aligned;
+        if (aligned.length > 0) {
+          return rebaseGuideTimeLabelsToStartAtZero(aligned);
+        }
       }
-      return calculateSyncGuide(guideNarrationText, vs, WPM);
+      return rebaseGuideTimeLabelsToStartAtZero(
+        calculateSyncGuide(guideNarrationText, vs, WPM)
+      );
     }
-    return getEditingGuideFallback(guideNarrationText, WPM);
+    return rebaseGuideTimeLabelsToStartAtZero(
+      getEditingGuideFallback(guideNarrationText, WPM)
+    );
   }, [guideNarrationText, kit?.visual_scenes]);
 
   const seoEstimatedDurationSeconds = useMemo(() => {

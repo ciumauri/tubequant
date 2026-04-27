@@ -1556,7 +1556,7 @@ OBJECTIVE: retention + RPM — varied visual rhythm (human-like pacing); a new c
 
 TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (typical voice span ~4–9s at ~155 wpm — vary duration; NEVER identical duration on consecutive scenes). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
 
-PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
+PACING (timestamp_estimated = contiguous timeline, no gaps/overlap; first scene MUST start at 0:00, not 0:05 or 0:10):
 - Early hook: faster beats; still ONE distinct visual per scene.
 - Main body: variable beat length (about 4–9s); prefer cutting after sentence-ending punctuation (. ! ?) or natural phrase boundaries — avoid a metronome-like grid.
 - Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
