@@ -13,6 +13,7 @@ import {
   toggleKeywordFavorite,
   toggleOutlierFavorite,
   updateLaunch,
+  updateLaunchRoadmapTask,
 } from '@/lib/api/starter';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 
@@ -153,6 +154,16 @@ export async function bootstrapLaunchFromChannelModel(
       view_count_text: formatViewsLabel(views),
       published_time_text: v.published_at ? String(v.published_at).slice(0, 10) : null,
     });
+  }
+
+  /* Marcar no roadmap: confirmação de nicho (Dia 2 na lista) e validação Dia 1 — ordem day_2 antes de day_1 (bloqueio). */
+  try {
+    if (match) {
+      await updateLaunchRoadmapTask({ task_id: 'day_2_niche', status: 'completed' });
+    }
+    await updateLaunchRoadmapTask({ task_id: 'day_1_niche', status: 'completed' });
+  } catch {
+    /* não bloquear criação do lançamento */
   }
 
   const nicheLabel = match
