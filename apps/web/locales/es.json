@@ -920,7 +920,19 @@
       "strategyGenerating": "Generando...",
       "strategyIdeas": "3 ideas que mezclan los temas",
       "strategySuccess": "¡3 ideas de estrategia generadas!",
-      "badge2xAvg": "2x o más que el promedio de la lista"
+      "badge2xAvg": "2x o más que el promedio de la lista",
+      "createLaunchTitle": "Crear un lanzamiento a partir de este canal",
+      "createLaunchDesc": "Crea un lanzamiento en Mis lanzamientos, importa el canal al optimizador, sugiere nicho/subnicho según el análisis y rellena la validación del Día 1 (sin abrir el Generador de guiones suelto). Los guiones quedan en Mi lanzamiento.",
+      "createLaunchCta": "Crear lanzamiento",
+      "createLaunchWorking": "Creando…",
+      "createLaunchSuccess": "Lanzamiento creado. Abriendo Mi lanzamiento…",
+      "createLaunchNicheMatched": "Nicho sugerido: {{label}}.",
+      "createLaunchNicheMatchedShort": "Nicho del catálogo aplicado al lanzamiento.",
+      "createLaunchNicheManual": "Elige el nicho en Mi lanzamiento si no hubo coincidencia automática.",
+      "createLaunchLimit": "Se alcanzó el límite de lanzamientos del plan.",
+      "createLaunchLimitDesc": "Archiva un lanzamiento anterior o mejora el plan para otro cupo.",
+      "createLaunchFromVideoCta": "Lanzamiento con este vídeo",
+      "titleUseInLaunch": "Úsalo en Mi lanzamiento (Días 9–18), no en el generador suelto."
     },
     "llm": {
       "noConfigTitle": "Sin configuración LLM",

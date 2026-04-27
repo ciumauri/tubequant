@@ -856,7 +856,19 @@
       "strategyGenerating": "Gerando...",
       "strategyIdeas": "3 ideias que misturam os assuntos",
       "strategySuccess": "3 ideias de estratégia geradas!",
-      "badge2xAvg": "2x ou mais que a média da lista"
+      "badge2xAvg": "2x ou mais que a média da lista",
+      "createLaunchTitle": "Criar lançamento a partir deste canal",
+      "createLaunchDesc": "Cria um lançamento em Meus Lançamentos, importa o canal no otimizador, sugere nicho/subnicho pelo Raio-X e pré-preenche a validação do Dia 1 (sem abrir o Gerador de Roteiro solto). Os roteiros ficam no fluxo do Meu Lançamento.",
+      "createLaunchCta": "Criar lançamento",
+      "createLaunchWorking": "Criando…",
+      "createLaunchSuccess": "Lançamento criado. Abrindo Meu Lançamento…",
+      "createLaunchNicheMatched": "Nicho sugerido: {{label}}.",
+      "createLaunchNicheMatchedShort": "Nicho do catálogo aplicado ao lançamento.",
+      "createLaunchNicheManual": "Escolha o nicho em Meu Lançamento se o sistema não encontrou correspondência automática.",
+      "createLaunchLimit": "Limite de lançamentos do plano atingido.",
+      "createLaunchLimitDesc": "Arquive um lançamento antigo ou faça upgrade para criar outro slot.",
+      "createLaunchFromVideoCta": "Lançamento com este vídeo",
+      "titleUseInLaunch": "Use no Meu Lançamento (Dias 9–18), não no gerador solto."
     },
     "llm": {
       "noConfigTitle": "Nenhuma configuração LLM",

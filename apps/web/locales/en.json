@@ -913,7 +913,19 @@
       "strategyGenerating": "Generating...",
       "strategyIdeas": "3 ideas mixing the topics",
       "strategySuccess": "3 strategy ideas generated!",
-      "badge2xAvg": "2x or more than list average"
+      "badge2xAvg": "2x or more than list average",
+      "createLaunchTitle": "Create a launch from this channel",
+      "createLaunchDesc": "Creates a launch under My Launches, adds the channel to the optimizer, suggests niche/subniche from the X-ray, and pre-fills Day 1 validation (without opening the standalone Script Generator). Scripts stay inside My Launch.",
+      "createLaunchCta": "Create launch",
+      "createLaunchWorking": "Creating…",
+      "createLaunchSuccess": "Launch created. Opening My Launch…",
+      "createLaunchNicheMatched": "Suggested niche: {{label}}.",
+      "createLaunchNicheMatchedShort": "Catalog niche applied to the launch.",
+      "createLaunchNicheManual": "Pick your niche in My Launch if no automatic match was found.",
+      "createLaunchLimit": "Your plan’s launch limit was reached.",
+      "createLaunchLimitDesc": "Archive an old launch or upgrade to unlock another slot.",
+      "createLaunchFromVideoCta": "Launch with this video",
+      "titleUseInLaunch": "Use in My Launch (Days 9–18), not the standalone generator."
     },
     "llm": {
       "noConfigTitle": "No LLM configuration",
