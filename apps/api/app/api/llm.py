@@ -44,6 +44,7 @@ from app.services.generated_image_storage import (
     storage_available,
     video_frame_pixel_size,
 )
+from app.services.editing_rhythm import format_jittered_fallback_timestamp
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 from app.thumbnail.application.thumbnail_pivot_service import ThumbnailPivotService
@@ -1551,18 +1552,18 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
 # Motor F: Scene Visualizer — canal dark (retenção + monetização)
 VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
 
-OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
+OBJECTIVE: retention + RPM — varied visual rhythm (human-like pacing); a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (typical voice span ~4–9s at ~155 wpm — vary duration; NEVER identical duration on consecutive scenes). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
 
 PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
 - Early hook: faster beats; still ONE distinct visual per scene.
-- Main body: ~7 s per scene in timestamps (typical stock B-roll floor).
+- Main body: variable beat length (about 4–9s); prefer cutting after sentence-ending punctuation (. ! ?) or natural phrase boundaries — avoid a metronome-like grid.
 - Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
 Rules — timestamp_estimated, audio_segment:
-- "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
-- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~12–18 words at ~155 wpm, ~7s).
+- "M:SS-M:SS" or "MM:SS-MM:SS", sequential; each segment length MUST differ from the previous (no fixed 5.00s/7.00s ladder).
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~10–22 words at ~155 wpm; length follows the phrase, not a timer).
 
 Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
 - ONE English line per scene; must match THAT beat only.
@@ -1611,14 +1612,6 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
 def _visual_script_max_tokens(target_scenes: int) -> int:
     """Orçamento de saída: scene_prompt_en + video_prompt_en + stock_video_query (~130 tok/cena)."""
     return min(32768, max(6144, target_scenes * 130))
-
-
-def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
-    start = index * step_seconds
-    end = (index + 1) * step_seconds
-    sm, ss = divmod(start, 60)
-    em, es = divmod(end, 60)
-    return f"{sm}:{ss:02d}-{em}:{es:02d}"
 
 
 def _unwrap_visual_script_markdown(text: str) -> str:
@@ -1768,7 +1761,7 @@ def _build_visual_scene_items_from_parsed(
         if not isinstance(item, dict):
             continue
         idx = scene_index_offset + i
-        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx)
+        ts = (item.get("timestamp_estimated") or "").strip() or format_jittered_fallback_timestamp(idx)
         audio = (item.get("audio_segment") or "").strip() or "—"
         prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
         if prompt_en and prompt_en != "—":
@@ -1788,7 +1781,7 @@ def _build_visual_scene_items_from_parsed(
                 scenes.append(
                     VisualSceneItem(
                         timestamp_estimated=item.get(
-                            "timestamp_estimated", _fallback_timestamp_estimated(idx)
+                            "timestamp_estimated", format_jittered_fallback_timestamp(idx)
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
@@ -1858,7 +1851,7 @@ def _run_visual_script_llm_chunk(
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~7s beats).
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (variable ~4–9s beats, not fixed).
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---

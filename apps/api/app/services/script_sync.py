@@ -11,6 +11,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.editing_rhythm import (
+    format_mm_ss_range_from_bounds,
+    jitter_multiplier_for_row,
+)
+
 
 def _parse_timestamp_range_to_seconds(ts: str) -> tuple[float, float]:
     """
@@ -30,6 +35,38 @@ def _parse_timestamp_range_to_seconds(ts: str) -> tuple[float, float]:
     start = m1 * 60 + s1
     end = m2 * 60 + s2
     return float(start), float(max(start, end))
+
+
+def _timestamps_look_uniform(rows: list[dict[str, Any]], *, band: float = 1.2) -> bool:
+    """Detecta grade fixa (ex.: sempre ~7s): durações muito parecidas em quase todas as linhas."""
+    durs: list[float] = []
+    for row in rows:
+        ts = (row.get("timestamp") or "").strip()
+        a, b = _parse_timestamp_range_to_seconds(ts)
+        if b > a:
+            durs.append(b - a)
+    if len(durs) < 4:
+        return False
+    mean = sum(durs) / len(durs)
+    if mean < 4.5 or mean > 9.5:
+        return False
+    return sum(1 for x in durs if abs(x - mean) <= band) >= max(4, int(len(durs) * 0.85))
+
+
+def _retime_sync_guide_word_jitter(guide: list[dict[str, Any]], wpm: float = 155.0) -> None:
+    """Recalcula timestamps com duração ≈ fala + multiplicador jitter (in-place)."""
+    t = 0.0
+    for i, row in enumerate(guide):
+        nar = (row.get("narration") or "").strip()
+        wc = len(nar.split()) if nar else 0
+        words_per_sec = wpm / 60.0
+        base = max(1.0, wc / words_per_sec) if wc else 4.5
+        d = max(2.0, min(16.0, base * jitter_multiplier_for_row(i)))
+        start = t
+        end = t + d
+        row["timestamp"] = format_mm_ss_range_from_bounds(start, end)
+        row["duration_secs"] = round(end - start, 2)
+        t = end
 
 
 def calculate_sync_guide_from_aligned_scenes(
@@ -66,6 +103,8 @@ def calculate_sync_guide_from_aligned_scenes(
                 "duration_secs": round(duration, 2),
             }
         )
+    if guide and _timestamps_look_uniform(guide):
+        _retime_sync_guide_word_jitter(guide, wpm=155.0)
     return guide
 
 
@@ -107,6 +146,8 @@ def calculate_sync_guide(
         scene_text = " ".join(scene_words)
         word_count = len(scene_words)
         duration = word_count / words_per_sec
+        duration *= jitter_multiplier_for_row(i)
+        duration = max(1.5, min(18.0, duration))
         end_time = current_time + duration
 
         start_str = f"{int(current_time // 60):02d}:{int(current_time % 60):02d}"

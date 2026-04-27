@@ -819,8 +819,17 @@ export interface ViralProductionGuideRow {
 }
 
 const WPM = 155;
-/** Batida ~7s de fala no guia (alinhado ao Motor F / llm.py _WORDS_PER_GUIDE_ROW; stock típico ≥7s). */
+/** Referência ~7s por batida no cálculo de N linhas (Motor F / API); durações reais no guia usam jitter. */
 const GUIDE_SECONDS_PER_BEAT = 7;
+
+/** Multiplicador determinístico ~[0.84, 1.20] por linha — evita cadência idêntica cena a cena. */
+function guideJitterMultiplier(rowIndex: number): number {
+  let h = 2166136261 ^ rowIndex;
+  h = Math.imul(h ^ (h >>> 15), h | 1);
+  h ^= h + Math.imul(h ^ (h >>> 7), h | 61);
+  const u = ((h >>> 0) % 10000) / 10000;
+  return Math.round((0.84 + u * 0.36) * 10000) / 10000;
+}
 const GUIDE_MAX_WORDS_PER_ROW = Math.max(10, Math.round((WPM * GUIDE_SECONDS_PER_BEAT) / 60));
 const GUIDE_MAX_ROWS = 260;
 
@@ -915,7 +924,8 @@ function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
 }
 
 /**
- * Linhas do guia por batida (~7s de fala): alinha duração típica de clipes stock (≥7s).
+ * Linhas do guia por batida (~7s referência para contagem de linhas). Durações efetivas variam
+ * com o texto + `guideJitterMultiplier` (ritmo assimétrico).
  * Usado só quando o Motor F não traz todas as cenas com narração+preenchidas — senão prefira
  * `buildGuideFromAlignedVisualScenes` (uma linha por cena, sem repetir o prompt da 1.ª linha).
  */
@@ -962,7 +972,9 @@ function calculateSyncGuide(
     const sceneWords = words.slice(startIdx, endIdx);
     const sceneText = sceneWords.join(' ');
     const wordCount = sceneWords.length;
-    const durationSec = wordCount / wordsPerSec;
+    let durationSec = wordCount / wordsPerSec;
+    durationSec *= guideJitterMultiplier(i);
+    durationSec = Math.max(1.5, Math.min(18, durationSec));
     const endTime = currentTime + durationSec;
     const slot = sceneSlotForRow(i);
     const scene = visualScenes[slot]!;
@@ -994,9 +1006,11 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
   let startSec = 0;
   const wordsPerSec = wpm / 60;
 
-  for (const seg of sentences) {
+  sentences.forEach((seg, si) => {
     const wordCount = seg.split(/\s+/).filter(Boolean).length;
-    const durationSec = wordCount / wordsPerSec;
+    let durationSec = wordCount / wordsPerSec;
+    durationSec *= guideJitterMultiplier(si);
+    durationSec = Math.max(1.5, Math.min(18, durationSec));
     const endSec = startSec + durationSec;
     rows.push({
       timeLabel: `${formatMMSS(startSec)}-${formatMMSS(endSec)}`,
@@ -1007,7 +1021,7 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
       stockVideoQuery: '',
     });
     startSec = endSec;
-  }
+  });
   return rows;
 }
 
