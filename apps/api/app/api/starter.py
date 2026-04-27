@@ -16,7 +16,8 @@ from app.schemas.starter import (
     ContentPlanGenerationRequest, ContentPlanGenerationResponse,
     ContentPlanStatusResponse,
     ProgressUpdateRequest, ProgressUpdateResponse,
-    NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
+    NichesResponse, NicheMatchFromSignalsRequest, NicheMatchFromSignalsResponse,
+    SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     NicheExampleChannelsResponse,
     NicheIntelligenceResponse,
     NicheRpmBenchmarkResponse,
@@ -90,6 +91,34 @@ def get_niches(
     """
     use_case = GetNicheRankingUseCase(db)
     return use_case.execute(limit=limit, sort_by=sort_by, order=order)
+
+
+@router.post("/niches/match-from-signals", response_model=NicheMatchFromSignalsResponse)
+def match_niche_from_signals(
+    body: NicheMatchFromSignalsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Sugere nicho e opcionalmente subnicho comparando título do canal, pilares e títulos de vídeos
+    contra **todo** o catálogo (nomes e descrições), com similaridade lexical genérica (tokens + trigramas).
+    Se não houver relação textual, usa o nicho com maior score de oportunidade (`opportunity_fallback`).
+    """
+    from app.services.niche_match_signals import match_niche_subniche_from_signals
+
+    _ = current_user
+    out = match_niche_subniche_from_signals(
+        db,
+        channel_title=(body.channel_title or "").strip(),
+        pillar_labels=[(x or "").strip() for x in body.pillar_labels if (x or "").strip()],
+        sample_titles=[(x or "").strip() for x in body.sample_titles if (x or "").strip()],
+    )
+    if not out:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="É preciso pelo menos título do canal, pilares ou títulos de vídeo para sugerir nicho.",
+        )
+    return NicheMatchFromSignalsResponse(**out)
 
 
 @router.get("/niches/example-channels", response_model=NicheExampleChannelsResponse)

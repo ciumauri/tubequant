@@ -865,6 +865,7 @@
       "createLaunchNicheMatched": "Nicho sugerido: {{label}}.",
       "createLaunchNicheMatchedShort": "Nicho do catálogo aplicado ao lançamento.",
       "createLaunchNicheManual": "Escolha o nicho em Meu Lançamento se o sistema não encontrou correspondência automática.",
+      "createLaunchNicheOpportunity": "Pouca sobreposição de texto com o catálogo; aplicamos o nicho com melhor score de mercado: {{label}}. Ajuste no Meu Lançamento se preferir.",
       "createLaunchLimit": "Limite de lançamentos do plano atingido.",
       "createLaunchLimitDesc": "Arquive um lançamento antigo ou faça upgrade para criar outro slot.",
       "createLaunchFromVideoCta": "Lançamento com este vídeo",

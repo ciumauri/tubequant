@@ -233,6 +233,24 @@ class ProgressUpdateResponse(BaseModel):
     next_step: Optional[str] = None
 
 
+class NicheMatchFromSignalsRequest(BaseModel):
+    """Sinais textuais do Raio-X do canal para sugerir nicho/subnicho (match no catálogo completo)."""
+
+    channel_title: str = Field("", max_length=500)
+    pillar_labels: List[str] = Field(default_factory=list, max_length=40)
+    sample_titles: List[str] = Field(default_factory=list, max_length=80)
+
+
+class NicheMatchFromSignalsResponse(BaseModel):
+    niche_id: int
+    niche_name: str
+    subniche_id: Optional[int] = None
+    subniche_name: Optional[str] = None
+    matched_by: str = Field(..., pattern="^(niche|subniche|opportunity_fallback)$")
+    lexical_score: float = 0.0
+    confidence: float = Field(..., ge=0.0, le=1.0)
+
+
 # API Response wrappers
 class NichesResponse(BaseModel):
     niches: List[NicheWithScore]

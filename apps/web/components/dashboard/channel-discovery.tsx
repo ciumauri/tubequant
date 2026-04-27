@@ -416,14 +416,28 @@ export function ChannelDiscovery() {
         const v = modelResult.top_videos.find((x) => x.id === referenceVideoId);
         if (v?.title) q.set('reference_video_title', v.title);
       }
-      const nicheHint = r.nicheMatched
-        ? r.nicheLabel
-          ? t('pages.channelDiscovery.createLaunchNicheMatched', 'Nicho sugerido: {{label}}.').replace('{{label}}', r.nicheLabel)
-          : t('pages.channelDiscovery.createLaunchNicheMatchedShort', 'Nicho do catálogo aplicado ao lançamento.')
-        : t(
-            'pages.channelDiscovery.createLaunchNicheManual',
-            'Escolha o nicho em Meu Lançamento se o sistema não encontrou correspondência automática.'
-          );
+      let nicheHint: string;
+      if (!r.nicheMatched) {
+        nicheHint = t(
+          'pages.channelDiscovery.createLaunchNicheManual',
+          'Escolha o nicho em Meu Lançamento se o sistema não encontrou correspondência automática.'
+        );
+      } else if (r.nicheMatchSource === 'opportunity_fallback' && r.nicheLabel) {
+        nicheHint = t(
+          'pages.channelDiscovery.createLaunchNicheOpportunity',
+          'Pouca sobreposição de texto com o catálogo; aplicamos o nicho com melhor score de mercado: {{label}}. Ajuste no Meu Lançamento se preferir.'
+        ).replace('{{label}}', r.nicheLabel);
+      } else if (r.nicheLabel) {
+        nicheHint = t('pages.channelDiscovery.createLaunchNicheMatched', 'Nicho sugerido: {{label}}.').replace(
+          '{{label}}',
+          r.nicheLabel
+        );
+      } else {
+        nicheHint = t(
+          'pages.channelDiscovery.createLaunchNicheMatchedShort',
+          'Nicho do catálogo aplicado ao lançamento.'
+        );
+      }
       toast.success(
         t('pages.channelDiscovery.createLaunchSuccess', 'Lançamento criado. Abrindo Meu Lançamento…'),
         { description: nicheHint, duration: 6000 }

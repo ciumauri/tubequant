@@ -215,6 +215,41 @@ export async function getNiches(params?: {
   return response.json();
 }
 
+/** Match genérico: título + pilares + títulos vs todo o catálogo (API). */
+export interface NicheMatchFromSignalsResponse {
+  niche_id: number;
+  niche_name: string;
+  subniche_id?: number | null;
+  subniche_name?: string | null;
+  matched_by: 'niche' | 'subniche' | 'opportunity_fallback';
+  lexical_score: number;
+  confidence: number;
+}
+
+export async function matchNicheFromSignals(body: {
+  channel_title?: string;
+  pillar_labels?: string[];
+  sample_titles?: string[];
+}): Promise<NicheMatchFromSignalsResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/niches/match-from-signals`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      channel_title: body.channel_title ?? '',
+      pillar_labels: body.pillar_labels ?? [],
+      sample_titles: body.sample_titles ?? [],
+    }),
+  });
+  if (response.status === 400) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Não foi possível sugerir nicho');
+  }
+  if (!response.ok) throw new Error('Falha ao sugerir nicho');
+  return response.json();
+}
+
 export async function getNicheById(id: number): Promise<NicheWithScore> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');

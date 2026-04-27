@@ -922,6 +922,7 @@
       "createLaunchNicheMatched": "Suggested niche: {{label}}.",
       "createLaunchNicheMatchedShort": "Catalog niche applied to the launch.",
       "createLaunchNicheManual": "Pick your niche in My Launch if no automatic match was found.",
+      "createLaunchNicheOpportunity": "Low text overlap with the catalog; we applied the top market-score niche: {{label}}. Adjust in My Launch if you prefer.",
       "createLaunchLimit": "Your plan’s launch limit was reached.",
       "createLaunchLimitDesc": "Archive an old launch or upgrade to unlock another slot.",
       "createLaunchFromVideoCta": "Launch with this video",
