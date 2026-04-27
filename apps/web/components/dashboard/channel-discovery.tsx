@@ -599,6 +599,7 @@ export function ChannelDiscovery() {
                           <img
                             src={modelResult.channel_thumbnail_url}
                             alt=""
+                            referrerPolicy="no-referrer"
                             className="h-20 w-20 shrink-0 rounded-full object-cover ring-2 ring-border"
                           />
                         )}
@@ -772,7 +773,7 @@ export function ChannelDiscovery() {
                                   className="flex min-h-0 flex-1 flex-col"
                                 >
                                   <div className="relative w-full shrink-0 bg-muted aspect-video">
-                                    <img src={thumb} alt="" className="h-full w-full object-cover" />
+                                    <img src={thumb} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                                     {is2xAbove && (
                                       <span
                                         className={cn(
@@ -978,6 +979,7 @@ export function ChannelDiscovery() {
                   <img
                     src={channel.thumbnail_url}
                     alt={channel.title}
+                    referrerPolicy="no-referrer"
                     className="h-16 w-16 rounded-lg object-cover"
                     onError={(e) => {
                       e.currentTarget.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="64" height="64"%3E%3Crect width="64" height="64" fill="%23ccc"/%3E%3Ctext x="50%25" y="50%25" text-anchor="middle" dy=".3em"%3ENo Img%3C/text%3E%3C/svg%3E';

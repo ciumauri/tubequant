@@ -118,16 +118,16 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
     subtitle: 'Estimativa de receitas para canais do YouTube',
   },
   'admin-scrapers': {
-    title: 'Admin – Scrapers',
+    title: 'Scrapers',
     subtitle: 'Status e execução manual dos scrapers',
   },
-  'admin-users': { title: 'Admin – Usuários', subtitle: 'Controle de usuários do sistema' },
+  'admin-users': { title: 'Usuários', subtitle: 'Controle de usuários do sistema' },
   'admin-modules': {
-    title: 'Admin – Módulos do menu',
+    title: 'Módulos do menu',
     subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
   },
   'admin-video': {
-    title: 'Admin – Vídeo',
+    title: 'Vídeo',
     subtitle: 'Onde renderizar vídeos (local, RunPod Serverless ou Pod)',
   },
   help: {

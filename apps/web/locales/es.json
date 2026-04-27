@@ -1101,12 +1101,16 @@
         "subtitle": "Elige tu plan y desbloquea más funciones"
       },
       "admin-scrapers": {
-        "title": "Admin – Scrapers",
+        "title": "Scrapers",
         "subtitle": "Estado y ejecución manual de scrapers"
       },
-      "admin-users": { "title": "Admin – Usuarios", "subtitle": "Gestión de usuarios del sistema" },
+      "admin-users": { "title": "Usuarios", "subtitle": "Gestión de usuarios del sistema" },
+      "admin-modules": {
+        "title": "Módulos del menú",
+        "subtitle": "Mostrar u ocultar ítems del sidebar (modo prueba o activo)"
+      },
       "admin-video": {
-        "title": "Admin – Vídeo",
+        "title": "Vídeo",
         "subtitle": "Dónde renderizar vídeos (local, RunPod Serverless o Pod)"
       },
       "ajuda": {

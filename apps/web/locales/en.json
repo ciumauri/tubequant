@@ -1079,12 +1079,16 @@
         "subtitle": "Choose your plan and unlock more slots"
       },
       "admin-scrapers": {
-        "title": "Admin – Scrapers",
+        "title": "Scrapers",
         "subtitle": "Status and manual execution of scrapers"
       },
-      "admin-users": { "title": "Admin – Users", "subtitle": "System user management" },
+      "admin-users": { "title": "Users", "subtitle": "System user management" },
+      "admin-modules": {
+        "title": "Menu modules",
+        "subtitle": "Show or hide sidebar items (test mode or active)"
+      },
       "admin-video": {
-        "title": "Admin – Video",
+        "title": "Video",
         "subtitle": "Where to render videos (local, RunPod Serverless, or Pod)"
       },
       "ajuda": { "title": "Help Center", "subtitle": "Everything you need to use TubeQuant" },
