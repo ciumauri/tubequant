@@ -2,6 +2,8 @@
 Motor D: Channel Intelligence — Modelagem profunda de canal.
 Recebe URL ou ID do canal e devolve Raio-X: top vídeos, pilares de conteúdo, tendência e ideias de títulos via IA.
 """
+import asyncio
+import logging
 import re
 from collections import Counter
 from datetime import datetime, timedelta
@@ -11,9 +13,44 @@ import httpx
 
 from app.services.youtube_resolve import is_channel_id, resolve_handle_to_channel_id
 
+logger = logging.getLogger(__name__)
+
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
+
+_YOUTUBE_ASYNC_ATTEMPTS = 4
+_YOUTUBE_ASYNC_BACKOFF_START = 1.2
+
+
+async def _http_get_async_with_retries(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    params: dict,
+) -> httpx.Response:
+    """GET assíncrono com retries (rede Docker / YouTube intermitente)."""
+    delay = _YOUTUBE_ASYNC_BACKOFF_START
+    last_exc: BaseException | None = None
+    for attempt in range(_YOUTUBE_ASYNC_ATTEMPTS):
+        try:
+            return await client.get(url, params=params)
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.WriteTimeout, httpx.ConnectTimeout) as e:
+            last_exc = e
+            logger.warning(
+                "channel_model_service: GET %s falhou (%s), tentativa %s/%s",
+                url,
+                type(e).__name__,
+                attempt + 1,
+                _YOUTUBE_ASYNC_ATTEMPTS,
+            )
+            if attempt < _YOUTUBE_ASYNC_ATTEMPTS - 1:
+                await asyncio.sleep(delay)
+                delay = min(delay * 1.65, 10.0)
+    raise RuntimeError(
+        "Não foi possível ligar à YouTube Data API (rede temporariamente indisponível). "
+        "Tente novamente em alguns segundos."
+    ) from last_exc
 
 
 def resolve_channel_input(channel_url_or_id: str, api_key: str) -> str:
@@ -75,7 +112,7 @@ async def get_channel_top_videos(
     }
 
     async with httpx.AsyncClient(timeout=25.0) as client:
-        search_resp = await client.get(SEARCH_URL, params=search_params)
+        search_resp = await _http_get_async_with_retries(client, SEARCH_URL, params=search_params)
 
     if search_resp.status_code != 200:
         err = search_resp.json().get("error", {}) if search_resp.headers.get("content-type", "").startswith("application/json") else {}
@@ -102,7 +139,7 @@ async def get_channel_top_videos(
             "key": api_key,
         }
         async with httpx.AsyncClient(timeout=25.0) as client:
-            vid_resp = await client.get(VIDEOS_URL, params=vid_params)
+            vid_resp = await _http_get_async_with_retries(client, VIDEOS_URL, params=vid_params)
         if vid_resp.status_code != 200:
             continue
         vid_data = vid_resp.json()
@@ -219,7 +256,7 @@ async def get_channel_info(channel_id: str, api_key: str) -> Dict[str, Any]:
         "key": api_key.strip(),
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(CHANNELS_URL, params=params)
+        resp = await _http_get_async_with_retries(client, CHANNELS_URL, params=params)
     if resp.status_code != 200:
         return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
     data = resp.json()

@@ -4,6 +4,7 @@ Cache opcional em Redis (24h) para reduzir chamadas à API.
 """
 import json
 import logging
+import time
 from typing import Optional
 
 import httpx
@@ -17,6 +18,42 @@ CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 CHANNEL_ID_PATTERN = "UC"  # IDs oficiais começam com UC e têm 24 caracteres no total
 CACHE_TTL_SECONDS = 86400  # 24h
 CACHE_KEY_PREFIX = "tubequant:channel_details:"
+
+_YOUTUBE_HTTP_ATTEMPTS = 4
+_YOUTUBE_HTTP_BACKOFF_START = 1.2
+
+
+def _http_get_sync_with_retries(
+    client: httpx.Client,
+    url: str,
+    *,
+    params: dict,
+) -> httpx.Response:
+    """GET com retries para falhas transitórias (Docker/rede: errno 101, timeouts)."""
+    delay = _YOUTUBE_HTTP_BACKOFF_START
+    last_exc: BaseException | None = None
+    for attempt in range(_YOUTUBE_HTTP_ATTEMPTS):
+        try:
+            return client.get(url, params=params)
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.WriteTimeout, httpx.ConnectTimeout) as e:
+            last_exc = e
+            logger.warning(
+                "youtube_resolve: GET %s falhou (%s), tentativa %s/%s",
+                url,
+                type(e).__name__,
+                attempt + 1,
+                _YOUTUBE_HTTP_ATTEMPTS,
+            )
+            if attempt < _YOUTUBE_HTTP_ATTEMPTS - 1:
+                time.sleep(delay)
+                delay = min(delay * 1.65, 10.0)
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=(
+            "Não foi possível ligar à YouTube Data API (rede temporariamente indisponível). "
+            "Tente de novo em alguns segundos. Se persistir, verifique DNS/rede do servidor ou do container."
+        ),
+    ) from last_exc
 
 
 def _get_redis_client():
@@ -71,7 +108,7 @@ def resolve_handle_to_channel_id(handle: str, api_key: Optional[str] = None) -> 
 
     params = {"part": "id", "forHandle": handle, "key": api_key.strip()}
     with httpx.Client(timeout=15.0) as client:
-        resp = client.get(CHANNELS_URL, params=params)
+        resp = _http_get_sync_with_retries(client, CHANNELS_URL, params=params)
 
     if resp.status_code != 200:
         try:
@@ -149,7 +186,7 @@ def get_channel_details(channel_id: str, api_key: Optional[str] = None) -> dict:
         "key": api_key,
     }
     with httpx.Client(timeout=15.0) as client:
-        resp = client.get(CHANNELS_URL, params=params)
+        resp = _http_get_sync_with_retries(client, CHANNELS_URL, params=params)
     if resp.status_code != 200:
         try:
             err = resp.json()
