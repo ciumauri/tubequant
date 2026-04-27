@@ -10,6 +10,7 @@ import {
   getNiches,
   getSubnichesByNicheId,
   markAlertViewed,
+  saveLaunchStateNiche,
   toggleKeywordFavorite,
   toggleOutlierFavorite,
   updateLaunch,
@@ -39,30 +40,154 @@ function tokenScore(corpus: string, phrase: string): number {
   return score;
 }
 
+/** Palavras curtas (2 chars) comuns em pilares EN que batem com nichos PT */
+const SHORT_TOKEN_SYNONYMS: Record<string, string> = {
+  ia: 'inteligencia artificial tecnologia',
+  tv: 'televisao entretenimento',
+  pc: 'tecnologia computador',
+  ai: 'inteligencia artificial',
+};
+
+/** Enriquece o texto com termos PT/relacionados para alinhar pilares EN ao catálogo em português */
+function expandDomainHints(raw: string): string {
+  const t = `${raw}`.toLowerCase();
+  const chunks: string[] = [];
+  const rules: [RegExp, string][] = [
+    [
+      /\b(flight|aviation|airline|airport|boeing|airbus|emirates|pilot|plane|aircraft|a380|787|737)\b/i,
+      'aviacao aviao aeroporto viagem transporte noticias mundo',
+    ],
+    [/\b(news|breaking|journalis|politic|election|war|conflict)\b/i, 'noticias politica atualidades mundo'],
+    [/\b(tech|software|coding|developer|startup|gadget|iphone|android|gpu)\b/i, 'tecnologia programacao inovacao'],
+    [/\b(game|gaming|gamer|minecraft|fortnite|playstation|xbox|steam)\b/i, 'jogos games entretenimento'],
+    [/\b(finance|invest|stock|crypto|trading|money|bank|economy)\b/i, 'financas investimento dinheiro negocios'],
+    [/\b(health|fitness|gym|diet|doctor|medical|wellness)\b/i, 'saude fitness medicina bem estar'],
+    [/\b(food|cook|recipe|kitchen|restaurant)\b/i, 'culinaria receitas gastronomia'],
+    [/\b(car|auto|motor|vehicle|electric)\b/i, 'carros automoveis motor'],
+    [/\b(movie|film|cinema|hollywood|trailer)\b/i, 'cinema filmes entretenimento'],
+    [/\b(music|song|album|concert|band)\b/i, 'musica entretenimento'],
+    [/\b(sport|soccer|football|nba|match|goal)\b/i, 'esportes futebol'],
+    [/\b(education|learn|course|tutorial|study)\b/i, 'educacao ensino cursos tutorial'],
+    [/\b(real estate|property|house|mortgage)\b/i, 'imoveis casa investimento'],
+    [/\b(beauty|makeup|skincare|fashion)\b/i, 'beleza moda estetica'],
+  ];
+  for (const [re, hint] of rules) {
+    if (re.test(t)) chunks.push(hint);
+  }
+  return chunks.join(' ');
+}
+
+function wordSetFromCorpus(corpus: string): Set<string> {
+  const words = normalizeText(corpus)
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const set = new Set<string>();
+  for (const w of words) {
+    set.add(w);
+    if (w.length === 2 && SHORT_TOKEN_SYNONYMS[w]) {
+      for (const x of SHORT_TOKEN_SYNONYMS[w].split(/\s+/)) set.add(x);
+    }
+  }
+  return set;
+}
+
+/** Quantas palavras significativas do nome do nicho aparecem no corpus (ajuda EN vs PT) */
+function wordOverlapScore(corpusNorm: string, phrase: string): number {
+  const c = wordSetFromCorpus(corpusNorm);
+  let n = 0;
+  for (const w of normalizeText(phrase).split(/\s+/)) {
+    if (w.length < 3) continue;
+    if (c.has(w)) n += 4;
+  }
+  return n;
+}
+
+type NamedCatalogEntry = { name: string; category?: string; description?: string };
+
+function scoreNicheAgainstCorpus(corpus: string, n: NamedCatalogEntry): number {
+  let s = tokenScore(corpus, n.name);
+  if (n.category) s += tokenScore(corpus, n.category) * 0.5;
+  const desc = typeof n.description === 'string' ? n.description : '';
+  if (desc) s += tokenScore(corpus, desc) * 0.35;
+  s += wordOverlapScore(corpus, n.name) * 1.2;
+  if (n.category) s += wordOverlapScore(corpus, n.category) * 0.6;
+  return s;
+}
+
+/** Correspondência direta pilar ↔ nome do nicho (substring, 3+ chars) */
+function pillarDirectHit(corpus: string, nicheName: string): number {
+  const cn = normalizeText(corpus);
+  const nn = normalizeText(nicheName);
+  let bonus = 0;
+  for (const part of cn.split(/\s+/)) {
+    if (part.length < 3) continue;
+    if (nn.includes(part) || part.includes(nn)) bonus += 8;
+  }
+  return bonus;
+}
+
 /** Nicho/subnicho do catálogo que melhor se alinha ao título, pilares e títulos de amostra. */
 export async function matchNicheSubnicheFromModel(
   channelTitle: string,
   pillars: Array<{ topic_label?: string }>,
   sampleTitles: string[]
 ): Promise<{ niche_id: number; subniche_id?: number; nicheName: string; subnicheName?: string } | null> {
-  const titlesJoined = sampleTitles.slice(0, 8).join(' ');
+  const titlesJoined = sampleTitles.slice(0, 12).join(' ');
   const cat = autoCategorizeChannel(channelTitle, titlesJoined);
   const pillarText = pillars.map((p) => (p.topic_label || '').trim()).join(' ');
-  let corpus = `${channelTitle} ${pillarText} ${titlesJoined}`;
-  if (cat) corpus += ` ${cat}`;
+  let baseCorpus = `${channelTitle} ${pillarText} ${titlesJoined}`;
+  if (cat) baseCorpus += ` ${cat}`;
+  const hints = expandDomainHints(baseCorpus);
+  const corpus = `${baseCorpus} ${hints}`;
 
-  const { niches } = await getNiches({ limit: 120, sort_by: 'score', order: 'desc' });
+  const { niches } = await getNiches({ limit: 200, sort_by: 'score', order: 'desc' });
   if (!niches?.length) return null;
 
   let best: { niche: NicheWithScore; score: number } | null = null;
   for (const n of niches) {
     const id = typeof n.id === 'string' ? parseInt(n.id, 10) : Number(n.id);
     if (Number.isNaN(id)) continue;
-    let s = tokenScore(corpus, n.name);
-    if (n.category) s += tokenScore(corpus, n.category) * 0.45;
+    let s = scoreNicheAgainstCorpus(corpus, n);
+    s += pillarDirectHit(`${pillarText} ${titlesJoined}`, n.name);
     if (!best || s > best.score) best = { niche: n, score: s };
   }
-  if (!best || best.score < 3) return null;
+
+  const hasContext =
+    pillars.some((p) => (p.topic_label || '').trim().length > 0) || sampleTitles.some((t) => t.trim().length > 0);
+
+  if (!best) return null;
+
+  if (best.score < 4 && hasContext) {
+    for (const n of niches) {
+      const nid = typeof n.id === 'string' ? parseInt(n.id, 10) : Number(n.id);
+      if (Number.isNaN(nid)) continue;
+      const extra = pillarDirectHit(corpus, n.name) + pillarDirectHit(baseCorpus, n.name) * 0.85;
+      if (extra <= 0) continue;
+      const s = scoreNicheAgainstCorpus(corpus, n) + extra;
+      if (!best || s > best.score) best = { niche: n, score: s };
+    }
+  }
+
+  /* Pilares isolados (ex.: uma palavra EN) vs nome do nicho */
+  if (best.score < 2 && hasContext) {
+    for (const p of pillars) {
+      const label = (p.topic_label || '').trim();
+      if (label.length < 2) continue;
+      const pNorm = normalizeText(label);
+      for (const n of niches) {
+        const nid = typeof n.id === 'string' ? parseInt(n.id, 10) : Number(n.id);
+        if (Number.isNaN(nid)) continue;
+        const nn = normalizeText(n.name);
+        if (nn.includes(pNorm) || pNorm.includes(nn)) {
+          const s = 6 + scoreNicheAgainstCorpus(corpus, n);
+          if (!best || s > best.score) best = { niche: n, score: s };
+        }
+      }
+    }
+  }
+
+  if (best.score < 1) return null;
 
   const nicheId = typeof best.niche.id === 'string' ? parseInt(best.niche.id, 10) : Number(best.niche.id);
   if (Number.isNaN(nicheId)) return null;
@@ -70,15 +195,17 @@ export async function matchNicheSubnicheFromModel(
   let subniche_id: number | undefined;
   let subnicheName: string | undefined;
   try {
-    const { subniches } = await getSubnichesByNicheId(nicheId, { limit: 50 });
+    const { subniches } = await getSubnichesByNicheId(nicheId, { limit: 80 });
     let bestSub: { sn: SubnicheWithScore; score: number } | null = null;
     for (const sn of subniches || []) {
       const sid = typeof sn.id === 'string' ? parseInt(String(sn.id), 10) : Number(sn.id);
       if (Number.isNaN(sid)) continue;
-      const s = tokenScore(corpus, sn.name);
+      const s =
+        scoreNicheAgainstCorpus(corpus, sn) +
+        pillarDirectHit(`${pillarText} ${titlesJoined}`, sn.name);
       if (!bestSub || s > bestSub.score) bestSub = { sn, score: s };
     }
-    if (bestSub && bestSub.score >= 2) {
+    if (bestSub && bestSub.score >= 1) {
       const sid = typeof bestSub.sn.id === 'string' ? parseInt(String(bestSub.sn.id), 10) : Number(bestSub.sn.id);
       if (!Number.isNaN(sid)) {
         subniche_id = sid;
@@ -172,6 +299,14 @@ export async function bootstrapLaunchFromChannelModel(
     if (match.subniche_id != null) patch.subniche_id = match.subniche_id;
   }
   await updateLaunch(launchId, patch);
+
+  if (match) {
+    try {
+      await saveLaunchStateNiche(match.niche_id, match.subniche_id);
+    } catch {
+      /* updateLaunch já persistiu no launch; launch-state é redundante para exibição */
+    }
+  }
 
   if (!options?.skipAddToTracker) {
     try {
