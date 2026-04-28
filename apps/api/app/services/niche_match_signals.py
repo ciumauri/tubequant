@@ -34,8 +34,53 @@ _STOPWORDS = frozenset(
     video vídeo videos canal channel youtube official live full episode part
     trailer review update news breaking world first last day week year
     seu sua seus suas meu minha this that these those one two get got make
+    http https www wikipedia org wiki en pt br com
     """.split()
 )
+
+
+def _topic_alignment_guard(
+    *,
+    topic_categories: list[str],
+    niches: list[Niche],
+    winner_niche: Niche,
+    best_score: float,
+    confidence: float,
+) -> float:
+    """
+    Se o YouTube devolver topicCategories, usa-as como sinal estrutural para evitar
+    confiança alta em match lexical errado.
+
+    Não escolhe nicho "na marra" — apenas reduz confiança para forçar refinamento por LLM.
+    """
+    topics = [t for t in (topic_categories or []) if (t or "").strip()]
+    if not topics:
+        return confidence
+    # Corpus só de topics (URLs/strings), sem pilares/títulos — é um "check" externo.
+    tfold = " ".join(_fold(t) for t in topics if _fold(t))
+    if not tfold.strip():
+        return confidence
+    ttoks: set[str] = set()
+    ttris: set[str] = set()
+    for t in topics:
+        ttoks |= _token_set_filtered(t)
+        ttris |= _trigram_set(t)
+    if not ttoks and not ttris:
+        return confidence
+
+    def _topic_score_for_niche(n: Niche) -> float:
+        base = _lexical_score(tfold, ttoks, ttris, n.name)
+        if n.category:
+            base += 0.25 * _lexical_score(tfold, ttoks, ttris, n.category)
+        return base
+
+    best = max((_topic_score_for_niche(n) for n in niches), default=0.0)
+    win = _topic_score_for_niche(winner_niche)
+
+    # Se topics apontam claramente para outro nicho, não confia num match lexical "alto" sozinho.
+    if best >= 0.35 and win <= best - 0.18 and best_score >= 0.12 and confidence >= 0.62:
+        return min(confidence, 0.49)
+    return confidence
 
 
 def _fold(s: str) -> str:
@@ -290,6 +335,14 @@ def match_niche_subniche_from_signals(
     else:
         sub_id = None
         matched_by = "niche"
+
+    confidence = _topic_alignment_guard(
+        topic_categories=(topic_categories or []),
+        niches=niches,
+        winner_niche=niche,
+        best_score=float(best_score),
+        confidence=float(confidence),
+    )
 
     return {
         "niche_id": niche_id,
