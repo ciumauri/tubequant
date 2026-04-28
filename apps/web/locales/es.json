@@ -1384,6 +1384,35 @@
     "allOption": "Todos",
     "deleteUserTitle": "Eliminar usuario"
   },
+  "adminVideoPage": {
+    "pageTitle": "Configuración general (admin)",
+    "pageIntro": "Configura automatización de vídeos, pipeline de stock, RunPod y generación de imágenes (ej.: Meta.ai).",
+    "tabsGroupLabel": "Secciones de configuración de vídeo",
+    "tabRender": "Automatización de vídeos",
+    "tabStock": "Stock (B-roll)",
+    "tabMeta": "Generación de imágenes",
+    "tabRunpod": "Runpod"
+  },
+  "adminImagesTab": {
+    "saveButton": "Guardar en la base",
+    "saving": "Guardando…",
+    "saveSuccess": "Configuración de imágenes guardada."
+  },
+  "adminImageProviders": {
+    "title": "Proveedores de imagen (Kit Viral)",
+    "description": "Activa/desactiva proveedores de generación de imágenes. Si se desactiva, el motor desaparece del Kit Viral para todos los usuarios.",
+    "loadError": "Error al cargar proveedores de imagen",
+    "saveSuccess": "Configuración de proveedores de imagen guardada.",
+    "saveError": "Error al guardar proveedores de imagen",
+    "cloudflareSource": "TubeQuant AI: ",
+    "geminiSource": "Gemini Pro: ",
+    "sourceDb": "base",
+    "sourceEnv": "entorno",
+    "cloudflareLabel": "TubeQuant AI (Cloudflare Worker)",
+    "cloudflareHint": "Motor por defecto (gratis) — requiere CLOUDFLARE_IMAGE_WORKER_URL y CLOUDFLARE_IMAGE_WORKER_API_KEY.",
+    "geminiLabel": "Gemini Pro",
+    "geminiHint": "Requiere plan elegible + API key Gemini del usuario (Ajustes de LLM)."
+  },
   "adminVideoRender": {
     "title": "Renderizado de vídeo (JSON → MP4)",
     "description": "Elige dónde se ejecuta el pipeline: servidor local (MoviePy), RunPod Serverless o Pod bajo demanda desde plantilla. El valor se guarda en la base de datos.",

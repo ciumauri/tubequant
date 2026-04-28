@@ -333,7 +333,7 @@ export function AdminVideoRenderPage() {
           });
         })
         .catch(() => {
-          toast.error(t('adminImageProviders.loadError', 'Erro ao carregar provedores de imagem'));
+          toast.error(t('adminImageProviders.loadError', ''));
           setImageProviders(null);
         }),
     ]);
@@ -476,15 +476,69 @@ export function AdminVideoRenderPage() {
         cloudflare_enabled: next.cloudflare_enabled,
         gemini_enabled: next.gemini_enabled,
       });
-      toast.success(
-        t('adminImageProviders.saveSuccess', 'Configuração de provedores de imagem guardada.')
-      );
+      toast.success(t('adminImageProviders.saveSuccess', ''));
     } catch (e) {
-      toast.error(t('adminImageProviders.saveError', 'Erro ao guardar provedores de imagem'), {
+      toast.error(t('adminImageProviders.saveError', ''), {
         description: e instanceof Error ? e.message : undefined,
       });
     } finally {
       setSavingImageProviders(false);
+    }
+  };
+
+  const handleSaveImagesTab = async () => {
+    const canSaveProviders = !!imageProviders && !savingImageProviders;
+    const canSaveMeta = !!metaAi && !savingMeta;
+    if (!canSaveProviders && !canSaveMeta) return;
+
+    setSavingImageProviders(canSaveProviders);
+    setSavingMeta(canSaveMeta);
+    try {
+      let providersOk = true;
+      let metaOk = true;
+
+      if (canSaveProviders) {
+        try {
+          const nextProviders = await updateAdminImageProvidersSettings({
+            cloudflare_enabled: !!imageProvidersDraft.cloudflare_enabled,
+            gemini_enabled: !!imageProvidersDraft.gemini_enabled,
+          });
+          setImageProviders(nextProviders);
+          setImageProvidersDraft({
+            cloudflare_enabled: nextProviders.cloudflare_enabled,
+            gemini_enabled: nextProviders.gemini_enabled,
+          });
+        } catch (err) {
+          providersOk = false;
+          toast.error(t('adminImageProviders.saveError', 'Erro ao guardar provedores de imagem'), {
+            description: err instanceof Error ? err.message : undefined,
+          });
+        }
+      }
+
+      if (canSaveMeta) {
+        try {
+          const nextMeta = await updateMetaAiPlaywrightSettings({
+            meta_ai_playwright_enabled: metaEnabledDraft,
+            meta_ai_storage_state_path: metaPathDraft.trim(),
+          });
+          setMetaAi(nextMeta);
+          setMetaEnabledDraft(nextMeta.meta_ai_playwright_enabled);
+          setMetaPathDraft(nextMeta.meta_ai_storage_state_path ?? '');
+        } catch (err) {
+          metaOk = false;
+          toast.error(t('adminMetaAi.saveError', 'Erro ao guardar Meta AI'), {
+            description: err instanceof Error ? err.message : undefined,
+          });
+        }
+      }
+
+      if ((canSaveProviders && providersOk) || (canSaveMeta && metaOk)) {
+        toast.success(t('adminImagesTab.saveSuccess', ''));
+      }
+    } finally {
+      if (canSaveProviders) setSavingImageProviders(false);
+      if (canSaveMeta) setSavingMeta(false);
     }
   };
 
@@ -635,48 +689,45 @@ export function AdminVideoRenderPage() {
     <div data-slot="admin-video-render-page" className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0">
         <h1 className="text-lg font-semibold tracking-tight text-foreground">
-          {t('adminVideoPage.pageTitle', 'Configurações gerais (admin)')}
+          {t('adminVideoPage.pageTitle', '')}
         </h1>
         <p className="mt-1 text-xs text-foreground-subtle max-w-2xl">
-          {t(
-            'adminVideoPage.pageIntro',
-            'Configure render, pipeline de stock, RunPod e geradores de imagens (ex.: Meta.ai).'
-          )}
+          {t('adminVideoPage.pageIntro', '')}
         </p>
       </div>
 
       <Tabs defaultValue="render" className="w-full min-w-0">
         <TabsList
           className="grid h-auto w-full min-h-11 flex-none grid-cols-2 gap-1.5 p-1.5 sm:grid-cols-4"
-          aria-label={t('adminVideoPage.tabsGroupLabel', 'Secções de configuração de vídeo')}
+          aria-label={t('adminVideoPage.tabsGroupLabel', '')}
         >
           <TabsTrigger
             value="render"
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Film className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabRender', 'Estratégia')}
+            {t('adminVideoPage.tabRender', '')}
           </TabsTrigger>
           <TabsTrigger
             value="stock"
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Clapperboard className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabStock', 'Stock (B-roll)')}
-          </TabsTrigger>
-          <TabsTrigger
-            value="runpod"
-            className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
-          >
-            <Server className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabRunpod', 'RunPod')}
+            {t('adminVideoPage.tabStock', '')}
           </TabsTrigger>
           <TabsTrigger
             value="meta"
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Sparkles className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabMeta', 'Imagens')}
+            {t('adminVideoPage.tabMeta', '')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="runpod"
+            className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
+          >
+            <Server className="size-3.5 opacity-80" aria-hidden />
+            {t('adminVideoPage.tabRunpod', '')}
           </TabsTrigger>
         </TabsList>
 
@@ -787,50 +838,52 @@ export function AdminVideoRenderPage() {
                 <div>
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <Images className="size-4" />
-                    {t('adminImageProviders.title', 'Provedores de Imagem (Kit Viral)')}
+                    {t('adminImageProviders.title', '')}
                   </h3>
                   <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
-                    {t(
-                      'adminImageProviders.description',
-                      'Ative/desative provedores de geração de imagem. Se desativado, o motor some do Kit Viral para todos os usuários.'
-                    )}
+                    {t('adminImageProviders.description', '')}
                   </p>
                   {imageProviders ? (
                     <div className="mt-2 space-y-1 text-xs text-muted-foreground">
                       <p>
-                        {t('adminImageProviders.cloudflareSource', 'TubeQuant AI: ')}
+                        {t('adminImageProviders.cloudflareSource', '')}
                         <span className="font-medium text-foreground">
                           {imageProviders.cloudflare_enabled_source === 'database'
-                            ? t('adminImageProviders.sourceDb', 'banco')
-                            : t('adminImageProviders.sourceEnv', 'ambiente')}
+                            ? t('adminImageProviders.sourceDb', '')
+                            : t('adminImageProviders.sourceEnv', '')}
                         </span>
                       </p>
                       <p>
-                        {t('adminImageProviders.geminiSource', 'Gemini Pro: ')}
+                        {t('adminImageProviders.geminiSource', '')}
                         <span className="font-medium text-foreground">
                           {imageProviders.gemini_enabled_source === 'database'
-                            ? t('adminImageProviders.sourceDb', 'banco')
-                            : t('adminImageProviders.sourceEnv', 'ambiente')}
+                            ? t('adminImageProviders.sourceDb', '')
+                            : t('adminImageProviders.sourceEnv', '')}
                         </span>
                       </p>
                     </div>
                   ) : null}
                 </div>
                 <Button
-                  onClick={handleSaveImageProviders}
-                  disabled={savingImageProviders || !imageProviders}
+                  onClick={handleSaveImagesTab}
+                  disabled={
+                    (savingImageProviders && savingMeta) ||
+                    (!imageProviders && !metaAi) ||
+                    savingImageProviders ||
+                    savingMeta
+                  }
                   size="sm"
                   className="shrink-0 gap-2"
                 >
-                  {savingImageProviders ? (
+                  {savingImageProviders || savingMeta ? (
                     <>
                       <Loader2 className="size-4 animate-spin" />
-                      {t('adminImageProviders.saving', 'A guardar…')}
+                      {t('adminImagesTab.saving', '')}
                     </>
                   ) : (
                     <>
                       <CheckCircle className="size-4" />
-                      {t('adminImageProviders.saveButton', 'Guardar no banco')}
+                      {t('adminImagesTab.saveButton', '')}
                     </>
                   )}
                 </Button>
@@ -841,13 +894,10 @@ export function AdminVideoRenderPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
                     <div className="space-y-0.5">
                       <Label className="text-sm font-medium text-foreground">
-                        {t('adminImageProviders.cloudflareLabel', 'TubeQuant AI (Cloudflare Worker)')}
+                        {t('adminImageProviders.cloudflareLabel', '')}
                       </Label>
                       <p className="text-xs text-foreground-subtle">
-                        {t(
-                          'adminImageProviders.cloudflareHint',
-                          'Motor padrão (gratuito) — depende de CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.'
-                        )}
+                        {t('adminImageProviders.cloudflareHint', '')}
                       </p>
                     </div>
                     <Switch
@@ -860,13 +910,10 @@ export function AdminVideoRenderPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
                     <div className="space-y-0.5">
                       <Label className="text-sm font-medium text-foreground">
-                        {t('adminImageProviders.geminiLabel', 'Gemini Pro')}
+                        {t('adminImageProviders.geminiLabel', '')}
                       </Label>
                       <p className="text-xs text-foreground-subtle">
-                        {t(
-                          'adminImageProviders.geminiHint',
-                          'Requer plano elegível + API key Gemini do usuário (Configurações de LLM).'
-                        )}
+                        {t('adminImageProviders.geminiHint', '')}
                       </p>
                     </div>
                     <Switch
@@ -934,24 +981,7 @@ export function AdminVideoRenderPage() {
                   </div>
                 ) : null}
               </div>
-              <Button
-                onClick={handleSaveMeta}
-                disabled={savingMeta || !metaAi}
-                size="sm"
-                className="shrink-0 gap-2"
-              >
-                {savingMeta ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    {t('adminMetaAi.saving', 'A guardar…')}
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="size-4" />
-                    {t('adminMetaAi.saveButton', 'Guardar no banco')}
-                  </>
-                )}
-              </Button>
+              {/* Salvar fica no botão único do topo (Provedores). */}
             </div>
             {metaAi ? (
               <div className="mt-6 space-y-4">
