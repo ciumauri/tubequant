@@ -829,6 +829,141 @@ def archive_launch(
     )
 
 
+@router.patch("/launches/{launch_id}/unarchive", response_model=LaunchListItem)
+def unarchive_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Desarquiva um lançamento (somente plano Pro). Respeita limite de slots do plano."""
+    from app.models.user import PLAN_LAUNCH_LIMITS
+
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan != "pro":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "LAUNCH_UNARCHIVE_PRO_REQUIRED",
+                "message": "Desarquivar lançamentos está disponível apenas no plano Pro.",
+                "upgrade_to": "pro",
+            },
+        )
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+    if not bool(getattr(launch, "is_archived", False)):
+        raise HTTPException(status_code=400, detail="Este lançamento já está ativo.")
+
+    limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    current_active = launch_repo.count_active(str(current_user.id))
+    if current_active >= limit:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "error_code": "LAUNCH_LIMIT_EXCEEDED",
+                "plan": plan,
+                "limit": limit,
+                "current": current_active,
+                "upgrade_to": "enterprise",
+            },
+        )
+
+    launch = launch_repo.unarchive(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+
+    # se não houver ativo, pode manter como está; não torna ativo automaticamente
+    state = state_repo.get_by_user_id(str(current_user.id))
+    active_id = str(state.active_launch_id) if state and state.active_launch_id else None
+
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=None,
+        subniche_id=launch.subniche_id,
+        subniche_name=None,
+        content_plan_id=str(launch.content_plan_id) if launch.content_plan_id else None,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=opt_channel_ids,
+        created_at=launch.created_at,
+        is_active=(str(launch.id) == active_id),
+        is_archived=False,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.delete("/launches/{launch_id}")
+def delete_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Deleta um lançamento permanentemente (irreversível).
+    Remove também progresso e favoritos ligados ao launch.
+    """
+    from app.repositories.outlier_favorite_repository import (
+        OutlierFavoriteRepository,
+        KeywordFavoriteRepository,
+        ValidationProgressRepository,
+    )
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+    progress_repo = UserLaunchProgressRepository(db)
+
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+    if not bool(getattr(launch, "is_archived", False)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Só é possível deletar lançamentos arquivados.",
+        )
+
+    # Se era o ativo, remove referência antes de apagar
+    state = state_repo.get_by_user_id(str(current_user.id))
+    if state and state.active_launch_id and str(state.active_launch_id) == launch_id:
+        state.active_launch_id = None
+        state.content_plan_id = None
+        state.niche_id = None
+        state.subniche_id = None
+        db.commit()
+
+    # Limpar dados vinculados (além do CASCADE)
+    try:
+        progress_repo.delete_all_by_launch_id(launch_id)
+    except Exception:
+        pass
+    try:
+        OutlierFavoriteRepository(db).delete_all_by_launch_id(launch_id)
+    except Exception:
+        pass
+    try:
+        KeywordFavoriteRepository(db).delete_all_by_launch_id(launch_id)
+    except Exception:
+        pass
+    try:
+        ValidationProgressRepository(db).delete_by_launch_id(launch_id)
+    except Exception:
+        pass
+
+    launch_repo.delete(launch)
+    return {"ok": True, "deleted_launch_id": launch_id}
+
+
 @router.patch("/launches/{launch_id}/active")
 def set_active_launch(
     launch_id: str,

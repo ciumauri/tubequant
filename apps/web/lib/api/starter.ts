@@ -591,6 +591,46 @@ export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
   return response.json();
 }
 
+/** Deleta um lançamento permanentemente (irreversível). */
+export async function deleteLaunch(launchId: string): Promise<{ ok: true; deleted_launch_id: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Falha ao deletar lançamento');
+  }
+  return response.json();
+}
+
+/** Desarquiva um lançamento (somente Pro). */
+export async function unarchiveLaunch(launchId: string): Promise<LaunchListItem> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/unarchive`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    // Mantém compat: 402 pode ser limite de slots ou pro required
+    if (response.status === 402) {
+      const detail = (err as { detail?: any }).detail;
+      // Se tiver shape do limite, reaproveita LaunchLimitError
+      if (detail && typeof detail === 'object' && detail.error_code === 'LAUNCH_LIMIT_EXCEEDED') {
+        throw new LaunchLimitError(detail as LaunchLimitExceededError);
+      }
+      const msg = detail?.message || 'Desarquivar disponível apenas no plano Pro.'
+      throw new Error(msg);
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Falha ao desarquivar lançamento');
+  }
+  return response.json();
+}
+
 /** Define o lançamento ativo do usuário */
 export async function setActiveLaunch(launchId: string): Promise<void> {
   const token = getStoredToken();

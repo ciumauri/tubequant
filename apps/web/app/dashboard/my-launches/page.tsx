@@ -9,6 +9,8 @@ import {
   listLaunches,
   createLaunch,
   archiveLaunch,
+  deleteLaunch,
+  unarchiveLaunch,
   updateLaunch,
   LaunchLimitError,
   type LaunchListItem,
@@ -16,7 +18,7 @@ import {
 } from '@/lib/api/starter'
 import { translateNicheName, t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
-import { Rocket, Plus, Loader2, ArrowRight, Pencil, Archive } from 'lucide-react'
+import { Rocket, Plus, Loader2, ArrowRight, Pencil, Archive, Trash2, RotateCcw, Lock } from 'lucide-react'
 import { toast } from '@/lib/utils/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -47,6 +49,11 @@ export default function MyLaunchesPage() {
   const [archivingId, setArchivingId] = useState<string | null>(null)
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false)
   const [archiveTarget, setArchiveTarget] = useState<LaunchListItem | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<LaunchListItem | null>(null)
+  const [unarchivingId, setUnarchivingId] = useState<string | null>(null)
+  const canUnarchive = (user?.subscription_plan || '').toLowerCase() === 'pro'
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/login')
@@ -110,6 +117,13 @@ export default function MyLaunchesPage() {
     setArchiveConfirmOpen(true)
   }
 
+  const handleDeleteClick = (launch: LaunchListItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDeleteTarget(launch)
+    setDeleteConfirmOpen(true)
+  }
+
   const handleConfirmArchive = async () => {
     if (!archiveTarget) return
     setArchivingId(archiveTarget.id)
@@ -127,6 +141,44 @@ export default function MyLaunchesPage() {
     } finally {
       setArchivingId(null)
       setArchiveTarget(null)
+    }
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeletingId(deleteTarget.id)
+    setDeleteConfirmOpen(false)
+    try {
+      await deleteLaunch(deleteTarget.id)
+      toast.success(t('myLaunchExt.launchDeleted', 'Lançamento deletado'), {
+        description: t('myLaunchExt.launchDeletedDesc', 'A remoção é permanente.'),
+      })
+      refreshLaunches()
+    } catch (e) {
+      toast.error(t('myLaunchExt.deleteError', 'Erro ao deletar'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setDeletingId(null)
+      setDeleteTarget(null)
+    }
+  }
+
+  const handleUnarchive = async (launch: LaunchListItem, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setUnarchivingId(launch.id)
+    try {
+      await unarchiveLaunch(launch.id)
+      toast.success(t('myLaunchExt.launchUnarchived', 'Lançamento restaurado'), {
+        description: t('myLaunchExt.launchUnarchivedDesc', 'O lançamento voltou a ocupar um slot do plano.'),
+      })
+      refreshLaunches()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : undefined
+      toast.error(t('myLaunchExt.unarchiveError', 'Erro ao restaurar'), { description: msg })
+    } finally {
+      setUnarchivingId(null)
     }
   }
 
@@ -267,6 +319,49 @@ export default function MyLaunchesPage() {
                           }
                         </Button>
                       )}
+                      {launch.is_archived && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-foreground"
+                          onClick={(e) => {
+                            if (!canUnarchive) {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              setUpgradeModalOpen(true)
+                              return
+                            }
+                            void handleUnarchive(launch, e)
+                          }}
+                          disabled={unarchivingId === launch.id}
+                          aria-label={t('myLaunchExt.unarchiveLaunch', 'Restaurar lançamento')}
+                        >
+                          {unarchivingId === launch.id ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : canUnarchive ? (
+                            <RotateCcw className="size-4" />
+                          ) : (
+                            <Lock className="size-4" />
+                          )}
+                        </Button>
+                      )}
+                      {launch.is_archived && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
+                          onClick={(e) => handleDeleteClick(launch, e)}
+                          disabled={deletingId === launch.id}
+                          aria-label={t('myLaunchExt.deleteLaunch', 'Deletar lançamento')}
+                        >
+                          {deletingId === launch.id
+                            ? <Loader2 className="size-4 animate-spin" />
+                            : <Trash2 className="size-4" />
+                          }
+                        </Button>
+                      )}
                       {!launch.is_archived && (
                         <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />
                       )}
@@ -293,7 +388,7 @@ export default function MyLaunchesPage() {
                 return (
                   <div
                     key={launch.id}
-                    className="flex flex-col rounded-xl border border-border bg-surface-raised/50 p-6 opacity-50 cursor-default select-none"
+                    className="flex flex-col rounded-xl border border-border bg-surface-raised/50 p-6 opacity-60"
                   >
                     {cardContent}
                   </div>
@@ -373,7 +468,7 @@ export default function MyLaunchesPage() {
               <SelectTrigger className="h-9 w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent position="popper" className="z-[100]">
+              <SelectContent position="popper" className="z-100">
                 <SelectItem value="BR">{t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}</SelectItem>
                 <SelectItem value="GLOBAL">{t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}</SelectItem>
               </SelectContent>
@@ -483,6 +578,38 @@ export default function MyLaunchesPage() {
             onClick={handleConfirmArchive}
           >
             {t('myLaunchExt.archiveConfirmBtn', 'Sim, arquivar')}
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={deleteConfirmOpen}
+        onOpenChange={(open) => {
+          setDeleteConfirmOpen(open)
+          if (!open) setDeleteTarget(null)
+        }}
+        title={t('myLaunchExt.deleteConfirmTitle', 'Deletar lançamento?')}
+        description={t(
+          'myLaunchExt.deleteConfirmDesc',
+          `O lançamento \"${deleteTarget?.name}\" será deletado permanentemente. Esta ação não pode ser desfeita.`
+        )}
+        loading={!!deletingId}
+      >
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => { setDeleteConfirmOpen(false); setDeleteTarget(null) }}
+          >
+            {t('common.cancel', 'Cancelar')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-2 border-destructive bg-destructive/5 text-destructive hover:bg-destructive/10"
+            onClick={handleConfirmDelete}
+          >
+            {t('myLaunchExt.deleteConfirmBtn', 'Sim, deletar')}
           </Button>
         </div>
       </Dialog>
