@@ -2,10 +2,13 @@
 Match de nicho/subnicho a partir de sinais textuais do canal (título, pilares, títulos de vídeos).
 
 Percorre **todo** o catálogo em BD (nichos + subnichos, nomes e descrições) com similaridade
-baseada em tokens e trigramas (Unicode), sem listas fixas por domínio ou idioma.
+baseada em tokens e trigramas (Unicode).
 
-Se não houver sinal textual suficiente ou todas as pontuações forem ~0, usa o nicho com maior
-score de oportunidade (último NicheScore) como fallback explícito.
+- **Título + pilares** pesam muito mais que títulos de vídeos (menos ruído de palavras genéricas).
+- **Descrições** têm peso baixo (são longas e cruzam com muitos canais).
+- **Stopwords** comuns reduzem coincidências espúrias.
+- **Fallback por score de oportunidade** só quando o sinal textual é claramente fraco (sem pilares
+  e poucas palavras no título / amostra); nunca substitui um canal com pilares claros.
 """
 from __future__ import annotations
 
@@ -21,6 +24,19 @@ from app.repositories.niche_repository import NicheScoreRepository
 
 _TOKEN = re.compile(r"[\w]+", re.UNICODE)
 
+# Palavras muito frequentes em títulos/descrições que não discriminam nicho
+_STOPWORDS = frozenset(
+    """
+    the a an and or for to of in on at by from with without vs vs.
+    com sem por para que o os as um uma de da do das dos em no na nos nas
+    e ou se ja já ne não mais menos muito pouco todo todos todas
+    new novo nova novos novas best top how como quando onde why what who
+    video vídeo videos canal channel youtube official live full episode part
+    trailer review update news breaking world first last day week year
+    seu sua seus suas meu minha this that these those one two get got make
+    """.split()
+)
+
 
 def _fold(s: str) -> str:
     if not s:
@@ -29,8 +45,12 @@ def _fold(s: str) -> str:
     return "".join(c for c in s if unicodedata.category(c) != "Mn")
 
 
-def _token_set(text: str) -> set[str]:
+def _token_set_raw(text: str) -> set[str]:
     return {t for t in _TOKEN.findall(_fold(text)) if len(t) >= 2}
+
+
+def _token_set_filtered(text: str) -> set[str]:
+    return {t for t in _token_set_raw(text) if t not in _STOPWORDS}
 
 
 def _trigram_set(text: str, n: int = 3) -> set[str]:
@@ -49,7 +69,7 @@ def _lexical_score(
     """Similaridade 0+ entre corpus e um texto alvo (nome/descrição de nicho ou subnicho)."""
     if not (target_text or "").strip():
         return 0.0
-    tf = _token_set(target_text)
+    tf = _token_set_filtered(target_text)
     tt = _trigram_set(target_text)
     t_fold = _fold(target_text)
     if not tf and len(t_fold) < 2:
@@ -77,51 +97,86 @@ def _lexical_score(
     return 2.8 * j_t + 1.9 * j_g + sub
 
 
-def _score_niche_row(
-    corpus_fold: str,
-    corpus_tokens: set[str],
-    corpus_trigrams: set[str],
-    n: Niche,
-) -> float:
-    s = _lexical_score(corpus_fold, corpus_tokens, corpus_trigrams, n.name)
-    if n.category:
-        s += 0.38 * _lexical_score(corpus_fold, corpus_tokens, corpus_trigrams, n.category)
-    if n.description:
-        s += 0.24 * _lexical_score(corpus_fold, corpus_tokens, corpus_trigrams, n.description[:1200])
-    return s
-
-
-def _score_subniche_row(
-    corpus_fold: str,
-    corpus_tokens: set[str],
-    corpus_trigrams: set[str],
-    sn: Subniche,
-) -> float:
-    s = 1.05 * _lexical_score(corpus_fold, corpus_tokens, corpus_trigrams, sn.name)
-    if sn.description:
-        s += 0.22 * _lexical_score(corpus_fold, corpus_tokens, corpus_trigrams, sn.description[:1200])
-    return s
-
-
-def _build_corpus_features(
+def _build_split_corpus(
     channel_title: str,
     pillar_labels: Iterable[str],
     sample_titles: Iterable[str],
-) -> tuple[str, set[str], set[str]]:
-    toks: set[str] = set()
-    tris: set[str] = set()
-    folded_pieces: list[str] = []
-    for raw in [channel_title, *pillar_labels, *sample_titles]:
-        raw = (raw or "").strip()
-        if not raw:
-            continue
-        toks |= _token_set(raw)
-        tris |= _trigram_set(raw)
-        fd = _fold(raw)
-        if fd:
-            folded_pieces.append(fd)
-    corpus_fold = " ".join(folded_pieces)
-    return corpus_fold, toks, tris
+) -> tuple[tuple[str, set[str], set[str]], tuple[str, set[str], set[str]]]:
+    """
+    (primary) = título + pilares — sinal forte.
+    (full) = primary + títulos de vídeos — contexto extra com peso menor no score.
+    """
+    primary_raw: list[str] = [channel_title, *pillar_labels]
+    full_raw: list[str] = [*primary_raw, *sample_titles]
+
+    def _aggregate(parts: list[str]) -> tuple[str, set[str], set[str]]:
+        toks: set[str] = set()
+        tris: set[str] = set()
+        folded_pieces: list[str] = []
+        for raw in parts:
+            raw = (raw or "").strip()
+            if not raw:
+                continue
+            toks |= _token_set_filtered(raw)
+            tris |= _trigram_set(raw)
+            fd = _fold(raw)
+            if fd:
+                folded_pieces.append(fd)
+        return " ".join(folded_pieces), toks, tris
+
+    return _aggregate([p for p in primary_raw]), _aggregate([p for p in full_raw])
+
+
+def _weak_text_signal(
+    channel_title: str,
+    pillar_labels: list[str],
+    sample_titles: list[str],
+) -> bool:
+    """True apenas quando quase não há texto para discriminar nicho (aí sim faz sentido fallback por mercado)."""
+    if any((p or "").strip() for p in pillar_labels):
+        return False
+    if len(_token_set_filtered(channel_title)) >= 2:
+        return False
+    joined = " ".join((t or "").strip() for t in sample_titles[:8])
+    if len(_token_set_filtered(joined)) >= 5:
+        return False
+    return True
+
+
+def _score_niche_row_split(
+    primary: tuple[str, set[str], set[str]],
+    full: tuple[str, set[str], set[str]],
+    n: Niche,
+) -> float:
+    pf, pt, pg = primary
+    ff, ft, fg = full
+    # Nome: muito mais peso no sinal primário (título + pilares)
+    s = 3.4 * _lexical_score(pf, pt, pg, n.name) + 1.0 * _lexical_score(ff, ft, fg, n.name)
+    if n.category:
+        s += 0.32 * _lexical_score(pf, pt, pg, n.category) + 0.1 * _lexical_score(ff, ft, fg, n.category)
+    if n.description:
+        d = n.description[:900]
+        s += 0.06 * _lexical_score(pf, pt, pg, d) + 0.02 * _lexical_score(ff, ft, fg, d)
+    return s
+
+
+def _score_subniche_row_split(
+    primary: tuple[str, set[str], set[str]],
+    full: tuple[str, set[str], set[str]],
+    sn: Subniche,
+) -> float:
+    pf, pt, pg = primary
+    ff, ft, fg = full
+    s = 1.08 * (3.4 * _lexical_score(pf, pt, pg, sn.name) + 1.0 * _lexical_score(ff, ft, fg, sn.name))
+    if sn.description:
+        d = sn.description[:900]
+        s += 0.05 * _lexical_score(pf, pt, pg, d) + 0.018 * _lexical_score(ff, ft, fg, d)
+    return s
+
+
+def _name_only_primary(primary: tuple[str, set[str], set[str]], name: str) -> float:
+    pf, pt, pg = primary
+    return _lexical_score(pf, pt, pg, name)
 
 
 def match_niche_subniche_from_signals(
@@ -135,9 +190,8 @@ def match_niche_subniche_from_signals(
     Retorna dict com niche_id, niche_name, subniche_id?, subniche_name?, matched_by,
     lexical_score, confidence (0-1).
     """
-    corpus_fold, corpus_tokens, corpus_trigrams = _build_corpus_features(
-        channel_title, pillar_labels, sample_titles
-    )
+    primary, full = _build_split_corpus(channel_title, pillar_labels, sample_titles)
+    corpus_fold, corpus_tokens, _ = full
     if not corpus_fold and not corpus_tokens:
         return None
 
@@ -152,29 +206,45 @@ def match_niche_subniche_from_signals(
     opportunity: dict[int, float] = {int(s.niche_id): float(s.score) for s in latest}
 
     candidates: list[tuple[float, str, int, Optional[int], float]] = []
-    # (lexical_score, kind, niche_id, subniche_id_or_none, opportunity_tiebreak)
-
     for n in niches:
-        s = _score_niche_row(corpus_fold, corpus_tokens, corpus_trigrams, n)
+        s = _score_niche_row_split(primary, full, n)
         candidates.append((s, "niche", int(n.id), None, opportunity.get(int(n.id), 0.0)))
 
     for sn in subniches:
         nid = int(sn.niche_id)
         if nid not in niche_by_id:
             continue
-        s = _score_subniche_row(corpus_fold, corpus_tokens, corpus_trigrams, sn)
+        s = _score_subniche_row_split(primary, full, sn)
         candidates.append((s, "subniche", nid, int(sn.id), opportunity.get(nid, 0.0)))
 
     candidates.sort(key=lambda x: (x[0], x[4]), reverse=True)
-    best_score = candidates[0][0]
-    second = candidates[1][0] if len(candidates) > 1 else 0.0
+    top_combined = candidates[0][0]
+    unique_scores = sorted({round(c[0], 6) for c in candidates}, reverse=True)
+    second_best = unique_scores[1] if len(unique_scores) > 1 else 0.0
 
-    LEXICAL_FLOOR = 0.035
+    # Desempate entre candidatos com score próximo do melhor: prioriza acerto no nome só com primary
+    RERANK_DELTA = 0.07
+    top_band = [c for c in candidates if c[0] >= top_combined - RERANK_DELTA][:30]
 
-    if best_score < LEXICAL_FLOOR:
-        # Fallback: melhor oportunidade de mercado entre nichos (comportamento genérico)
+    def _rerank_key(c: tuple[float, str, int, Optional[int], float]) -> tuple[float, float]:
+        sc, kind, nid, sid, opp = c
+        if kind == "subniche" and sid is not None:
+            sn = next((s for s in subniches if int(s.id) == sid), None)
+            name = sn.name if sn else ""
+        else:
+            name = niche_by_id[nid].name if nid in niche_by_id else ""
+        primary_only = _name_only_primary(primary, name)
+        return (primary_only, sc)
+
+    top_band.sort(key=_rerank_key, reverse=True)
+    winner = top_band[0]
+    best_score = winner[0]
+
+    LEXICAL_FLOOR = 0.028
+    weak = _weak_text_signal(channel_title, pillar_labels, sample_titles)
+
+    if best_score < LEXICAL_FLOOR and weak:
         best_n = max(niches, key=lambda n: opportunity.get(int(n.id), 0.0))
-        conf = 0.15
         return {
             "niche_id": int(best_n.id),
             "niche_name": best_n.name,
@@ -182,11 +252,13 @@ def match_niche_subniche_from_signals(
             "subniche_name": None,
             "matched_by": "opportunity_fallback",
             "lexical_score": round(float(best_score), 4),
-            "confidence": conf,
+            "confidence": 0.15,
         }
 
-    _, kind, niche_id, sub_id, _ = candidates[0]
-    confidence = min(1.0, float(best_score) / (float(second) + 0.08))
+    _, kind, niche_id, sub_id, _ = winner
+    confidence = min(1.0, float(best_score) / (float(second_best) + 0.08))
+    if best_score < LEXICAL_FLOOR:
+        confidence = min(confidence, 0.35)
 
     niche = niche_by_id[niche_id]
     sub_name: Optional[str] = None
