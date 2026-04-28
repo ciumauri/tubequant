@@ -839,12 +839,12 @@ def unarchive_launch(
     from app.models.user import PLAN_LAUNCH_LIMITS
 
     plan = (current_user.subscription_plan or "starter").lower()
-    if plan != "pro":
+    if plan not in ("pro", "enterprise"):
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={
                 "code": "LAUNCH_UNARCHIVE_PRO_REQUIRED",
-                "message": "Desarquivar lançamentos está disponível apenas no plano Pro.",
+                "message": "Desarquivar lançamentos está disponível apenas nos planos Pro e Enterprise.",
                 "upgrade_to": "pro",
             },
         )

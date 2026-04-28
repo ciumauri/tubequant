@@ -26,6 +26,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
+import { Hint } from '@/components/ui/hint'
 
 export default function MyLaunchesPage() {
   const { user, isLoading } = useAuth()
@@ -53,7 +54,7 @@ export default function MyLaunchesPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<LaunchListItem | null>(null)
   const [unarchivingId, setUnarchivingId] = useState<string | null>(null)
-  const canUnarchive = (user?.subscription_plan || '').toLowerCase() === 'pro'
+  const canUnarchive = ['pro', 'enterprise'].includes((user?.subscription_plan || '').toLowerCase())
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/login')
@@ -292,75 +293,89 @@ export default function MyLaunchesPage() {
                         </span>
                       )}
                       {!launch.is_archived && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 shrink-0 opacity-70 hover:opacity-100"
-                          onClick={(e) => handleEditLaunch(launch, e)}
-                          aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
+                        <Hint text={t('myLaunchExt.editLaunch', 'Editar lançamento')}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 shrink-0 opacity-70 hover:opacity-100"
+                            onClick={(e) => handleEditLaunch(launch, e)}
+                            aria-label={t('myLaunchExt.editLaunch', 'Editar lançamento')}
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                        </Hint>
                       )}
                       {!launch.is_archived && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
-                          onClick={(e) => handleArchiveClick(launch, e)}
-                          disabled={archivingId === launch.id}
-                          aria-label={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}
-                        >
-                          {archivingId === launch.id
-                            ? <Loader2 className="size-4 animate-spin" />
-                            : <Archive className="size-4" />
-                          }
-                        </Button>
-                      )}
-                      {launch.is_archived && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-foreground"
-                          onClick={(e) => {
-                            if (!canUnarchive) {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              setUpgradeModalOpen(true)
-                              return
+                        <Hint text={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
+                            onClick={(e) => handleArchiveClick(launch, e)}
+                            disabled={archivingId === launch.id}
+                            aria-label={t('myLaunchExt.archiveLaunch', 'Arquivar lançamento')}
+                          >
+                            {archivingId === launch.id
+                              ? <Loader2 className="size-4 animate-spin" />
+                              : <Archive className="size-4" />
                             }
-                            void handleUnarchive(launch, e)
-                          }}
-                          disabled={unarchivingId === launch.id}
-                          aria-label={t('myLaunchExt.unarchiveLaunch', 'Restaurar lançamento')}
-                        >
-                          {unarchivingId === launch.id ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : canUnarchive ? (
-                            <RotateCcw className="size-4" />
-                          ) : (
-                            <Lock className="size-4" />
-                          )}
-                        </Button>
+                          </Button>
+                        </Hint>
                       )}
                       {launch.is_archived && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
-                          onClick={(e) => handleDeleteClick(launch, e)}
-                          disabled={deletingId === launch.id}
-                          aria-label={t('myLaunchExt.deleteLaunch', 'Deletar lançamento')}
-                        >
-                          {deletingId === launch.id
-                            ? <Loader2 className="size-4 animate-spin" />
-                            : <Trash2 className="size-4" />
+                        <Hint
+                          text={
+                            canUnarchive
+                              ? t('myLaunchExt.unarchiveLaunch', 'Restaurar lançamento')
+                              : t('myLaunchExt.unarchiveProOnly', 'Restaurar (Pro/Enterprise)')
                           }
-                        </Button>
+                        >
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-foreground"
+                            onClick={(e) => {
+                              if (!canUnarchive) {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                setUpgradeModalOpen(true)
+                                return
+                              }
+                              void handleUnarchive(launch, e)
+                            }}
+                            disabled={unarchivingId === launch.id}
+                            aria-label={t('myLaunchExt.unarchiveLaunch', 'Restaurar lançamento')}
+                          >
+                            {unarchivingId === launch.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : canUnarchive ? (
+                              <RotateCcw className="size-4" />
+                            ) : (
+                              <Lock className="size-4" />
+                            )}
+                          </Button>
+                        </Hint>
+                      )}
+                      {launch.is_archived && (
+                        <Hint text={t('myLaunchExt.deleteLaunch', 'Deletar lançamento')}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 shrink-0 opacity-50 hover:opacity-100 hover:text-destructive"
+                            onClick={(e) => handleDeleteClick(launch, e)}
+                            disabled={deletingId === launch.id}
+                            aria-label={t('myLaunchExt.deleteLaunch', 'Deletar lançamento')}
+                          >
+                            {deletingId === launch.id
+                              ? <Loader2 className="size-4 animate-spin" />
+                              : <Trash2 className="size-4" />
+                            }
+                          </Button>
+                        </Hint>
                       )}
                       {!launch.is_archived && (
                         <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-brand" />

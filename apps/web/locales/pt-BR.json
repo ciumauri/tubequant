@@ -2209,6 +2209,7 @@
     "launchUnarchived": "Lançamento restaurado",
     "launchUnarchivedDesc": "O lançamento voltou a ocupar um slot do plano.",
     "unarchiveError": "Erro ao restaurar",
+    "unarchiveProOnly": "Restaurar (Pro/Enterprise)",
     "slotsUsed": "{{used}} de {{total}} slots ocupados",
     "statusInProgress": "Em andamento",
     "statusCompleted": "Finalizado",
