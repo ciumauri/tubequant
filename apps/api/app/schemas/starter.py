@@ -1,6 +1,7 @@
 """Schemas para Starter AI endpoints."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 
@@ -285,6 +286,33 @@ class NicheIntelligenceResponse(BaseModel):
     example_channels: List[Dict[str, Any]] = Field(default_factory=list)  # [{"name": "...", "url": "..."}]
     optimization_rules: Optional[Dict[str, Any]] = None  # checklists título, tags, descrição, endscreens
 
+    @field_validator("rpm_benchmark", mode="before")
+    @classmethod
+    def _rpm_to_plain_float(cls, v: Any) -> Optional[float]:
+        """Garante JSON `rpm_benchmark: 15.0` (evita Decimal / estruturas espúrias no wire)."""
+        if v is None:
+            return None
+        if isinstance(v, Decimal):
+            return float(v)
+        if isinstance(v, (int, float)):
+            return float(v)
+        if isinstance(v, str) and v.strip():
+            try:
+                return float(v)
+            except ValueError:
+                return None
+        if isinstance(v, dict):
+            inner = v.get("parsedValue", v.get("source"))
+            if inner is not None:
+                try:
+                    return float(inner)
+                except (TypeError, ValueError):
+                    return None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
 
 class NicheRpmBenchmarkResponse(BaseModel):
     """RPM de referência por nicho (dados do curso; uso em Pro/Descoberta)."""
@@ -362,6 +390,18 @@ class LaunchCreateRequest(BaseModel):
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
     target_market: Optional[str] = Field("BR", pattern="^(?i)(national|global|br)$", description="Mercado alvo: BR/national (PT-BR) ou GLOBAL/global (EN-US)")
     script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro; derivado do mercado se omitido")
+    optimizer_channel_ids: Optional[List[str]] = Field(
+        None,
+        description="IDs dos canais (YouTube) no otimizador; opcional na criação manual. Para preenchimento completo a partir de um canal, use POST .../bootstrap-from-channel.",
+    )
+
+
+class LaunchBootstrapFromChannelRequest(BaseModel):
+    """Cria um lançamento completo a partir de um canal (server-side)."""
+
+    channel_url_or_id: str = Field(..., min_length=1, max_length=500, description="URL ou ID/handle do canal")
+    name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento (opcional)")
+    target_market: Optional[str] = Field("BR", pattern="^(?i)(national|global|br)$", description="Mercado alvo: BR ou GLOBAL")
 
 
 class LaunchUpdateRequest(BaseModel):

@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import Any, Iterable, Optional
+from urllib.parse import unquote
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,6 +24,28 @@ from app.models.niche import Niche, Subniche
 from app.repositories.niche_repository import NicheScoreRepository
 
 _TOKEN = re.compile(r"[\w]+", re.UNICODE)
+_WIKI_SLUG = re.compile(r"wikipedia\.org/wiki/([^?#]+)", re.IGNORECASE)
+
+
+def _wikipedia_topic_slugs(topic_categories: Iterable[str]) -> list[str]:
+    """Extrai slugs legíveis de URLs topicCategories (ex.: Association football)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in topic_categories:
+        if not raw or not isinstance(raw, str):
+            continue
+        m = _WIKI_SLUG.search(raw)
+        if not m:
+            continue
+        slug = unquote(m.group(1)).replace("_", " ").strip()
+        if len(slug) < 2:
+            continue
+        key = slug.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(slug)
+    return out
 
 # Palavras muito frequentes em títulos/descrições que não discriminam nicho
 _STOPWORDS = frozenset(
@@ -43,6 +66,7 @@ def _topic_alignment_guard(
     *,
     topic_categories: list[str],
     niches: list[Niche],
+    subniches: list[Subniche],
     winner_niche: Niche,
     best_score: float,
     confidence: float,
@@ -68,17 +92,22 @@ def _topic_alignment_guard(
     if not ttoks and not ttris:
         return confidence
 
-    def _topic_score_for_niche(n: Niche) -> float:
+    def _topic_score_for_niche_cluster(n: Niche) -> float:
         base = _lexical_score(tfold, ttoks, ttris, n.name)
         if n.category:
             base += 0.25 * _lexical_score(tfold, ttoks, ttris, n.category)
-        return base
+        max_sn = 0.0
+        for sn in subniches:
+            if int(sn.niche_id) != int(n.id):
+                continue
+            max_sn = max(max_sn, _lexical_score(tfold, ttoks, ttris, sn.name))
+        return base + 0.9 * max_sn
 
-    best = max((_topic_score_for_niche(n) for n in niches), default=0.0)
-    win = _topic_score_for_niche(winner_niche)
+    best = max((_topic_score_for_niche_cluster(n) for n in niches), default=0.0)
+    win = _topic_score_for_niche_cluster(winner_niche)
 
     # Se topics apontam claramente para outro nicho, não confia num match lexical "alto" sozinho.
-    if best >= 0.35 and win <= best - 0.18 and best_score >= 0.12 and confidence >= 0.62:
+    if best >= 0.28 and win <= best - 0.12 and best_score >= 0.12 and confidence >= 0.55:
         return min(confidence, 0.49)
     return confidence
 
@@ -149,13 +178,16 @@ def _build_split_corpus(
     pillar_labels: Iterable[str],
     sample_titles: Iterable[str],
     sample_descriptions: Iterable[str],
+    extra_primary_labels: Optional[Iterable[str]] = None,
 ) -> tuple[tuple[str, set[str], set[str]], tuple[str, set[str], set[str]]]:
     """
     (primary) = título + pilares — sinal forte.
     (full) = primary + títulos de vídeos — contexto extra com peso menor no score.
     """
-    # primary = sinais fortes (título + pilares)
-    primary_raw: list[str] = [channel_title, *pillar_labels]
+    topic_slugs = _wikipedia_topic_slugs(topic_categories)
+    extras = [(x or "").strip() for x in (extra_primary_labels or []) if (x or "").strip()]
+    # primary = título + pilares + slugs Wikipedia (sinal forte) + hints (ex.: categoria YouTube)
+    primary_raw: list[str] = [channel_title, *pillar_labels, *topic_slugs, *extras]
     # full = primary + contexto adicional (descrição, topics e descrições dos vídeos)
     full_raw: list[str] = [
         *primary_raw,
@@ -244,6 +276,7 @@ def match_niche_subniche_from_signals(
     pillar_labels: list[str],
     sample_titles: list[str],
     sample_descriptions: list[str] | None = None,
+    extra_primary_labels: list[str] | None = None,
 ) -> Optional[dict[str, Any]]:
     """
     Retorna dict com niche_id, niche_name, subniche_id?, subniche_name?, matched_by,
@@ -256,6 +289,7 @@ def match_niche_subniche_from_signals(
         pillar_labels,
         sample_titles,
         sample_descriptions or [],
+        extra_primary_labels=extra_primary_labels,
     )
     corpus_fold, corpus_tokens, _ = full
     if not corpus_fold and not corpus_tokens:
@@ -339,6 +373,7 @@ def match_niche_subniche_from_signals(
     confidence = _topic_alignment_guard(
         topic_categories=(topic_categories or []),
         niches=niches,
+        subniches=subniches,
         winner_niche=niche,
         best_score=float(best_score),
         confidence=float(confidence),
@@ -365,6 +400,7 @@ def rank_niche_candidates_from_signals(
     sample_titles: list[str],
     sample_descriptions: list[str] | None = None,
     limit: int = 15,
+    extra_primary_labels: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Retorna os top candidatos (nicho/subnicho) com score lexical combinado.
@@ -377,6 +413,7 @@ def rank_niche_candidates_from_signals(
         pillar_labels,
         sample_titles,
         sample_descriptions or [],
+        extra_primary_labels=extra_primary_labels,
     )
     corpus_fold, corpus_tokens, _ = full
     if not corpus_fold and not corpus_tokens:

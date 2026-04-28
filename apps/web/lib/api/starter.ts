@@ -564,7 +564,12 @@ export async function listLaunches(): Promise<LaunchesListResponse> {
 export async function createLaunch(
   nameOrParams?:
     | string
-    | { name?: string; target_market?: 'BR' | 'GLOBAL'; script_locale?: 'pt-BR' | 'en-US' }
+    | {
+        name?: string;
+        target_market?: 'BR' | 'GLOBAL';
+        script_locale?: 'pt-BR' | 'en-US';
+        optimizer_channel_ids?: string[];
+      }
 ): Promise<LaunchListItem> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
@@ -572,6 +577,7 @@ export async function createLaunch(
   const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' };
   if (params?.target_market) body.target_market = params.target_market;
   if (params?.script_locale) body.script_locale = params.script_locale;
+  if (params?.optimizer_channel_ids) body.optimizer_channel_ids = params.optimizer_channel_ids;
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -582,6 +588,34 @@ export async function createLaunch(
     throw new LaunchLimitError(body.detail as LaunchLimitExceededError);
   }
   if (!response.ok) throw new Error('Falha ao criar lançamento');
+  return response.json();
+}
+
+/** Cria lançamento completo a partir de canal (server-side). */
+export async function bootstrapLaunchFromChannel(params: {
+  channel_url_or_id: string;
+  name?: string;
+  target_market?: 'BR' | 'GLOBAL';
+}): Promise<LaunchListItem> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/bootstrap-from-channel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      channel_url_or_id: params.channel_url_or_id,
+      name: params.name ?? undefined,
+      target_market: params.target_market ?? 'BR',
+    }),
+  });
+  if (response.status === 402) {
+    const body = await response.json();
+    throw new LaunchLimitError(body.detail as LaunchLimitExceededError);
+  }
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(typeof (err as any).detail === 'string' ? (err as any).detail : 'Falha ao criar lançamento');
+  }
   return response.json();
 }
 

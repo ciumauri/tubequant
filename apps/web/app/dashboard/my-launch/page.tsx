@@ -23,6 +23,7 @@ import {
   resetLaunchState,
   setActiveLaunch,
   createLaunch,
+  bootstrapLaunchFromChannel,
   archiveLaunch,
   updateLaunch,
   getValidationProgress,
@@ -655,6 +656,7 @@ function MyLaunchPageContent() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newLaunchName, setNewLaunchName] = useState('');
+  const [newLaunchChannel, setNewLaunchChannel] = useState('');
   const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -1014,6 +1016,7 @@ function MyLaunchPageContent() {
 
   const handleCreateNewLaunch = () => {
     setNewLaunchName('');
+    setNewLaunchChannel('');
     setCreateModalOpen(true);
   };
 
@@ -1049,11 +1052,17 @@ function MyLaunchPageContent() {
   const handleConfirmCreateNewLaunch = async () => {
     setIsResettingLaunch(true);
     try {
-      const newLaunch = await createLaunch({
-        name: newLaunchName.trim() || undefined,
-        target_market: newLaunchTargetMarket,
-        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
-      });
+      const channel = newLaunchChannel.trim();
+      const newLaunch = channel
+        ? await bootstrapLaunchFromChannel({
+            channel_url_or_id: channel,
+            name: newLaunchName.trim() || undefined,
+            target_market: newLaunchTargetMarket,
+          })
+        : await createLaunch({
+            name: newLaunchName.trim() || undefined,
+            target_market: newLaunchTargetMarket,
+          });
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'));
       setCreateModalOpen(false);
       router.push(`/dashboard/my-launch?launch_id=${newLaunch.id}`);
@@ -3701,12 +3710,29 @@ function MyLaunchPageContent() {
         title={t('myLaunchExt.createNewLaunch', 'Criar novo lançamento')}
         description={t(
           'myLaunchExt.createNewLaunchDesc',
-          'Dê um nome ao seu lançamento para identificá-lo depois.'
+          'Crie um lançamento vazio ou informe um canal para importar nicho e otimizador automaticamente.'
         )}
         loading={isResettingLaunch}
         preventCloseOnLoading
       >
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="launch-channel-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.launchChannelOptional', 'Canal do YouTube (opcional)')}
+            </label>
+            <Input
+              id="launch-channel-my"
+              type="text"
+              placeholder={t('myLaunchExt.launchChannelPlaceholder', 'Ex: https://www.youtube.com/@CazeTV')}
+              value={newLaunchChannel}
+              onChange={(e) => setNewLaunchChannel(e.target.value)}
+              disabled={isResettingLaunch}
+              className="w-full"
+            />
+          </div>
           <div>
             <label
               htmlFor="launch-name-my"

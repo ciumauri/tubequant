@@ -6,7 +6,7 @@
 import type { ChannelModelResponse } from '@/lib/api/channels';
 import { addChannel } from '@/lib/api/channels';
 import {
-  createLaunch,
+  bootstrapLaunchFromChannel,
   matchNicheFromSignals,
   markAlertViewed,
   saveLaunchStateNiche,
@@ -76,7 +76,11 @@ export async function bootstrapLaunchFromChannelModel(
   const nameBase = (model.channel_title || 'Canal').trim() || 'Meu lançamento';
   const name = `Lançamento: ${nameBase}`.slice(0, 200);
 
-  const launch = await createLaunch({ name, target_market: 'BR' });
+  const launch = await bootstrapLaunchFromChannel({
+    channel_url_or_id: model.channel_id,
+    name,
+    target_market: 'BR',
+  });
   const launchId = launch.id;
 
   let match: {
@@ -87,42 +91,48 @@ export async function bootstrapLaunchFromChannelModel(
   } | null = null;
   let nicheMatchSource: NicheMatchSource | undefined;
 
-  try {
-    const api = await matchNicheFromSignals({
-      channel_title: model.channel_title || '',
-      channel_description: model.channel_description || '',
-      topic_categories: model.channel_topic_categories || [],
-      pillar_labels: (model.pillars || []).map((p) => (p.topic_label || '').trim()).filter(Boolean),
-      sample_titles: (model.top_videos || []).map((v) => v.title || '').filter(Boolean).slice(0, 40),
-      sample_descriptions: (model.top_videos || [])
-        .map((v) => (v.description || '').trim())
-        .filter(Boolean)
-        .slice(0, 40),
-    });
+  /** O bootstrap no servidor já grava nicho + otimizador; não chamar de novo match-from-signals
+   *  (só piora: lexical sem os mesmos sinais do bootstrap sobrescrevia com Psicologia etc.). */
+  if (launch.niche_id != null) {
     match = {
-      niche_id: api.niche_id,
-      subniche_id: api.subniche_id ?? undefined,
-      nicheName: api.niche_name,
-      subnicheName: api.subniche_name ?? undefined,
+      niche_id: launch.niche_id,
+      subniche_id: launch.subniche_id ?? undefined,
+      nicheName: (launch.niche_name || '').trim() || 'Niche',
+      subnicheName: launch.subniche_name?.trim() || undefined,
     };
-    if (api.matched_by === 'opportunity_fallback') nicheMatchSource = 'opportunity_fallback';
-    else if (api.matched_by === 'subniche') nicheMatchSource = 'lexical_subniche';
-    else nicheMatchSource = 'lexical_niche';
-  } catch {
-    match = null;
-    nicheMatchSource = undefined;
+    nicheMatchSource = launch.subniche_id != null ? 'lexical_subniche' : 'lexical_niche';
+  } else {
+    try {
+      const api = await matchNicheFromSignals({
+        channel_title: model.channel_title || '',
+        channel_description: model.channel_description || '',
+        topic_categories: model.channel_topic_categories || [],
+        pillar_labels: (model.pillars || []).map((p) => (p.topic_label || '').trim()).filter(Boolean),
+        sample_titles: (model.top_videos || []).map((v) => v.title || '').filter(Boolean).slice(0, 40),
+        sample_descriptions: (model.top_videos || [])
+          .map((v) => (v.description || '').trim())
+          .filter(Boolean)
+          .slice(0, 40),
+      });
+      match = {
+        niche_id: api.niche_id,
+        subniche_id: api.subniche_id ?? undefined,
+        nicheName: api.niche_name,
+        subnicheName: api.subniche_name ?? undefined,
+      };
+      if (api.matched_by === 'opportunity_fallback') nicheMatchSource = 'opportunity_fallback';
+      else if (api.matched_by === 'subniche') nicheMatchSource = 'lexical_subniche';
+      else nicheMatchSource = 'lexical_niche';
+      await updateLaunch(launchId, {
+        niche_id: match.niche_id,
+        ...(match.subniche_id != null ? { subniche_id: match.subniche_id } : {}),
+        optimizer_channel_ids: [model.channel_id],
+      });
+    } catch {
+      match = null;
+      nicheMatchSource = undefined;
+    }
   }
-
-  const patch: {
-    niche_id?: number;
-    subniche_id?: number;
-    optimizer_channel_ids: string[];
-  } = { optimizer_channel_ids: [model.channel_id] };
-  if (match) {
-    patch.niche_id = match.niche_id;
-    if (match.subniche_id != null) patch.subniche_id = match.subniche_id;
-  }
-  await updateLaunch(launchId, patch);
 
   if (match) {
     try {

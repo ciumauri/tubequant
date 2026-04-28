@@ -23,7 +23,7 @@ from app.schemas.starter import (
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
-    LaunchCreateRequest, LaunchListItem, LaunchesListResponse,
+    LaunchCreateRequest, LaunchBootstrapFromChannelRequest, LaunchListItem, LaunchesListResponse,
     ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
@@ -104,21 +104,23 @@ def match_niche_from_signals(
     contra **todo** o catálogo (nomes e descrições), com similaridade lexical genérica (tokens + trigramas).
     Se não houver relação textual, usa o nicho com maior score de oportunidade (`opportunity_fallback`).
     """
-    from app.services.niche_match_signals import (
-        match_niche_subniche_from_signals,
-        rank_niche_candidates_from_signals,
-    )
-    from app.api.llm import get_llm_service
+    from app.services.niche_match_signals import match_niche_subniche_from_signals
+    from app.services.niche_match_llm_refine import refine_niche_match_with_llm
 
-    # current_user é usado para tracking/limites do LLM
+    topics = [(x or "").strip() for x in getattr(body, "topic_categories", []) if (x or "").strip()]
+    pillars = [(x or "").strip() for x in body.pillar_labels if (x or "").strip()]
+    titles = [(x or "").strip() for x in body.sample_titles if (x or "").strip()]
+    descriptions = [(x or "").strip() for x in getattr(body, "sample_descriptions", []) if (x or "").strip()]
+
     out = match_niche_subniche_from_signals(
         db,
         channel_title=(body.channel_title or "").strip(),
         channel_description=(getattr(body, "channel_description", "") or "").strip(),
-        topic_categories=[(x or "").strip() for x in getattr(body, "topic_categories", []) if (x or "").strip()],
-        pillar_labels=[(x or "").strip() for x in body.pillar_labels if (x or "").strip()],
-        sample_titles=[(x or "").strip() for x in body.sample_titles if (x or "").strip()],
-        sample_descriptions=[(x or "").strip() for x in getattr(body, "sample_descriptions", []) if (x or "").strip()],
+        topic_categories=topics,
+        pillar_labels=pillars,
+        sample_titles=titles,
+        sample_descriptions=descriptions,
+        extra_primary_labels=None,
     )
     if not out:
         raise HTTPException(
@@ -126,89 +128,38 @@ def match_niche_from_signals(
             detail="É preciso pelo menos título do canal, pilares ou títulos de vídeo para sugerir nicho.",
         )
 
-    # Refinamento por LLM quando o match lexical é pouco confiável.
-    # Estratégia: mandar só os top candidatos (catálogo completo é grande).
-    refined = False
-    try:
-        needs_refine = out.get("matched_by") == "opportunity_fallback" or float(out.get("confidence") or 0.0) < 0.55
-        if needs_refine:
-            candidates = rank_niche_candidates_from_signals(
-                db,
-                channel_title=(body.channel_title or "").strip(),
-                channel_description=(getattr(body, "channel_description", "") or "").strip(),
-                topic_categories=[(x or "").strip() for x in getattr(body, "topic_categories", []) if (x or "").strip()],
-                pillar_labels=[(x or "").strip() for x in body.pillar_labels if (x or "").strip()],
-                sample_titles=[(x or "").strip() for x in body.sample_titles if (x or "").strip()],
-                sample_descriptions=[(x or "").strip() for x in getattr(body, "sample_descriptions", []) if (x or "").strip()],
-                limit=12,
-            )
-            if candidates:
-                cand_lines = []
-                for c in candidates:
-                    label = c["niche_name"]
-                    if c.get("subniche_id") and c.get("subniche_name"):
-                        label = f'{c["niche_name"]} › {c["subniche_name"]}'
-                    cand_lines.append(f'- niche_id={c["niche_id"]} subniche_id={c.get("subniche_id")} :: {label}')
-
-                prompt = (
-                    "Você é um classificador de nicho para um catálogo fechado.\n"
-                    "Escolha 1 opção da lista de candidatos abaixo que melhor descreve o canal.\n"
-                    "Use como evidência: título do canal, pilares (assuntos) e títulos de vídeos.\n"
-                    "Se nenhum candidato for claramente compatível, escolha o MAIS PRÓXIMO (não invente IDs).\n\n"
-                    f"Título do canal: {(body.channel_title or '').strip()}\n"
-                    f"Descrição do canal: {(getattr(body, 'channel_description', '') or '').strip()[:1200]}\n"
-                    f"Topic categories: {[(x or '').strip() for x in getattr(body, 'topic_categories', []) if (x or '').strip()]}\n"
-                    f"Pilares: {[(x or '').strip() for x in body.pillar_labels if (x or '').strip()]}\n"
-                    f"Títulos de vídeos (amostra): {[(x or '').strip() for x in body.sample_titles if (x or '').strip()][:25]}\n\n"
-                    "Candidatos:\n"
-                    + "\n".join(cand_lines)
-                    + "\n\n"
-                    "Responda SOMENTE com JSON compacto neste formato:\n"
-                    "{\"niche_id\": <int>, \"subniche_id\": <int|null>, \"reason\": \"<curto>\"}\n"
-                )
-                llm = get_llm_service(db)
-                result = llm.generate_content(
-                    user_id=str(current_user.id),
-                    prompt=prompt,
-                    request_type="niche_match_from_signals",
-                    max_tokens=220,
-                    temperature=0.2,
-                )
-                content = (result or {}).get("content") or ""
-                import json as _json
-                import re as _re
-
-                # extrair primeiro objeto JSON da resposta
-                m = _re.search(r"\{[\s\S]*\}", content)
-                if m:
-                    data = _json.loads(m.group(0))
-                    chosen_nid = int(data.get("niche_id"))
-                    chosen_sid = data.get("subniche_id", None)
-                    if chosen_sid is not None:
-                        try:
-                            chosen_sid = int(chosen_sid)
-                        except Exception:
-                            chosen_sid = None
-
-                    # validar contra candidatos retornados
-                    allowed = {(int(c["niche_id"]), (int(c["subniche_id"]) if c.get("subniche_id") else None)) for c in candidates}
-                    if (chosen_nid, chosen_sid) in allowed or (chosen_nid, None) in {(a, None) for a, _ in allowed}:
-                        chosen = next((c for c in candidates if int(c["niche_id"]) == chosen_nid and (int(c["subniche_id"]) if c.get("subniche_id") else None) == chosen_sid), None)
-                        if not chosen:
-                            chosen = next((c for c in candidates if int(c["niche_id"]) == chosen_nid and not c.get("subniche_id")), None)
-                            chosen_sid = None
-                        if chosen:
-                            out["niche_id"] = int(chosen["niche_id"])
-                            out["niche_name"] = chosen["niche_name"]
-                            out["subniche_id"] = chosen_sid
-                            out["subniche_name"] = chosen.get("subniche_name") if chosen_sid else None
-                            out["matched_by"] = "subniche" if chosen_sid else "niche"
-                            out["confidence"] = max(float(out.get("confidence") or 0.0), 0.8)
-                            refined = True
-    except Exception:
-        refined = False
+    out, refined = refine_niche_match_with_llm(
+        db,
+        str(current_user.id),
+        channel_title=(body.channel_title or "").strip(),
+        channel_description=(getattr(body, "channel_description", "") or "").strip(),
+        topic_categories=topics,
+        pillar_labels=pillars,
+        sample_titles=titles,
+        sample_descriptions=descriptions,
+        extra_primary_labels=None,
+        out=out,
+        candidate_limit=18,
+        # Mesmo pipeline que bootstrap-from-channel: lexical sozinho erra (PT vs catálogo EN);
+        # LLM escolhe entre candidatos do catálogo.
+        prefer_llm=True,
+    )
 
     out["refined_by_llm"] = refined
+    c_raw = out.get("confidence", 0.0)
+    if isinstance(c_raw, (int, float)):
+        out["confidence"] = float(c_raw)
+    elif isinstance(c_raw, dict):
+        v = c_raw.get("parsedValue", c_raw.get("source", 0))
+        try:
+            out["confidence"] = float(v) if v is not None else 0.0
+        except (TypeError, ValueError):
+            out["confidence"] = 0.0
+    else:
+        try:
+            out["confidence"] = float(c_raw)
+        except (TypeError, ValueError):
+            out["confidence"] = 0.0
     return NicheMatchFromSignalsResponse(**out)
 
 
@@ -747,6 +698,13 @@ def create_launch(
             ).model_dump(),
         )
 
+    opt_ids = getattr(body, "optimizer_channel_ids", None)
+    if opt_ids is not None and not isinstance(opt_ids, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="optimizer_channel_ids deve ser uma lista de strings.",
+        )
+
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
     raw = (body.target_market or "BR").upper()
     target_market = raw if raw in ("BR", "GLOBAL") else "BR"
@@ -755,6 +713,11 @@ def create_launch(
         script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
     launch = launch_repo.create(str(current_user.id), name[:200], target_market=target_market, script_locale=script_locale)
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
+
+    if opt_ids and isinstance(opt_ids, list):
+        launch.optimizer_channel_ids = [x.strip() for x in opt_ids if (x or "").strip()]
+    db.commit()
+    db.refresh(launch)
 
     niche_name = None
     subniche_name = None
@@ -770,6 +733,9 @@ def create_launch(
             subniche_name = subniche.name
 
     tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -781,7 +747,165 @@ def create_launch(
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
         suggested_global_seed_keywords=[],
-        optimizer_channel_ids=[],
+        optimizer_channel_ids=opt_channel_ids,
+        created_at=launch.created_at,
+        is_active=True,
+        is_archived=False,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.post("/launches/bootstrap-from-channel", response_model=LaunchListItem)
+async def bootstrap_launch_from_channel(
+    body: LaunchBootstrapFromChannelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cria um lançamento completo a partir de um canal:
+    - resolve canal_id
+    - modela (Raio-X)
+    - sugere nicho (match-from-signals)
+    - cria launch com optimizer_channel_ids + niche/subniche
+    """
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    from app.schemas.starter import LaunchLimitExceededError
+    from app.services.channel_model_service import (
+        resolve_channel_input,
+        get_channel_info,
+        get_channel_top_videos,
+        aggregate_topics,
+        youtube_video_category_primary_hints,
+    )
+    from app.utils.youtube_api import get_user_youtube_api_key
+    from app.services.niche_match_signals import match_niche_subniche_from_signals
+    from app.services.niche_match_llm_refine import refine_niche_match_with_llm
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+
+    # slots
+    plan = (current_user.subscription_plan or "starter").lower()
+    limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    current_count = launch_repo.count_active(str(current_user.id))
+    if current_count >= limit:
+        upgrade_map = {"starter": "creator", "creator": "pro", "pro": "enterprise"}
+        upgrade_to = upgrade_map.get(plan, "pro")
+        raise HTTPException(
+            status_code=402,
+            detail=LaunchLimitExceededError(
+                plan=plan,
+                limit=limit,
+                current=current_count,
+                upgrade_to=upgrade_to,
+            ).model_dump(),
+        )
+
+    api_key = get_user_youtube_api_key(db, current_user)
+    channel_id = resolve_channel_input(body.channel_url_or_id, api_key)
+    ch_info = await get_channel_info(channel_id, api_key)
+    videos = await get_channel_top_videos(channel_id, api_key, max_results=30, published_after_days=180)
+    pillars = aggregate_topics(videos, top_n=3)
+
+    merged_topics: list[str] = []
+    for t in ch_info.get("topic_categories") or []:
+        s = (t or "").strip()
+        if s:
+            merged_topics.append(s)
+    for v in videos:
+        for t in v.get("topic_categories") or []:
+            s = (t or "").strip()
+            if s:
+                merged_topics.append(s)
+    merged_topics = list(dict.fromkeys(merged_topics))
+
+    cat_hints = youtube_video_category_primary_hints(videos)
+
+    pillar_labels = [(p.get("topic_label") or "").strip() for p in pillars if (p.get("topic_label") or "").strip()]
+    sample_titles = [(v.get("title") or "").strip() for v in videos if (v.get("title") or "").strip()][:40]
+    sample_descriptions = [(v.get("description") or "").strip() for v in videos if (v.get("description") or "").strip()][
+        :40
+    ]
+    ch_title = (ch_info.get("title") or "").strip()
+    ch_desc = (ch_info.get("description") or "").strip()
+
+    # match nicho (server-side) + refinamento LLM (bootstrap sempre reavalia candidatos)
+    out = match_niche_subniche_from_signals(
+        db,
+        channel_title=ch_title,
+        channel_description=ch_desc,
+        topic_categories=merged_topics,
+        pillar_labels=pillar_labels,
+        sample_titles=sample_titles,
+        sample_descriptions=sample_descriptions,
+        extra_primary_labels=cat_hints or None,
+    )
+    if out:
+        out, _refined = refine_niche_match_with_llm(
+            db,
+            str(current_user.id),
+            channel_title=ch_title,
+            channel_description=ch_desc,
+            topic_categories=merged_topics,
+            pillar_labels=pillar_labels,
+            sample_titles=sample_titles,
+            sample_descriptions=sample_descriptions,
+            extra_primary_labels=cat_hints or None,
+            out=out,
+            candidate_limit=18,
+            prefer_llm=True,
+        )
+
+    raw = (body.target_market or "BR").upper()
+    target_market = raw if raw in ("BR", "GLOBAL") else "BR"
+    script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
+    if body.name and body.name.strip():
+        name = body.name.strip()[:200]
+    else:
+        base = (ch_info.get("title") or "Canal").strip() or "Canal"
+        name = f"Lançamento: {base}"[:200]
+
+    launch = launch_repo.create(str(current_user.id), name, target_market=target_market, script_locale=script_locale)
+    if out:
+        launch.niche_id = out.get("niche_id")
+        launch.subniche_id = out.get("subniche_id")
+    launch.optimizer_channel_ids = [channel_id]
+    db.commit()
+    db.refresh(launch)
+    state_repo.set_active_launch(str(current_user.id), str(launch.id))
+
+    niche_name = None
+    subniche_name = None
+    try:
+        if launch.niche_id:
+            niche = NicheRepository(db).get_by_id(launch.niche_id)
+            if niche:
+                niche_name = niche.name
+        if launch.subniche_id:
+            sub = SubnicheRepository(db).get_by_id(launch.subniche_id)
+            if sub:
+                subniche_name = sub.name
+    except Exception:
+        pass
+
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=niche_name,
+        subniche_id=launch.subniche_id,
+        subniche_name=subniche_name,
+        content_plan_id=None,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=opt_channel_ids,
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,

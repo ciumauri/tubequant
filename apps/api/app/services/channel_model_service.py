@@ -230,6 +230,53 @@ def aggregate_topics(videos: List[Dict[str, Any]], top_n: int = 3) -> List[Dict[
     return pillars
 
 
+# IDs YouTube (video.snippet.categoryId) → termos em inglês para alinhar ao catálogo (subnichos seed em EN).
+_YT_VIDEO_CATEGORY_KEYWORDS: dict[str, str] = {
+    "1": "film animation movies",
+    "2": "automotive cars vehicles",
+    "10": "music",
+    "15": "pets animals",
+    "17": "sports soccer football athletic game highlights competition",
+    "19": "travel tourism",
+    "20": "gaming video games",
+    "22": "vlogs lifestyle people blogs",
+    "23": "comedy humor",
+    "24": "entertainment",
+    "25": "news politics",
+    "26": "how to tutorials diy style fashion",
+    "27": "education learning",
+    "28": "science technology",
+    "29": "nonprofit activism charity",
+}
+
+
+def youtube_video_category_primary_hints(
+    videos: List[Dict[str, Any]],
+    *,
+    min_fraction: float = 0.28,
+) -> List[str]:
+    """
+    Quando uma categoria de vídeo domina a amostra, retorna hints textuais (inglês) para o match
+    de nicho — útil quando títulos estão em português e os subnichos do catálogo estão em inglês.
+    """
+    if not videos:
+        return []
+    counts: Counter = Counter()
+    for v in videos:
+        cid = str((v.get("category_id") or "")).strip()
+        if cid:
+            counts[cid] += 1
+    if not counts:
+        return []
+    top_id, top_n = counts.most_common(1)[0]
+    if top_n / len(videos) < min_fraction:
+        return []
+    hint = _YT_VIDEO_CATEGORY_KEYWORDS.get(top_id)
+    if not hint:
+        return []
+    return [hint]
+
+
 def compute_trend(videos: List[Dict[str, Any]], last_n: int = 5) -> str:
     """
     Compara média de views dos últimos N vídeos com o restante.
