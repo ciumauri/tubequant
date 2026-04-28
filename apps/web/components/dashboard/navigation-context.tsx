@@ -127,8 +127,8 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
     subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
   },
   'admin-video': {
-    title: 'Vídeo',
-    subtitle: 'Onde renderizar vídeos (local, RunPod Serverless ou Pod)',
+    title: 'Configurações gerais',
+    subtitle: 'Render, stock, RunPod e geradores de imagens',
   },
   help: {
     title: 'Central de Ajuda',

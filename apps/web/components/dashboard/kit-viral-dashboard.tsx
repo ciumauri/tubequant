@@ -3684,31 +3684,33 @@ export function KitViralDashboard() {
                       </p>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('meta_ai')}
-                    disabled={!metaAiKitAvailable}
-                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'meta_ai'
-                        ? 'border-violet-500 bg-violet-500/10 text-foreground'
-                        : metaAiKitAvailable
-                          ? 'border-border bg-surface hover:bg-muted/50'
-                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
-                    </p>
-                    {!metaAiKitAvailable && (
-                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                        {t(
-                          'kitViral.metaAiThumbRequiresWorker',
-                          'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
-                        )}
+                  {metaAiKitFeatureEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbnailModelTier('meta_ai')}
+                      disabled={!metaAiKitAvailable}
+                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        thumbnailModelTier === 'meta_ai'
+                          ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                          : metaAiKitAvailable
+                            ? 'border-border bg-surface hover:bg-muted/50'
+                            : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                      }`}
+                    >
+                      <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
                       </p>
-                    )}
-                  </button>
+                      {!metaAiKitAvailable && (
+                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                          {t(
+                            'kitViral.metaAiThumbRequiresWorker',
+                            'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
+                          )}
+                        </p>
+                      )}
+                    </button>
+                  )}
                 </div>
                 <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
                   {thumbnailModelTier !== 'meta_ai' ? (

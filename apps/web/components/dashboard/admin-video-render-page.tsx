@@ -586,12 +586,12 @@ export function AdminVideoRenderPage() {
     <div data-slot="admin-video-render-page" className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0">
         <h1 className="text-lg font-semibold tracking-tight text-foreground">
-          {t('adminVideoPage.pageTitle', 'Vídeo (admin)')}
+          {t('adminVideoPage.pageTitle', 'Configurações gerais (admin)')}
         </h1>
         <p className="mt-1 text-xs text-foreground-subtle max-w-2xl">
           {t(
             'adminVideoPage.pageIntro',
-            'Configure tarefas independentes: onde o render corre, o pipeline de stock, a nuvem RunPod e a sessão Meta AI.'
+            'Configure render, pipeline de stock, RunPod e geradores de imagens (ex.: Meta.ai).'
           )}
         </p>
       </div>
@@ -627,7 +627,7 @@ export function AdminVideoRenderPage() {
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Sparkles className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabMeta', 'Meta AI')}
+            {t('adminVideoPage.tabMeta', 'Imagens')}
           </TabsTrigger>
         </TabsList>
 
