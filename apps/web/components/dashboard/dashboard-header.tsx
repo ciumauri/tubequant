@@ -54,7 +54,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'admin-scrapers': RefreshCw,
   'admin-users': Shield,
   'admin-modules': LayoutDashboard,
-  'admin-video': Film,
+  'admin-config': Film,
   help: HelpCircle,
   settings: Settings,
   'llm-configs': Settings,

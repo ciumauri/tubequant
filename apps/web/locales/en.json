@@ -1100,7 +1100,7 @@
         "title": "Menu modules",
         "subtitle": "Show or hide sidebar items (test mode or active)"
       },
-      "admin-video": {
+      "admin-config": {
         "title": "General settings",
         "subtitle": "Render, stock, RunPod, and image generators"
       },

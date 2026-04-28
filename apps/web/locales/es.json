@@ -1122,7 +1122,7 @@
         "title": "Módulos del menú",
         "subtitle": "Mostrar u ocultar ítems del sidebar (modo prueba o activo)"
       },
-      "admin-video": {
+      "admin-config": {
         "title": "Configuración general",
         "subtitle": "Render, stock, RunPod y generadores de imágenes"
       },

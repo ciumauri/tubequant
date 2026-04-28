@@ -88,7 +88,7 @@ const adminNavGroupBase: NavGroupBase = {
   items: [
     { icon: Shield, page: 'admin-users' },
     { icon: LayoutList, page: 'admin-modules' },
-    { icon: Film, page: 'admin-video' },
+    { icon: Film, page: 'admin-config' },
   ],
 };
 
@@ -117,7 +117,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'admin-scrapers': '/dashboard/admin-scrapers',
   'admin-users': '/dashboard/admin-users',
   'admin-modules': '/dashboard/admin-modules',
-  'admin-video': '/dashboard/admin-video',
+  'admin-config': '/dashboard/admin-config',
   settings: '/dashboard/settings',
   'llm-configs': '/dashboard/settings',
   billing: '/dashboard/billing',

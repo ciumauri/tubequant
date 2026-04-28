@@ -1064,7 +1064,7 @@
         "title": "Módulos do menu",
         "subtitle": "Exibir ou ocultar itens do sidebar (modo teste ou ativo)"
       },
-      "admin-video": {
+      "admin-config": {
         "title": "Configurações gerais",
         "subtitle": "Render, stock, RunPod e geradores de imagens"
       },
