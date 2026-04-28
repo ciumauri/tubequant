@@ -279,3 +279,74 @@ def match_niche_subniche_from_signals(
         "lexical_score": round(float(best_score), 4),
         "confidence": round(float(confidence), 4),
     }
+
+
+def rank_niche_candidates_from_signals(
+    db: Session,
+    *,
+    channel_title: str,
+    pillar_labels: list[str],
+    sample_titles: list[str],
+    limit: int = 15,
+) -> list[dict[str, Any]]:
+    """
+    Retorna os top candidatos (nicho/subnicho) com score lexical combinado.
+    Útil para refinamento por LLM (escolher entre candidatos plausíveis).
+    """
+    primary, full = _build_split_corpus(channel_title, pillar_labels, sample_titles)
+    corpus_fold, corpus_tokens, _ = full
+    if not corpus_fold and not corpus_tokens:
+        return []
+
+    niches = list(db.scalars(select(Niche)).all())
+    subniches = list(db.scalars(select(Subniche)).all())
+    if not niches:
+        return []
+    niche_by_id = {int(n.id): n for n in niches}
+
+    score_repo = NicheScoreRepository(db)
+    latest = score_repo.get_all_latest()
+    opportunity: dict[int, float] = {int(s.niche_id): float(s.score) for s in latest}
+
+    candidates: list[tuple[float, str, int, Optional[int], float]] = []
+    for n in niches:
+        nid = int(n.id)
+        s = _score_niche_row_split(primary, full, n)
+        candidates.append((s, "niche", nid, None, opportunity.get(nid, 0.0)))
+    for sn in subniches:
+        nid = int(sn.niche_id)
+        if nid not in niche_by_id:
+            continue
+        s = _score_subniche_row_split(primary, full, sn)
+        candidates.append((s, "subniche", nid, int(sn.id), opportunity.get(nid, 0.0)))
+
+    candidates.sort(key=lambda x: (x[0], x[4]), reverse=True)
+
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[int, Optional[int]]] = set()
+    for sc, kind, nid, sid, opp in candidates:
+        key = (nid, sid)
+        if key in seen:
+            continue
+        seen.add(key)
+        niche = niche_by_id.get(nid)
+        if not niche:
+            continue
+        sub_name: Optional[str] = None
+        if kind == "subniche" and sid is not None:
+            sn = next((s for s in subniches if int(s.id) == sid), None)
+            sub_name = sn.name if sn else None
+        out.append(
+            {
+                "niche_id": nid,
+                "niche_name": niche.name,
+                "subniche_id": sid,
+                "subniche_name": sub_name,
+                "kind": kind,
+                "score": round(float(sc), 4),
+                "opportunity_score": round(float(opp or 0.0), 4),
+            }
+        )
+        if len(out) >= max(1, int(limit)):
+            break
+    return out

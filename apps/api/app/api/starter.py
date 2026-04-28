@@ -104,9 +104,13 @@ def match_niche_from_signals(
     contra **todo** o catálogo (nomes e descrições), com similaridade lexical genérica (tokens + trigramas).
     Se não houver relação textual, usa o nicho com maior score de oportunidade (`opportunity_fallback`).
     """
-    from app.services.niche_match_signals import match_niche_subniche_from_signals
+    from app.services.niche_match_signals import (
+        match_niche_subniche_from_signals,
+        rank_niche_candidates_from_signals,
+    )
+    from app.api.llm import get_llm_service
 
-    _ = current_user
+    # current_user é usado para tracking/limites do LLM
     out = match_niche_subniche_from_signals(
         db,
         channel_title=(body.channel_title or "").strip(),
@@ -118,6 +122,85 @@ def match_niche_from_signals(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="É preciso pelo menos título do canal, pilares ou títulos de vídeo para sugerir nicho.",
         )
+
+    # Refinamento por LLM quando o match lexical é pouco confiável.
+    # Estratégia: mandar só os top candidatos (catálogo completo é grande).
+    refined = False
+    try:
+        needs_refine = out.get("matched_by") == "opportunity_fallback" or float(out.get("confidence") or 0.0) < 0.55
+        if needs_refine:
+            candidates = rank_niche_candidates_from_signals(
+                db,
+                channel_title=(body.channel_title or "").strip(),
+                pillar_labels=[(x or "").strip() for x in body.pillar_labels if (x or "").strip()],
+                sample_titles=[(x or "").strip() for x in body.sample_titles if (x or "").strip()],
+                limit=12,
+            )
+            if candidates:
+                cand_lines = []
+                for c in candidates:
+                    label = c["niche_name"]
+                    if c.get("subniche_id") and c.get("subniche_name"):
+                        label = f'{c["niche_name"]} › {c["subniche_name"]}'
+                    cand_lines.append(f'- niche_id={c["niche_id"]} subniche_id={c.get("subniche_id")} :: {label}')
+
+                prompt = (
+                    "Você é um classificador de nicho para um catálogo fechado.\n"
+                    "Escolha 1 opção da lista de candidatos abaixo que melhor descreve o canal.\n"
+                    "Use como evidência: título do canal, pilares (assuntos) e títulos de vídeos.\n"
+                    "Se nenhum candidato for claramente compatível, escolha o MAIS PRÓXIMO (não invente IDs).\n\n"
+                    f"Título do canal: {(body.channel_title or '').strip()}\n"
+                    f"Pilares: {[(x or '').strip() for x in body.pillar_labels if (x or '').strip()]}\n"
+                    f"Títulos de vídeos (amostra): {[(x or '').strip() for x in body.sample_titles if (x or '').strip()][:25]}\n\n"
+                    "Candidatos:\n"
+                    + "\n".join(cand_lines)
+                    + "\n\n"
+                    "Responda SOMENTE com JSON compacto neste formato:\n"
+                    "{\"niche_id\": <int>, \"subniche_id\": <int|null>, \"reason\": \"<curto>\"}\n"
+                )
+                llm = get_llm_service(db)
+                result = llm.generate_content(
+                    user_id=str(current_user.id),
+                    prompt=prompt,
+                    request_type="niche_match_from_signals",
+                    max_tokens=220,
+                    temperature=0.2,
+                )
+                content = (result or {}).get("content") or ""
+                import json as _json
+                import re as _re
+
+                # extrair primeiro objeto JSON da resposta
+                m = _re.search(r"\{[\s\S]*\}", content)
+                if m:
+                    data = _json.loads(m.group(0))
+                    chosen_nid = int(data.get("niche_id"))
+                    chosen_sid = data.get("subniche_id", None)
+                    if chosen_sid is not None:
+                        try:
+                            chosen_sid = int(chosen_sid)
+                        except Exception:
+                            chosen_sid = None
+
+                    # validar contra candidatos retornados
+                    allowed = {(int(c["niche_id"]), (int(c["subniche_id"]) if c.get("subniche_id") else None)) for c in candidates}
+                    if (chosen_nid, chosen_sid) in allowed or (chosen_nid, None) in {(a, None) for a, _ in allowed}:
+                        chosen = next((c for c in candidates if int(c["niche_id"]) == chosen_nid and (int(c["subniche_id"]) if c.get("subniche_id") else None) == chosen_sid), None)
+                        if not chosen:
+                            chosen = next((c for c in candidates if int(c["niche_id"]) == chosen_nid and not c.get("subniche_id")), None)
+                            chosen_sid = None
+                        if chosen:
+                            out["niche_id"] = int(chosen["niche_id"])
+                            out["niche_name"] = chosen["niche_name"]
+                            out["subniche_id"] = chosen_sid
+                            out["subniche_name"] = chosen.get("subniche_name") if chosen_sid else None
+                            out["matched_by"] = "subniche" if chosen_sid else "niche"
+                            out["confidence"] = max(float(out.get("confidence") or 0.0), 0.8)
+                            refined = True
+    except Exception:
+        refined = False
+
+    out["refined_by_llm"] = refined
     return NicheMatchFromSignalsResponse(**out)
 
 

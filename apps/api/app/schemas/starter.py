@@ -249,6 +249,7 @@ class NicheMatchFromSignalsResponse(BaseModel):
     matched_by: str = Field(..., pattern="^(niche|subniche|opportunity_fallback)$")
     lexical_score: float = 0.0
     confidence: float = Field(..., ge=0.0, le=1.0)
+    refined_by_llm: bool = False
 
 
 # API Response wrappers

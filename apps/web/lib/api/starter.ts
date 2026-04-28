@@ -224,6 +224,7 @@ export interface NicheMatchFromSignalsResponse {
   matched_by: 'niche' | 'subniche' | 'opportunity_fallback';
   lexical_score: number;
   confidence: number;
+  refined_by_llm?: boolean;
 }
 
 export async function matchNicheFromSignals(body: {
