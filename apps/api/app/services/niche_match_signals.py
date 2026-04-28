@@ -99,15 +99,26 @@ def _lexical_score(
 
 def _build_split_corpus(
     channel_title: str,
+    channel_description: str,
+    topic_categories: Iterable[str],
     pillar_labels: Iterable[str],
     sample_titles: Iterable[str],
+    sample_descriptions: Iterable[str],
 ) -> tuple[tuple[str, set[str], set[str]], tuple[str, set[str], set[str]]]:
     """
     (primary) = título + pilares — sinal forte.
     (full) = primary + títulos de vídeos — contexto extra com peso menor no score.
     """
+    # primary = sinais fortes (título + pilares)
     primary_raw: list[str] = [channel_title, *pillar_labels]
-    full_raw: list[str] = [*primary_raw, *sample_titles]
+    # full = primary + contexto adicional (descrição, topics e descrições dos vídeos)
+    full_raw: list[str] = [
+        *primary_raw,
+        channel_description,
+        *topic_categories,
+        *sample_titles,
+        *sample_descriptions,
+    ]
 
     def _aggregate(parts: list[str]) -> tuple[str, set[str], set[str]]:
         toks: set[str] = set()
@@ -183,14 +194,24 @@ def match_niche_subniche_from_signals(
     db: Session,
     *,
     channel_title: str,
+    channel_description: str = "",
+    topic_categories: list[str] | None = None,
     pillar_labels: list[str],
     sample_titles: list[str],
+    sample_descriptions: list[str] | None = None,
 ) -> Optional[dict[str, Any]]:
     """
     Retorna dict com niche_id, niche_name, subniche_id?, subniche_name?, matched_by,
     lexical_score, confidence (0-1).
     """
-    primary, full = _build_split_corpus(channel_title, pillar_labels, sample_titles)
+    primary, full = _build_split_corpus(
+        channel_title,
+        channel_description or "",
+        topic_categories or [],
+        pillar_labels,
+        sample_titles,
+        sample_descriptions or [],
+    )
     corpus_fold, corpus_tokens, _ = full
     if not corpus_fold and not corpus_tokens:
         return None
@@ -285,15 +306,25 @@ def rank_niche_candidates_from_signals(
     db: Session,
     *,
     channel_title: str,
+    channel_description: str = "",
+    topic_categories: list[str] | None = None,
     pillar_labels: list[str],
     sample_titles: list[str],
+    sample_descriptions: list[str] | None = None,
     limit: int = 15,
 ) -> list[dict[str, Any]]:
     """
     Retorna os top candidatos (nicho/subnicho) com score lexical combinado.
     Útil para refinamento por LLM (escolher entre candidatos plausíveis).
     """
-    primary, full = _build_split_corpus(channel_title, pillar_labels, sample_titles)
+    primary, full = _build_split_corpus(
+        channel_title,
+        channel_description or "",
+        topic_categories or [],
+        pillar_labels,
+        sample_titles,
+        sample_descriptions or [],
+    )
     corpus_fold, corpus_tokens, _ = full
     if not corpus_fold and not corpus_tokens:
         return []

@@ -278,6 +278,8 @@ async def model_channel(
         channel_id=channel_id,
         channel_title=channel_info.get("title") or "",
         channel_thumbnail_url=channel_info.get("thumbnail_url") or "",
+        channel_description=channel_info.get("description") or "",
+        channel_topic_categories=channel_info.get("topic_categories") or [],
         total_videos_analyzed=len(videos),
         top_videos=videos,
         pillars=pillars,

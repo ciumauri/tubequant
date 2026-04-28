@@ -75,6 +75,8 @@ class ChannelModelResponse(BaseModel):
     channel_id: str
     channel_title: str
     channel_thumbnail_url: str
+    channel_description: str = ""
+    channel_topic_categories: list[str] = []
     total_videos_analyzed: int
     top_videos: list[dict]
     pillars: list[dict]

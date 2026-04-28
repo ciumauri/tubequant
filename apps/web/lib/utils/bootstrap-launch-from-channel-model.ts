@@ -90,8 +90,14 @@ export async function bootstrapLaunchFromChannelModel(
   try {
     const api = await matchNicheFromSignals({
       channel_title: model.channel_title || '',
+      channel_description: model.channel_description || '',
+      topic_categories: model.channel_topic_categories || [],
       pillar_labels: (model.pillars || []).map((p) => (p.topic_label || '').trim()).filter(Boolean),
       sample_titles: (model.top_videos || []).map((v) => v.title || '').filter(Boolean).slice(0, 40),
+      sample_descriptions: (model.top_videos || [])
+        .map((v) => (v.description || '').trim())
+        .filter(Boolean)
+        .slice(0, 40),
     });
     match = {
       niche_id: api.niche_id,

@@ -114,8 +114,11 @@ def match_niche_from_signals(
     out = match_niche_subniche_from_signals(
         db,
         channel_title=(body.channel_title or "").strip(),
+        channel_description=(getattr(body, "channel_description", "") or "").strip(),
+        topic_categories=[(x or "").strip() for x in getattr(body, "topic_categories", []) if (x or "").strip()],
         pillar_labels=[(x or "").strip() for x in body.pillar_labels if (x or "").strip()],
         sample_titles=[(x or "").strip() for x in body.sample_titles if (x or "").strip()],
+        sample_descriptions=[(x or "").strip() for x in getattr(body, "sample_descriptions", []) if (x or "").strip()],
     )
     if not out:
         raise HTTPException(
@@ -132,8 +135,11 @@ def match_niche_from_signals(
             candidates = rank_niche_candidates_from_signals(
                 db,
                 channel_title=(body.channel_title or "").strip(),
+                channel_description=(getattr(body, "channel_description", "") or "").strip(),
+                topic_categories=[(x or "").strip() for x in getattr(body, "topic_categories", []) if (x or "").strip()],
                 pillar_labels=[(x or "").strip() for x in body.pillar_labels if (x or "").strip()],
                 sample_titles=[(x or "").strip() for x in body.sample_titles if (x or "").strip()],
+                sample_descriptions=[(x or "").strip() for x in getattr(body, "sample_descriptions", []) if (x or "").strip()],
                 limit=12,
             )
             if candidates:
@@ -150,6 +156,8 @@ def match_niche_from_signals(
                     "Use como evidência: título do canal, pilares (assuntos) e títulos de vídeos.\n"
                     "Se nenhum candidato for claramente compatível, escolha o MAIS PRÓXIMO (não invente IDs).\n\n"
                     f"Título do canal: {(body.channel_title or '').strip()}\n"
+                    f"Descrição do canal: {(getattr(body, 'channel_description', '') or '').strip()[:1200]}\n"
+                    f"Topic categories: {[(x or '').strip() for x in getattr(body, 'topic_categories', []) if (x or '').strip()]}\n"
                     f"Pilares: {[(x or '').strip() for x in body.pillar_labels if (x or '').strip()]}\n"
                     f"Títulos de vídeos (amostra): {[(x or '').strip() for x in body.sample_titles if (x or '').strip()][:25]}\n\n"
                     "Candidatos:\n"

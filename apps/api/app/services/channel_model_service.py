@@ -129,12 +129,12 @@ async def get_channel_top_videos(
     if not video_ids:
         return []
 
-    # 2) videos.list: snippet + statistics (lotes de 50)
+    # 2) videos.list: snippet + statistics + topicDetails (lotes de 50)
     results = []
     for i in range(0, len(video_ids), 50):
         batch = video_ids[i : i + 50]
         vid_params = {
-            "part": "snippet,statistics",
+            "part": "snippet,statistics,topicDetails",
             "id": ",".join(batch),
             "key": api_key,
         }
@@ -149,6 +149,7 @@ async def get_channel_top_videos(
                 continue
             snippet = v.get("snippet") or {}
             stats = v.get("statistics") or {}
+            topic = v.get("topicDetails") or {}
             thumbnails = snippet.get("thumbnails") or {}
             thumb = thumbnails.get("medium") or thumbnails.get("default") or thumbnails.get("high") or {}
             try:
@@ -158,6 +159,10 @@ async def get_channel_top_videos(
             results.append({
                 "id": sid,
                 "title": (snippet.get("title") or "").strip() or "",
+                "description": (snippet.get("description") or "").strip() or "",
+                "category_id": (snippet.get("categoryId") or "").strip() or "",
+                "tags": list(snippet.get("tags") or []),
+                "topic_categories": list(topic.get("topicCategories") or []),
                 "published_at": (snippet.get("publishedAt") or "").strip(),
                 "thumbnail_url": (thumb.get("url") or "").strip(),
                 "view_count": view_count,
@@ -251,20 +256,37 @@ def compute_trend(videos: List[Dict[str, Any]], last_n: int = 5) -> str:
 async def get_channel_info(channel_id: str, api_key: str) -> Dict[str, Any]:
     """Retorna título, thumbnail e estatísticas do canal (inscritos, vídeos, visualizações totais)."""
     params = {
-        "part": "snippet,statistics",
+        "part": "snippet,statistics,topicDetails",
         "id": channel_id,
         "key": api_key.strip(),
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await _http_get_async_with_retries(client, CHANNELS_URL, params=params)
     if resp.status_code != 200:
-        return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
+        return {
+            "title": "",
+            "thumbnail_url": "",
+            "description": "",
+            "topic_categories": [],
+            "subscriber_count": 0,
+            "video_count": 0,
+            "view_count": 0,
+        }
     data = resp.json()
     items = data.get("items") or []
     if not items:
-        return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
+        return {
+            "title": "",
+            "thumbnail_url": "",
+            "description": "",
+            "topic_categories": [],
+            "subscriber_count": 0,
+            "video_count": 0,
+            "view_count": 0,
+        }
     s = items[0].get("snippet") or {}
     stats = items[0].get("statistics") or {}
+    topic = items[0].get("topicDetails") or {}
     thumb = (s.get("thumbnails") or {}).get("medium") or {}
     try:
         subscriber_count = int(stats.get("subscriberCount") or 0)
@@ -281,6 +303,8 @@ async def get_channel_info(channel_id: str, api_key: str) -> Dict[str, Any]:
     return {
         "title": (s.get("title") or "").strip(),
         "thumbnail_url": (thumb.get("url") or "").strip(),
+        "description": (s.get("description") or "").strip(),
+        "topic_categories": list(topic.get("topicCategories") or []),
         "subscriber_count": subscriber_count,
         "video_count": video_count,
         "view_count": view_count,

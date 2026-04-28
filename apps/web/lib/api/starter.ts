@@ -229,8 +229,11 @@ export interface NicheMatchFromSignalsResponse {
 
 export async function matchNicheFromSignals(body: {
   channel_title?: string;
+  channel_description?: string;
+  topic_categories?: string[];
   pillar_labels?: string[];
   sample_titles?: string[];
+  sample_descriptions?: string[];
 }): Promise<NicheMatchFromSignalsResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
@@ -239,8 +242,11 @@ export async function matchNicheFromSignals(body: {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       channel_title: body.channel_title ?? '',
+      channel_description: body.channel_description ?? '',
+      topic_categories: body.topic_categories ?? [],
       pillar_labels: body.pillar_labels ?? [],
       sample_titles: body.sample_titles ?? [],
+      sample_descriptions: body.sample_descriptions ?? [],
     }),
   });
   if (response.status === 400) {

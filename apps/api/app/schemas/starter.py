@@ -237,8 +237,11 @@ class NicheMatchFromSignalsRequest(BaseModel):
     """Sinais textuais do Raio-X do canal para sugerir nicho/subnicho (match no catálogo completo)."""
 
     channel_title: str = Field("", max_length=500)
+    channel_description: str = Field("", max_length=5000)
+    topic_categories: List[str] = Field(default_factory=list, max_length=50)
     pillar_labels: List[str] = Field(default_factory=list, max_length=40)
     sample_titles: List[str] = Field(default_factory=list, max_length=80)
+    sample_descriptions: List[str] = Field(default_factory=list, max_length=80)
 
 
 class NicheMatchFromSignalsResponse(BaseModel):
