@@ -2261,6 +2261,23 @@ export async function getThumbnailQuota(): Promise<ThumbnailQuotaResponse> {
   return response.json();
 }
 
+export interface ImageProvidersAvailability {
+  cloudflare: { enabled: boolean }
+  pro: { enabled: boolean; available: boolean }
+  meta_ai: { enabled: boolean; available: boolean; erro_codigo?: string | null }
+}
+
+/** Provedores de imagem disponíveis para o Kit Viral (com toggles do Admin). */
+export async function getImageProvidersAvailability(): Promise<ImageProvidersAvailability> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/image-providers`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao consultar provedores de imagem');
+  return response.json();
+}
+
 /** Histórico de thumbnails (Galeria de Versões). */
 export async function getThumbnailHistory(params?: {
   project_id?: string;

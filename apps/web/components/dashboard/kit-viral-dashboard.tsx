@@ -45,6 +45,7 @@ import {
   getThumbnailVariations,
   generateImage,
   getThumbnailQuota,
+  getImageProvidersAvailability,
   getThumbnailHistory,
   deleteThumbnailFromHistory,
   exportProductionGuide,
@@ -62,6 +63,7 @@ import {
   startMetaAiKitImage,
   waitImageTaskUntilTerminal,
   type MetaAiKitAvailability,
+  type ImageProvidersAvailability,
   type VisualSceneItem,
   type ThumbnailQuotaResponse,
   type ThumbnailHistoryItem,
@@ -1204,6 +1206,7 @@ export function KitViralDashboard() {
     'cloudflare'
   );
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null);
+  const [imageProviders, setImageProviders] = useState<ImageProvidersAvailability | null>(null);
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([]);
   const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null);
   const [loadingThumbnailIdeas, setLoadingThumbnailIdeas] = useState(false);
@@ -1262,10 +1265,36 @@ export function KitViralDashboard() {
   }, []);
 
   useEffect(() => {
-    if (!metaAiKitAvailable && thumbnailModelTier === 'meta_ai') {
-      setThumbnailModelTier('cloudflare');
+    let cancelled = false;
+    getImageProvidersAvailability()
+      .then((r) => {
+        if (!cancelled) setImageProviders(r);
+      })
+      .catch(() => {
+        if (!cancelled) setImageProviders(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const cfEnabled = imageProviders?.cloudflare?.enabled !== false;
+    const proEnabled = imageProviders?.pro?.enabled !== false;
+    const metaEnabled = metaAiKitFeatureEnabled;
+
+    if (!metaEnabled && thumbnailModelTier === 'meta_ai') {
+      setThumbnailModelTier(cfEnabled ? 'cloudflare' : proEnabled ? 'pro' : 'cloudflare');
+      return;
     }
-  }, [metaAiKitAvailable, thumbnailModelTier]);
+    if (!cfEnabled && thumbnailModelTier === 'cloudflare') {
+      setThumbnailModelTier(proEnabled ? 'pro' : metaEnabled ? 'meta_ai' : 'pro');
+      return;
+    }
+    if (!proEnabled && thumbnailModelTier === 'pro') {
+      setThumbnailModelTier(cfEnabled ? 'cloudflare' : metaEnabled ? 'meta_ai' : 'cloudflare');
+    }
+  }, [metaAiKitFeatureEnabled, imageProviders, thumbnailModelTier]);
 
   const metaAiKitSetupWarning = useMemo(() => {
     if (!metaAiKitFeatureEnabled || metaAiKitAvailable) return null;
@@ -3645,45 +3674,49 @@ export function KitViralDashboard() {
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
                 </p>
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('cloudflare')}
-                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'cloudflare'
-                        ? 'border-sky-500 bg-sky-500/10 text-foreground'
-                        : 'border-border bg-surface hover:bg-muted/50'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('pro')}
-                    disabled={!thumbnailQuota?.pro?.available}
-                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'pro'
-                        ? 'border-amber-500 bg-amber-500/10 text-foreground'
-                        : thumbnailQuota?.pro?.available
-                          ? 'border-border bg-surface hover:bg-muted/50'
-                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
-                    {thumbnailQuota && (
+                  {imageProviders?.cloudflare?.enabled !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbnailModelTier('cloudflare')}
+                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        thumbnailModelTier === 'cloudflare'
+                          ? 'border-sky-500 bg-sky-500/10 text-foreground'
+                          : 'border-border bg-surface hover:bg-muted/50'
+                      }`}
+                    >
+                      <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit}{' '}
-                        {t('kitViral.quotaToday', 'hoje')}
+                        {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
                       </p>
-                    )}
-                    {!thumbnailQuota?.pro?.available && (
-                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                        {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
-                      </p>
-                    )}
-                  </button>
+                    </button>
+                  )}
+                  {imageProviders?.pro?.enabled !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbnailModelTier('pro')}
+                      disabled={!thumbnailQuota?.pro?.available}
+                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        thumbnailModelTier === 'pro'
+                          ? 'border-amber-500 bg-amber-500/10 text-foreground'
+                          : thumbnailQuota?.pro?.available
+                            ? 'border-border bg-surface hover:bg-muted/50'
+                            : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                      }`}
+                    >
+                      <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
+                      {thumbnailQuota && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit}{' '}
+                          {t('kitViral.quotaToday', 'hoje')}
+                        </p>
+                      )}
+                      {!thumbnailQuota?.pro?.available && (
+                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                          {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+                        </p>
+                      )}
+                    </button>
+                  )}
                   {metaAiKitFeatureEnabled && (
                     <button
                       type="button"

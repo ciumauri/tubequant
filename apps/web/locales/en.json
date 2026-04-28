@@ -1101,8 +1101,8 @@
         "subtitle": "Show or hide sidebar items (test mode or active)"
       },
       "admin-video": {
-        "title": "Video",
-        "subtitle": "Where to render videos (local, RunPod Serverless, or Pod)"
+        "title": "General settings",
+        "subtitle": "Render, stock, RunPod, and image generators"
       },
       "ajuda": { "title": "Help Center", "subtitle": "Everything you need to use TubeQuant" },
       "configuracoes": { "title": "Settings", "subtitle": "Customize your TubeQuant experience" },

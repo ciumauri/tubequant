@@ -30,6 +30,9 @@ from app.services.platform_settings_service import (
     set_meta_ai_storage_state_path,
     set_video_embed_subtitles,
     set_video_render_strategy,
+    get_image_providers_admin_view,
+    set_image_provider_cloudflare_enabled,
+    set_image_provider_gemini_enabled,
 )
 from app.services.stock_video_platform_settings_service import (
     get_stock_video_providers_admin_view,
@@ -374,6 +377,18 @@ class MetaAiPlaywrightSettingsUpdate(BaseModel):
     meta_ai_storage_state_path: str = ""
 
 
+class ImageProvidersSettingsResponse(BaseModel):
+    cloudflare_enabled: bool
+    cloudflare_enabled_source: Literal["database", "environment"]
+    gemini_enabled: bool
+    gemini_enabled_source: Literal["database", "environment"]
+
+
+class ImageProvidersSettingsUpdate(BaseModel):
+    cloudflare_enabled: bool
+    gemini_enabled: bool
+
+
 _META_STORAGE_UPLOAD_ERRORS: dict[str, str] = {
     "too_large": "Ficheiro demasiado grande (máx. 4 MB).",
     "invalid_encoding": "O ficheiro não é UTF-8 válido.",
@@ -394,6 +409,30 @@ def get_meta_ai_playwright_settings(
     """Lê configuração efectiva Meta AI (admin)."""
     data = build_meta_ai_playwright_admin_response(db)
     return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.get("/image-providers", response_model=ImageProvidersSettingsResponse)
+def get_image_providers_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Toggles globais de provedores de imagem (Kit Viral)."""
+    _ = current_user
+    data = get_image_providers_admin_view(db)
+    return ImageProvidersSettingsResponse(**data)
+
+
+@router.put("/image-providers", response_model=ImageProvidersSettingsResponse)
+def put_image_providers_settings(
+    body: ImageProvidersSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    set_image_provider_cloudflare_enabled(db, bool(body.cloudflare_enabled))
+    set_image_provider_gemini_enabled(db, bool(body.gemini_enabled))
+    data = get_image_providers_admin_view(db)
+    return ImageProvidersSettingsResponse(**data)
 
 
 @router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)

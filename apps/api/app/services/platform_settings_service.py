@@ -21,6 +21,8 @@ VIDEO_RENDER_STRATEGY_KEY = "video_render_strategy"
 VIDEO_EMBED_SUBTITLES_KEY = "video_embed_subtitles"
 META_AI_PLAYWRIGHT_ENABLED_KEY = "meta_ai_playwright_enabled"
 META_AI_STORAGE_STATE_PATH_KEY = "meta_ai_storage_state_path"
+IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY = "image_provider_cloudflare_enabled"
+IMAGE_PROVIDER_GEMINI_ENABLED_KEY = "image_provider_gemini_enabled"
 
 
 def _parse_bool_setting(raw: str | None) -> bool:
@@ -35,6 +37,74 @@ def _truthy_env_meta_ai_enabled() -> bool:
     if raw is None:
         return False
     return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _truthy_env_image_provider_enabled(env_key: str, default: bool = True) -> bool:
+    raw = os.getenv(env_key)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_effective_image_provider_cloudflare_enabled(db: Session) -> bool:
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY).first()
+    if row and (row.value or "").strip():
+        return _parse_bool_setting(row.value)
+    # default: ligado se env não disser o contrário
+    return _truthy_env_image_provider_enabled("IMAGE_PROVIDER_CLOUDFLARE_ENABLED", default=True)
+
+
+def get_effective_image_provider_gemini_enabled(db: Session) -> bool:
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == IMAGE_PROVIDER_GEMINI_ENABLED_KEY).first()
+    if row and (row.value or "").strip():
+        return _parse_bool_setting(row.value)
+    return _truthy_env_image_provider_enabled("IMAGE_PROVIDER_GEMINI_ENABLED", default=True)
+
+
+def set_image_provider_cloudflare_enabled(db: Session, enabled: bool) -> None:
+    val = "true" if enabled else "false"
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY).first()
+    if row:
+        row.value = val
+    else:
+        db.add(PlatformSetting(key=IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY, value=val))
+    db.commit()
+
+
+def set_image_provider_gemini_enabled(db: Session, enabled: bool) -> None:
+    val = "true" if enabled else "false"
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == IMAGE_PROVIDER_GEMINI_ENABLED_KEY).first()
+    if row:
+        row.value = val
+    else:
+        db.add(PlatformSetting(key=IMAGE_PROVIDER_GEMINI_ENABLED_KEY, value=val))
+    db.commit()
+
+
+def get_image_providers_admin_view(db: Session) -> dict[str, Any]:
+    """Visão Admin (merge com env): toggles para provedores de imagem do Kit Viral."""
+    row_cf = db.query(PlatformSetting).filter(PlatformSetting.key == IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY).first()
+    if row_cf and (row_cf.value or "").strip():
+        cf = _parse_bool_setting(row_cf.value)
+        cf_src: Literal["database", "environment"] = "database"
+    else:
+        cf = _truthy_env_image_provider_enabled("IMAGE_PROVIDER_CLOUDFLARE_ENABLED", default=True)
+        cf_src = "environment"
+
+    row_g = db.query(PlatformSetting).filter(PlatformSetting.key == IMAGE_PROVIDER_GEMINI_ENABLED_KEY).first()
+    if row_g and (row_g.value or "").strip():
+        g = _parse_bool_setting(row_g.value)
+        g_src: Literal["database", "environment"] = "database"
+    else:
+        g = _truthy_env_image_provider_enabled("IMAGE_PROVIDER_GEMINI_ENABLED", default=True)
+        g_src = "environment"
+
+    return {
+        "cloudflare_enabled": cf,
+        "cloudflare_enabled_source": cf_src,
+        "gemini_enabled": g,
+        "gemini_enabled_source": g_src,
+    }
 
 
 def get_effective_meta_ai_playwright_enabled(db: Session) -> bool:

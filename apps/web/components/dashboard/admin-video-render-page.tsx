@@ -13,6 +13,7 @@ import {
   Upload,
   ExternalLink,
   Copy,
+  Images,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -51,6 +52,11 @@ import {
   uploadMetaAiPlaywrightStorageState,
   type MetaAiPlaywrightSettings,
 } from '@/lib/api/admin-meta-ai';
+import {
+  getAdminImageProvidersSettings,
+  updateAdminImageProvidersSettings,
+  type AdminImageProvidersSettings,
+} from '@/lib/api/admin-image-providers';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 
@@ -244,6 +250,12 @@ export function AdminVideoRenderPage() {
   const [showStockPixabayKey, setShowStockPixabayKey] = useState(false);
   const [showStockVecteezyKey, setShowStockVecteezyKey] = useState(false);
   const [savingStock, setSavingStock] = useState(false);
+  const [imageProviders, setImageProviders] = useState<AdminImageProvidersSettings | null>(null);
+  const [imageProvidersDraft, setImageProvidersDraft] = useState<{
+    cloudflare_enabled: boolean;
+    gemini_enabled: boolean;
+  }>({ cloudflare_enabled: true, gemini_enabled: true });
+  const [savingImageProviders, setSavingImageProviders] = useState(false);
   const [metaAi, setMetaAi] = useState<MetaAiPlaywrightSettings | null>(null);
   const [metaEnabledDraft, setMetaEnabledDraft] = useState(false);
   const [metaPathDraft, setMetaPathDraft] = useState('');
@@ -311,6 +323,18 @@ export function AdminVideoRenderPage() {
         .catch(() => {
           toast.error(t('adminMetaAi.loadError', 'Erro ao carregar Meta AI'));
           setMetaAi(null);
+        }),
+      getAdminImageProvidersSettings()
+        .then((p) => {
+          setImageProviders(p);
+          setImageProvidersDraft({
+            cloudflare_enabled: p.cloudflare_enabled,
+            gemini_enabled: p.gemini_enabled,
+          });
+        })
+        .catch(() => {
+          toast.error(t('adminImageProviders.loadError', 'Erro ao carregar provedores de imagem'));
+          setImageProviders(null);
         }),
     ]);
   }, []);
@@ -436,6 +460,31 @@ export function AdminVideoRenderPage() {
       });
     } finally {
       setSavingMeta(false);
+    }
+  };
+
+  const handleSaveImageProviders = async () => {
+    if (!imageProviders) return;
+    setSavingImageProviders(true);
+    try {
+      const next = await updateAdminImageProvidersSettings({
+        cloudflare_enabled: !!imageProvidersDraft.cloudflare_enabled,
+        gemini_enabled: !!imageProvidersDraft.gemini_enabled,
+      });
+      setImageProviders(next);
+      setImageProvidersDraft({
+        cloudflare_enabled: next.cloudflare_enabled,
+        gemini_enabled: next.gemini_enabled,
+      });
+      toast.success(
+        t('adminImageProviders.saveSuccess', 'Configuração de provedores de imagem guardada.')
+      );
+    } catch (e) {
+      toast.error(t('adminImageProviders.saveError', 'Erro ao guardar provedores de imagem'), {
+        description: e instanceof Error ? e.message : undefined,
+      });
+    } finally {
+      setSavingImageProviders(false);
     }
   };
 
@@ -732,7 +781,106 @@ export function AdminVideoRenderPage() {
         </TabsContent>
 
         <TabsContent value="meta" className="mt-4 min-w-0">
-          <div className="card-neon rounded-xl border bg-surface-raised p-6">
+          <div className="space-y-4">
+            <div className="card-neon rounded-xl border bg-surface-raised p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Images className="size-4" />
+                    {t('adminImageProviders.title', 'Provedores de Imagem (Kit Viral)')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+                    {t(
+                      'adminImageProviders.description',
+                      'Ative/desative provedores de geração de imagem. Se desativado, o motor some do Kit Viral para todos os usuários.'
+                    )}
+                  </p>
+                  {imageProviders ? (
+                    <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                      <p>
+                        {t('adminImageProviders.cloudflareSource', 'TubeQuant AI: ')}
+                        <span className="font-medium text-foreground">
+                          {imageProviders.cloudflare_enabled_source === 'database'
+                            ? t('adminImageProviders.sourceDb', 'banco')
+                            : t('adminImageProviders.sourceEnv', 'ambiente')}
+                        </span>
+                      </p>
+                      <p>
+                        {t('adminImageProviders.geminiSource', 'Gemini Pro: ')}
+                        <span className="font-medium text-foreground">
+                          {imageProviders.gemini_enabled_source === 'database'
+                            ? t('adminImageProviders.sourceDb', 'banco')
+                            : t('adminImageProviders.sourceEnv', 'ambiente')}
+                        </span>
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+                <Button
+                  onClick={handleSaveImageProviders}
+                  disabled={savingImageProviders || !imageProviders}
+                  size="sm"
+                  className="shrink-0 gap-2"
+                >
+                  {savingImageProviders ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      {t('adminImageProviders.saving', 'A guardar…')}
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="size-4" />
+                      {t('adminImageProviders.saveButton', 'Guardar no banco')}
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {imageProviders ? (
+                <div className="mt-6 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <Label className="text-sm font-medium text-foreground">
+                        {t('adminImageProviders.cloudflareLabel', 'TubeQuant AI (Cloudflare Worker)')}
+                      </Label>
+                      <p className="text-xs text-foreground-subtle">
+                        {t(
+                          'adminImageProviders.cloudflareHint',
+                          'Motor padrão (gratuito) — depende de CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.'
+                        )}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={!!imageProvidersDraft.cloudflare_enabled}
+                      onCheckedChange={(v) =>
+                        setImageProvidersDraft((p) => ({ ...p, cloudflare_enabled: !!v }))
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <Label className="text-sm font-medium text-foreground">
+                        {t('adminImageProviders.geminiLabel', 'Gemini Pro')}
+                      </Label>
+                      <p className="text-xs text-foreground-subtle">
+                        {t(
+                          'adminImageProviders.geminiHint',
+                          'Requer plano elegível + API key Gemini do usuário (Configurações de LLM).'
+                        )}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={!!imageProvidersDraft.gemini_enabled}
+                      onCheckedChange={(v) =>
+                        setImageProvidersDraft((p) => ({ ...p, gemini_enabled: !!v }))
+                      }
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="card-neon rounded-xl border bg-surface-raised p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -943,6 +1091,7 @@ export function AdminVideoRenderPage() {
                 </div>
               </div>
             ) : null}
+          </div>
           </div>
         </TabsContent>
 

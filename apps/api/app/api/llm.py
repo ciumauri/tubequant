@@ -36,6 +36,10 @@ from app.services.cloudflare_image_service import (
     CloudflareWorkerError,
     generate_image_cloudflare_worker,
 )
+from app.services.platform_settings_service import (
+    get_effective_image_provider_cloudflare_enabled,
+    get_effective_image_provider_gemini_enabled,
+)
 from app.services.generated_image_storage import (
     data_url_to_bytes,
     get_generated_image_content,
@@ -2127,11 +2131,16 @@ def get_generated_image(
     )
 
 
-def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
+def _execute_generate_image(db: Session, user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
     """
     Lógica de geração de imagem via Cloudflare. Usada pelo endpoint síncrono e pelo worker assíncrono.
     Levanta HTTPException em falha.
     """
+    if not get_effective_image_provider_cloudflare_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Geração de imagens (TubeQuant AI) está desativada pelo Admin.",
+        )
     if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2187,12 +2196,13 @@ def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) ->
 def generate_image(
     request_data: GenerateImageRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
     Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
     """
-    return _execute_generate_image(str(current_user.id), request_data)
+    return _execute_generate_image(db, str(current_user.id), request_data)
 
 
 def _thumbnail_visual_context_and_text(
@@ -2263,6 +2273,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
 
     # Etapa 2: gerar imagem
     if use_cloudflare:
+        if not get_effective_image_provider_cloudflare_enabled(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Geração de imagens (TubeQuant AI) está desativada pelo Admin.",
+            )
         if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2347,6 +2362,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"model_tier inválido: {raw_tier!r}. Use pro, cloudflare ou meta_ai.",
+        )
+    if not get_effective_image_provider_gemini_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Geração de imagens (Gemini Pro) está desativada pelo Admin.",
         )
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
@@ -2972,7 +2992,7 @@ def _run_image_background(task_id: str, user_id: str, request_data_dict: Dict[st
         db.commit()
 
         request_data = GenerateImageRequest(**request_data_dict)
-        result = _execute_generate_image(user_id, request_data)
+        result = _execute_generate_image(db, user_id, request_data)
 
         task.status = "completed"
         task.progress = 100
@@ -3042,14 +3062,38 @@ def get_thumbnail_quota(
     can_use_pro = plan in THUMBNAIL_PRO_PLANS
     llm_service = get_llm_service(db)
     has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    gemini_enabled = get_effective_image_provider_gemini_enabled(db)
     return {
         "free": {"used": 0, "limit": 0, "remaining": 0},
         "pro": {
             "used": pro_used,
             "limit": THUMBNAIL_QUOTA_PRO_PER_DAY,
             "remaining": THUMBNAIL_QUOTA_PRO_PER_DAY - pro_used,
-            "available": can_use_pro and has_gemini_key,
+            "available": gemini_enabled and can_use_pro and has_gemini_key,
         },
+    }
+
+
+@router.get("/image-providers")
+def get_image_providers(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Disponibilidade de provedores de imagem para UI (Kit Viral)."""
+    from app.api.meta_ai_kit import _meta_ai_kit_availability_payload
+
+    user_id_str = str(current_user.id)
+    llm_service = get_llm_service(db)
+    has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    can_use_pro = plan in THUMBNAIL_PRO_PLANS
+    gemini_enabled = get_effective_image_provider_gemini_enabled(db)
+    cloudflare_enabled = get_effective_image_provider_cloudflare_enabled(db)
+    meta = _meta_ai_kit_availability_payload(db)
+    return {
+        "cloudflare": {"enabled": cloudflare_enabled},
+        "pro": {"enabled": gemini_enabled, "available": gemini_enabled and can_use_pro and has_gemini_key},
+        "meta_ai": {"enabled": bool(meta.feature_enabled), "available": bool(meta.available), "erro_codigo": meta.erro_codigo},
     }
 
 

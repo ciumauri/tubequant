@@ -1123,8 +1123,8 @@
         "subtitle": "Mostrar u ocultar ítems del sidebar (modo prueba o activo)"
       },
       "admin-video": {
-        "title": "Vídeo",
-        "subtitle": "Dónde renderizar vídeos (local, RunPod Serverless o Pod)"
+        "title": "Configuración general",
+        "subtitle": "Render, stock, RunPod y generadores de imágenes"
       },
       "ajuda": {
         "title": "Centro de Ayuda",
